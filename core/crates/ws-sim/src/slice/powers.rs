@@ -25,6 +25,10 @@ pub const MAX_ATTENDEES: usize = 7;
 pub const REACH_MM: i64 = 150_000;
 /// Residents at or below this faith threshold ("fearful") refuse a gathering call.
 pub const FEARFUL_REFUSAL_FAITH: i16 = -40;
+/// Block faith threshold unlocking household Miracle Ripple on `Bless`.
+pub const MIRACLE_RIPPLE_FAITH: i32 = 25;
+/// Block faith threshold doubling `Gathering` reach.
+pub const DEVOTED_REACH_FAITH: i32 = 50;
 
 /// Block-level storm episode (ADR 0038 §3). Present from the cast until the
 /// tick at or after `end` that records `StormKeptInside` and `StormEnded`.
@@ -137,11 +141,15 @@ pub fn offset_mm(a: &SourceBuilding, b: &SourceBuilding) -> (i64, i64) {
         axis(a.centroid.lat_pdeg, b.centroid.lat_pdeg, 111_133),
     )
 }
-/// Whether `b` lies within [`REACH_MM`] of `a`, inclusive, in integer arithmetic.
-pub fn distance_ok(a: &SourceBuilding, b: &SourceBuilding) -> bool {
+/// Whether `b` lies within `reach_mm` of `a`, inclusive, in integer arithmetic.
+pub fn within_reach(a: &SourceBuilding, b: &SourceBuilding, reach_mm: i64) -> bool {
     let (dx, dy) = offset_mm(a, b);
     let (dx, dy) = (i128::from(dx), i128::from(dy));
-    dx * dx + dy * dy <= i128::from(REACH_MM) * i128::from(REACH_MM)
+    dx * dx + dy * dy <= i128::from(reach_mm) * i128::from(reach_mm)
+}
+/// Whether `b` lies within [`REACH_MM`] of `a`, inclusive, in integer arithmetic.
+pub fn distance_ok(a: &SourceBuilding, b: &SourceBuilding) -> bool {
+    within_reach(a, b, REACH_MM)
 }
 
 /// Block-level power episodes in canonical slice state. At most one is active:
@@ -339,6 +347,53 @@ impl SliceSimulation {
                     resident,
                     None,
                 )?);
+            }
+        }
+        if blessing != Blessing::Noop
+            && self.god.block_faith() >= MIRACLE_RIPPLE_FAITH
+            && let Some(subject_hh) = self
+                .population
+                .residents()
+                .get(resident)
+                .map(|r| r.household)
+            && let Some(prepared) = behavior.as_mut()
+        {
+            let mut ripple_targets = Vec::new();
+            for (other_id, other_res) in self.population.residents().iter() {
+                if other_id == resident || other_res.household != subject_hh {
+                    continue;
+                }
+                if !self
+                    .vitals
+                    .get(other_id)
+                    .is_some_and(|v| v.life() == Life::Alive)
+                    || !self.illness.episode(other_id).is_none_or(|e| e.recovered)
+                {
+                    continue;
+                }
+                let other = prepared.common(other_id).map_err(SliceError::Behavior)?;
+                if other.needs.values() != [0; 4] {
+                    ripple_targets.push((other_id, other.detail));
+                }
+            }
+            if !ripple_targets.is_empty() {
+                let cap = crate::slice::illness::MAX_CONSEQUENCES.saturating_sub(facts.len());
+                let count = ripple_targets.len().min(cap);
+                if count > 0 {
+                    facts
+                        .try_reserve(count)
+                        .map_err(|_| SliceError::History(EventError::Resource))?;
+                    for (other_id, other_detail) in ripple_targets.into_iter().take(count) {
+                        prepared.relieve(other_id).map_err(SliceError::Behavior)?;
+                        facts.push(effect(
+                            time,
+                            Payload::NeedsRelieved { resident: other_id },
+                            other_detail,
+                            other_id,
+                            None,
+                        )?);
+                    }
+                }
             }
         }
         // The root (system 10) stays first, so the effects' Local(0) link holds.
@@ -561,6 +616,11 @@ impl SliceSimulation {
             activity: Activity::Home,
             location: Location::AtBuilding(home),
         };
+        let reach_mm = if self.god.block_faith() >= DEVOTED_REACH_FAITH {
+            REACH_MM * 2
+        } else {
+            REACH_MM
+        };
         let mut candidates = Vec::new();
         for (id, resident) in self.population.residents().iter() {
             if self.god.faith_of(id) <= FEARFUL_REFUSAL_FAITH {
@@ -573,7 +633,9 @@ impl SliceSimulation {
             let state = prepared.common(id).map_err(SliceError::Behavior)?;
             let eligible = state.detail == Detail::L1
                 && state.logical == at_home(home)
-                && buildings.get(home).is_some_and(|b| distance_ok(b, target))
+                && buildings
+                    .get(home)
+                    .is_some_and(|b| within_reach(b, target, reach_mm))
                 && self
                     .vitals
                     .get(id)

@@ -1,7 +1,7 @@
 # Handoff
 
 - **Goal:** A playable god simulator with a fun interface ([#122](https://github.com/ndabney562/world-simulator/issues/122)). Assistants open issues, implement, review and merge under the [standing delegation](docs/process/human-approval-gates.md#standing-delegation-2026-10-29).
-- **Done:** 2026-12-10: Revival M2 (#155) implemented emergent household belief spread, neighbor-care faith contagion on `NeighbourCheckIn`, communal gathering resonance, and devotion-prioritized gathering attendance (fearful residents `<= -40` refuse). Revival M1 (#153, Draft PR #154) parked with Bay Ridge atmosphere, architectural materials/shadows, stylized people, full-screen floating god HUD, PF-3 zero-alloc refresh, and #132 plain-language copy.
+- **Done:** 2026-12-10: Revival M3 (#157) implemented Faith unlocks: household Miracle Ripple on `Bless` (`block_faith >= 25`) and doubled `Gathering` reach (`block_faith >= 50`). Revival M2 (#155, PR #156) merged social belief spread and devotion-driven gatherings. Revival M1 (#153, Draft PR #154) parked with Bay Ridge atmosphere, architectural materials/shadows, stylized people, full-screen floating god HUD, PF-3 zero-alloc refresh, and #132 plain-language copy.
 - **In progress:** Draft PR #154 (Revival M1, awaiting Unity Personal license activation on Mac for EditMode tests).
 - **Next step (exact):** Activate the free Unity Personal license in Unity Hub on Mac, checkout `antigravity/153-visual-hud-overhaul` (PR #154), run the Unity EditMode tests in `PROJECT.md`, mark PR #154 ready and merge, then refresh the desktop WebGL preview (#136).
 - **Blockers:** Mac Unity Editor `-batchmode` returned exit 198 (`No valid Unity Editor license found`).
