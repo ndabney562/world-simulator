@@ -188,6 +188,105 @@ impl SliceSimulation {
         let events =
             EventStore::from_records(known, &events).map_err(SliceRestoreError::History)?;
 
+        if storm.is_some() && gathering.is_some() {
+            return Err(SliceRestoreError::Corrupt(
+                "storm and gathering cannot both be active",
+            ));
+        }
+        if let Some(w) = storm_window
+            && w.root == 0
+        {
+            return Err(SliceRestoreError::Corrupt(
+                "saved storm window root must be nonzero",
+            ));
+        }
+        if let Some(s) = storm {
+            if s.root.0 == 0 {
+                return Err(SliceRestoreError::Corrupt(
+                    "saved storm root must be nonzero",
+                ));
+            }
+            if s.start >= s.end {
+                return Err(SliceRestoreError::Corrupt(
+                    "saved storm start must precede end",
+                ));
+            }
+            if !storm_window.is_some_and(|w| w.root == s.root.0 && w.end == s.end) {
+                return Err(SliceRestoreError::Corrupt(
+                    "saved storm disagrees with storm window",
+                ));
+            }
+        }
+        if let Some(g) = gathering {
+            if g.root.0 == 0 {
+                return Err(SliceRestoreError::Corrupt(
+                    "saved gathering root must be nonzero",
+                ));
+            }
+            if g.start >= g.end {
+                return Err(SliceRestoreError::Corrupt(
+                    "saved gathering start must precede end",
+                ));
+            }
+            if !population
+                .world()
+                .buildings()
+                .get(g.building)
+                .is_some_and(|b| b.residential_units > 0)
+            {
+                return Err(SliceRestoreError::Corrupt(
+                    "saved gathering building is not a residential building",
+                ));
+            }
+            let mut prev: Option<EntityId> = None;
+            for &(id, _) in g.attendees() {
+                if population.residents().get(id).is_none() {
+                    return Err(SliceRestoreError::Corrupt(
+                        "saved gathering attendee is not in population",
+                    ));
+                }
+                if prev.is_some_and(|p| p >= id) {
+                    return Err(SliceRestoreError::Corrupt(
+                        "saved gathering attendees must be strictly ascending",
+                    ));
+                }
+                prev = Some(id);
+            }
+            if usize::try_from(g.joined).is_ok_and(|j| j > g.attendees().len())
+                || usize::try_from(g.joined).is_err()
+            {
+                return Err(SliceRestoreError::Corrupt(
+                    "saved gathering joined count exceeds attendees",
+                ));
+            }
+        }
+        let mut active_ill = Vec::new();
+        for e in &episodes {
+            if e.root.0 == 0 || e.illness.0 == 0 {
+                return Err(SliceRestoreError::Corrupt(
+                    "saved illness episode has zero event id",
+                ));
+            }
+            if population.residents().get(e.resident).is_none() {
+                return Err(SliceRestoreError::Corrupt(
+                    "saved illness resident is not in population",
+                ));
+            }
+            if e.start >= e.end {
+                return Err(SliceRestoreError::Corrupt(
+                    "saved illness start must precede end",
+                ));
+            }
+            if !e.recovered {
+                if active_ill.contains(&e.resident) {
+                    return Err(SliceRestoreError::Corrupt(
+                        "duplicate active illness episode for resident",
+                    ));
+                }
+                active_ill.push(e.resident);
+            }
+        }
+
         let illness = Illness::from_episodes(episodes);
 
         let next_change = schedules.next_change(clock.now());
@@ -499,5 +598,173 @@ mod tests {
         let mut parts = paced(config(0)).to_parts();
         parts.operations.last_mut().unwrap().report.committed = u64::MAX;
         assert!(SliceSimulation::from_parts(parts).is_err());
+    }
+
+    #[test]
+    fn from_parts_rejects_semantically_invalid_storm_gathering_and_illness_state() {
+        use super::super::powers::Phase;
+        use ws_events::EventId;
+
+        let base = paced(config(0));
+        let resident = base.population().residents().ids()[0];
+        let resident2 = base.population().residents().ids()[1];
+        let res_building = base
+            .population()
+            .world()
+            .buildings()
+            .iter()
+            .find(|(_, b)| b.residential_units > 0)
+            .unwrap()
+            .0;
+        let non_res_building = base
+            .population()
+            .world()
+            .buildings()
+            .iter()
+            .find(|(_, b)| b.residential_units == 0)
+            .map(|(id, _)| id);
+
+        let start = SimTime::from_micros_since_epoch(0);
+        let end = SimTime::from_micros_since_epoch(1_000_000);
+        let valid_storm = Storm {
+            root: EventId(1),
+            start,
+            end,
+            kept: 0,
+        };
+        let valid_window = StormWindow {
+            root: 1,
+            start,
+            end,
+        };
+        let valid_gathering = Gathering::restore(
+            res_building,
+            EventId(2),
+            start,
+            end,
+            1,
+            &[(resident.min(resident2), Phase::Outbound)],
+        )
+        .unwrap();
+
+        // 1. Both storm and gathering active.
+        let mut p = base.to_parts();
+        p.storm = Some(valid_storm);
+        p.storm_window = Some(valid_window);
+        p.gathering = Some(valid_gathering);
+        assert_eq!(
+            SliceSimulation::from_parts(p).unwrap_err(),
+            SliceRestoreError::Corrupt("storm and gathering cannot both be active")
+        );
+
+        // 2. Storm window with zero root.
+        let mut p = base.to_parts();
+        p.storm_window = Some(StormWindow {
+            root: 0,
+            start,
+            end,
+        });
+        assert_eq!(
+            SliceSimulation::from_parts(p).unwrap_err(),
+            SliceRestoreError::Corrupt("saved storm window root must be nonzero")
+        );
+
+        // 3. Storm disagrees with storm window.
+        let mut p = base.to_parts();
+        p.storm = Some(valid_storm);
+        p.storm_window = Some(StormWindow {
+            root: 99,
+            start,
+            end,
+        });
+        assert_eq!(
+            SliceSimulation::from_parts(p).unwrap_err(),
+            SliceRestoreError::Corrupt("saved storm disagrees with storm window")
+        );
+
+        // 4. Gathering with zero root, non-residential building, or unsorted attendees.
+        let mut p = base.to_parts();
+        p.gathering = Gathering::restore(res_building, EventId(0), start, end, 0, &[]);
+        assert_eq!(
+            SliceSimulation::from_parts(p).unwrap_err(),
+            SliceRestoreError::Corrupt("saved gathering root must be nonzero")
+        );
+
+        if let Some(non_res) = non_res_building {
+            let mut p = base.to_parts();
+            p.gathering = Gathering::restore(non_res, EventId(2), start, end, 0, &[]);
+            assert_eq!(
+                SliceSimulation::from_parts(p).unwrap_err(),
+                SliceRestoreError::Corrupt(
+                    "saved gathering building is not a residential building"
+                )
+            );
+        }
+
+        let (lo, hi) = (resident.min(resident2), resident.max(resident2));
+        let mut p = base.to_parts();
+        p.gathering = Gathering::restore(
+            res_building,
+            EventId(2),
+            start,
+            end,
+            0,
+            &[(hi, Phase::Outbound), (lo, Phase::Outbound)],
+        );
+        assert_eq!(
+            SliceSimulation::from_parts(p).unwrap_err(),
+            SliceRestoreError::Corrupt("saved gathering attendees must be strictly ascending")
+        );
+
+        // 5. Illness episode with zero id, unknown resident, start >= end, or duplicate active.
+        let valid_ep = Episode {
+            resident,
+            root: EventId(1),
+            illness: EventId(2),
+            severity: 3,
+            start,
+            end,
+            return_at: None,
+            recovered: false,
+            returned: false,
+            missed: 0,
+            visited: false,
+        };
+        let mut p = base.to_parts();
+        p.episodes = vec![Episode {
+            root: EventId(0),
+            ..valid_ep
+        }];
+        assert_eq!(
+            SliceSimulation::from_parts(p).unwrap_err(),
+            SliceRestoreError::Corrupt("saved illness episode has zero event id")
+        );
+
+        let mut p = base.to_parts();
+        p.episodes = vec![Episode {
+            resident: EntityId::procedural(999_999),
+            ..valid_ep
+        }];
+        assert_eq!(
+            SliceSimulation::from_parts(p).unwrap_err(),
+            SliceRestoreError::Corrupt("saved illness resident is not in population")
+        );
+
+        let mut p = base.to_parts();
+        p.episodes = vec![Episode {
+            start: end,
+            ..valid_ep
+        }];
+        assert_eq!(
+            SliceSimulation::from_parts(p).unwrap_err(),
+            SliceRestoreError::Corrupt("saved illness start must precede end")
+        );
+
+        let mut p = base.to_parts();
+        p.episodes = vec![valid_ep, valid_ep];
+        assert_eq!(
+            SliceSimulation::from_parts(p).unwrap_err(),
+            SliceRestoreError::Corrupt("duplicate active illness episode for resident")
+        );
     }
 }
