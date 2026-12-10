@@ -870,6 +870,8 @@ pub struct EventStore {
     actor_time: Vec<Vec<EventId>>,
     known: Vec<EntityId>,
     base_id: u64,
+    base_ordinal: u64,
+    base_digest: u64,
     ordinal: u64,
     digest: u64,
 }
@@ -906,17 +908,36 @@ impl EventStore {
     pub const fn retained_base_id(&self) -> u64 {
         self.base_id
     }
-    /// Drops the oldest events so at most `max_events` remain, shrinking index
-    /// and arena capacities while keeping subsequent [`EventId`]s strictly monotonic.
+    /// Base `(id, ordinal, digest)` of the compacted prefix (`(0, 0, 0)` when uncompacted).
+    pub const fn base_state(&self) -> (u64, u64, u64) {
+        (self.base_id, self.base_ordinal, self.base_digest)
+    }
+    /// Drops the oldest events so at most `max_events` remain (aligned to commit
+    /// ordinal boundaries), shrinking index and arena capacities while keeping
+    /// cumulative digest and subsequent [`EventId`]s strictly monotonic.
     pub fn retain_recent(&mut self, max_events: usize) -> usize {
         if self.events.len() <= max_events {
             return 0;
         }
-        let drop_count = self.events.len() - max_events;
-        let cutoff_id = self.base_id + drop_count as u64;
+        let mut drop_count = self.events.len() - max_events;
+        while drop_count > 0
+            && drop_count < self.events.len()
+            && self.events[drop_count - 1].ordinal == self.events[drop_count].ordinal
+        {
+            drop_count -= 1;
+        }
+        if drop_count == 0 {
+            return 0;
+        }
+        for e in &self.events[..drop_count] {
+            self.base_digest = ws_rng::hash(0, 0x4556_4c4f_4731, &[self.base_digest, e.digest()]);
+        }
+        let cutoff_id = self.events[drop_count - 1].id.0;
+        let cutoff_ordinal = self.events[drop_count - 1].ordinal;
         self.events.drain(..drop_count);
         self.events.shrink_to_fit();
         self.base_id = cutoff_id;
+        self.base_ordinal = cutoff_ordinal;
         self.time.retain(|(_, id)| id.0 > cutoff_id);
         self.time.shrink_to_fit();
         for ids in &mut self.actors {
@@ -1337,6 +1358,16 @@ impl EventStore {
             let mut record = *c;
             record.causes = Small::default();
             for link in c.causes.iter() {
+                if let Target::Id(id) = link.target
+                    && id.0 >= 1
+                    && id.0 <= self.base_id
+                {
+                    record.causes.push(Cause {
+                        target: Target::Id(id),
+                        ..*link
+                    })?;
+                    continue;
+                }
                 let target = match link.target {
                     Target::Id(id) => self
                         .get(id)
@@ -1354,7 +1385,10 @@ impl EventStore {
                 })?;
             }
             for related in c.related.iter() {
-                if related.kind > 2 || self.get(related.id).is_none() {
+                if related.kind > 2
+                    || related.id.0 == 0
+                    || (related.id.0 > self.base_id && self.get(related.id).is_none())
+                {
                     return Err(EventError::Cause);
                 }
             }
@@ -1542,8 +1576,27 @@ impl EventStore {
         .then_some(at)
     }
     /// Reconstructs counters/indices from committed records (not a save codec).
+    /// Reconstructs an [`EventStore`] from validated records, validating ids, ordinals, and causes.
     pub fn from_records(known: Vec<EntityId>, records: &[Event]) -> Result<Self, EventError> {
+        Self::from_compacted_records(known, 0, 0, 0, records)
+    }
+    /// Reconstructs an [`EventStore`] from a compacted suffix and its base prefix metadata.
+    pub fn from_compacted_records(
+        known: Vec<EntityId>,
+        base_id: u64,
+        base_ordinal: u64,
+        base_digest: u64,
+        records: &[Event],
+    ) -> Result<Self, EventError> {
+        if base_id == 0 && (base_ordinal != 0 || base_digest != 0) {
+            return Err(EventError::Order);
+        }
         let mut store = Self::new(known);
+        store.base_id = base_id;
+        store.base_ordinal = base_ordinal;
+        store.ordinal = base_ordinal;
+        store.base_digest = base_digest;
+        store.digest = base_digest;
         let mut at = 0;
         while at < records.len() {
             let ordinal = records[at].ordinal;
@@ -1749,8 +1802,9 @@ mod tests {
                 .unwrap();
             c
         };
-        let batch: Vec<_> = (1..=100).map(make).collect();
-        store.prepare(1, &batch).unwrap().commit();
+        for seq in 1..=100 {
+            store.prepare(seq, &[make(seq)]).unwrap().commit();
+        }
         let before_bytes = store.capacity_bytes();
         assert_eq!(store.records().len(), 100);
         assert_eq!(store.counters().unwrap().0, 101);
@@ -1766,7 +1820,7 @@ mod tests {
         assert!(store.capacity_bytes() < before_bytes);
 
         // Subsequent commits continue with EventId 101+.
-        store.prepare(2, &[make(101)]).unwrap().commit();
+        store.prepare(101, &[make(101)]).unwrap().commit();
         assert_eq!(store.records().len(), 21);
         assert_eq!(store.get(EventId(101)).unwrap().id, EventId(101));
         assert_eq!(store.counters().unwrap().0, 102);

@@ -943,3 +943,47 @@ fn rejects_corrupt_goal_blob() {
         }
     }
 }
+
+#[test]
+fn compacted_history_saves_and_restores_with_matching_digest_and_stepping() {
+    let dir = Scratch::new("compact-roundtrip");
+    let path = dir.path("compact.wssave");
+    let mut sim = SliceSimulation::new(SliceConfig {
+        seed: 71449,
+        start: ws_sim::SimTime::EPOCH,
+        schedule_epoch: ws_sim::SimTime::EPOCH,
+    })
+    .unwrap();
+    let ids = sim.population().residents().ids().to_vec();
+    for &id in ids.iter().take(12) {
+        sim.apply(ws_sim::slice::Operation::Whisper {
+            resident: id,
+            positive: true,
+        })
+        .unwrap();
+    }
+    let dropped = sim.compact_history(4);
+    assert!(dropped > 0);
+    assert_eq!(sim.events().records().len(), 4);
+
+    save_slice(&sim, &path).unwrap();
+    let loaded = load_slice(&path).unwrap();
+    assert_eq!(loaded.events().base_state(), sim.events().base_state());
+    assert_eq!(loaded.events().digest(), sim.events().digest());
+    assert_eq!(loaded.state_hash(), sim.state_hash());
+
+    let mut a = sim;
+    let mut b = loaded;
+    a.apply(ws_sim::slice::Operation::Whisper {
+        resident: ids[0],
+        positive: false,
+    })
+    .unwrap();
+    b.apply(ws_sim::slice::Operation::Whisper {
+        resident: ids[0],
+        positive: false,
+    })
+    .unwrap();
+    assert_eq!(a.events().digest(), b.events().digest());
+    assert_eq!(a.state_hash(), b.state_hash());
+}

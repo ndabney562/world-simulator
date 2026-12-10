@@ -491,4 +491,22 @@ fn compact_history_bounds_records_and_preserves_stepping() {
     .unwrap();
     w.apply(Operation::Steps(600)).unwrap();
     assert!(w.events().records().len() >= 11);
+
+    // Active illness causes are preserved even when compact_history(0) is called.
+    let report = w
+        .apply(Operation::Afflict {
+            resident: ids[1],
+            severity: 3,
+            duration_us: 10 * 60_000_000,
+        })
+        .unwrap();
+    assert_eq!(report.error, None);
+    let _ = w.compact_history(0);
+    assert!(
+        !w.events().records().is_empty(),
+        "active illness cause events must be preserved"
+    );
+    // Step through full recovery without EventError::Cause.
+    let step_report = w.apply(Operation::Steps(20 * 600)).unwrap();
+    assert_eq!(step_report.error, None);
 }
