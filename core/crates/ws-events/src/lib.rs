@@ -407,6 +407,15 @@ pub enum Payload {
         /// Goal target code.
         target: u8,
     },
+    /// Targeted belief whisper (Inspire if positive == 1, Dread if positive == 0).
+    WhisperSent {
+        /// Target resident.
+        resident: EntityId,
+        /// Normalized operation-record index.
+        sequence: u64,
+        /// 1 for Inspire (+faith), 0 for Dread (-faith).
+        positive: u8,
+    },
     /// An ill resident arrived at its home.
     ReturnedHome {
         /// The resident.
@@ -433,6 +442,7 @@ impl Payload {
             Self::JoinedGathering { .. } => "social.joined_gathering",
             Self::GatheringEnded { .. } => "social.gathering_ended",
             Self::GoalCompleted { .. } => "god.goal_completed",
+            Self::WhisperSent { .. } => "god.whisper_sent",
             Self::WorldCreated { .. } => "sim.world_created",
             Self::CommandApplied { .. } => "sim.command_applied",
             Self::LodChanged { .. } => "sim.lod_changed",
@@ -462,6 +472,7 @@ impl Payload {
             Self::JoinedGathering { .. } => 21,
             Self::GatheringEnded { .. } => 22,
             Self::GoalCompleted { .. } => 23,
+            Self::WhisperSent { .. } => 24,
             Self::WorldCreated { .. } => 0,
             Self::CommandApplied { .. } => 1,
             Self::LodChanged { .. } => 2,
@@ -490,7 +501,8 @@ impl Payload {
             Self::SliceIllnessApplied { .. }
             | Self::BlessApplied { .. }
             | Self::StormApplied { .. }
-            | Self::GatheringCalled { .. } => 32768,
+            | Self::GatheringCalled { .. }
+            | Self::WhisperSent { .. } => 32768,
             Self::WorldCreated { .. } => 65535,
             Self::CommandApplied { .. } => 0,
             Self::LodChanged { .. } => 16384,
@@ -689,6 +701,11 @@ impl Event {
                 u64::from(kind),
                 u64::from(target),
             ]),
+            Payload::WhisperSent {
+                resident,
+                sequence,
+                positive,
+            } => sink(&[resident.raw(), sequence, u64::from(positive)]),
             Payload::WorldCreated {
                 seed,
                 dataset,
@@ -1248,6 +1265,19 @@ impl EventStore {
                 Payload::StormKeptInside { .. }
                 | Payload::StormEnded { .. }
                 | Payload::GoalCompleted { .. } => {}
+                Payload::WhisperSent {
+                    resident,
+                    sequence,
+                    positive,
+                } => {
+                    if !known(resident) {
+                        return Err(EventError::UnknownActor);
+                    }
+                    if positive > 1 || c.origin != Origin::Command(sequence) || !c.causes.is_empty()
+                    {
+                        return Err(EventError::Order);
+                    }
+                }
                 Payload::WorldCreated { .. } => {
                     if c.system != 0 || c.lod != 0 {
                         return Err(EventError::Order);

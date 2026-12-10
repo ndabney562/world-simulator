@@ -471,6 +471,16 @@ fn put_payload(w: &mut Writer, p: Payload) -> Result<()> {
             w.u8(kind);
             w.u8(target);
         }
+        Payload::WhisperSent {
+            resident,
+            sequence,
+            positive,
+        } => {
+            w.u8(24);
+            w.id(resident);
+            w.u64(sequence);
+            w.u8(positive);
+        }
     }
     Ok(())
 }
@@ -604,6 +614,19 @@ fn get_payload(r: &mut Reader) -> Result<Payload> {
             kind: r.u8()?,
             target: r.u8()?,
         },
+        24 => {
+            let resident = r.id()?;
+            let sequence = r.u64()?;
+            let positive = r.u8()?;
+            if positive > 1 {
+                return Err(CodecError("invalid whisper positive flag"));
+            }
+            Payload::WhisperSent {
+                resident,
+                sequence,
+                positive,
+            }
+        }
         _ => return Err(CodecError("unknown payload tag")),
     })
 }
@@ -1438,6 +1461,11 @@ pub(crate) fn put_operation_record(rec: &ws_sim::slice::OperationRecord) -> Vec<
             w.id(building);
             w.u64(duration_us);
         }
+        ws_sim::slice::Operation::Whisper { resident, positive } => {
+            w.u8(9);
+            w.id(resident);
+            w.u8(u8::from(positive));
+        }
     }
     w.u64(rec.report.committed);
     match rec.report.error {
@@ -1606,6 +1634,15 @@ pub(crate) fn get_operation_record(bytes: &[u8]) -> Result<ws_sim::slice::Operat
                 building,
                 duration_us,
             }
+        }
+        9 => {
+            let resident = r.id()?;
+            let positive = match r.u8()? {
+                0 => false,
+                1 => true,
+                _ => return Err(CodecError("invalid whisper positive flag")),
+            };
+            ws_sim::slice::Operation::Whisper { resident, positive }
         }
         _ => return Err(CodecError("unknown operation tag")),
     };

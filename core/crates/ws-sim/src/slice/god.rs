@@ -327,12 +327,32 @@ impl God {
             self.faith[i].1 = v.clamp(i32::from(FAITH_MIN), i32::from(FAITH_MAX)) as i16;
         }
     }
-    fn add_housemates(&mut self, subject: EntityId, delta: i32, homes: &[(EntityId, EntityId)]) {
-        let Some(&(_, home)) = homes.iter().find(|&&(id, _)| id == subject) else {
+    fn add_housemates(
+        &mut self,
+        subject: EntityId,
+        delta: i32,
+        social: &[(EntityId, EntityId, EntityId)],
+    ) {
+        let Some(&(_, hh, _)) = social.iter().find(|&&(id, _, _)| id == subject) else {
             return;
         };
-        for &(other, b) in homes {
-            if b == home && other != subject {
+        for &(other, ohh, _) in social {
+            if ohh == hh && other != subject {
+                self.add(other, delta);
+            }
+        }
+    }
+    fn add_building_neighbors(
+        &mut self,
+        subject: EntityId,
+        delta: i32,
+        social: &[(EntityId, EntityId, EntityId)],
+    ) {
+        let Some(&(_, hh, bldg)) = social.iter().find(|&&(id, _, _)| id == subject) else {
+            return;
+        };
+        for &(other, ohh, obldg) in social {
+            if obldg == bldg && ohh != hh && other != subject {
                 self.add(other, delta);
             }
         }
@@ -347,17 +367,29 @@ impl God {
 
     /// Apply the §1 rules and goal progress in batch order without household context.
     pub fn plan(&self, batch: &[Observed], cure_residents: &[EntityId]) -> (God, Vec<GoalFact>) {
-        self.plan_with_homes(batch, cure_residents, &[])
+        self.plan_with_social(batch, cure_residents, &[])
     }
 
-    /// Apply the §1 rules, social belief spread, and goal progress in batch order.
-    /// `cure_residents` are residents whose `Recovered` in this batch is caused by a bless.
-    /// `homes` maps each resident ID to its home building ID for household word-of-mouth.
+    /// Apply the §1 rules and household word-of-mouth in batch order.
     pub fn plan_with_homes(
         &self,
         batch: &[Observed],
         cure_residents: &[EntityId],
         homes: &[(EntityId, EntityId)],
+    ) -> (God, Vec<GoalFact>) {
+        let social: Vec<(EntityId, EntityId, EntityId)> =
+            homes.iter().map(|&(id, hh)| (id, hh, hh)).collect();
+        self.plan_with_social(batch, cure_residents, &social)
+    }
+
+    /// Apply the §1 rules, social belief spread, whisper ripples, and goal progress in batch order.
+    /// `cure_residents` are residents whose `Recovered` in this batch is caused by a bless.
+    /// `social` holds `(resident_id, household_id, home_building_id)` tuples.
+    pub fn plan_with_social(
+        &self,
+        batch: &[Observed],
+        cure_residents: &[EntityId],
+        social: &[(EntityId, EntityId, EntityId)],
     ) -> (God, Vec<GoalFact>) {
         let mut next = self.clone();
         let mut facts = Vec::new();
@@ -366,7 +398,7 @@ impl God {
             match *o.payload {
                 Payload::BlessApplied { resident, .. } => {
                     next.add(resident, 15);
-                    next.add_housemates(resident, 4, homes);
+                    next.add_housemates(resident, 4, social);
                     if !next.goals.blessed().contains(&resident)
                         && usize::from(next.goals.blessed_len) < MAX_GOALS
                     {
@@ -383,8 +415,16 @@ impl God {
                 } => {
                     if affected == 1 {
                         next.add(resident, -20);
-                        next.add_housemates(resident, -4, homes);
+                        next.add_housemates(resident, -4, social);
                     }
+                }
+                Payload::WhisperSent {
+                    resident, positive, ..
+                } => {
+                    let sign = if positive == 1 { 1 } else { -1 };
+                    next.add(resident, 25 * sign);
+                    next.add_housemates(resident, 8 * sign, social);
+                    next.add_building_neighbors(resident, 3 * sign, social);
                 }
                 Payload::NeighbourCheckIn {
                     visitor, patient, ..
@@ -867,5 +907,40 @@ mod tests {
         assert_eq!(n.faith_of(b), 12);
         assert_eq!(n.faith_of(c), 14);
         assert_eq!(n.faith_of(d), 16);
+    }
+
+    #[test]
+    fn whisper_inspire_and_dread_ripple_across_household_and_building() {
+        let (a, b, c, d) = (id(1), id(2), id(3), id(4));
+        let (hh1, hh2, hh3) = (id(50), id(51), id(52));
+        let (bldg1, bldg2) = (id(90), id(91));
+        let social = [
+            (a, hh1, bldg1),
+            (b, hh1, bldg1), // same household
+            (c, hh2, bldg1), // same building, different household
+            (d, hh3, bldg2), // different building
+        ];
+        let god = God::new(&[a, b, c, d], goals_of(&[(GoalKind::Storm, 3)]));
+        let inspire = Payload::WhisperSent {
+            resident: a,
+            sequence: 0,
+            positive: 1,
+        };
+        let (pos, _) = god.plan_with_social(&obs(&[inspire]), &[], &social);
+        assert_eq!(pos.faith_of(a), 25);
+        assert_eq!(pos.faith_of(b), 8);
+        assert_eq!(pos.faith_of(c), 3);
+        assert_eq!(pos.faith_of(d), 0);
+
+        let dread = Payload::WhisperSent {
+            resident: a,
+            sequence: 1,
+            positive: 0,
+        };
+        let (neg, _) = god.plan_with_social(&obs(&[dread]), &[], &social);
+        assert_eq!(neg.faith_of(a), -25);
+        assert_eq!(neg.faith_of(b), -8);
+        assert_eq!(neg.faith_of(c), -3);
+        assert_eq!(neg.faith_of(d), 0);
     }
 }

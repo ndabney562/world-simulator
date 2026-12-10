@@ -133,6 +133,13 @@ pub enum Operation {
     },
     /// One coarse camera-interest input for the complete real slice.
     CameraInterest(CameraInterest),
+    /// Targeted belief whisper (`positive == true` for Inspire, `false` for Dread).
+    Whisper {
+        /// Existing resident identity.
+        resident: EntityId,
+        /// True for Inspire (+faith), false for Dread (-faith).
+        positive: bool,
+    },
 }
 /// Result of an operation after operation-log reservation succeeds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -480,6 +487,11 @@ impl SliceSimulation {
                     .write_words(&[10, building.raw(), duration_us]);
                 report.error = self.gather(building, duration_us).err();
             }
+            Operation::Whisper { resident, positive } => {
+                self.operation_hash
+                    .write_words(&[11, resident.raw(), u64::from(positive)]);
+                report.error = self.whisper(resident, positive).err();
+            }
             Operation::CameraInterest(camera) => {
                 self.operation_hash.write_words(&[
                     6,
@@ -671,6 +683,16 @@ impl SliceSimulation {
                         world
                             .operation_hash
                             .write_words(&[10, building.raw(), duration_us]);
+                    }
+                    Operation::Whisper { resident, positive } if record.report.committed == 0 => {
+                        world
+                            .whisper_preflight(resident)
+                            .map_err(|_| ReplayError::Record(index))?;
+                        world.operation_hash.write_words(&[
+                            11,
+                            resident.raw(),
+                            u64::from(positive),
+                        ]);
                     }
                     Operation::HostElapsed(elapsed) => {
                         let mut target = world.clock.clone();
@@ -959,12 +981,12 @@ fn god_pass(
         index,
         payload: &c.payload,
     }));
-    let households: Vec<(EntityId, EntityId)> = population
+    let social: Vec<(EntityId, EntityId, EntityId)> = population
         .residents()
         .iter()
-        .map(|(id, r)| (id, r.household))
+        .map(|(id, r)| (id, r.household, r.home))
         .collect();
-    let (next, completed) = base.plan_with_homes(&observed, &cured, &households);
+    let (next, completed) = base.plan_with_social(&observed, &cured, &social);
     drop(observed);
     facts
         .try_reserve(completed.len())
