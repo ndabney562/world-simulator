@@ -18,10 +18,10 @@ namespace WorldSim.Tests.EditMode
         {
             switch(index)
             {
-                case 0:return p.g>40&&p.b>40&&p.g>p.r*1.8f&&p.b>p.r*1.8f&&p.g>p.b*0.8f&&p.g<p.b*1.35f;
-                case 1:return p.g>40&&p.g>p.r*1.8f&&p.g>p.b*1.8f;
-                case 2:return p.r>40&&p.g>40&&p.r>p.b*1.8f&&p.g>p.b*1.8f&&p.r>p.g*0.8f&&p.r<p.g*1.35f;
-                default:return p.r>40&&p.b>40&&p.r>p.g*1.8f&&p.b>p.g*1.8f&&p.r>p.b*0.7f&&p.r<p.b*1.5f;
+                case 0:return p.r>45&&p.g>25&&p.r>p.g*1.15f&&p.g>p.b*1.08f&&p.r<p.g*2.1f;
+                case 1:return p.r>50&&p.r>p.g*1.55f&&p.r>p.b*1.65f;
+                case 2:return p.r>60&&p.g>55&&p.r>p.b*1.12f&&p.g>p.b*1.08f&&p.r<p.g*1.28f;
+                default:return p.b>40&&p.b>p.r*1.25f&&p.g>p.r*1.08f;
             }
         }
         static Texture2D Capture(Camera camera,RenderTexture target)
@@ -47,8 +47,8 @@ namespace WorldSim.Tests.EditMode
                 foreach(var dimensions in new[]{new Vector2Int(960,540),new Vector2Int(540,960)})
                 {
                     target=new RenderTexture(dimensions.x,dimensions.y,24,RenderTextureFormat.ARGB32);target.Create();camera.targetTexture=target;
-                    float scale=Mathf.Max(1,dimensions.x/1100f);camera.rect=new Rect(0,0,1,Mathf.Clamp((dimensions.y-266*scale)/dimensions.y,0.25f,1));
-                    camera.aspect=dimensions.x/(dimensions.y*camera.rect.height);demo.ResetView();yield return null;yield return null;
+                    camera.rect=new Rect(0,0,1,1);
+                    camera.aspect=(float)dimensions.x/dimensions.y;demo.ResetView();yield return null;yield return null;
                     image=Capture(camera,target);Color32[] pixels=image.GetPixels32();
                     for(int i=0;i<4;i++)
                     {

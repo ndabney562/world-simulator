@@ -7,8 +7,8 @@ using WorldSim.Rendering;
 namespace WorldSim.UI
 {
     /// <summary>
-    /// UI Toolkit game HUD: time controls, resident card, event feed and power bar.
-    /// Presentation only: every action goes through SliceDemo's existing calls.
+    /// UI Toolkit floating god-game HUD: time controls, faith &amp; goals, resident/building card,
+    /// story feed, and power dock. Presentation only: every action goes through SliceDemo.
     /// </summary>
     [RequireComponent(typeof(SliceDemo))]
     public sealed class GameHud : MonoBehaviour
@@ -18,24 +18,25 @@ namespace WorldSim.UI
         const int FeedLines=8;
         const double PollSeconds=1;
         const int GoalRows=GoalWatch.MaxGoals;
-        static readonly Color Panel=new Color(0.07f,0.08f,0.11f,0.92f),Accent=new Color(0.95f,0.7f,0.25f),Text=new Color(0.92f,0.92f,0.9f),Dim=new Color(0.62f,0.64f,0.68f);
+        static readonly Color Panel=new Color(0.06f,0.08f,0.12f,0.84f),Border=new Color(1f,1f,1f,0.14f),Accent=new Color(0.95f,0.72f,0.28f),Text=new Color(0.93f,0.93f,0.91f),Dim=new Color(0.65f,0.68f,0.73f);
+        static readonly Color IdleButton=new Color(0.16f,0.19f,0.25f,0.92f),ActiveSpeed=new Color(0.55f,0.40f,0.12f,0.96f),ArmedButton=new Color(0.58f,0.14f,0.22f,0.96f),NegativeFaith=new Color(0.85f,0.28f,0.28f);
         SliceDemo demo;
         UIDocument document;
         PanelSettings settings;
         ThemeStyleSheet theme;
-        VisualElement root,card,controls,feedPanel,powerBar,schedule;
+        VisualElement root,card,controls,faithPanel,faithFill,feedPanel,powerBar,schedule;
         Label calendar,notice,stats,cardTitle,cardBody,cardFaith,faithMeter,feedEmpty,hint;
         readonly Label[] goalLabels=new Label[GoalRows];
-        Button curse,bless,storm,gather,closeCard,follow;
-        Reactions reactions;
+        Button curse,bless,storm,gather,closeCard,follow,statsToggle;
         readonly Dictionary<uint,Button> speeds=new Dictionary<uint,Button>();
+        Reactions reactions;
         readonly List<HudWatch> watches=new List<HudWatch>();
         readonly HashSet<ulong> seen=new HashSet<ulong>();
         readonly Dictionary<ulong,string> names=new Dictionary<ulong,string>();
         readonly List<string> feed=new List<string>();
         readonly List<Label> feedLabels=new List<Label>();
         SliceInspection shown;
-        Power armed;bool built;
+        Power armed;bool built,statsVisible;
         double nextPoll,warningUntil;
         string warning="";
         // Faith and goals: polled at most once a real second; strings are built on the poll only.
@@ -57,6 +58,7 @@ namespace WorldSim.UI
         /// <summary>Select or deselect gathering; the next featured-building tap casts it.</summary>
         public void ToggleGather() {Toggle(Power.Gather);}
         void Toggle(Power p) {armed=armed==p?Power.None:p;}
+        void ToggleStats() {statsVisible=!statsVisible;}
         /// <summary>Storm needs no target: it casts at once for one hour.</summary>
         public void CastStorm()
         {
@@ -95,10 +97,14 @@ namespace WorldSim.UI
             var picked=panel.Pick(RuntimePanelUtils.ScreenToPanel(panel,new Vector2(screen.x,Screen.height-screen.y)));
             return picked!=null&&picked!=root;
         }
-        static VisualElement Box(VisualElement parent,Color background)
+        static VisualElement GlassBox(VisualElement parent)
         {
-            var e=new VisualElement();var s=e.style;s.backgroundColor=background;s.paddingLeft=s.paddingRight=10;s.paddingTop=s.paddingBottom=8;
-            s.borderTopLeftRadius=s.borderTopRightRadius=s.borderBottomLeftRadius=s.borderBottomRightRadius=8;parent.Add(e);return e;
+            var e=new VisualElement();var s=e.style;
+            s.backgroundColor=Panel;s.paddingLeft=s.paddingRight=12;s.paddingTop=s.paddingBottom=9;
+            s.borderTopLeftRadius=s.borderTopRightRadius=s.borderBottomLeftRadius=s.borderBottomRightRadius=10;
+            s.borderLeftWidth=s.borderRightWidth=s.borderTopWidth=s.borderBottomWidth=1;
+            s.borderLeftColor=s.borderRightColor=s.borderTopColor=s.borderBottomColor=Border;
+            parent.Add(e);return e;
         }
         static Label Line(VisualElement parent,string text,Color colour,int size=13)
         {
@@ -107,9 +113,9 @@ namespace WorldSim.UI
         static Button Action(VisualElement parent,string text,System.Action click)
         {
             var b=new Button(click) {text=text};var s=b.style;
-            s.backgroundColor=new Color(0.2f,0.22f,0.28f);s.color=Text;s.fontSize=13;s.marginRight=6;s.marginTop=4;s.paddingLeft=s.paddingRight=10;s.paddingTop=s.paddingBottom=5;
+            s.backgroundColor=IdleButton;s.color=Text;s.fontSize=13;s.marginRight=6;s.marginTop=4;s.paddingLeft=s.paddingRight=10;s.paddingTop=s.paddingBottom=5;
             s.borderTopLeftRadius=s.borderTopRightRadius=s.borderBottomLeftRadius=s.borderBottomRightRadius=6;
-            s.borderLeftWidth=s.borderRightWidth=s.borderTopWidth=s.borderBottomWidth=1;s.borderLeftColor=s.borderRightColor=s.borderTopColor=s.borderBottomColor=new Color(1,1,1,0.12f);
+            s.borderLeftWidth=s.borderRightWidth=s.borderTopWidth=s.borderBottomWidth=1;s.borderLeftColor=s.borderRightColor=s.borderTopColor=s.borderBottomColor=Border;
             parent.Add(b);return b;
         }
         static VisualElement Row(VisualElement parent)
@@ -122,43 +128,68 @@ namespace WorldSim.UI
             root.Clear();root.pickingMode=PickingMode.Ignore;root.style.flexGrow=1;
             // The runtime theme is empty, so text needs an explicit (built-in, always shipped) font.
             root.style.unityFontDefinition=FontDefinition.FromFont(Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"));
-            // Top strip: the camera viewport excludes it, so it never hides the block.
-            var strip=new VisualElement();var s=strip.style;s.position=Position.Absolute;s.left=s.right=s.top=0;s.height=SliceDemo.HudStripHeight;
-            s.backgroundColor=Color.black;s.flexDirection=FlexDirection.Row;s.paddingLeft=s.paddingRight=s.paddingTop=s.paddingBottom=8;root.Add(strip);
 
-            controls=Box(strip,Panel);controls.style.width=300;controls.style.flexShrink=0;controls.style.marginRight=8;
-            calendar=Line(controls,"",Text,14);
+            // Top-left floating bar: calendar, speed, camera/save controls, optional debug stats.
+            controls=GlassBox(root);
+            var cs=controls.style;cs.position=Position.Absolute;cs.left=12;cs.top=12;cs.width=290;
+            calendar=Line(controls,"",Text,13);
             var time=Row(controls);
-            foreach(var (scale,label) in new[]{(0u,"Pause"),(1u,"x1"),(10u,"x10"),(100u,"x100")}) {uint value=scale;speeds[value]=Action(time,label,()=>demo.SetSpeed(value));}
-            var view=Row(controls);Action(view,"Overview",demo.ResetView);Action(view,"Street",demo.RequestStreetView);Action(view,"Save",demo.SaveSlice);Action(view,"Load",demo.LoadSlice);
-            notice=Line(controls,"",Accent,12);
-            stats=Line(controls,"",Dim,10);
-            faithMeter=Line(controls,"Faith 0",Accent,13);faithMeter.style.marginTop=4;
-            for(int i=0;i<GoalRows;i++) {goalLabels[i]=Line(controls,"",Text,11);goalLabels[i].style.display=DisplayStyle.None;}
+            speeds[0u]=Action(time,"Pause",()=>demo.SetSpeed(0u));
+            speeds[1u]=Action(time,"1×",()=>demo.SetSpeed(1u));
+            speeds[10u]=Action(time,"10×",()=>demo.SetSpeed(10u));
+            speeds[100u]=Action(time,"100×",()=>demo.SetSpeed(100u));
+            var view=Row(controls);
+            Action(view,"Overview",demo.ResetView);
+            Action(view,"Street",demo.RequestStreetView);
+            Action(view,"Save",demo.SaveSlice);
+            Action(view,"Load",demo.LoadSlice);
+            statsToggle=Action(view,"Stats",ToggleStats);
+            notice=Line(controls,"",Accent,12);notice.style.marginTop=3;
+            stats=Line(controls,"",Dim,10);stats.style.display=DisplayStyle.None;
 
-            card=Box(strip,Panel);card.style.width=320;card.style.flexShrink=1;card.style.marginRight=8;
+            // Top-right floating Faith & Goals panel.
+            faithPanel=GlassBox(root);
+            var fs=faithPanel.style;fs.position=Position.Absolute;fs.right=12;fs.top=12;fs.width=270;
+            faithMeter=Line(faithPanel,"Faith 0",Accent,14);
+            var track=new VisualElement();var ts=track.style;
+            ts.height=6;ts.marginTop=5;ts.marginBottom=6;ts.backgroundColor=new Color(1f,1f,1f,0.12f);
+            ts.borderTopLeftRadius=ts.borderTopRightRadius=ts.borderBottomLeftRadius=ts.borderBottomRightRadius=3;
+            ts.overflow=Overflow.Hidden;track.pickingMode=PickingMode.Ignore;
+            faithPanel.Add(track);
+            faithFill=new VisualElement();var ffs=faithFill.style;
+            ffs.height=6;ffs.width=Length.Percent(50f);ffs.backgroundColor=Accent;faithFill.pickingMode=PickingMode.Ignore;
+            track.Add(faithFill);
+            for(int i=0;i<GoalRows;i++) {goalLabels[i]=Line(faithPanel,"",Text,11);goalLabels[i].style.display=DisplayStyle.None;goalLabels[i].style.marginTop=2;}
+
+            // Right-side floating Inspector Card (below Faith & Goals).
+            card=GlassBox(root);
+            var cds=card.style;cds.position=Position.Absolute;cds.right=12;cds.top=168;cds.width=290;cds.maxHeight=360;
             var head=Row(card);head.style.justifyContent=Justify.SpaceBetween;head.style.flexWrap=Wrap.NoWrap;
             cardTitle=Line(head,"",Accent,16);
             var buttons=Row(head);buttons.style.flexWrap=Wrap.NoWrap;
             follow=Action(buttons,"Follow",ToggleFollow);follow.style.marginTop=0;
             closeCard=Action(buttons,"Close",demo.ClearInspection);closeCard.style.marginTop=0;
-            cardBody=Line(card,"",Text,13);
-            cardFaith=Line(card,"",Dim,13);
+            cardBody=Line(card,"",Text,13);cardBody.style.marginTop=3;
+            cardFaith=Line(card,"",Dim,13);cardFaith.style.marginTop=2;
             var scroll=new ScrollView(ScrollViewMode.Vertical);scroll.style.flexGrow=1;scroll.style.marginTop=4;card.Add(scroll);schedule=scroll.contentContainer;
 
-            feedPanel=Box(strip,Panel);feedPanel.style.flexGrow=1;feedPanel.style.flexShrink=1;feedPanel.style.minWidth=200;
-            Line(feedPanel,"What's happening",Accent,14);
-            feedEmpty=Line(feedPanel,"Choose a power below, then tap a target.",Dim,12);
+            // Bottom-left floating Story Feed.
+            feedPanel=GlassBox(root);
+            var fps=feedPanel.style;fps.position=Position.Absolute;fps.left=12;fps.bottom=84;fps.width=320;fps.maxHeight=210;fps.overflow=Overflow.Hidden;
+            Line(feedPanel,"What's happening",Accent,13);
+            feedEmpty=Line(feedPanel,"Choose a power below, then tap a target.",Dim,12);feedEmpty.style.marginTop=3;
             for(int i=0;i<FeedLines;i++) {var l=Line(feedPanel,"",Text,12);l.style.marginTop=2;feedLabels.Add(l);}
 
-            // Power bar: one button per god power; select, then tap a resident.
-            powerBar=new VisualElement();var p=powerBar.style;p.position=Position.Absolute;p.left=p.right=0;p.bottom=12;p.alignItems=Align.Center;powerBar.pickingMode=PickingMode.Ignore;root.Add(powerBar);
+            // Bottom-center floating Power Dock.
+            powerBar=new VisualElement();var p=powerBar.style;p.position=Position.Absolute;p.left=p.right=0;p.bottom=14;p.alignItems=Align.Center;powerBar.pickingMode=PickingMode.Ignore;root.Add(powerBar);
             hint=Line(powerBar,"",Accent,13);
-            var bar=Box(powerBar,Panel);bar.style.flexDirection=FlexDirection.Row;
-            curse=Action(bar,"Curse with illness",TogglePower);curse.style.fontSize=15;
-            bless=Action(bar,"Bless",ToggleBless);bless.style.fontSize=15;
-            storm=Action(bar,"Storm",CastStorm);storm.style.fontSize=15;
-            gather=Action(bar,"Gathering",ToggleGather);gather.style.fontSize=15;
+            var hs=hint.style;hs.backgroundColor=new Color(0.06f,0.08f,0.12f,0.88f);hs.paddingLeft=hs.paddingRight=10;hs.paddingTop=hs.paddingBottom=3;
+            hs.borderTopLeftRadius=hs.borderTopRightRadius=hs.borderBottomLeftRadius=hs.borderBottomRightRadius=6;hs.marginBottom=5;hs.display=DisplayStyle.None;
+            var bar=GlassBox(powerBar);bar.style.flexDirection=FlexDirection.Row;bar.style.paddingTop=6;bar.style.paddingBottom=7;
+            bless=Action(bar,"Bless",ToggleBless);bless.style.fontSize=14;bless.style.marginTop=0;
+            curse=Action(bar,"Curse with illness",TogglePower);curse.style.fontSize=14;curse.style.marginTop=0;
+            storm=Action(bar,"Storm",CastStorm);storm.style.fontSize=14;storm.style.marginTop=0;
+            gather=Action(bar,"Gathering",ToggleGather);gather.style.fontSize=14;gather.style.marginTop=0;gather.style.marginRight=0;
             built=true;
         }
         void Warn(string text) {warning=text;warningUntil=Time.realtimeSinceStartupAsDouble+3;}
@@ -230,6 +261,9 @@ namespace WorldSim.UI
             foreach(var c in completedGoals) Add(HudText.GoalComplete(c));
             god=g;
             faithMeter.text=HudText.Faith(g.BlockFaith);
+            float pct=Mathf.Clamp((g.BlockFaith+100)*0.5f,4f,100f);
+            faithFill.style.width=Length.Percent(pct);
+            faithFill.style.backgroundColor=g.BlockFaith>=0?Accent:NegativeFaith;
             for(int i=0;i<GoalRows;i++)
             {
                 bool on=i<n;goalLabels[i].style.display=on?DisplayStyle.Flex:DisplayStyle.None;
@@ -249,6 +283,7 @@ namespace WorldSim.UI
             if(document==null||demo==null) return;
             if(settings.scale!=SliceDemo.HudUnits) settings.scale=SliceDemo.HudUnits;
             if(!built) {Build();if(!built) return;}
+            if(armed!=Power.None&&(Input.GetKeyDown(KeyCode.Escape)||Input.GetMouseButtonDown(1))) armed=Power.None;
             double now=Time.realtimeSinceStartupAsDouble;
             // A new cast polls once at any speed (its events are already committed); repeats
             // wait while paused, since chains cannot progress and each poll forces a pacing boundary.
@@ -256,14 +291,33 @@ namespace WorldSim.UI
             if(now>=nextGod) PollGod(now);
             Refresh();
         }
+        void StylePowerButton(Button b,Power p)
+        {
+            bool isArmed=armed==p;
+            b.style.backgroundColor=isArmed?ArmedButton:IdleButton;
+            Color border=isArmed?Accent:Border;
+            b.style.borderLeftColor=b.style.borderRightColor=b.style.borderTopColor=b.style.borderBottomColor=border;
+        }
         void Refresh()
         {
-            calendar.text=demo.CalendarText;notice.text=demo.Notice;stats.text=demo.StatusText;
+            calendar.text=demo.CalendarText;
+            notice.text=demo.Notice;
+            notice.style.display=string.IsNullOrEmpty(demo.Notice)?DisplayStyle.None:DisplayStyle.Flex;
+            stats.style.display=statsVisible?DisplayStyle.Flex:DisplayStyle.None;
+            if(statsVisible) stats.text=demo.StatusText;
+            statsToggle.style.backgroundColor=statsVisible?ActiveSpeed:IdleButton;
+
             uint current=demo.CurrentFrame.Scale;
-            foreach(var pair in speeds) pair.Value.style.backgroundColor=pair.Key==current?new Color(0.55f,0.4f,0.12f):new Color(0.2f,0.22f,0.28f);
-            foreach(var (button,power) in new[]{(curse,Power.Curse),(bless,Power.Bless),(gather,Power.Gather)})
-                button.style.backgroundColor=armed==power?new Color(0.55f,0.12f,0.2f):new Color(0.2f,0.22f,0.28f);
-            hint.text=Time.realtimeSinceStartupAsDouble<warningUntil?warning:armed==Power.Gather?"Tap a building to cast.":armed!=Power.None?"Tap a resident to cast.":"";
+            foreach(var pair in speeds) pair.Value.style.backgroundColor=pair.Key==current?ActiveSpeed:IdleButton;
+
+            StylePowerButton(curse,Power.Curse);
+            StylePowerButton(bless,Power.Bless);
+            StylePowerButton(gather,Power.Gather);
+
+            string hintText=Time.realtimeSinceStartupAsDouble<warningUntil?warning:armed==Power.Gather?"Tap a building to cast.":armed!=Power.None?"Tap a resident to cast.":"";
+            hint.text=hintText;
+            hint.style.display=string.IsNullOrEmpty(hintText)?DisplayStyle.None:DisplayStyle.Flex;
+
             var inspection=demo.CurrentInspection;
             if(inspection!=shown)
             {
@@ -280,10 +334,12 @@ namespace WorldSim.UI
             bool resident=inspection!=null&&inspection.Kind==1&&reactions!=null;
             follow.style.display=resident?DisplayStyle.Flex:DisplayStyle.None;
             if(resident) follow.text=reactions.Following==inspection.Id?"Stop following":"Follow";
-            // Narrow screens: the card takes the feed's place while it is open.
+
             bool narrow=Screen.width/SliceDemo.HudUnits<900;
             feedPanel.style.display=narrow&&inspection!=null?DisplayStyle.None:DisplayStyle.Flex;
-            controls.style.width=narrow?220:300;
+            controls.style.width=narrow?220:290;
+            faithPanel.style.width=narrow?210:270;
+            card.style.width=narrow?220:290;
             feedEmpty.style.display=feed.Count==0?DisplayStyle.Flex:DisplayStyle.None;
             for(int i=0;i<feedLabels.Count;i++) feedLabels[i].text=i<feed.Count?feed[i]:"";
         }

@@ -9,6 +9,7 @@ namespace WorldSim.Rendering
     public sealed class CalendarPresentation
     {
         readonly Light light;
+        Camera cachedCamera;
         CalendarSky last;
         bool hasLabel;
         public string Text { get; private set; } = "";
@@ -22,6 +23,51 @@ namespace WorldSim.Rendering
         {
             light.enabled = sky.Supported && sky.ElevationDegrees > 0;
             if (light.enabled) light.transform.rotation = Quaternion.LookRotation(-sky.TowardSun, Vector3.up);
+            if (sky.Supported)
+            {
+                float elev = (float)sky.ElevationDegrees;
+                float day = Mathf.Clamp01(elev / 35f);
+                float twilight = Mathf.Clamp01((elev + 6f) / 14f);
+                float golden = Mathf.Clamp01(1f - Mathf.Abs(elev - 6f) / 14f) * twilight;
+
+                Color goldenSun = new Color(1f, 0.72f, 0.44f);
+                Color crispDaySun = new Color(1f, 0.96f, 0.90f);
+                light.color = Color.Lerp(goldenSun, crispDaySun, day);
+                light.intensity = Mathf.Lerp(0.15f, 1.35f, day);
+
+                Color nightSky = new Color(0.05f, 0.08f, 0.14f);
+                Color duskSky = new Color(0.48f, 0.42f, 0.52f);
+                Color daySky = new Color(0.48f, 0.66f, 0.86f);
+                Color skyColor = Color.Lerp(Color.Lerp(nightSky, duskSky, twilight), daySky, day);
+                skyColor = Color.Lerp(skyColor, new Color(0.76f, 0.54f, 0.44f), golden * 0.45f);
+
+                Color nightEquator = new Color(0.08f, 0.10f, 0.16f);
+                Color duskEquator = new Color(0.62f, 0.48f, 0.42f);
+                Color dayEquator = new Color(0.68f, 0.74f, 0.80f);
+                Color equatorColor = Color.Lerp(Color.Lerp(nightEquator, duskEquator, twilight), dayEquator, day);
+
+                Color nightGround = new Color(0.04f, 0.05f, 0.07f);
+                Color dayGround = new Color(0.26f, 0.25f, 0.23f);
+                Color groundColor = Color.Lerp(nightGround, dayGround, twilight * 0.6f + day * 0.4f);
+
+                RenderSettings.ambientMode = AmbientMode.Trilight;
+                RenderSettings.ambientSkyColor = skyColor;
+                RenderSettings.ambientEquatorColor = equatorColor;
+                RenderSettings.ambientGroundColor = groundColor;
+
+                if (cachedCamera == null) cachedCamera = Camera.main;
+                if (cachedCamera != null)
+                {
+                    cachedCamera.clearFlags = CameraClearFlags.SolidColor;
+                    cachedCamera.backgroundColor = skyColor;
+                }
+
+                RenderSettings.fog = true;
+                RenderSettings.fogMode = FogMode.Linear;
+                RenderSettings.fogStartDistance = 180f;
+                RenderSettings.fogEndDistance = 480f;
+                RenderSettings.fogColor = equatorColor;
+            }
             // UTC labels distinguish leap seconds and every integer-range boundary;
             // do not use a rounded float or an overflowing second-start subtraction.
             if (hasLabel && last.UtcYear == sky.UtcYear && last.UtcMonth == sky.UtcMonth && last.UtcDay == sky.UtcDay &&
