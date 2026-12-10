@@ -44,6 +44,8 @@ pub struct SliceParts {
     pub nodes: Vec<(EntityId, Mode, SimTime)>,
     /// Every committed slice event, in commit order.
     pub events: Vec<Event>,
+    /// Compacted event-history prefix metadata `(base_id, base_ordinal, base_digest)`.
+    pub events_base: (u64, u64, u64),
     /// Session operation records.
     pub operations: Vec<OperationRecord>,
     /// Active storm episode (ADR 0038 §3).
@@ -109,6 +111,7 @@ impl SliceSimulation {
             camera: self.lod.camera(),
             nodes,
             events: self.events.records().to_vec(),
+            events_base: self.events.base_state(),
             operations: self.operations.clone(),
             storm: self.powers.storm,
             storm_window: self.behavior.storm(),
@@ -132,6 +135,7 @@ impl SliceSimulation {
             camera,
             nodes,
             events,
+            events_base,
             operations,
             storm,
             storm_window,
@@ -185,8 +189,14 @@ impl SliceSimulation {
             .copied()
             .collect();
 
-        let events =
-            EventStore::from_records(known, &events).map_err(SliceRestoreError::History)?;
+        let events = EventStore::from_compacted_records(
+            known,
+            events_base.0,
+            events_base.1,
+            events_base.2,
+            &events,
+        )
+        .map_err(SliceRestoreError::History)?;
 
         if storm.is_some() && gathering.is_some() {
             return Err(SliceRestoreError::Corrupt(
