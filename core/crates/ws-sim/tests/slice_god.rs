@@ -661,3 +661,84 @@ fn household_contagion_and_devotion_gathering_replay() {
     assert_eq!(replay.god(), w.god());
     assert_eq!(replay.checkpoint(), w.checkpoint());
 }
+
+#[test]
+fn miracle_ripple_relieves_housemates_at_devoted_block_faith() {
+    let mut w = world_at(10 * HOUR);
+    let residents: Vec<_> = w
+        .population()
+        .residents()
+        .iter()
+        .map(|(id, r)| (id, r.household))
+        .collect();
+    let (subject, housemate) = residents
+        .iter()
+        .find_map(|&(id, hh)| {
+            residents
+                .iter()
+                .find(|&&(o, ohh)| o != id && ohh == hh)
+                .map(|&(o, _)| (id, o))
+        })
+        .expect("at least one multi-person household");
+    // Advance 2 hours so residents accrue need deficits, and bless others to reach block_faith >= 25.
+    ok(&mut w, Operation::Steps(120 * MINUTE));
+    for _ in 0..3 {
+        for &(id, _) in &residents {
+            if w.god().block_faith() >= 25 {
+                break;
+            }
+            if id != subject && id != housemate {
+                ok(&mut w, Operation::Bless { resident: id });
+            }
+        }
+    }
+    assert!(w.god().block_faith() >= 25);
+    let before_events = w.events().records().len();
+    ok(&mut w, Operation::Bless { resident: subject });
+    let new_events = &w.events().records()[before_events..];
+    assert!(
+        new_events.iter().any(|e| matches!(
+            e.record.payload,
+            Payload::NeedsRelieved { resident } if resident == subject
+        )),
+        "subject should be relieved"
+    );
+    assert!(
+        new_events.iter().any(|e| matches!(
+            e.record.payload,
+            Payload::NeedsRelieved { resident } if resident == housemate
+        )),
+        "healthy housemate should be relieved by Miracle Ripple"
+    );
+    let (replay, _) = SliceSimulation::replay(w.config(), w.operations()).unwrap();
+    assert_eq!(replay.checkpoint(), w.checkpoint());
+}
+
+#[test]
+fn devoted_block_faith_doubles_gathering_reach() {
+    let mut w = world_at(10 * HOUR);
+    set_l1(&mut w);
+    let target = rowhouse(&w);
+    let residents: Vec<_> = w.population().residents().ids().to_vec();
+    for _ in 0..4 {
+        for &id in &residents {
+            if w.god().block_faith() >= 50 {
+                break;
+            }
+            ok(&mut w, Operation::Bless { resident: id });
+        }
+    }
+    assert!(w.god().block_faith() >= 50);
+    // Advance to night when everyone is home and call a gathering.
+    ok(&mut w, Operation::Steps(12 * 60 * MINUTE));
+    ok(
+        &mut w,
+        Operation::Gather {
+            building: target,
+            duration_us: 30 * 60_000_000,
+        },
+    );
+    assert!(!w.gathering().unwrap().attendees().is_empty());
+    let (replay, _) = SliceSimulation::replay(w.config(), w.operations()).unwrap();
+    assert_eq!(replay.checkpoint(), w.checkpoint());
+}
