@@ -158,18 +158,18 @@ fn bless_goal_completes_and_records_event() {
     assert_goal(&g[0], day, s, GoalKind::BlessDistinct, target, root);
     assert!(w.god().goals().goals()[s].done);
     // Each blessed +15, everyone +10 for the goal, plus +4 per blessed housemate.
-    let homes: Vec<_> = w
+    let households: Vec<_> = w
         .population()
         .residents()
         .iter()
-        .map(|(r, res)| (r, res.home))
+        .map(|(r, res)| (r, res.household))
         .collect();
     let blessed = &ids[..usize::from(target)];
     for (i, id) in ids.iter().enumerate() {
-        let my_home = homes.iter().find(|&&(r, _)| r == *id).unwrap().1;
+        let my_household = households.iter().find(|&&(r, _)| r == *id).unwrap().1;
         let mates = blessed
             .iter()
-            .filter(|&&b| b != *id && homes.iter().any(|&(r, h)| r == b && h == my_home))
+            .filter(|&&b| b != *id && households.iter().any(|&(r, h)| r == b && h == my_household))
             .count() as i16;
         let want = (if i < usize::from(target) { 25 } else { 10 }) + mates * 4;
         assert_eq!(faith(&w, *id), want, "resident {i}");
@@ -590,10 +590,10 @@ fn two_goals_complete_in_one_batch() {
     let state = w.god().goals().goals();
     assert!(state[bless].done && state[cure].done);
     // Two rewards on top of -20 + 15 for the cured resident, plus +4 per blessed housemate.
-    let home0 = w.population().residents().get(ids[0]).unwrap().home;
+    let hh0 = w.population().residents().get(ids[0]).unwrap().household;
     let mates = ids[1..usize::from(target)]
         .iter()
-        .filter(|&&b| w.population().residents().get(b).unwrap().home == home0)
+        .filter(|&&b| w.population().residents().get(b).unwrap().household == hh0)
         .count() as i16;
     assert_eq!(faith(&w, ids[0]), 15 + mates * 4);
     assert_never_indexed(&mut w);
@@ -606,14 +606,14 @@ fn household_contagion_and_devotion_gathering_replay() {
     let mut w = world_at(10 * HOUR);
     set_l1(&mut w);
     let target = rowhouse(&w);
-    // Find a resident living in the same building as another resident.
+    // Find two residents sharing a household.
     let residents: Vec<_> = w
         .population()
         .residents()
         .iter()
-        .map(|(id, r)| (id, r.home))
+        .map(|(id, r)| (id, r.household))
         .collect();
-    let (subject, subject_home, housemate) = residents
+    let (subject, subject_hh, housemate) = residents
         .iter()
         .find_map(|&(id, h)| {
             residents
@@ -621,7 +621,7 @@ fn household_contagion_and_devotion_gathering_replay() {
                 .find(|&&(o, oh)| o != id && oh == h)
                 .map(|&(o, _)| (id, h, o))
         })
-        .expect("at least one shared residential building");
+        .expect("at least one multi-person household");
     ok(&mut w, Operation::Bless { resident: subject });
     assert_eq!(w.god().faith_of(subject), 15);
     assert!(
@@ -629,10 +629,10 @@ fn household_contagion_and_devotion_gathering_replay() {
         "housemate shares in blessing word-of-mouth"
     );
 
-    // Curse a resident in a different building down to fearful (-40) and verify they refuse a gathering.
+    // Curse a resident in a different household down to fearful (-40) and verify they refuse a gathering.
     let fearful = residents
         .iter()
-        .find(|&&(_, h)| h != subject_home)
+        .find(|&&(_, h)| h != subject_hh)
         .unwrap()
         .0;
     for _ in 0..2 {
