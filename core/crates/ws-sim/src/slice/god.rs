@@ -264,6 +264,12 @@ impl God {
     pub fn faith(&self) -> &[(EntityId, i16)] {
         &self.faith
     }
+    /// Current faith of `id`, or 0 if not tracked.
+    pub fn faith_of(&self, id: EntityId) -> i16 {
+        self.faith
+            .binary_search_by_key(&id, |(r, _)| *r)
+            .map_or(0, |i| self.faith[i].1)
+    }
     /// The day's goals.
     pub fn goals(&self) -> &Goals {
         &self.goals
@@ -321,6 +327,16 @@ impl God {
             self.faith[i].1 = v.clamp(i32::from(FAITH_MIN), i32::from(FAITH_MAX)) as i16;
         }
     }
+    fn add_housemates(&mut self, subject: EntityId, delta: i32, homes: &[(EntityId, EntityId)]) {
+        let Some(&(_, home)) = homes.iter().find(|&&(id, _)| id == subject) else {
+            return;
+        };
+        for &(other, b) in homes {
+            if b == home && other != subject {
+                self.add(other, delta);
+            }
+        }
+    }
     fn raise(&mut self, kind: GoalKind, f: impl Fn(&Goal) -> u8) {
         for g in &mut self.goals.slots[..usize::from(self.goals.len)] {
             if g.kind == kind && !g.done {
@@ -329,9 +345,20 @@ impl God {
         }
     }
 
-    /// Apply the §1 rules and goal progress in batch order. `cure_residents`
-    /// are residents whose `Recovered` in this batch is caused by a bless.
+    /// Apply the §1 rules and goal progress in batch order without household context.
     pub fn plan(&self, batch: &[Observed], cure_residents: &[EntityId]) -> (God, Vec<GoalFact>) {
+        self.plan_with_homes(batch, cure_residents, &[])
+    }
+
+    /// Apply the §1 rules, social belief spread, and goal progress in batch order.
+    /// `cure_residents` are residents whose `Recovered` in this batch is caused by a bless.
+    /// `homes` maps each resident ID to its home building ID for household word-of-mouth.
+    pub fn plan_with_homes(
+        &self,
+        batch: &[Observed],
+        cure_residents: &[EntityId],
+        homes: &[(EntityId, EntityId)],
+    ) -> (God, Vec<GoalFact>) {
         let mut next = self.clone();
         let mut facts = Vec::new();
         for o in batch {
@@ -339,6 +366,7 @@ impl God {
             match *o.payload {
                 Payload::BlessApplied { resident, .. } => {
                     next.add(resident, 15);
+                    next.add_housemates(resident, 4, homes);
                     if !next.goals.blessed().contains(&resident)
                         && usize::from(next.goals.blessed_len) < MAX_GOALS
                     {
@@ -355,16 +383,28 @@ impl God {
                 } => {
                     if affected == 1 {
                         next.add(resident, -20);
+                        next.add_housemates(resident, -4, homes);
+                    }
+                }
+                Payload::NeighbourCheckIn {
+                    visitor, patient, ..
+                } => {
+                    let sentiment = next.faith_of(patient);
+                    if sentiment < 0 {
+                        next.add(visitor, -3);
+                    } else if sentiment > 0 {
+                        next.add(visitor, 3);
                     }
                 }
                 Payload::StayedInside { resident, .. } => next.add(resident, -5),
                 Payload::JoinedGathering { resident, building } => {
-                    next.add(resident, 10);
                     let joined = match next.gathering {
                         Some((b, n)) if b == building => n.saturating_add(1),
                         _ => 1,
                     };
                     next.gathering = Some((building, joined));
+                    let resonance = i32::from(joined.saturating_sub(1)).min(5) * 2;
+                    next.add(resident, 10 + resonance);
                     next.raise(GoalKind::Gathering, |_| joined);
                     progressed[1] = true;
                 }
@@ -769,5 +809,63 @@ mod tests {
         // A storm can overshoot its target in the batch that completes it.
         assert!(Goals::from_parts(0, &[goal(GoalKind::Storm, 3, 9, true)], &[]).is_ok());
         assert!(Goals::from_parts(0, &[bless], &[id(1)]).is_ok());
+    }
+
+    #[test]
+    fn household_word_of_mouth_on_bless_and_curse() {
+        let (a, b, c) = (id(1), id(2), id(3));
+        let (home1, home2) = (id(101), id(102));
+        let homes = [(a, home1), (b, home1), (c, home2)];
+        let god = God::new(&[a, b, c], goals_of(&[(GoalKind::Storm, 3)]));
+        let (after_bless, _) = god.plan_with_homes(&obs(&[bless(a)]), &[], &homes);
+        assert_eq!(after_bless.faith_of(a), 15);
+        assert_eq!(after_bless.faith_of(b), 4);
+        assert_eq!(after_bless.faith_of(c), 0);
+
+        let (after_curse, _) = god.plan_with_homes(&obs(&[illness(a, 1)]), &[], &homes);
+        assert_eq!(after_curse.faith_of(a), -20);
+        assert_eq!(after_curse.faith_of(b), -4);
+        assert_eq!(after_curse.faith_of(c), 0);
+    }
+
+    #[test]
+    fn neighbor_check_spreads_belief_sentiment() {
+        let (a, b, c) = (id(1), id(2), id(3));
+        let home = id(101);
+        let check = |visitor, patient| Payload::NeighbourCheckIn {
+            visitor,
+            patient,
+            home,
+            intended_duration_us: 0,
+        };
+        let god = God::new(&[a, b, c], goals_of(&[(GoalKind::Storm, 3)]));
+        // `a` is blessed (+15), `b` is cursed (-20); `c` checks both.
+        let ps = [bless(a), illness(b, 1), check(c, a), check(c, b)];
+        let (n, _) = god.plan(&obs(&ps), &[]);
+        assert_eq!(n.faith_of(a), 15);
+        assert_eq!(n.faith_of(b), -20);
+        assert_eq!(n.faith_of(c), 0); // +3 from checking blessed `a`, -3 from checking cursed `b`
+        let (neg, _) = god.plan(&obs(&[illness(b, 1), check(c, b)]), &[]);
+        assert_eq!(neg.faith_of(c), -3);
+        let (pos, _) = god.plan(&obs(&[bless(a), check(c, a)]), &[]);
+        assert_eq!(pos.faith_of(c), 3);
+    }
+
+    #[test]
+    fn gathering_communal_resonance_scales_with_attendance() {
+        let (a, b, c, d) = (id(1), id(2), id(3), id(4));
+        let home = id(99);
+        let ps = [
+            joined(a, home),
+            joined(b, home),
+            joined(c, home),
+            joined(d, home),
+        ];
+        let god = God::new(&[a, b, c, d], goals_of(&[(GoalKind::Storm, 3)]));
+        let (n, _) = god.plan(&obs(&ps), &[]);
+        assert_eq!(n.faith_of(a), 10);
+        assert_eq!(n.faith_of(b), 12);
+        assert_eq!(n.faith_of(c), 14);
+        assert_eq!(n.faith_of(d), 16);
     }
 }
