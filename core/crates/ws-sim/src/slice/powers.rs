@@ -23,6 +23,8 @@ const GATHER_DURATION_US: core::ops::RangeInclusive<u64> = 600_000_000..=3_600_0
 pub const MAX_ATTENDEES: usize = 7;
 /// Inclusive attendee reach from home to the target, in millimetres (ADR 0038 §4).
 pub const REACH_MM: i64 = 150_000;
+/// Residents at or below this faith threshold ("fearful") refuse a gathering call.
+pub const FEARFUL_REFUSAL_FAITH: i16 = -40;
 
 /// Block-level storm episode (ADR 0038 §3). Present from the cast until the
 /// tick at or after `end` that records `StormKeptInside` and `StormEnded`.
@@ -559,9 +561,10 @@ impl SliceSimulation {
             activity: Activity::Home,
             location: Location::AtBuilding(home),
         };
+        let mut candidates = Vec::new();
         for (id, resident) in self.population.residents().iter() {
-            if gathering.len == MAX_ATTENDEES {
-                break;
+            if self.god.faith_of(id) <= FEARFUL_REFUSAL_FAITH {
+                continue;
             }
             let home = resident.home;
             // The planned answer at this boundary, never a stale stored field:
@@ -580,15 +583,24 @@ impl SliceSimulation {
                     .routine(id)
                     .map_err(SliceError::Behavior)?
                     .is_none();
-            if !eligible {
-                continue;
+            if eligible {
+                candidates.push((id, home));
             }
+        }
+        candidates.sort_by(|&(a, _), &(b, _)| {
+            self.god
+                .faith_of(b)
+                .cmp(&self.god.faith_of(a))
+                .then_with(|| a.cmp(&b))
+        });
+        for (id, home) in candidates.into_iter().take(MAX_ATTENDEES) {
             prepared
                 .gather(id, home, building, end, root.0)
                 .map_err(SliceError::Behavior)?;
             gathering.attendees[gathering.len] = (id, Phase::Outbound);
             gathering.len += 1;
         }
+        gathering.attendees[..gathering.len].sort_by_key(|(id, _)| *id);
         let payload = Payload::GatheringCalled {
             building,
             sequence,

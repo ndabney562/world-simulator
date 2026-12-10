@@ -959,7 +959,12 @@ fn god_pass(
         index,
         payload: &c.payload,
     }));
-    let (next, completed) = base.plan(&observed, &cured);
+    let homes: Vec<(EntityId, EntityId)> = population
+        .residents()
+        .iter()
+        .map(|(id, r)| (id, r.home))
+        .collect();
+    let (next, completed) = base.plan_with_homes(&observed, &cured, &homes);
     drop(observed);
     facts
         .try_reserve(completed.len())

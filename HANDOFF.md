@@ -1,10 +1,10 @@
 # Handoff
 
 - **Goal:** A playable god simulator with a fun interface ([#122](https://github.com/ndabney562/world-simulator/issues/122)). Assistants open issues, implement, review and merge under the [standing delegation](docs/process/human-approval-gates.md#standing-delegation-2026-10-29).
-- **Done:** 2026-11-05: PROJECT.md and HANDOFF.md moved into the repo (they were local-only, so the weekly health score could not read them); the merge rule now states the standing delegation. 2026-11-01: toy world deleted (#147, #148, #149). 2026-10-31: GP-002 to GP-004 merged (#131, #135, #137), Vertical Slice exit report (#145), process change to one PR per feature (#146).
-- **In progress:** none.
-- **Next step (exact):** [Assigned: Claude Code] Pick the smallest open follow-up (#132 HUD copy for rejected curse and inspection failures), branch `claude/132-hud-copy` from main, fix it, run the test command in PROJECT.md, open a PR and merge it once CI is green and the review is clean.
-- **Blockers:** none for engineering. Noah's gates: on-device iPhone evidence and the Vertical Slice stage exit (tracked in #77; exit report #145).
-- **Last test result:** `python3 scripts/check_docs.py` pass (2026-11-05, docs-only change).
-- **Last commit hash:** 2fc27f9 (main before this change).
-- **Model + timestamp:** Claude Code (Opus 5.5), 2026-11-05.
+- **Done:** 2026-12-10: Revival M2 (#155) implemented emergent household belief spread, neighbor-care faith contagion on `NeighbourCheckIn`, communal gathering resonance, and devotion-prioritized gathering attendance (fearful residents `<= -40` refuse). Revival M1 (#153, Draft PR #154) parked with Bay Ridge atmosphere, architectural materials/shadows, stylized people, full-screen floating god HUD, PF-3 zero-alloc refresh, and #132 plain-language copy.
+- **In progress:** Draft PR #154 (Revival M1, awaiting Unity Personal license activation on Mac for EditMode tests).
+- **Next step (exact):** Activate the free Unity Personal license in Unity Hub on Mac, checkout `antigravity/153-visual-hud-overhaul` (PR #154), run the Unity EditMode tests in `PROJECT.md`, mark PR #154 ready and merge, then refresh the desktop WebGL preview (#136).
+- **Blockers:** Mac Unity Editor `-batchmode` returned exit 198 (`No valid Unity Editor license found`).
+- **Last test result:** `cargo test --locked`, `check_core_deps.py`, `check_unity_project.py`, `check_docs.py`, 69 Python tests, 4 web tests — all passed (2026-12-10).
+- **Last commit hash:** da7348d (main before M2).
+- **Model + timestamp:** Antigravity (Gemini 4 Neon Medium), 2026-12-10.
