@@ -630,11 +630,7 @@ fn household_contagion_and_devotion_gathering_replay() {
     );
 
     // Curse a resident in a different household down to fearful (-40) and verify they refuse a gathering.
-    let fearful = residents
-        .iter()
-        .find(|&&(_, h)| h != subject_hh)
-        .unwrap()
-        .0;
+    let fearful = residents.iter().find(|&&(_, h)| h != subject_hh).unwrap().0;
     for _ in 0..2 {
         ok(
             &mut w,
