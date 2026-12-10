@@ -152,6 +152,11 @@ pub(super) fn event_words(payload: Payload) -> Result<[u64; 5], &'static str> {
             u64::from(target),
             0,
         ],
+        Payload::WhisperSent {
+            resident,
+            sequence,
+            positive,
+        } => [resident.raw(), sequence, u64::from(positive), 0, 0],
         _ => return Err("unsupported inspection event vocabulary"),
     })
 }

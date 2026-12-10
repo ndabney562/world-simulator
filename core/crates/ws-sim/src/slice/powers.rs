@@ -436,6 +436,54 @@ impl SliceSimulation {
         self.illness.groups.push(group);
         Ok(())
     }
+
+    /// Deterministic semantic validation for `Operation::Whisper`.
+    pub(super) fn whisper_preflight(&self, resident: EntityId) -> Result<(), SliceError> {
+        let reject = SliceError::Rejected;
+        self.population
+            .residents()
+            .get(resident)
+            .ok_or(reject(Rejection::Target))?;
+        let vital = self.vitals.get(resident).ok_or(reject(Rejection::Target))?;
+        if vital.life() != Life::Alive {
+            return Err(reject(Rejection::Dead));
+        }
+        Ok(())
+    }
+
+    /// Targeted belief whisper (`positive == true` for Inspire, `false` for Dread).
+    pub(super) fn whisper(&mut self, resident: EntityId, positive: bool) -> Result<(), SliceError> {
+        self.whisper_preflight(resident)?;
+        let time = self.clock.now();
+        let sequence = self.operations.len() as u64;
+        let payload = Payload::WhisperSent {
+            resident,
+            sequence,
+            positive: u8::from(positive),
+        };
+        let mut c = Candidate::new(time, 10, sequence, payload, Origin::Command(sequence));
+        c.actors
+            .push(Actor {
+                id: resident,
+                role: Role::Subject,
+            })
+            .map_err(SliceError::History)?;
+        let mut facts = vec![c];
+        let god = super::god_pass(
+            &self.god,
+            self.config,
+            &self.population,
+            &self.vitals,
+            &mut facts,
+            time,
+        )?;
+        self.events
+            .prepare(self.clock.steps(), &facts)
+            .map_err(SliceError::History)?
+            .commit();
+        self.god = god;
+        Ok(())
+    }
 }
 
 impl SliceSimulation {

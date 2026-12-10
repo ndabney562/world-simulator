@@ -742,3 +742,59 @@ fn devoted_block_faith_doubles_gathering_reach() {
     let (replay, _) = SliceSimulation::replay(w.config(), w.operations()).unwrap();
     assert_eq!(replay.checkpoint(), w.checkpoint());
 }
+
+#[test]
+fn whisper_inspire_and_dread_ripple_and_replay() {
+    let mut w = world_at(10 * HOUR);
+    let residents: Vec<_> = w
+        .population()
+        .residents()
+        .iter()
+        .map(|(id, r)| (id, r.household, r.home))
+        .collect();
+    let (subject, housemate) = residents
+        .iter()
+        .find_map(|&(id, hh, _)| {
+            residents
+                .iter()
+                .find(|&&(o, ohh, _)| o != id && ohh == hh)
+                .map(|&(o, _, _)| (id, o))
+        })
+        .expect("at least one multi-person household");
+
+    // Inspire raises target by +25 and housemate by +8.
+    ok(
+        &mut w,
+        Operation::Whisper {
+            resident: subject,
+            positive: true,
+        },
+    );
+    assert_eq!(w.god().faith_of(subject), 25);
+    assert_eq!(w.god().faith_of(housemate), 8);
+
+    // Dread drops target by -25 and housemate by -8 (back to 0).
+    ok(
+        &mut w,
+        Operation::Whisper {
+            resident: subject,
+            positive: false,
+        },
+    );
+    assert_eq!(w.god().faith_of(subject), 0);
+    assert_eq!(w.god().faith_of(housemate), 0);
+
+    // Unknown resident is rejected cleanly without mutating god state.
+    let err = w
+        .apply(Operation::Whisper {
+            resident: EntityId::procedural(999_999),
+            positive: true,
+        })
+        .unwrap()
+        .error;
+    assert!(err.is_some());
+
+    let (replay, _) = SliceSimulation::replay(w.config(), w.operations()).unwrap();
+    assert_eq!(replay.god(), w.god());
+    assert_eq!(replay.checkpoint(), w.checkpoint());
+}

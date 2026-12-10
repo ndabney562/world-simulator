@@ -338,6 +338,9 @@ impl SliceSimulation {
                 } => {
                     operation_hash.write_words(&[10, building.raw(), duration_us]);
                 }
+                Operation::Whisper { resident, positive } => {
+                    operation_hash.write_words(&[11, resident.raw(), u64::from(positive)]);
+                }
                 Operation::CameraInterest(c) => {
                     operation_hash.write_words(&[
                         6,
