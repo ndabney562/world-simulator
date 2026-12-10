@@ -869,6 +869,7 @@ pub struct EventStore {
     // Rebuildable occurrence-time/ID order for bounded recent actor queries.
     actor_time: Vec<Vec<EventId>>,
     known: Vec<EntityId>,
+    base_id: u64,
     ordinal: u64,
     digest: u64,
 }
@@ -898,9 +899,35 @@ impl EventStore {
     }
     /// Constant-time lookup, retaining stable IDs.
     pub fn get(&self, id: EventId) -> Option<&Event> {
-        usize::try_from(id.0.checked_sub(1)?)
-            .ok()
-            .and_then(|i| self.events.get(i))
+        let idx = id.0.checked_sub(self.base_id.checked_add(1)?)?;
+        usize::try_from(idx).ok().and_then(|i| self.events.get(i))
+    }
+    /// Number of oldest events already compacted away (`0` when uncompacted).
+    pub const fn retained_base_id(&self) -> u64 {
+        self.base_id
+    }
+    /// Drops the oldest events so at most `max_events` remain, shrinking index
+    /// and arena capacities while keeping subsequent [`EventId`]s strictly monotonic.
+    pub fn retain_recent(&mut self, max_events: usize) -> usize {
+        if self.events.len() <= max_events {
+            return 0;
+        }
+        let drop_count = self.events.len() - max_events;
+        let cutoff_id = self.base_id + drop_count as u64;
+        self.events.drain(..drop_count);
+        self.events.shrink_to_fit();
+        self.base_id = cutoff_id;
+        self.time.retain(|(_, id)| id.0 > cutoff_id);
+        self.time.shrink_to_fit();
+        for ids in &mut self.actors {
+            ids.retain(|id| id.0 > cutoff_id);
+            ids.shrink_to_fit();
+        }
+        for ids in &mut self.actor_time {
+            ids.retain(|id| id.0 > cutoff_id);
+            ids.shrink_to_fit();
+        }
+        drop_count
     }
     /// Independent history digest, excluding derived index capacity/order.
     pub fn digest(&self) -> u64 {
@@ -908,10 +935,13 @@ impl EventStore {
     }
     /// Next event ID and next event-bearing commit ordinal.
     pub fn counters(&self) -> Result<(u64, u64), EventError> {
+        let next_id = self
+            .base_id
+            .checked_add(self.events.len() as u64)
+            .and_then(|n| n.checked_add(1))
+            .ok_or(EventError::Limit)?;
         Ok((
-            (self.events.len() as u64)
-                .checked_add(1)
-                .ok_or(EventError::Limit)?,
+            next_id,
             self.ordinal.checked_add(1).ok_or(EventError::Limit)?,
         ))
     }
@@ -948,8 +978,10 @@ impl EventStore {
             return Err(EventError::Order);
         }
         let ordinal = self.ordinal.checked_add(1).ok_or(EventError::Limit)?;
-        let first = (self.events.len() as u64)
-            .checked_add(1)
+        let first = self
+            .base_id
+            .checked_add(self.events.len() as u64)
+            .and_then(|n| n.checked_add(1))
             .ok_or(EventError::Limit)?;
         first
             .checked_add(candidates.len() as u64)
@@ -1584,17 +1616,18 @@ impl PreparedEvents<'_> {
                 if ids.last() != Some(&e.id) {
                     ids.push(e.id);
                 }
+                let base = self.store.base_id;
                 let arena = &self.store.events;
                 let ordered = &mut self.store.actor_time[i];
                 let key = (e.record.time, e.id);
                 let position = if ordered.last().is_none_or(|id| {
-                    let prior = &arena[(id.0 - 1) as usize];
+                    let prior = &arena[(id.0 - 1 - base) as usize];
                     (prior.record.time, prior.id) <= key
                 }) {
                     ordered.len()
                 } else {
                     ordered.partition_point(|id| {
-                        let prior = &arena[(id.0 - 1) as usize];
+                        let prior = &arena[(id.0 - 1 - base) as usize];
                         (prior.record.time, prior.id) <= key
                     })
                 };
@@ -1694,5 +1727,48 @@ mod tests {
         );
         assert!(matches!(store.prepare(0, &[c]), Err(EventError::Limit)));
         assert!(store.records().is_empty());
+    }
+
+    #[test]
+    fn retain_recent_drops_oldest_preserves_ids_and_shrinks_capacity() {
+        let id0 = EntityId::procedural(1);
+        let mut store = EventStore::new(vec![id0]);
+        let make = |seq: u64| {
+            let mut c = Candidate::new(
+                SimTime::EPOCH,
+                10,
+                seq,
+                Payload::NeedsRelieved { resident: id0 },
+                Origin::Command(seq),
+            );
+            c.actors
+                .push(Actor {
+                    id: id0,
+                    role: Role::Subject,
+                })
+                .unwrap();
+            c
+        };
+        let batch: Vec<_> = (1..=100).map(make).collect();
+        store.prepare(1, &batch).unwrap().commit();
+        let before_bytes = store.capacity_bytes();
+        assert_eq!(store.records().len(), 100);
+        assert_eq!(store.counters().unwrap().0, 101);
+
+        let dropped = store.retain_recent(20);
+        assert_eq!(dropped, 80);
+        assert_eq!(store.retained_base_id(), 80);
+        assert_eq!(store.records().len(), 20);
+        assert!(store.get(EventId(80)).is_none());
+        assert_eq!(store.get(EventId(81)).unwrap().id, EventId(81));
+        assert_eq!(store.get(EventId(100)).unwrap().id, EventId(100));
+        assert_eq!(store.counters().unwrap().0, 101);
+        assert!(store.capacity_bytes() < before_bytes);
+
+        // Subsequent commits continue with EventId 101+.
+        store.prepare(2, &[make(101)]).unwrap().commit();
+        assert_eq!(store.records().len(), 21);
+        assert_eq!(store.get(EventId(101)).unwrap().id, EventId(101));
+        assert_eq!(store.counters().unwrap().0, 102);
     }
 }

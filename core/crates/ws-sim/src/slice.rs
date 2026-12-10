@@ -342,6 +342,15 @@ impl SliceSimulation {
     pub const fn events(&self) -> &EventStore {
         &self.events
     }
+    /// Bounds in-memory factual event history to at most `max_events` most-recent
+    /// records for long-running sessions, returning the number of dropped events.
+    pub fn compact_history(&mut self, max_events: usize) -> usize {
+        let dropped = self.events.retain_recent(max_events);
+        if dropped > 0 {
+            let _ = self.rebuild_consequence_index();
+        }
+        dropped
+    }
     /// Typed normalized session records, not a persistent transport.
     pub fn operations(&self) -> &[OperationRecord] {
         &self.operations
