@@ -27,7 +27,7 @@ namespace WorldSim.UI
         VisualElement root,card,controls,faithPanel,faithFill,feedPanel,powerBar,schedule;
         Label calendar,notice,stats,cardTitle,cardBody,cardFaith,faithMeter,faithUnlocks,faithSentiment,feedEmpty,hint;
         readonly Label[] goalLabels=new Label[GoalRows];
-        Button curse,bless,inspire,dread,storm,gather,closeCard,follow,statsToggle,muteToggle;
+        Button curse,bless,inspire,dread,storm,gather,closeCard,follow,statsToggle,muteToggle,earthToggle;
         readonly Dictionary<uint,Button> speeds=new Dictionary<uint,Button>();
         Reactions reactions;
         GodAudio audioCues;
@@ -70,6 +70,7 @@ namespace WorldSim.UI
         public void ToggleGather() {Toggle(Power.Gather);}
         void Toggle(Power p) {armed=armed==p?Power.None:p;}
         void ToggleStats() {statsVisible=!statsVisible;}
+        void ToggleEarth() {demo.EarthBackdrop?.ToggleBackdrop();}
         /// <summary>Storm needs no target: it casts at once for one hour.</summary>
         public void CastStorm()
         {
@@ -157,6 +158,7 @@ namespace WorldSim.UI
             Action(view,"Load",demo.LoadSlice);
             statsToggle=Action(view,"Stats",ToggleStats);
             muteToggle=Action(view,"Sound",ToggleMute);
+            earthToggle=Action(view,"Earth",ToggleEarth);
             notice=Line(controls,"",Accent,12);notice.style.marginTop=3;
             stats=Line(controls,"",Dim,10);stats.style.display=DisplayStyle.None;
 
@@ -349,6 +351,11 @@ namespace WorldSim.UI
                 bool muted=IsMuted;
                 muteToggle.text=muted?"Muted":"Sound";
                 muteToggle.style.backgroundColor=muted?ArmedButton:IdleButton;
+            }
+            if(earthToggle!=null)
+            {
+                bool earthOn=demo.EarthBackdrop!=null&&demo.EarthBackdrop.BackdropEnabled;
+                earthToggle.style.backgroundColor=earthOn?ActiveSpeed:IdleButton;
             }
 
             uint current=demo.CurrentFrame.Scale;

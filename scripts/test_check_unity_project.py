@@ -131,8 +131,8 @@ class CheckUnityProjectTest(unittest.TestCase):
         self.assertReports("ProjectSettings/ProjectSettings.asset is missing")
 
     def test_third_party_package_fails(self):
-        self.edit_json("Packages/manifest.json", lambda m: m["dependencies"].update({"com.cesium.unity": "1.0.0"}))
-        self.assertReports("com.cesium.unity is not a Unity package")
+        self.edit_json("Packages/manifest.json", lambda m: m["dependencies"].update({"com.example.other": "1.0.0"}))
+        self.assertReports("com.example.other is not an approved package")
 
     def test_git_package_source_fails(self):
         url = "https://github.com/example/pkg.git"
@@ -142,7 +142,7 @@ class CheckUnityProjectTest(unittest.TestCase):
     def test_scoped_registry_fails(self):
         reg = [{"name": "x", "url": "https://example.invalid", "scopes": ["com.x"]}]
         self.edit_json("Packages/manifest.json", lambda m: m.update({"scopedRegistries": reg}))
-        self.assertReports("scoped registries")
+        self.assertReports("unapproved scoped registries")
 
     def test_missing_urp_fails(self):
         self.edit_json("Packages/manifest.json", lambda m: m["dependencies"].pop("com.unity.render-pipelines.universal"))
@@ -183,7 +183,7 @@ class CheckUnityProjectTest(unittest.TestCase):
             "Assets/WorldSim/Rendering/WorldSim.Rendering.asmdef",
             lambda d: d.update({"references": []}),
         )
-        self.assertReports("WorldSim.Rendering must reference exactly WorldSim.Bridge")
+        self.assertReports("WorldSim.Rendering must reference exactly WorldSim.Bridge and WorldSim.Providers")
 
     def test_test_assembly_must_be_editor_only(self):
         self.edit_json(
@@ -199,12 +199,12 @@ class CheckUnityProjectTest(unittest.TestCase):
         )
         self.assertReports("is not in the agreed assembly layout")
 
-    def test_code_in_providers_fails(self):
-        self.path("Assets/WorldSim/Providers/GoogleTiles.cs").write_text("class GoogleTiles {}")
-        self.path("Assets/WorldSim/Providers/GoogleTiles.cs.meta").write_text(
-            "fileFormatVersion: 2\nguid: 0123456789abcdef0123456789abcdef\n"
+    def test_providers_must_not_reference_bridge(self):
+        self.edit_json(
+            "Assets/WorldSim/Providers/WorldSim.Providers.asmdef",
+            lambda d: d.update({"references": ["WorldSim.Bridge"]}),
         )
-        self.assertReports("Providers/ holds no code until TP-012")
+        self.assertReports("WorldSim.Providers must not reference")
 
     def test_build_scene_guid_must_match(self):
         p = self.path("ProjectSettings/EditorBuildSettings.asset")

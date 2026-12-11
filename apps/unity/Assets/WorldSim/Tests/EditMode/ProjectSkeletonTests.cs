@@ -26,7 +26,7 @@ namespace WorldSim.Tests.EditMode
 
         const string PlaceholderBundleIdentifier = "org.worldsimulator.placeholder";
         const string RealBlockScenePath = "Assets/WorldSim/Scenes/RealBlock.unity";
-        const string ProvidersFolder = "Assets/WorldSim/Providers";
+        const string ProvidersAsmdefPath = "Assets/WorldSim/Providers/WorldSim.Providers.asmdef";
 
         // PlayerSettings architecture value for arm64 on iOS (0 = armv7, 1 = arm64, 2 = universal).
         const int IosArm64 = 1;
@@ -49,6 +49,7 @@ namespace WorldSim.Tests.EditMode
         {
             var names = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetName().Name).ToArray();
             Assert.That(names, Does.Contain("WorldSim.Bridge"));
+            Assert.That(names, Does.Contain("WorldSim.Providers"));
             Assert.That(names, Does.Contain("WorldSim.Rendering"));
             Assert.That(names, Does.Contain("WorldSim.Tests.EditMode"));
         }
@@ -61,16 +62,16 @@ namespace WorldSim.Tests.EditMode
 
             Assert.That(bridge.name, Is.EqualTo("WorldSim.Bridge"));
             Assert.That(rendering.name, Is.EqualTo("WorldSim.Rendering"));
-            Assert.That(rendering.references, Is.EquivalentTo(new[] { "WorldSim.Bridge" }));
+            Assert.That(rendering.references, Is.EquivalentTo(new[] { "WorldSim.Bridge", "WorldSim.Providers" }));
             Assert.That(bridge.references ?? Array.Empty<string>(), Has.None.StartsWith("WorldSim."));
         }
 
         [Test]
-        public void ProvidersFolderContainsNoCode()
+        public void ProvidersAssemblyIsIsolated()
         {
-            Assert.That(Directory.Exists(ProvidersFolder), Is.True);
-            var code = Directory.GetFiles(ProvidersFolder, "*.cs", SearchOption.AllDirectories);
-            Assert.That(code, Is.Empty, "Provider code arrives with TP-012, not before.");
+            var providers = ReadAssemblyDefinition(ProvidersAsmdefPath);
+            Assert.That(providers.name, Is.EqualTo("WorldSim.Providers"));
+            Assert.That(providers.references ?? Array.Empty<string>(), Has.None.StartsWith("WorldSim."));
         }
 
         [Test]

@@ -1,0 +1,155 @@
+using System;
+using System.IO;
+using CesiumForUnity;
+using UnityEngine;
+
+namespace WorldSim.Providers
+{
+    /// <summary>
+    /// Isolated real-Earth visual backdrop powered by Cesium for Unity (ADR 0041).
+    /// Anchors a CesiumGeoreference at the active region's WGS84 origin and streams
+    /// Cesium World Terrain + Bing Maps Aerial + Cesium OSM Buildings when an ion token
+    /// is available in local/env config. Pure presentation: zero simulation state coupling.
+    /// </summary>
+    public sealed class CesiumEarthBackdrop : MonoBehaviour
+    {
+        public const long WorldTerrainIonAssetId = 1;
+        public const long BingAerialIonAssetId = 2;
+        public const long OsmBuildingsIonAssetId = 96188;
+
+        GameObject root;
+        CesiumGeoreference georeference;
+        Cesium3DTileset terrainTileset;
+        Cesium3DTileset buildingsTileset;
+
+        public bool BackdropEnabled { get; private set; }
+        public bool HasToken { get; private set; }
+        public double OriginLatitude { get; private set; }
+        public double OriginLongitude { get; private set; }
+        public double OriginHeight { get; private set; }
+        public CesiumGeoreference Georeference => georeference;
+
+        public static string ResolveIonToken()
+        {
+            string env = Environment.GetEnvironmentVariable("WORLD_SIM_CESIUM_ION_TOKEN");
+            if (!string.IsNullOrWhiteSpace(env)) return env.Trim();
+
+            string persistent = Path.Combine(Application.persistentDataPath, "cesium-ion-token.txt");
+            if (File.Exists(persistent))
+            {
+                string text = File.ReadAllText(persistent).Trim();
+                if (!string.IsNullOrEmpty(text)) return text;
+            }
+
+#if UNITY_EDITOR
+            DirectoryInfo parent = Directory.GetParent(Application.dataPath);
+            if (parent != null)
+            {
+                string editorPath = Path.Combine(parent.FullName, "UserSettings", "cesium-ion-token.txt");
+                if (File.Exists(editorPath))
+                {
+                    string text = File.ReadAllText(editorPath).Trim();
+                    if (!string.IsNullOrEmpty(text)) return text;
+                }
+            }
+#endif
+            return null;
+        }
+
+        public void Configure(double latitude, double longitude, double ellipsoidalHeight, bool enableStreaming = true)
+        {
+            EnsureRoot();
+            SetOrigin(latitude, longitude, ellipsoidalHeight);
+
+            string token = ResolveIonToken();
+            HasToken = !string.IsNullOrEmpty(token);
+            bool stream = enableStreaming && HasToken && !Application.isBatchMode;
+
+            if (stream) EnsureTilesets(token);
+            SetBackdropEnabled(stream);
+        }
+
+        public void SetOrigin(double latitude, double longitude, double ellipsoidalHeight)
+        {
+            EnsureRoot();
+            OriginLatitude = latitude;
+            OriginLongitude = longitude;
+            OriginHeight = ellipsoidalHeight;
+            georeference.latitude = latitude;
+            georeference.longitude = longitude;
+            georeference.height = ellipsoidalHeight;
+        }
+
+        public void SetBackdropEnabled(bool enabled)
+        {
+            BackdropEnabled = enabled;
+            if (terrainTileset != null) terrainTileset.gameObject.SetActive(enabled);
+            if (buildingsTileset != null) buildingsTileset.gameObject.SetActive(enabled);
+        }
+
+        public bool ToggleBackdrop()
+        {
+            SetBackdropEnabled(!BackdropEnabled);
+            return BackdropEnabled;
+        }
+
+        void EnsureRoot()
+        {
+            if (root != null && georeference != null) return;
+            root = new GameObject("CesiumEarthRoot");
+            root.transform.SetParent(transform, false);
+            georeference = root.AddComponent<CesiumGeoreference>();
+        }
+
+        void EnsureTilesets(string token)
+        {
+            if (terrainTileset == null)
+            {
+                var terrainGo = new GameObject("CesiumWorldTerrain");
+                terrainGo.transform.SetParent(root.transform, false);
+                terrainTileset = terrainGo.AddComponent<Cesium3DTileset>();
+                terrainTileset.ionAssetID = WorldTerrainIonAssetId;
+                terrainTileset.ionAccessToken = token;
+                terrainTileset.createPhysicsMeshes = false;
+
+                var aerial = terrainGo.AddComponent<CesiumIonRasterOverlay>();
+                aerial.ionAssetID = BingAerialIonAssetId;
+                aerial.ionAccessToken = token;
+            }
+
+            if (buildingsTileset == null)
+            {
+                var buildingsGo = new GameObject("CesiumOsmBuildings");
+                buildingsGo.transform.SetParent(root.transform, false);
+                buildingsTileset = buildingsGo.AddComponent<Cesium3DTileset>();
+                buildingsTileset.ionAssetID = OsmBuildingsIonAssetId;
+                buildingsTileset.ionAccessToken = token;
+                buildingsTileset.createPhysicsMeshes = false;
+            }
+        }
+
+        void OnDestroy()
+        {
+            if (root != null)
+            {
+                if (Application.isPlaying) Destroy(root);
+                else DestroyImmediate(root);
+                root = null;
+            }
+            georeference = null;
+            terrainTileset = null;
+            buildingsTileset = null;
+#if UNITY_EDITOR
+            // CesiumCreditSystemUI spawns a default EventSystem in Play Mode; clean it up on scene teardown
+            // so PlayMode-in-EditMode tests do not see leftover scene objects.
+            var credits = FindObjectsByType<CesiumCreditSystem>(FindObjectsSortMode.None);
+            foreach (var c in credits)
+            {
+                if (c != null) DestroyImmediate(c.gameObject);
+            }
+            var eventSystem = GameObject.Find("EventSystem");
+            if (eventSystem != null) DestroyImmediate(eventSystem);
+#endif
+        }
+    }
+}

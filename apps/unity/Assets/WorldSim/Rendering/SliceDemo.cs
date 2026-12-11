@@ -7,6 +7,7 @@ using UnityEngine;
 using UnityEngine.Profiling;
 using UnityEngine.Rendering;
 using WorldSim.Bridge;
+using WorldSim.Providers;
 
 namespace WorldSim.Rendering
 {
@@ -16,6 +17,7 @@ namespace WorldSim.Rendering
         public long Seed=71449;
         public int StartYear=2026,StartMonth=6,StartDay=22,StartHourUtc=11,StartMinuteUtc=22,StartSecondUtc=30;
         SliceHost host;
+        CesiumEarthBackdrop earthBackdrop;
         readonly SliceFrame frame=new SliceFrame();
         SliceCamera orbit;
         SlicePicker picker;
@@ -57,6 +59,7 @@ namespace WorldSim.Rendering
         float fps,meanFrame,maxFrame,meanFill,meanApply,maxApply;
         public SliceFrame CurrentFrame => frame;
         public SliceGeometry Geometry => host?.Geometry;
+        public CesiumEarthBackdrop EarthBackdrop => earthBackdrop;
         public SliceCamera Orbit => orbit;
         public Camera SceneCamera => sceneCamera;
         public string CsvPath => logPath;
@@ -92,7 +95,11 @@ namespace WorldSim.Rendering
             RenderSettings.ambientMode=AmbientMode.Trilight;
             long start=NativeWorld.UtcToSim(StartYear,(uint)StartMonth,(uint)StartDay,(uint)StartHourUtc,(uint)StartMinuteUtc,(uint)StartSecondUtc);
             host=new SliceHost(unchecked((ulong)Seed),start);LastFillMs=host.Fill(frame,out var stats);LastAdvance=stats;
-            BuildGeometry(host.Geometry);UpdateLayout();orbit=new SliceCamera(sceneCamera,host.Geometry.Bounds);
+            BuildGeometry(host.Geometry);
+            earthBackdrop=GetComponent<CesiumEarthBackdrop>();
+            if(earthBackdrop==null) earthBackdrop=gameObject.AddComponent<CesiumEarthBackdrop>();
+            earthBackdrop.Configure(host.Geometry.Latitude,host.Geometry.Longitude,host.Geometry.EllipsoidalHeight);
+            UpdateLayout();orbit=new SliceCamera(sceneCamera,host.Geometry.Bounds);
             capsuleMesh=ToyMeshes.Person();barMesh=ToyMeshes.Box();residentMaterial=Material("Real slice residents",new Color(0.90f,0.40f,0.16f),true);
             picker=new SlicePicker(host.Geometry,capsuleMesh);
             aggregateMaterial=Material("Coarse occupancy bars",new Color(0.15f,0.45f,1),true);
