@@ -42,6 +42,7 @@ namespace WorldSim.Rendering
         Mesh staticMesh,groundMesh,capsuleMesh,barMesh;
         Material[] staticMaterials;
         Material groundMaterial,residentMaterial,aggregateMaterial;
+        Texture2D facadeTexture,groundTexture;
         readonly Matrix4x4[] aggregateMatrices=new Matrix4x4[4];
         readonly SliceBuilding[] featured=new SliceBuilding[4];
         Bounds drawBounds;
@@ -63,7 +64,7 @@ namespace WorldSim.Rendering
         public SliceAdvanceStats LastAdvance { get; private set; }
         public string CalendarText => calendar?.Text??"";
         public bool WaitingForStreet => streetRequested;
-        static readonly Color[] FeaturedColours={Color.cyan,Color.green,Color.yellow,Color.magenta};
+        static readonly Color[] FeaturedColours={new Color(0.56f,0.34f,0.24f),new Color(0.68f,0.25f,0.20f),new Color(0.78f,0.72f,0.58f),new Color(0.30f,0.44f,0.56f)};
 
 #if UNITY_WEBGL && !UNITY_EDITOR
         [DllImport("__Internal")] static extern void WorldSimFlushSave(string path,string receiver);
@@ -86,12 +87,13 @@ namespace WorldSim.Rendering
             if(host!=null) return;
             sceneCamera=Camera.main;if(sceneCamera==null) throw new InvalidOperationException("Real block needs the scene camera.");
             Light sun=RenderSettings.sun;if(sun==null||sun.type!=LightType.Directional) throw new InvalidOperationException("Real block needs its directional sun light.");
-            sun.shadows=LightShadows.None;calendar=new CalendarPresentation(sun);
-            RenderSettings.ambientMode=AmbientMode.Flat;RenderSettings.ambientLight=new Color(0.8f,0.8f,0.8f);
+            sun.shadows=LightShadows.Soft;sun.shadowStrength=0.6f;sun.shadowBias=0.05f;sun.shadowNormalBias=0.4f;
+            calendar=new CalendarPresentation(sun);
+            RenderSettings.ambientMode=AmbientMode.Trilight;
             long start=NativeWorld.UtcToSim(StartYear,(uint)StartMonth,(uint)StartDay,(uint)StartHourUtc,(uint)StartMinuteUtc,(uint)StartSecondUtc);
             host=new SliceHost(unchecked((ulong)Seed),start);LastFillMs=host.Fill(frame,out var stats);LastAdvance=stats;
             BuildGeometry(host.Geometry);UpdateLayout();orbit=new SliceCamera(sceneCamera,host.Geometry.Bounds);
-            capsuleMesh=ToyMeshes.Capsule();barMesh=ToyMeshes.Box();residentMaterial=Material("Real slice residents",new Color(1,0.3f,0),true);
+            capsuleMesh=ToyMeshes.Person();barMesh=ToyMeshes.Box();residentMaterial=Material("Real slice residents",new Color(0.90f,0.40f,0.16f),true);
             picker=new SlicePicker(host.Geometry,capsuleMesh);
             aggregateMaterial=Material("Coarse occupancy bars",new Color(0.15f,0.45f,1),true);
             drawBounds=host.Geometry.Bounds;drawBounds.Expand(30);Application.targetFrameRate=60;
@@ -100,10 +102,56 @@ namespace WorldSim.Rendering
             log=new StreamWriter(logPath);log.WriteLine("elapsed_s,backend,seed,population,buildings,vertices,indices,tick,scale,fps,frame_mean_ms,frame_max_ms,fill_mean_ms,native_apply_per_tick_ms,native_apply_max_ms,l1,l2,local_stationary,in_transit,off_map,managed_mb,unity_mb,process_mb,thermal");log.Flush();
             calendar.Apply(frame.Sky);RefreshStatus();
         }
+        static Texture2D CreateFacadeTexture()
+        {
+            const int size=128;
+            var tex=new Texture2D(size,size,TextureFormat.RGBA32,true) {name="BayRidgeFacade",wrapMode=TextureWrapMode.Repeat,filterMode=FilterMode.Bilinear};
+            var pixels=new Color32[size*size];
+            for(int y=0;y<size;y++)
+            {
+                bool cornice=y<10||y>=size-8;
+                bool windowBand=y>=28&&y<98;
+                for(int x=0;x<size;x++)
+                {
+                    int bayX=x%64;
+                    bool window=windowBand&&bayX>=14&&bayX<50;
+                    int hash=((x*73856093)^(y*19349663))&0xff;
+                    float grain=(hash/255f-0.5f)*0.06f;
+                    float v=cornice?0.84f:window?0.42f:0.94f+grain;
+                    if(window&&(bayX<17||bayX>=47||y<32||y>=94)) v=0.72f;
+                    byte c=(byte)Mathf.Clamp(Mathf.RoundToInt(v*255f),0,255);
+                    pixels[y*size+x]=new Color32(c,c,c,255);
+                }
+            }
+            tex.SetPixels32(pixels);tex.Apply(true,false);return tex;
+        }
+        static Texture2D CreateGroundTexture()
+        {
+            const int size=128;
+            var tex=new Texture2D(size,size,TextureFormat.RGBA32,true) {name="BayRidgeGround",wrapMode=TextureWrapMode.Repeat,filterMode=FilterMode.Bilinear};
+            var pixels=new Color32[size*size];
+            for(int y=0;y<size;y++)
+            {
+                bool gridY=y<3;
+                for(int x=0;x<size;x++)
+                {
+                    bool gridX=x<3;
+                    int hash=((x*83492791)^(y*297121507))&0xff;
+                    float grain=(hash/255f-0.5f)*0.07f;
+                    float baseTone=(gridX||gridY)?0.24f:0.17f+grain;
+                    byte r=(byte)Mathf.Clamp(Mathf.RoundToInt(baseTone*255f),0,255);
+                    byte g=(byte)Mathf.Clamp(Mathf.RoundToInt((baseTone+0.01f)*255f),0,255);
+                    byte b=(byte)Mathf.Clamp(Mathf.RoundToInt((baseTone+0.025f)*255f),0,255);
+                    pixels[y*size+x]=new Color32(r,g,b,255);
+                }
+            }
+            tex.SetPixels32(pixels);tex.Apply(true,false);return tex;
+        }
         void BuildGeometry(SliceGeometry geometry)
         {
-            staticMaterials=new Material[5];staticMaterials[0]=Material("Open-data context",new Color(0.35f,0.4f,0.45f));
-            for(int i=0;i<4;i++) staticMaterials[i+1]=Material("Featured building "+i,FeaturedColours[i]);
+            facadeTexture=CreateFacadeTexture();groundTexture=CreateGroundTexture();
+            staticMaterials=new Material[5];staticMaterials[0]=Material("Open-data context",new Color(0.50f,0.49f,0.47f));staticMaterials[0].mainTexture=facadeTexture;
+            for(int i=0;i<4;i++) {staticMaterials[i+1]=Material("Featured building "+i,FeaturedColours[i]);staticMaterials[i+1].mainTexture=facadeTexture;}
             var groups=new List<int>[5];for(int i=0;i<5;i++) groups[i]=new List<int>();
             foreach(var row in geometry.Buildings)
             {
@@ -111,24 +159,28 @@ namespace WorldSim.Rendering
                 if(row.Featured) for(int i=0;i<4;i++) if(geometry.FeaturedIds[i]==row.Id) {group=i+1;featured[i]=row;break;}
                 for(int i=row.FirstIndex;i<row.FirstIndex+row.IndexCount;i++) groups[group].Add(geometry.Indices[i]);
             }
-            staticMesh=new Mesh {name="Native58 footprint extrusions",vertices=geometry.Vertices,normals=geometry.Normals,subMeshCount=5};
+            var uvs=new Vector2[geometry.Vertices.Length];
+            for(int i=0;i<geometry.Vertices.Length;i++)
+            {
+                Vector3 v=geometry.Vertices[i],n=geometry.Normals[i];
+                uvs[i]=Mathf.Abs(n.y)>0.5f?new Vector2(0.02f,0.02f):new Vector2((v.x+v.z)*0.25f,v.y*0.28f);
+            }
+            staticMesh=new Mesh {name="Native58 footprint extrusions",vertices=geometry.Vertices,normals=geometry.Normals,uv=uvs,subMeshCount=5};
             for(int i=0;i<5;i++) staticMesh.SetTriangles(groups[i],i,false);staticMesh.bounds=geometry.Bounds;
             staticRoot=new GameObject("Native real block massing");staticRoot.AddComponent<MeshFilter>().sharedMesh=staticMesh;
-            var renderer=staticRoot.AddComponent<MeshRenderer>();renderer.sharedMaterials=staticMaterials;renderer.shadowCastingMode=ShadowCastingMode.Off;renderer.receiveShadows=false;
+            var renderer=staticRoot.AddComponent<MeshRenderer>();renderer.sharedMaterials=staticMaterials;renderer.shadowCastingMode=ShadowCastingMode.On;renderer.receiveShadows=true;
             Vector3 min=geometry.Bounds.min-Vector3.one*10,max=geometry.Bounds.max+Vector3.one*10;float up=geometry.Bounds.min.y-0.1f;
-            groundMesh=new Mesh {name="Presentation ground plane",vertices=new[]{new Vector3(min.x,up,min.z),new Vector3(min.x,up,max.z),new Vector3(max.x,up,max.z),new Vector3(max.x,up,min.z)},normals=new[]{Vector3.up,Vector3.up,Vector3.up,Vector3.up},triangles=new[]{0,1,2,0,2,3}};
-            groundMaterial=Material("Flat presentation ground",new Color(0.14f,0.16f,0.18f));groundRoot=new GameObject("Presentation ground plane");
-            groundRoot.AddComponent<MeshFilter>().sharedMesh=groundMesh;var groundRenderer=groundRoot.AddComponent<MeshRenderer>();groundRenderer.sharedMaterial=groundMaterial;groundRenderer.shadowCastingMode=ShadowCastingMode.Off;groundRenderer.receiveShadows=false;
+            float tileU=(max.x-min.x)*0.12f,tileV=(max.z-min.z)*0.12f;
+            groundMesh=new Mesh {name="Presentation ground plane",vertices=new[]{new Vector3(min.x,up,min.z),new Vector3(min.x,up,max.z),new Vector3(max.x,up,max.z),new Vector3(max.x,up,min.z)},normals=new[]{Vector3.up,Vector3.up,Vector3.up,Vector3.up},uv=new[]{new Vector2(0,0),new Vector2(0,tileV),new Vector2(tileU,tileV),new Vector2(tileU,0)},triangles=new[]{0,1,2,0,2,3}};
+            groundMaterial=Material("Flat presentation ground",Color.white);groundMaterial.mainTexture=groundTexture;groundRoot=new GameObject("Presentation ground plane");
+            groundRoot.AddComponent<MeshFilter>().sharedMesh=groundMesh;var groundRenderer=groundRoot.AddComponent<MeshRenderer>();groundRenderer.sharedMaterial=groundMaterial;groundRenderer.shadowCastingMode=ShadowCastingMode.Off;groundRenderer.receiveShadows=true;
         }
         static float HudScale()=>Mathf.Max(1,Screen.width/1100f);
         void UpdateLayout()
         {
             if(layoutWidth==Screen.width&&layoutHeight==Screen.height) return;
             layoutWidth=Screen.width;layoutHeight=Screen.height;
-            // Reserve the HUD strip so it cannot obscure featured footprints in
-            // the default fit. Camera projection uses the remaining real viewport.
-            float reserved=HudStripHeight*HudScale();
-            sceneCamera.rect=new Rect(0,0,1,Mathf.Clamp((Screen.height-reserved)/Mathf.Max(1,Screen.height),0.25f,1));
+            sceneCamera.rect=new Rect(0,0,1,1);
             sceneCamera.ResetAspect();orbit?.ResizeIfNeeded();
         }
         bool OverHud(Vector2 position)=>UiHitTest!=null&&UiHitTest(position);
@@ -172,7 +224,7 @@ namespace WorldSim.Rendering
                 InspectionQueries++;var sample=host.Inspect(hit.Id);string text=SliceInspectionText.Format(sample);
                 consequenceRoot=0;inspection=sample;inspectionText=text;notice="Tap again to refresh this snapshot.";
             }
-            catch(Exception error) {notice="Inspection failed: "+error.Message;return false;}
+            catch(Exception error) {Debug.LogWarning("Inspection failed: "+error.Message);notice="Couldn't inspect that right now.";return false;}
             Inspected?.Invoke(inspection);return true;
         }
         public void ClearInspection() {consequenceRoot=0;inspection=null;inspectionText="";}
@@ -206,7 +258,7 @@ namespace WorldSim.Rendering
                 inspection=sample.Inspection;consequenceRoot=sample.Consequences.Root;inspectionText=text;
                 notice="Tap the person to return to their details.";
                 if(applied) Cast?.Invoke(inspection.Id,consequenceRoot);return true;
-            } catch(Exception error) {notice="Illness action failed: "+error.Message;return false;}
+            } catch(Exception error) {Debug.LogWarning("Illness action failed: "+error.Message);notice="That curse couldn't be cast right now.";return false;}
         }
         void Update()
         {
@@ -254,7 +306,7 @@ namespace WorldSim.Rendering
             if(host==null||residentMaterial==null) return;
             if(frame.RenderedResidents>0)
             {
-                var parameters=new RenderParams(residentMaterial) {worldBounds=drawBounds,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
+                var parameters=new RenderParams(residentMaterial) {worldBounds=drawBounds,shadowCastingMode=ShadowCastingMode.On,receiveShadows=false};
                 Graphics.RenderMeshInstanced(parameters,capsuleMesh,0,frame.ResidentMatrices,frame.RenderedResidents);
             }
             int count=0;
@@ -421,6 +473,8 @@ namespace WorldSim.Rendering
             if(staticMaterials!=null) foreach(var material in staticMaterials) if(material!=null) DestroyImmediate(material);staticMaterials=null;
             if(groundMaterial!=null) DestroyImmediate(groundMaterial);if(residentMaterial!=null) DestroyImmediate(residentMaterial);if(aggregateMaterial!=null) DestroyImmediate(aggregateMaterial);
             groundMaterial=residentMaterial=aggregateMaterial=null;
+            if(facadeTexture!=null) DestroyImmediate(facadeTexture);if(groundTexture!=null) DestroyImmediate(groundTexture);
+            facadeTexture=groundTexture=null;
         }
     }
 }

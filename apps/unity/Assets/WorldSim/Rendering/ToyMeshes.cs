@@ -57,6 +57,55 @@ namespace WorldSim.Rendering
             return Build("Toy capsule", vertices, triangles);
         }
 
+        /// <summary>Stylized 1 m wide, 2 m tall human silhouette centred on the origin (tapered coat + head).</summary>
+        public static Mesh Person(int segments = 12, int headRings = 5)
+        {
+            var vertices = new List<Vector3>();
+            var triangles = new List<int>();
+            int stride = segments + 1;
+
+            // Tapered torso/coat: 3 rings (base y=-1.0 r=0.38, waist y=-0.15 r=0.34, shoulders y=0.42 r=0.28) + top cap at y=0.45.
+            float[] bodyY = { -1.0f, -0.15f, 0.42f, 0.45f };
+            float[] bodyR = { 0.38f, 0.34f, 0.28f, 0.14f };
+            for (int r = 0; r < bodyY.Length; r++)
+            {
+                for (int s = 0; s <= segments; s++)
+                {
+                    float phi = 2f * Mathf.PI * s / segments;
+                    vertices.Add(new Vector3(Mathf.Cos(phi) * bodyR[r], bodyY[r], Mathf.Sin(phi) * bodyR[r]));
+                }
+            }
+            for (int r = 0; r < bodyY.Length - 1; r++)
+                for (int s = 0; s < segments; s++)
+                {
+                    int a = r * stride + s, b = a + 1, c = a + stride, d = c + 1;
+                    triangles.AddRange(new[] { a, c, b, b, c, d });
+                }
+
+            // Head sphere: centred at y=0.73, radius 0.27 (top at y=1.0).
+            int headStart = vertices.Count;
+            const float headCenterY = 0.73f, headRadius = 0.27f;
+            for (int r = 0; r <= headRings; r++)
+            {
+                float theta = Mathf.PI * r / headRings;
+                float y = headCenterY + Mathf.Cos(theta) * headRadius;
+                float radius = Mathf.Sin(theta) * headRadius;
+                for (int s = 0; s <= segments; s++)
+                {
+                    float phi = 2f * Mathf.PI * s / segments;
+                    vertices.Add(new Vector3(Mathf.Cos(phi) * radius, y, Mathf.Sin(phi) * radius));
+                }
+            }
+            for (int r = 0; r < headRings; r++)
+                for (int s = 0; s < segments; s++)
+                {
+                    int a = headStart + r * stride + s, b = a + 1, c = a + stride, d = c + 1;
+                    triangles.AddRange(new[] { a, b, c, b, d, c });
+                }
+
+            return Build("Person", vertices, triangles);
+        }
+
         /// <summary>Flat two-sided annulus of unit outer radius in the XZ plane; scale X/Z to size it.</summary>
         public static Mesh Ring(float inner = 0.85f, int segments = 48)
         {
