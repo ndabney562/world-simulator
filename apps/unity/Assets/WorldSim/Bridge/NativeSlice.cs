@@ -274,6 +274,11 @@ namespace WorldSim.Bridge
         {
             lock(gate) {RequireLive();var op=Operation(8);op.A=buildingId;op.B=durationUs;return Intervene(in op);}
         }
+        /// <summary>Whisper Inspire (positive=true) or Dread (positive=false) to a resident. Returns the root.</summary>
+        public ulong Whisper(ulong id,bool positive)
+        {
+            lock(gate) {RequireLive();var op=Operation(9);op.A=id;op.B=positive?1UL:0UL;return Intervene(in op);}
+        }
         /// <summary>Root-only consequence read for any root, paired with the sky under one gate; never applies.</summary>
         public SliceConsequences Consequences(ulong root)
         {

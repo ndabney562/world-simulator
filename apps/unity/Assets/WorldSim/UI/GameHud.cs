@@ -13,7 +13,7 @@ namespace WorldSim.UI
     [RequireComponent(typeof(SliceDemo))]
     public sealed class GameHud : MonoBehaviour
     {
-        enum Power {None,Curse,Bless,Gather}
+        enum Power {None,Curse,Bless,Inspire,Dread,Gather}
         public const ulong StormUs=3600000000,GatherUs=1800000000;
         const int FeedLines=8;
         const double PollSeconds=1;
@@ -25,9 +25,9 @@ namespace WorldSim.UI
         PanelSettings settings;
         ThemeStyleSheet theme;
         VisualElement root,card,controls,faithPanel,faithFill,feedPanel,powerBar,schedule;
-        Label calendar,notice,stats,cardTitle,cardBody,cardFaith,faithMeter,feedEmpty,hint;
+        Label calendar,notice,stats,cardTitle,cardBody,cardFaith,faithMeter,faithUnlocks,feedEmpty,hint;
         readonly Label[] goalLabels=new Label[GoalRows];
-        Button curse,bless,storm,gather,closeCard,follow,statsToggle;
+        Button curse,bless,inspire,dread,storm,gather,closeCard,follow,statsToggle;
         readonly Dictionary<uint,Button> speeds=new Dictionary<uint,Button>();
         Reactions reactions;
         readonly List<HudWatch> watches=new List<HudWatch>();
@@ -55,6 +55,10 @@ namespace WorldSim.UI
         public void TogglePower() {Toggle(Power.Curse);}
         /// <summary>Select or deselect bless; the next resident tap casts it.</summary>
         public void ToggleBless() {Toggle(Power.Bless);}
+        /// <summary>Select or deselect Inspire whisper; the next resident tap casts it.</summary>
+        public void ToggleInspire() {Toggle(Power.Inspire);}
+        /// <summary>Select or deselect Dread whisper; the next resident tap casts it.</summary>
+        public void ToggleDread() {Toggle(Power.Dread);}
         /// <summary>Select or deselect gathering; the next featured-building tap casts it.</summary>
         public void ToggleGather() {Toggle(Power.Gather);}
         void Toggle(Power p) {armed=armed==p?Power.None:p;}
@@ -159,6 +163,7 @@ namespace WorldSim.UI
             faithFill=new VisualElement();var ffs=faithFill.style;
             ffs.height=6;ffs.width=Length.Percent(50f);ffs.backgroundColor=Accent;faithFill.pickingMode=PickingMode.Ignore;
             track.Add(faithFill);
+            faithUnlocks=Line(faithPanel,HudText.Unlocks(0),Dim,11);faithUnlocks.style.marginBottom=3;
             for(int i=0;i<GoalRows;i++) {goalLabels[i]=Line(faithPanel,"",Text,11);goalLabels[i].style.display=DisplayStyle.None;goalLabels[i].style.marginTop=2;}
 
             // Right-side floating Inspector Card (below Faith & Goals).
@@ -185,9 +190,11 @@ namespace WorldSim.UI
             hint=Line(powerBar,"",Accent,13);
             var hs=hint.style;hs.backgroundColor=new Color(0.06f,0.08f,0.12f,0.88f);hs.paddingLeft=hs.paddingRight=10;hs.paddingTop=hs.paddingBottom=3;
             hs.borderTopLeftRadius=hs.borderTopRightRadius=hs.borderBottomLeftRadius=hs.borderBottomRightRadius=6;hs.marginBottom=5;hs.display=DisplayStyle.None;
-            var bar=GlassBox(powerBar);bar.style.flexDirection=FlexDirection.Row;bar.style.paddingTop=6;bar.style.paddingBottom=7;
+            var bar=GlassBox(powerBar);bar.style.flexDirection=FlexDirection.Row;bar.style.flexWrap=Wrap.Wrap;bar.style.justifyContent=Justify.Center;bar.style.paddingTop=6;bar.style.paddingBottom=7;
             bless=Action(bar,"Bless",ToggleBless);bless.style.fontSize=14;bless.style.marginTop=0;
-            curse=Action(bar,"Curse with illness",TogglePower);curse.style.fontSize=14;curse.style.marginTop=0;
+            inspire=Action(bar,"Inspire",ToggleInspire);inspire.style.fontSize=14;inspire.style.marginTop=0;
+            dread=Action(bar,"Dread",ToggleDread);dread.style.fontSize=14;dread.style.marginTop=0;
+            curse=Action(bar,"Curse",TogglePower);curse.style.fontSize=14;curse.style.marginTop=0;
             storm=Action(bar,"Storm",CastStorm);storm.style.fontSize=14;storm.style.marginTop=0;
             gather=Action(bar,"Gathering",ToggleGather);gather.style.fontSize=14;gather.style.marginTop=0;gather.style.marginRight=0;
             built=true;
@@ -203,10 +210,15 @@ namespace WorldSim.UI
                 if(Cast(HudCasts.GatherTag,r.Id,()=>demo.Gather(r.Id,GatherUs))) armed=Power.None;
                 return;
             }
-            if(r.Kind!=1) {Warn(armed==Power.Bless?"Bless needs a person: tap a resident.":"Curses need a person: tap a resident.");return;}
+            if(r.Kind!=1) {Warn(armed==Power.Bless?"Bless needs a person: tap a resident.":(armed==Power.Inspire||armed==Power.Dread)?"Whispers need a person: tap a resident.":"Curses need a person: tap a resident.");return;}
             if(armed==Power.Bless)
             {
                 if(Cast(HudCasts.BlessTag,r.Id,()=>demo.Bless(r.Id))) armed=Power.None;
+                return;
+            }
+            if(armed==Power.Inspire||armed==Power.Dread)
+            {
+                if(Cast(HudCasts.WhisperTag,r.Id,()=>demo.Whisper(r.Id,armed==Power.Inspire))) armed=Power.None;
                 return;
             }
             // Fresh tap sample has no root, so this applies the curse exactly once.
@@ -261,6 +273,7 @@ namespace WorldSim.UI
             foreach(var c in completedGoals) Add(HudText.GoalComplete(c));
             god=g;
             faithMeter.text=HudText.Faith(g.BlockFaith);
+            faithUnlocks.text=HudText.Unlocks(g.BlockFaith);
             float pct=Mathf.Clamp((g.BlockFaith+100)*0.5f,4f,100f);
             faithFill.style.width=Length.Percent(pct);
             faithFill.style.backgroundColor=g.BlockFaith>=0?Accent:NegativeFaith;
@@ -312,6 +325,8 @@ namespace WorldSim.UI
 
             StylePowerButton(curse,Power.Curse);
             StylePowerButton(bless,Power.Bless);
+            StylePowerButton(inspire,Power.Inspire);
+            StylePowerButton(dread,Power.Dread);
             StylePowerButton(gather,Power.Gather);
 
             string hintText=Time.realtimeSinceStartupAsDouble<warningUntil?warning:armed==Power.Gather?"Tap a building to cast.":armed!=Power.None?"Tap a resident to cast.":"";
@@ -344,7 +359,7 @@ namespace WorldSim.UI
                 controls.style.width=fullWidth;
                 faithPanel.style.top=152;
                 faithPanel.style.width=fullWidth;
-                card.style.top=292;
+                card.style.top=312;
                 card.style.width=fullWidth;
             }
             else
@@ -352,7 +367,7 @@ namespace WorldSim.UI
                 controls.style.width=narrow?220:290;
                 faithPanel.style.top=12;
                 faithPanel.style.width=narrow?210:270;
-                card.style.top=168;
+                card.style.top=188;
                 card.style.width=narrow?220:290;
             }
             feedEmpty.style.display=feed.Count==0?DisplayStyle.Flex:DisplayStyle.None;

@@ -3,14 +3,14 @@ using UnityEngine;
 namespace WorldSim.UI
 {
     /// <summary>A one-shot effect shown where a power lands.</summary>
-    public enum EffectKind {Bless,Curse,Gathering}
+    public enum EffectKind {Bless,Curse,Inspire,Dread,Gathering}
 
     /// <summary>Pure timing and shape rules for cast effects and status icons, in real seconds.</summary>
     public static class ReactionMath
     {
         public const float GatheringRadius=8,RainHeight=14,RainSpeed=12;
         public const double EaseSeconds=0.6;
-        public static double Duration(EffectKind kind)=>kind==EffectKind.Bless?1.5:kind==EffectKind.Curse?1.2:2.5;
+        public static double Duration(EffectKind kind)=>kind==EffectKind.Bless?1.5:kind==EffectKind.Curse?1.2:(kind==EffectKind.Inspire||kind==EffectKind.Dread)?1.3:2.5;
         public static bool Alive(EffectKind kind,double age)=>age>=0&&age<Duration(kind);
         /// <summary>Grows to full size over the first quarter, then shrinks to nothing.</summary>
         public static float Size(EffectKind kind,double age)

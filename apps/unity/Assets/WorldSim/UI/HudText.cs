@@ -35,6 +35,7 @@ namespace WorldSim.UI
                 case 20:return "A gathering was called";
                 case 21:return name(e.A)+" joined the gathering";
                 case 22:return "The gathering ended ("+e.B.ToString(CultureInfo.InvariantCulture)+" came)";
+                case 24:return e.C!=0?"You inspired "+name(e.A)+" with a whisper":"You filled "+name(e.A)+" with dread";
                 default:return null;
             }
         }
@@ -53,7 +54,7 @@ namespace WorldSim.UI
             var joined=new HashSet<ulong>();var home=new HashSet<ulong>();bool ended=false;
             foreach(var e in c.Events)
             {
-                if(e.Tag==12||e.Tag==14||e.Tag==19||(e.Tag==13&&e.E==0)) return true;
+                if(e.Tag==12||e.Tag==14||e.Tag==19||e.Tag==24||(e.Tag==13&&e.E==0)) return true;
                 if(e.Tag==22) ended=true;else if(e.Tag==21) joined.Add(e.A);else if(e.Tag==6) home.Add(e.A);
             }
             if(c.RootTag==20) return ended&&(home.IsSupersetOf(joined)||(decimal)c.Time>=(decimal)c.End+GatheringGraceUs);
@@ -61,6 +62,8 @@ namespace WorldSim.UI
         }
         /// <summary>Faith meter text: "Faith +12", "Faith 0", "Faith -7" (ASCII minus).</summary>
         public static string Faith(int blockFaith)=>blockFaith==0?"Faith 0":"Faith "+(blockFaith>0?"+":"")+blockFaith.ToString(CultureInfo.InvariantCulture);
+        /// <summary>Faith unlock progress line for the HUD faith panel.</summary>
+        public static string Unlocks(int blockFaith)=>blockFaith>=50?"Unlocked: Miracle Ripple · 2× Gathering Reach":blockFaith>=25?"Unlocked: Miracle Ripple · Next at +50":"Next unlock: Miracle Ripple at Faith +25";
         /// <summary>The goal in plain words, singular for a target of 1 (kinds 1-4: gathering, bless, cure, storm).</summary>
         public static string Goal(SliceGoal g)
         {

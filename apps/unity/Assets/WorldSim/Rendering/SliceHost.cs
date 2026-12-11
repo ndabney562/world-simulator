@@ -105,6 +105,10 @@ namespace WorldSim.Rendering
         {
             lock(pacingGate) {SubmitElapsed(Stopwatch.GetTimestamp(),true);return world.Gather(buildingId,durationUs);}
         }
+        public ulong Whisper(ulong id,bool positive)
+        {
+            lock(pacingGate) {SubmitElapsed(Stopwatch.GetTimestamp(),true);return world.Whisper(id,positive);}
+        }
         /// <summary>Root-only read for roots whose subject is not a resident (ADR0038 §7).</summary>
         public SliceConsequences Consequences(ulong root)
         {

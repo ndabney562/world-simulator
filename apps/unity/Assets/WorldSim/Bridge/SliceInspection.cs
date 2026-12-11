@@ -63,6 +63,7 @@ namespace WorldSim.Bridge
             else if(e.Tag==20) Require(kind==2&&e.A==id&&Grid(e.C,600000000,3600000000)&&e.D<=7&&e.E==0);
             else if(e.Tag==21) Require(e.A!=0&&!geometry.IsFeatured(e.A)&&geometry.IsFeatured(e.B)&&e.C==0&&e.D==0&&e.E==0&&(kind==1?e.A==id:e.B==id));
             else if(e.Tag==22) Require(kind==2&&e.A==id&&e.B<=7&&e.C==0&&e.D==0&&e.E==0);
+            else if(e.Tag==24) Require(kind==1&&e.A==id&&e.C<=1&&e.D==0&&e.E==0);
             else throw new ArgumentException("Unsupported inspection event vocabulary.");
         }
         static bool Known(SliceInspection r,ulong id,uint exit)
@@ -214,7 +215,7 @@ namespace WorldSim.Bridge
     public sealed class SliceConsequences
     {
         public ulong Tick,StateHash,Dataset,Root,Subject;public long Time,Applied,End;public uint Severity;
-        /// <summary>Payload tag of the root row: 13 illness, 14 bless, 16 storm, 20 gathering.</summary>
+        /// <summary>Payload tag of the root row: 13 illness, 14 bless, 16 storm, 20 gathering, 24 whisper.</summary>
         public ushort RootTag;
         public InspectionEvent[] Events=Array.Empty<InspectionEvent>();
         public ConsequenceCause[][] Causes=Array.Empty<ConsequenceCause[]>();
@@ -233,12 +234,12 @@ namespace WorldSim.Bridge
                 SliceDecoder.U32(b,68)==0&&SliceDecoder.U32(b,72)==1&&length==96+count*128&&SliceDecoder.U64(b,40)==expectedRoot&&
                 SliceDecoder.U64(b,32)==SliceGeometry.DatasetVersion);
             uint root=SliceDecoder.U32(b,96+32);
-            if(root!=13&&root!=14&&root!=16&&root!=20) throw new ArgumentException("Unsupported consequence root.");
+            if(root!=13&&root!=14&&root!=16&&root!=20&&root!=24) throw new ArgumentException("Unsupported consequence root.");
             var r=new SliceConsequences {Tick=SliceDecoder.U64(b,8),Time=unchecked((long)SliceDecoder.U64(b,16)),StateHash=SliceDecoder.U64(b,24),Dataset=SliceDecoder.U64(b,32),
                 Root=expectedRoot,RootTag=(ushort)root,Subject=SliceDecoder.U64(b,48),Severity=SliceDecoder.U32(b,76),Applied=unchecked((long)SliceDecoder.U64(b,80)),End=unchecked((long)SliceDecoder.U64(b,88)),
                 Events=new InspectionEvent[count],Causes=new ConsequenceCause[count][]};
             Require(r.Applied<=r.Time&&(root==13?r.Subject!=0&&!geometry.IsFeatured(r.Subject)&&r.Severity>=1&&r.Severity<=10:
-                r.Severity==0&&(root==14?r.Subject!=0&&!geometry.IsFeatured(r.Subject)&&r.End==r.Applied:root==16?r.Subject==0:geometry.IsFeatured(r.Subject))));
+                r.Severity==0&&((root==14||root==24)?r.Subject!=0&&!geometry.IsFeatured(r.Subject)&&r.End==r.Applied:root==16?r.Subject==0:geometry.IsFeatured(r.Subject))));
             for(int i=0,at=96;i<count;i++,at+=128)
             {
                 var e=new InspectionEvent {Id=SliceDecoder.U64(b,at),Time=unchecked((long)SliceDecoder.U64(b,at+8)),Tick=SliceDecoder.U64(b,at+16),Ordinal=SliceDecoder.U64(b,at+24),Tag=SliceDecoder.U32(b,at+32),
@@ -276,7 +277,7 @@ namespace WorldSim.Bridge
                     (e.Tag==11?c.Relation==3&&c.Confidence==1:e.Tag==6?c.Relation==3&&c.Confidence==0:c.Relation==0&&c.Confidence==0));
             }
         }
-        /// <summary>ADR0038 §5 bless (14), storm (16) and gathering (20) groups. Every effect is
+        /// <summary>ADR0038 §5 bless (14), storm (16), gathering (20) and whisper (24) groups. Every effect is
         /// CausedBy/Direct the root; a bless cure also contributes from the earlier illness event.</summary>
         static void PowerRow(uint root,SliceConsequences r,int i,InspectionEvent e,uint count,SliceGeometry geometry)
         {
@@ -284,7 +285,8 @@ namespace WorldSim.Bridge
             if(i==0)
             {
                 Require(e.Tag==root&&e.Time==r.Applied&&causes.Length==0);
-                if(root==14) {InspectionDecoder.ValidateIllnessEvent(e,1,r.Subject,geometry);Require(count==1+e.C);}
+                if(root==14) {InspectionDecoder.ValidateIllnessEvent(e,1,r.Subject,geometry);Require(e.C==0?count==1:count>=2);}
+                else if(root==24) {InspectionDecoder.ValidateIllnessEvent(e,1,r.Subject,geometry);Require(count==1);}
                 else if(root==16) {InspectionDecoder.ValidateIllnessEvent(e,0,0,geometry);Require((decimal)r.End-r.Applied==e.B&&(count==1||count==3));}
                 else {InspectionDecoder.ValidateIllnessEvent(e,2,r.Subject,geometry);Require((decimal)r.End-r.Applied==e.C);}
                 return;
@@ -293,9 +295,18 @@ namespace WorldSim.Bridge
             var first=r.Events[0];
             if(root==14)
             {
-                InspectionDecoder.ValidateIllnessEvent(e,1,r.Subject,geometry);
-                Require(i==1&&e.Time==r.Applied&&(e.Tag==15&&causes.Length==1||e.Tag==12&&causes.Length==2&&
-                    causes[1].Parent!=0&&causes[1].Parent<r.Root&&causes[1].Relation==3&&causes[1].Confidence==0));
+                Require(e.Time==r.Applied);
+                if(e.Tag==12)
+                {
+                    InspectionDecoder.ValidateIllnessEvent(e,1,r.Subject,geometry);
+                    Require(causes.Length==2&&causes[1].Parent!=0&&causes[1].Parent<r.Root&&causes[1].Relation==3&&causes[1].Confidence==0);
+                }
+                else if(e.Tag==15)
+                {
+                    Require(e.A!=0&&!geometry.IsFeatured(e.A)&&causes.Length==1);
+                    InspectionDecoder.ValidateIllnessEvent(e,1,e.A,geometry);
+                }
+                else Require(false);
             }
             else if(root==16)
             {

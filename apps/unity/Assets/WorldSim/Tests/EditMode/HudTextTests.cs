@@ -41,6 +41,8 @@ namespace WorldSim.Tests.EditMode
             Assert.That(Feed(20,a:3),Is.EqualTo("A gathering was called"));
             Assert.That(Feed(21,b:3),Is.EqualTo("Maria Lopez joined the gathering"));
             Assert.That(Feed(22,a:3,b:5),Is.EqualTo("The gathering ended (5 came)"));
+            Assert.That(Feed(24,c:1),Is.EqualTo("You inspired Maria Lopez with a whisper"));
+            Assert.That(Feed(24,c:0),Is.EqualTo("You filled Maria Lopez with dread"));
             // A ReturnedHome in a gathering group is a walk home, not going home to rest.
             var home=new InspectionEvent {Tag=6,A=1,B=9};
             Assert.That(HudText.Feed(home,Name,20),Is.EqualTo("Maria Lopez headed home"));
@@ -57,6 +59,7 @@ namespace WorldSim.Tests.EditMode
         {
             Assert.That(HudText.Finished(Group(14,(14,1))),Is.True,"A bless group is complete when committed.");
             Assert.That(HudText.Finished(Group(14,(14,1),(15,1))),Is.True);
+            Assert.That(HudText.Finished(Group(24,(24,1))),Is.True,"A whisper group is complete when committed.");
             Assert.That(HudText.Finished(Group(16,(16,0))),Is.False);
             Assert.That(HudText.Finished(Group(16,(16,0),(18,3))),Is.False);
             Assert.That(HudText.Finished(Group(16,(16,0),(18,3),(19,0))),Is.True);
@@ -168,6 +171,12 @@ namespace WorldSim.Tests.EditMode
             Assert.That(HudText.GoalLine(G(2,2,1)),Is.EqualTo("Bless 2 different people \u2014 1/2"));
             Assert.That(HudText.GoalLine(G(2,2,2,true)),Is.EqualTo("Done: Bless 2 different people"));
             Assert.That(HudText.GoalComplete(G(3,1,1,true)),Is.EqualTo("Goal complete: Cure someone with a blessing"));
+            Assert.That(HudText.Unlocks(-10),Is.EqualTo("Next unlock: Miracle Ripple at Faith +25"));
+            Assert.That(HudText.Unlocks(0),Is.EqualTo("Next unlock: Miracle Ripple at Faith +25"));
+            Assert.That(HudText.Unlocks(24),Is.EqualTo("Next unlock: Miracle Ripple at Faith +25"));
+            Assert.That(HudText.Unlocks(25),Is.EqualTo("Unlocked: Miracle Ripple · Next at +50"));
+            Assert.That(HudText.Unlocks(49),Is.EqualTo("Unlocked: Miracle Ripple · Next at +50"));
+            Assert.That(HudText.Unlocks(50),Is.EqualTo("Unlocked: Miracle Ripple · 2× Gathering Reach"));
         }
         static SliceGod Day(long day,params SliceGoal[] goals)=>new SliceGod {Day=day,Goals=goals};
         [Test]
@@ -274,6 +283,36 @@ namespace WorldSim.Tests.EditMode
             for(int i=0;i<3;i++) yield return null;
             string name=HudText.Name(demo.CurrentInspection);
             Assert.That(hud.Feed,Has.Member(name+" fell sick."));Assert.That(hud.Feed,Has.Member("You cursed "+name+" with illness."));
+            yield return new ExitPlayMode();
+        }
+        [UnityTest]
+        public IEnumerator WhisperUpdatesFaithAndFeed()
+        {
+            yield return new EnterPlayMode();
+            var loading=EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/WorldSim/Scenes/RealBlock.unity",new LoadSceneParameters(LoadSceneMode.Single));
+            while(!loading.isDone) yield return null;
+            var demo=Object.FindFirstObjectByType<SliceDemo>();var hud=Object.FindFirstObjectByType<GameHud>();
+            Assert.That(hud,Is.Not.Null);
+            for(int i=0;i<3;i++) yield return null;
+            demo.SetSpeed(1);demo.RequestStreetView();double deadline=Time.realtimeSinceStartupAsDouble+8;
+            while(demo.WaitingForStreet&&Time.realtimeSinceStartupAsDouble<deadline) yield return null;
+            demo.SetSpeed(0);yield return null;
+            var mesh=ToyMeshes.Capsule();var picker=new SlicePicker(demo.Geometry,mesh);
+            hud.ToggleInspire();Assert.That(hud.PowerArmed,Is.True);bool cast=false;
+            for(int i=0;i<demo.CurrentFrame.RenderedResidents&&!cast;i++)
+            {
+                Vector3 point=demo.SceneCamera.WorldToScreenPoint(demo.CurrentFrame.ResidentMatrices[i].MultiplyPoint3x4(Vector3.zero));
+                if(point.z<=0||!picker.TryPick(demo.SceneCamera.ScreenPointToRay(point),demo.CurrentFrame,out var hit)||!hit.Resident) continue;
+                if(demo.InspectScreenPoint(point)) cast=true;
+            }
+            Object.DestroyImmediate(mesh);
+            Assert.That(cast,Is.True,"A visible resident must be tappable.");
+            Assert.That(hud.PowerArmed,Is.False);
+            double until=Time.realtimeSinceStartupAsDouble+2;
+            while(Time.realtimeSinceStartupAsDouble<until&&hud.CardFaithText!="Faith: trusting") yield return null;
+            Assert.That(hud.CardFaithText,Is.EqualTo("Faith: trusting"));
+            string name=HudText.Name(demo.CurrentInspection);
+            Assert.That(hud.Feed,Has.Member("You inspired "+name+" with a whisper"));
             yield return new ExitPlayMode();
         }
     }

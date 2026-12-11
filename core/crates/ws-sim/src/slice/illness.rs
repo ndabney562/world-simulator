@@ -116,6 +116,7 @@ impl Group {
                 },
             ),
             Payload::BlessApplied { resident, .. } => (Some(resident), 0, Some(time)),
+            Payload::WhisperSent { resident, .. } => (Some(resident), 0, Some(time)),
             Payload::StormApplied { duration_us, .. } => (None, 0, Some(after(duration_us)?)),
             Payload::GatheringCalled {
                 building,
