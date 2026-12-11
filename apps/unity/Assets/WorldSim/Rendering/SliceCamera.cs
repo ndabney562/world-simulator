@@ -129,7 +129,7 @@ namespace WorldSim.Rendering
         void Apply()
         {
             Quaternion rotation=Quaternion.Euler(Pitch,Yaw,0);camera.transform.SetPositionAndRotation(Target+rotation*new Vector3(0,0,-Distance),rotation);
-            camera.nearClipPlane=0.05f;camera.farClipPlane=Mathf.Max(500,Distance+bounds.extents.magnitude+200);
+            camera.nearClipPlane=0.05f;camera.farClipPlane=Mathf.Max(2000,Distance+bounds.extents.magnitude+200);
         }
         bool GroundCorner(float x,float y,out Vector3 hit)
         {
