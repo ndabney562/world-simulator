@@ -77,10 +77,15 @@ namespace WorldSim.Tests.EditMode
                 Assert.That(backdrop.Georeference.height, Is.EqualTo(12.5).Within(1e-6));
 #endif
 
+#if WORLD_SIM_CESIUM
                 Assert.That(backdrop.ToggleBackdrop(), Is.True);
                 Assert.That(backdrop.BackdropEnabled, Is.True);
                 Assert.That(backdrop.ToggleBackdrop(), Is.False);
                 Assert.That(backdrop.BackdropEnabled, Is.False);
+#else
+                Assert.That(backdrop.ToggleBackdrop(), Is.False);
+                Assert.That(backdrop.BackdropEnabled, Is.False);
+#endif
             }
             finally
             {
