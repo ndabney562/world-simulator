@@ -176,3 +176,15 @@ fn region_run_advances_global_tile_deterministically() {
     assert!(text.contains("tick=120"), "{text}");
     assert!(text.contains("complete tick=120"), "{text}");
 }
+
+#[test]
+fn planet_run_warps_deterministically() {
+    let args = ["planet-run", "--days", "365", "--seed", "71449"];
+    let a = cli(&args);
+    let b = cli(&args);
+    assert!(a.status.success(), "{}", String::from_utf8_lossy(&a.stderr));
+    assert_eq!(a.stdout, b.stdout);
+    let text = String::from_utf8(a.stdout).unwrap();
+    assert!(text.contains("day=365"), "{text}");
+    assert!(text.contains("cities=12"), "{text}");
+}
