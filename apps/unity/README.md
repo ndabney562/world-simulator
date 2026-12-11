@@ -2,7 +2,7 @@
 
 The Unity 6 / URP application shell. Unity owns rendering, presentation, input, and platform integration; it never owns simulation state, which stays in the Rust core (`core/`). See [03-rendering-architecture.md](../../docs/architecture/03-rendering-architecture.md) §4.1.
 
-The RealBlock scene is the game: the real block and its residents drawn from the Rust core, tap inspection, save/load and the god-powers HUD (sections below). Current ABI: **11**. Build it for iPhone with **WorldSim → Build iOS real block** (below); device results are in [the Vertical Slice exit report](../../docs/spikes/vertical-slice-exit.md). Visual providers are not implemented.
+The RealBlock scene is the game: the real block and its residents drawn from the Rust core, tap inspection, save/load and the god-powers HUD (sections below). Current ABI: **12**. Build it for iPhone with **WorldSim → Build iOS real block** (below); device results are in [the Vertical Slice exit report](../../docs/spikes/vertical-slice-exit.md). Visual providers are not implemented.
 
 ## Editor version
 

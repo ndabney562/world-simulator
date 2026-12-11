@@ -21,7 +21,7 @@ namespace WorldSim.Tests.EditMode
         static ulong Id(byte[] b)=>BitConverter.ToUInt64(b,40);
         static void U32(byte[] b,int at,uint value)=>Array.Copy(BitConverter.GetBytes(value),0,b,at,4);
         static void U64(byte[] b,int at,ulong value)=>Array.Copy(BitConverter.GetBytes(value),0,b,at,8);
-        static SliceGeometry Geometry() {using(var b=new NativeArray<byte>(Fixture("slice-geometry-v11"),Allocator.Temp)) return SliceDecoder.DecodeGeometry(b,b.Length);}
+        static SliceGeometry Geometry() {using(var b=new NativeArray<byte>(Fixture("slice-geometry-v12"),Allocator.Temp)) return SliceDecoder.DecodeGeometry(b,b.Length);}
         [Test]
         public void ActualIllnessActionReadsHealthRecoveryAndRefreshNeverReapplies()
         {
@@ -48,11 +48,11 @@ namespace WorldSim.Tests.EditMode
                     var a=world.Inspect(frame.Residents[i].Id);
                     for(int j=i+1;j<frame.Population;j++) {
                         var b=world.Inspect(frame.Residents[j].Id);
-                        if(a.Home==b.Home&&a.Household!=b.Household) {patient=a;break;}
+                        if(a.Home==b.Home&&a.Household!=b.Household&&a.Location==0&&a.From==a.Home) {patient=a;break;}
                     }
                 }
                 Assert.That(patient,Is.Not.Null);
-                foreach(var building in world.Geometry.Buildings) if(building.Id==patient.Home) world.SetCamera(new Vector3(building.Centroid.x,0,building.Centroid.y),50);
+                foreach(var building in world.Geometry.Buildings) if(building.Id==patient.Home) world.SetCamera(new Vector3(building.Centroid.x,0,building.Centroid.y),150);
                 world.Steps(20);Assert.That(world.Inspect(patient.Id).Detail,Is.EqualTo(1));
                 var applied=world.Illness(patient.Id,0,5,600000000);
                 for(int i=0;i<6;i++) world.Steps(100);
@@ -67,7 +67,7 @@ namespace WorldSim.Tests.EditMode
         [Test]
         public void ConsequencesRejectMalformedMetadataVocabularyCausesAndLengthsBeforePublication()
         {
-            var geometry=Geometry();byte[] raw=Fixture("consequences-v11");ulong root=BitConverter.ToUInt64(raw,40);SliceConsequences published;
+            var geometry=Geometry();byte[] raw=Fixture("consequences-v12");ulong root=BitConverter.ToUInt64(raw,40);SliceConsequences published;
             using(var b=new NativeArray<byte>(raw,Allocator.Temp)) published=ConsequencesDecoder.Decode(b,b.Length,geometry,root);
             Assert.That(published.Events.Length,Is.GreaterThanOrEqualTo(2));
             foreach(Action<byte[]> corrupt in new Action<byte[]>[] {
@@ -85,7 +85,7 @@ namespace WorldSim.Tests.EditMode
             using(var b=new NativeArray<byte>(missing,Allocator.Temp)) Assert.Throws<ArgumentException>(()=>ConsequencesDecoder.Decode(b,b.Length,geometry,root));
             byte[] old=(byte[])raw.Clone();U32(old,0,8);using(var b=new NativeArray<byte>(old,Allocator.Temp)) Assert.Throws<InvalidOperationException>(()=>ConsequencesDecoder.Decode(b,b.Length,geometry,root));
             Assert.That(published.Root,Is.EqualTo(root));
-            byte[] ill=Fixture("inspect-ill-v11");int state=96+(int)BitConverter.ToUInt32(ill,64);
+            byte[] ill=Fixture("inspect-ill-v12");int state=96+(int)BitConverter.ToUInt32(ill,64);
             using(var b=new NativeArray<byte>(ill,Allocator.Temp)) Assert.That(InspectionDecoder.Decode(b,b.Length,geometry,Id(ill)).IllnessActive,Is.True);
             foreach(Action<byte[]> corrupt in new Action<byte[]>[] {
                 b=>U32(b,state+8,6),b=>U64(b,state+32,ulong.MaxValue),b=>U32(b,state+80,3),b=>U32(b,state+84,2),b=>U64(b,state+88,0),b=>U64(b,state+96,0),b=>U64(b,state+104,0),b=>U32(b,state+56,100),b=>U32(b,state+60,1)
@@ -115,7 +115,7 @@ namespace WorldSim.Tests.EditMode
         public void RejectsUnknownRootTag()
         {
             var geometry=Geometry();
-            foreach(string name in new[]{"consequences-v11","consequences-bless-v11","consequences-storm-v11","consequences-gathering-v11"})
+            foreach(string name in new[]{"consequences-v12","consequences-bless-v12","consequences-storm-v12","consequences-gathering-v12"})
             {
                 byte[] raw=Fixture(name);ulong root=BitConverter.ToUInt64(raw,40);
                 using(var b=new NativeArray<byte>(raw,Allocator.Temp)) Assert.That(ConsequencesDecoder.Decode(b,b.Length,geometry,root).RootTag,Is.EqualTo(BitConverter.ToUInt32(raw,96+32)));
@@ -126,13 +126,13 @@ namespace WorldSim.Tests.EditMode
                 }
             }
             // A known tag under another root's header rules is still refused.
-            foreach(var (name,tag) in new[]{("consequences-v11",14u),("consequences-bless-v11",13u),("consequences-bless-v11",16u),("consequences-storm-v11",14u),("consequences-gathering-v11",16u)})
+            foreach(var (name,tag) in new[]{("consequences-v12",14u),("consequences-bless-v12",13u),("consequences-bless-v12",16u),("consequences-storm-v12",14u),("consequences-gathering-v12",16u)})
             {
                 byte[] copy=Fixture(name);ulong root=BitConverter.ToUInt64(copy,40);U32(copy,96+32,tag);
                 using(var b=new NativeArray<byte>(copy,Allocator.Temp)) Assert.Throws<ArgumentException>(()=>ConsequencesDecoder.Decode(b,b.Length,geometry,root),name+" as "+tag);
             }
             // Per-root header and row rules on real native bytes.
-            byte[] bless=Fixture("consequences-bless-v11"),storm=Fixture("consequences-storm-v11"),gathering=Fixture("consequences-gathering-v11");
+            byte[] bless=Fixture("consequences-bless-v12"),storm=Fixture("consequences-storm-v12"),gathering=Fixture("consequences-gathering-v12");
             foreach(var (raw,corrupt) in new (byte[],Action<byte[]>)[] {
                 (bless,b=>U64(b,48,0)),(bless,b=>U64(b,48,BitConverter.ToUInt64(gathering,48))),(bless,b=>U32(b,76,1)),(bless,b=>U64(b,88,BitConverter.ToUInt64(b,88)+100000)),
                 (bless,b=>U64(b,96+56,0)),(bless,b=>U32(b,96+128+32,15)),(bless,b=>U32(b,96+128+112,0)),(bless,b=>U32(b,96+128+80,1)),(bless,b=>U64(b,96+128+104,BitConverter.ToUInt64(b,40))),
@@ -149,11 +149,11 @@ namespace WorldSim.Tests.EditMode
         {
             // Schema3 (ADR0038 §4): kind3 may stand away from home only with the Home activity and
             // Socialize at a featured building; kind4 has its own storm-hold rule.
-            var geometry=Geometry();byte[] raw=Fixture("inspect-resident-v11");ulong id=Id(raw);int state=96+(int)BitConverter.ToUInt32(raw,64);
+            var geometry=Geometry();byte[] raw=Fixture("inspect-resident-v12");ulong id=Id(raw);int state=96+(int)BitConverter.ToUInt32(raw,64);
             ulong home=BitConverter.ToUInt64(raw,104),elsewhere=0;foreach(ulong f in geometry.FeaturedIds) if(f!=home) {elsewhere=f;break;}
             byte[] Variant(uint kind,uint action,ulong at)
             {
-                byte[] b=(byte[])raw.Clone();U32(b,state+80,kind);U64(b,state+88,kind==0?0UL:6UL);U32(b,state+8,action);U64(b,state+32,at);U64(b,state+40,at);return b;
+                byte[] b=(byte[])raw.Clone();U32(b,state+4,5);U32(b,state+12,0);U32(b,state+48,uint.MaxValue);U32(b,state+52,uint.MaxValue);U32(b,state+80,kind);U64(b,state+88,kind==0?0UL:6UL);U32(b,state+8,action);U64(b,state+32,at);U64(b,state+40,at);return b;
             }
             SliceInspection Decode(byte[] bytes) {using(var b=new NativeArray<byte>(bytes,Allocator.Temp)) return InspectionDecoder.Decode(b,b.Length,geometry,id);}
             var gathered=Decode(Variant(3,3,elsewhere));Assert.That(gathered.OverrideKind,Is.EqualTo(3));Assert.That(gathered.From,Is.EqualTo(elsewhere));
@@ -172,7 +172,7 @@ namespace WorldSim.Tests.EditMode
             {
                 world.SetCamera(Vector3.zero,500);world.Steps(20);var frame=new SliceFrame();world.Fill(frame,out _);
                 ulong hash=frame.StateHash;
-                foreach(string name in new[]{"inspect-resident-v11","inspect-building-v11"})
+                foreach(string name in new[]{"inspect-resident-v12","inspect-building-v12"})
                 {
                     byte[] raw=Fixture(name);SliceInspection expected;
                     using(var b=new NativeArray<byte>(raw,Allocator.Temp)) expected=InspectionDecoder.Decode(b,b.Length,world.Geometry,Id(raw));
@@ -187,14 +187,14 @@ namespace WorldSim.Tests.EditMode
                 {
                     var r=world.Inspect(frame.Residents[i].Id);Assert.That(r.Kind,Is.EqualTo(1));Assert.That(r.Sex,Is.LessThanOrEqualTo(1));Assert.That(r.Health,Is.EqualTo(100));Assert.That(r.Life,Is.Zero);Assert.That(r.Detail,Is.EqualTo(frame.Residents[i].Detail));Assert.That(r.Activity,Is.EqualTo(frame.Residents[i].Activity));
                 }
-                for(int i=0;i<4;i++) Assert.That(world.Inspect(frame.Buildings[i].Id).Summary,Is.EqualTo(frame.Buildings[i]));
+                for(int i=0;i<SliceFrame.BuildingCount;i++) Assert.That(world.Inspect(frame.Buildings[i].Id).Summary,Is.EqualTo(frame.Buildings[i]));
                 Assert.Throws<InvalidOperationException>(()=>world.Inspect(0));world.Fill(frame,out _);Assert.That(frame.StateHash,Is.EqualTo(hash));Assert.That(frame.Tick,Is.EqualTo(20));
             }
         }
         [Test]
         public void MalformedInspectionNeverReplacesThePreviousCompleteRecord()
         {
-            byte[] original=Fixture("inspect-resident-v11");var geometry=Geometry();SliceInspection published;
+            byte[] original=Fixture("inspect-resident-v12");var geometry=Geometry();SliceInspection published;
             using(var bytes=new NativeArray<byte>(original,Allocator.Temp)) published=InspectionDecoder.Decode(bytes,bytes.Length,geometry,Id(original));
             var saved=published;
             int state=96+(int)BitConverter.ToUInt32(original,64);

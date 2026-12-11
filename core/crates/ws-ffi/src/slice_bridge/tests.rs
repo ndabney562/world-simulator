@@ -140,7 +140,7 @@ fn static_dynamic_and_header_only_sky_share_a_pure_committed_boundary() {
             (0..58)
                 .filter(|i| u64_from(&geometry, 96 + i * 48 + 8) != 0)
                 .count(),
-            4
+            16
         );
         for _ in 0..5 {
             let mut bytes = [0x55u8; MAX_DYNAMIC];
@@ -149,7 +149,7 @@ fn static_dynamic_and_header_only_sky_share_a_pure_committed_boundary() {
                 ws_slice_fill_snapshot(h, bytes.as_mut_ptr(), bytes.len(), &mut written),
                 OK
             );
-            assert_eq!(written, 1760);
+            assert_eq!(written, 4592);
             assert_eq!(
                 (
                     u32_from(&bytes, 0),
@@ -158,7 +158,7 @@ fn static_dynamic_and_header_only_sky_share_a_pure_committed_boundary() {
                     u32_from(&bytes, 52),
                     u32_from(&bytes, 56)
                 ),
-                (ABI_VERSION, 128, 30, 30, 4)
+                (ABI_VERSION, 128, 77, 77, 16)
             );
             assert_eq!(&bytes[92..128], &[0; 36]);
             let mut sky = std::mem::MaybeUninit::<WsCalendarSky>::uninit();
@@ -244,7 +244,7 @@ fn invalid_wire_never_enters_operations_and_short_error_outputs_remain_untouched
             ws_slice_fill_snapshot(h, bytes.as_mut_ptr(), bytes.len(), &mut n),
             BUFFER_TOO_SMALL
         );
-        assert_eq!(n, 1760);
+        assert_eq!(n, 4592);
         assert_eq!(bytes, [0x55; 16]);
         n = 7;
         assert_eq!(
@@ -354,9 +354,9 @@ fn close_f32(a: &[u8], b: &[u8], at: usize, tolerance: f32) {
 }
 #[test]
 fn shared_real_slice_samples_pin_integers_and_respect_coordinate_determinism_tiers() {
-    let expected_geometry = fixture(include_str!("../../tests/fixtures/slice-geometry-v11.hex"));
-    let expected_snapshot = fixture(include_str!("../../tests/fixtures/slice-snapshot-v11.hex"));
-    let expected_sky = fixture(include_str!("../../tests/fixtures/slice-sky-v11.hex"));
+    let expected_geometry = fixture(include_str!("../../tests/fixtures/slice-geometry-v12.hex"));
+    let expected_snapshot = fixture(include_str!("../../tests/fixtures/slice-snapshot-v12.hex"));
+    let expected_sky = fixture(include_str!("../../tests/fixtures/slice-sky-v12.hex"));
     // SAFETY: live exclusive native handle and initialized disjoint output storage.
     unsafe {
         let h = ws_slice_create(&config());
@@ -414,7 +414,7 @@ fn shared_real_slice_samples_pin_integers_and_respect_coordinate_determinism_tie
         assert_eq!(actual_hash, (*h).world.state_hash());
         actual[24..32].fill(0);
         assert_eq!(&actual[..128], &expected_snapshot[..128]);
-        for i in 0..30 {
+        for i in 0..77 {
             let at = 128 + i * 48;
             assert_eq!(&actual[at..at + 16], &expected_snapshot[at..at + 16]);
             assert_eq!(
@@ -426,8 +426,8 @@ fn shared_real_slice_samples_pin_integers_and_respect_coordinate_determinism_tie
             }
         }
         assert_eq!(
-            &actual[128 + 30 * 48..],
-            &expected_snapshot[128 + 30 * 48..]
+            &actual[128 + 77 * 48..n],
+            &expected_snapshot[128 + 77 * 48..]
         );
         let mut sky = WsCalendarSky::from_view((*h).world.calendar_sky());
         assert_eq!(ws_slice_get_calendar_sky(h, &mut sky), OK);
@@ -952,7 +952,7 @@ fn shared_utc_and_sky_layout_fixtures_match_native_structs() {
         assert_eq!(ws_utc_to_sim(&utc, &mut start), OK);
         assert_eq!(
             std::slice::from_raw_parts((&utc as *const WsUtcLabel).cast::<u8>(), 40),
-            fixture(include_str!("../../tests/fixtures/utc-label-v11.hex"))
+            fixture(include_str!("../../tests/fixtures/utc-label-v12.hex"))
         );
         let h = ws_slice_create(&WsSliceConfig {
             seed: 7,
@@ -969,7 +969,7 @@ fn shared_utc_and_sky_layout_fixtures_match_native_structs() {
         sky.state_hash = 0;
         assert_eq!(
             std::slice::from_raw_parts((&sky as *const WsCalendarSky).cast::<u8>(), 160),
-            fixture(include_str!("../../tests/fixtures/calendar-sky-v11.hex"))
+            fixture(include_str!("../../tests/fixtures/calendar-sky-v12.hex"))
         );
         ws_slice_destroy(h);
     }
@@ -1003,13 +1003,13 @@ fn unsupported_sky_keeps_exact_utc_and_zeroes_local_and_sun_fields() {
 
 #[test]
 fn older_abi_word_is_refused() {
-    assert_eq!(ABI_VERSION, 11);
+    assert_eq!(ABI_VERSION, 12);
     // SAFETY: valid stack configs and inputs; a successful handle is destroyed once.
     unsafe {
-        assert_eq!(ws_abi_version(), 11);
+        assert_eq!(ws_abi_version(), 12);
         assert!(
             ws_slice_create(&WsSliceConfig {
-                abi_version: 10,
+                abi_version: 11,
                 ..config()
             })
             .is_null()
@@ -1032,7 +1032,7 @@ fn god_of(h: *mut WsSliceHandle) -> WsSliceGod {
     // SAFETY: all-zero is a valid WsSliceGod; struct_size is set before the call.
     unsafe {
         let mut out: WsSliceGod = std::mem::zeroed();
-        out.struct_size = 560;
+        out.struct_size = 2000;
         assert_eq!(ws_slice_god(h, &mut out), OK);
         out
     }
@@ -1042,7 +1042,7 @@ fn god_of(h: *mut WsSliceHandle) -> WsSliceGod {
 fn god_struct_reports_goals_faith_and_zeroes_unused() {
     assert_eq!(
         (size_of::<WsSliceGod>(), align_of::<WsSliceGod>()),
-        (560, 8)
+        (2000, 8)
     );
     assert_eq!(
         (
@@ -1077,7 +1077,7 @@ fn god_struct_reports_goals_faith_and_zeroes_unused() {
         }
         let out = god_of(h);
         let god = (*h).world.god();
-        assert_eq!((out.struct_size, out.reserved, out.reserved2), (560, 0, 0));
+        assert_eq!((out.struct_size, out.reserved, out.reserved2), (2000, 0, 0));
         assert_eq!(out.day, god.goals().day);
         assert_eq!(out.block_faith, god.block_faith());
         assert_ne!(out.block_faith, 0, "two blessings move block faith");
@@ -1120,12 +1120,12 @@ fn god_struct_reports_goals_faith_and_zeroes_unused() {
         }
         // Dirty output is fully overwritten, including unused rows.
         let mut dirty: WsSliceGod = std::mem::zeroed();
-        std::ptr::write_bytes((&mut dirty as *mut WsSliceGod).cast::<u8>(), 0xAB, 560);
-        dirty.struct_size = 560;
+        std::ptr::write_bytes((&mut dirty as *mut WsSliceGod).cast::<u8>(), 0xAB, 2000);
+        dirty.struct_size = 2000;
         assert_eq!(ws_slice_god(h, &mut dirty), OK);
         assert_eq!(
-            std::slice::from_raw_parts((&dirty as *const WsSliceGod).cast::<u8>(), 560),
-            std::slice::from_raw_parts((&out as *const WsSliceGod).cast::<u8>(), 560)
+            std::slice::from_raw_parts((&dirty as *const WsSliceGod).cast::<u8>(), 2000),
+            std::slice::from_raw_parts((&out as *const WsSliceGod).cast::<u8>(), 2000)
         );
         ws_slice_destroy(h);
     }
@@ -1139,22 +1139,22 @@ fn god_rejects_wrong_size_and_null() {
         let mut out: WsSliceGod = std::mem::zeroed();
         assert_eq!(ws_slice_god(null_mut(), &mut out), INVALID_ARGUMENT);
         assert_eq!(ws_slice_god(h, null_mut()), INVALID_ARGUMENT);
-        let mut control = [0u64; 70];
-        control[0] = 560;
+        let mut control = [0u64; 251];
+        control[0] = 2000;
         let bad = control
             .as_mut_ptr()
             .cast::<u8>()
             .add(1)
             .cast::<WsSliceGod>();
         assert_eq!(ws_slice_god(h, bad), INVALID_ARGUMENT);
-        for size in [0, 559, 561, 16] {
+        for size in [0, 1999, 2001, 560, 16] {
             let mut sized: WsSliceGod = std::mem::zeroed();
             sized.struct_size = size;
             sized.day = 77;
             assert_eq!(ws_slice_god(h, &mut sized), VERSION_MISMATCH);
             assert_eq!((sized.day, sized.struct_size), (77, size));
         }
-        out.struct_size = 560;
+        out.struct_size = 2000;
         assert_eq!(operate_slice(h, |_| panic!("god poison test")), PANIC);
         assert_eq!(ws_slice_god(h, &mut out), POISONED);
         assert_eq!(out.day, 0);

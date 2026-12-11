@@ -316,10 +316,10 @@ fn typed_replay_verifies_normal_and_environmentally_stopped_operation_digests() 
 #[test]
 fn old_hash_regressions_and_new_vitals_envelope_are_independent() {
     for (seed, legacy) in [
-        (0, 12243142442886412300),
-        (42, 4644431189437526967),
-        (71449, 15645245484537560688),
-        (u64::MAX, 12037866834627665270),
+        (0, 7073681039273938904),
+        (42, 4298156866313645158),
+        (71449, 11510178231904929436),
+        (u64::MAX, 14985703423140702897),
     ] {
         let w =
             SliceSimulation::new(SliceConfig::calendar_aligned_v1(seed, SimTime::EPOCH).unwrap())

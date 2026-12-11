@@ -1,4 +1,4 @@
-//! Synchronous C ABI v11; see ADRs 0018/0030/0031/0034/0038/0039/0040 and this crate's README for ownership.
+//! Synchronous C ABI v12; see ADRs 0018/0030/0031/0034/0038/0039/0040 and this crate's README for ownership.
 #![allow(unsafe_code)] // The only native-pointer boundary in the workspace.
 
 use std::{
@@ -7,7 +7,7 @@ use std::{
 };
 
 /// Exact native/managed contract version.
-pub const ABI_VERSION: u32 = 11;
+pub const ABI_VERSION: u32 = 12;
 mod slice_bridge;
 pub use slice_bridge::{
     WsSliceConfig, WsSliceFaith, WsSliceGoal, WsSliceGod, WsSliceHandle, WsSliceOperation,

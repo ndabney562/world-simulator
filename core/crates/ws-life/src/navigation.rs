@@ -11,7 +11,7 @@ use ws_world::slice::{
 pub const VERSION: u32 = 1;
 /// Fixed walking speed per 100-ms tick, in millimetres.
 pub const MM_PER_TICK: u64 = 140;
-const MAX_NODES: usize = 10;
+const MAX_NODES: usize = 32;
 
 fn project_point(origin: GeoPoint, p: GeoPoint) -> Result<Point, NavError> {
     let east = ((i128::from(p.lon_pdeg) - i128::from(origin.lon_pdeg)) * 84_500_000)
@@ -57,7 +57,7 @@ impl core::fmt::Display for NavError {
 }
 impl std::error::Error for NavError {}
 
-/// Allocation-free shortest path in a graph with at most ten nodes.
+/// Allocation-free shortest path in a graph with at most 32 nodes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Path {
     nodes: [usize; MAX_NODES],

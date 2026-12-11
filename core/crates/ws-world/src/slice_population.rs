@@ -9,6 +9,12 @@ use ws_rng::{Purpose, Stream, below, derive};
 
 /// Version of the synthetic population policy; structural loader stays version 1.
 pub const GENERATOR_VERSION: u32 = 1;
+/// Number of featured buildings in the expanded Bay Ridge block.
+pub const FEATURED_BUILDING_COUNT: usize = 16;
+/// Total residential units / households across the 16 featured buildings.
+pub const EXPECTED_HOUSEHOLD_COUNT: usize = 36;
+/// Maximum synthetic population capacity (36..=108 residents, bounded at 120).
+pub const MAX_POPULATION: usize = 120;
 const HOUSEHOLD_ID: Purpose = Purpose::new("ws-world/id/household");
 const WORKPLACE_ID: Purpose = Purpose::new("ws-world/id/workplace");
 const SIZE: Purpose = Purpose::new("ws-world/slice/household-size");
@@ -133,7 +139,7 @@ impl fmt::Display for PopulationError {
 }
 impl std::error::Error for PopulationError {}
 
-/// Complete VS-003 baseline: four buildings, ten households, 10–30 people.
+/// Complete VS-003 baseline: 16 featured buildings, 36 households, 36–108 people.
 /// Existing SliceWorld and toy constructors retain their original contracts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PopulatedSlice {
@@ -172,8 +178,10 @@ impl PopulatedSlice {
         let mut shop = None;
         for (home, building) in world.buildings().iter() {
             let expected = match building.building_class {
-                "S1" | "A5" => 1,
-                "B2" => 2,
+                "S1" | "A1" | "A5" => 1,
+                "S2" | "B1" | "B2" | "B3" => 2,
+                "C0" => 3,
+                "C3" => 4,
                 "C2" => 6,
                 _ => return Err(PopulationError::InvalidHomes(building.bin)),
             };
@@ -242,7 +250,9 @@ impl PopulatedSlice {
                 ));
             }
         }
-        if world.buildings().len() != 4 || household_rows.len() != 10 {
+        if world.buildings().len() != FEATURED_BUILDING_COUNT
+            || household_rows.len() != EXPECTED_HOUSEHOLD_COUNT
+        {
             return Err(PopulationError::UnsupportedBlock);
         }
         let (shop_home, bin, capacity) = shop.ok_or(PopulationError::UnsupportedBlock)?;
@@ -288,7 +298,7 @@ impl PopulatedSlice {
                     Workplace {
                         kind: WorkplaceKind::Employment,
                         location: WorkplaceLocation::Exit(0),
-                        capacity: 30,
+                        capacity: MAX_POPULATION as u32,
                     },
                 ),
                 (
@@ -296,7 +306,7 @@ impl PopulatedSlice {
                     Workplace {
                         kind: WorkplaceKind::Education,
                         location: WorkplaceLocation::Exit(1),
-                        capacity: 30,
+                        capacity: MAX_POPULATION as u32,
                     },
                 ),
             ])

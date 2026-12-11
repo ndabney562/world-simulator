@@ -18,7 +18,7 @@ fn golden_ids_and_real_positions_match_on_every_platform() {
         let seed = u64::from_str_radix(f[0], 16).unwrap();
         let bin: u32 = f[1].parse().unwrap();
         let world = SliceWorld::new(seed).unwrap();
-        assert_eq!(world.buildings().len(), 4);
+        assert_eq!(world.buildings().len(), 16);
         let (id, building) = world
             .buildings()
             .iter()
@@ -34,7 +34,7 @@ fn golden_ids_and_real_positions_match_on_every_platform() {
         assert_eq!(world.baseline().generator_version, GENERATOR_VERSION);
         count += 1;
     }
-    assert_eq!(count, 12);
+    assert_eq!(count, 48);
 }
 
 #[test]
@@ -56,7 +56,13 @@ fn extract_preserves_every_context_footprint_and_only_four_featured_entities() {
     }
     let world = SliceWorld::new(42).unwrap();
     let bins: BTreeSet<_> = world.buildings().iter().map(|(_, b)| b.bin).collect();
-    assert_eq!(bins, BTreeSet::from([3153706, 3153708, 3153715, 3153734]));
+    assert_eq!(
+        bins,
+        BTreeSet::from([
+            3153702, 3153704, 3153706, 3153708, 3153709, 3153711, 3153714, 3153715, 3153717,
+            3153720, 3153723, 3153728, 3153732, 3153734, 3153737, 3153741,
+        ])
+    );
     for (_, building) in world.buildings().iter() {
         assert_eq!(
             Some(building),

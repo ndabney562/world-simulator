@@ -97,7 +97,10 @@ fn all_source_footprints_have_complete_bounded_roof_and_wall_coverage() {
         (g.buildings.len(), g.vertices.len(), g.indices.len()),
         (58, 2245, 3693)
     );
-    assert_eq!(g.buildings.iter().filter(|b| b.entity.is_some()).count(), 4);
+    assert_eq!(
+        g.buildings.iter().filter(|b| b.entity.is_some()).count(),
+        16
+    );
     assert!(g.buildings.windows(2).all(|p| p[0].bin < p[1].bin));
     let (mut vertex_end, mut index_end) = (0, 0);
     for row in &g.buildings {
@@ -202,7 +205,7 @@ fn roof_topology_version1_has_an_exact_cross_platform_golden() {
             hash.write_words(&t.map(|i| i as u64));
         }
     }
-    assert_eq!(hash.finish(), 855_534_150_767_469_492); // New version1 source-topology golden.
+    assert_eq!(hash.finish(), 8_148_092_407_183_564_558); // New version1 source-topology golden.
 }
 
 #[test]

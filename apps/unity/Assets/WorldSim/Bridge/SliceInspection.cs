@@ -129,7 +129,7 @@ namespace WorldSim.Bridge
                     (r.IllnessActive?r.Life==0&&r.Health>=1&&r.Health<100&&r.OwnRoot!=0&&r.IllnessEnd>r.Time&&r.OverrideKind==1&&r.OverrideRoot==r.OwnRoot:r.IllnessEnd==0)&&
                     (r.OverrideKind==0||r.OverrideKind==4||r.Activity==1||r.Activity==5&&r.Location==0&&(r.From==r.Home||r.OverrideKind==3&&r.Action==3))&&
                     (r.OverrideKind!=1||r.Activity==1&&r.Action==5||r.Activity==5&&r.Action==1)&&
-                    (r.OverrideKind!=2||r.Activity==5&&r.Action==3&&r.Health==100&&r.Life==0)&&
+                    (r.OverrideKind!=2||r.Activity==5&&(r.Action==3||r.Action==1)&&r.Health==100&&r.Life==0)&&
                     (r.OverrideKind!=3||r.Activity==1&&r.Action==5||r.Activity==5&&(r.Action==3||r.Action==1)));
                 r.ScheduleEpoch=unchecked((long)U64(b,stateAt+64));r.Jitter=unchecked((int)U32(b,stateAt+72));
                 Require(r.Detail>=1&&r.Detail<=2&&r.Activity<=5&&r.Action<=6&&r.Location<=2&&r.Health<=100&&r.Life<=1&&(r.Life==0?r.Health>=1:r.Health==0)&&
@@ -142,7 +142,7 @@ namespace WorldSim.Bridge
                 var summary=new SliceBuildingSummary {Id=U64(b,stateAt),Mode=U32(b,stateAt+8),Occupancy=U32(b,stateAt+12),Governed=U32(b,stateAt+16),
                     Sleep=U32(b,stateAt+20),Commute=U32(b,stateAt+24),Work=U32(b,stateAt+28),School=U32(b,stateAt+32),Errands=U32(b,stateAt+36),Home=U32(b,stateAt+40)};
                 ulong total=(ulong)summary.Sleep+summary.Commute+summary.Work+summary.School+summary.Errands+summary.Home;
-                Require(rows==0&&summary.Id==expectedId&&summary.Mode>=1&&summary.Mode<=3&&summary.Occupancy<=30&&summary.Governed<=30&&total==summary.Occupancy&&U32(b,stateAt+44)==0);r.Summary=summary;
+                Require(rows==0&&summary.Id==expectedId&&summary.Mode>=1&&summary.Mode<=3&&summary.Occupancy<=SliceFrame.MaxPopulation&&summary.Governed<=SliceFrame.MaxPopulation&&total==summary.Occupancy&&U32(b,stateAt+44)==0);r.Summary=summary;
             }
             at=stateAt+(int)state;r.Schedule=new InspectionSchedule[(int)rows];uint previousTable=0,previousMinute=0;bool sawWeekend=false;
             for(int i=0;i<r.Schedule.Length;i++,at+=48)

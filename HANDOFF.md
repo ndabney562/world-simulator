@@ -1,10 +1,10 @@
 # Handoff
 
 - **Goal:** A playable god simulator with a fun interface ([#122](https://github.com/ndabney562/world-simulator/issues/122)). Assistants open issues, implement, review and merge under the [standing delegation](docs/process/human-approval-gates.md#standing-delegation-2026-10-29).
-- **Done:** 2026-12-11: Revival M7 (#171): added golden/crimson resident faith halos (`Reactions.cs`, zero GC allocs) and neighborhood sentiment summary (`HudText.Sentiment` + `GameHud`). Revival M6 (#169, PR #170): added procedural `GodAudio.cs` and `Sound`/`Muted` toggle in `GameHud.cs`. Closed #138 & #140 tidy items (PR #168). Refreshed desktop WebGL preview (#136, PR #167) and published to `gh-pages`. GP-002 & GP-004 follow-ups (#134, PR #166). Revival M5 PR1 (#164, PR #165). Revival M1 (#153, PR #154). PF-2 (#162, PR #163). Revival M4 (#160, PR #161). Closed #133 (PR #159). Revival M3 (#157, PR #158). Revival M2 (#155, PR #156).
+- **Done:** 2026-12-11: Option 1 (ABI v12): expanded Bay Ridge block 6049 from 4 featured buildings / 10 households / 30 max residents to 16 featured buildings / 36 households / 120 max residents (77 residents at seed 71449), bumped `ABI_VERSION` 11 -> 12 (`WsSliceGod` 2000 bytes), raised `ws-life` `NODE_COUNT = 16` and `MAX_NODES = 32`, regenerated `-v12` fixtures and `ws_ffi.h`, updated Unity bridge/rendering/tests (`SliceDemo` keeps 5 submeshes). Revival M7 (#171): added golden/crimson resident faith halos (`Reactions.cs`, zero GC allocs) and neighborhood sentiment summary (`HudText.Sentiment` + `GameHud`). Revival M6 (#169, PR #170): added procedural `GodAudio.cs` and `Sound`/`Muted` toggle in `GameHud.cs`. Closed #138 & #140 tidy items (PR #168). Refreshed desktop WebGL preview (#136, PR #167) and published to `gh-pages`. GP-002 & GP-004 follow-ups (#134, PR #166). Revival M5 PR1 (#164, PR #165). Revival M1 (#153, PR #154). PF-2 (#162, PR #163). Revival M4 (#160, PR #161). Closed #133 (PR #159). Revival M3 (#157, PR #158). Revival M2 (#155, PR #156).
 - **In progress:** none.
-- **Next step (exact):** Expand the block population beyond 30 residents / 4 featured buildings.
+- **Next step (exact):** Continue god-sim gameplay polish / next Revival milestone (e.g. WebGL preview refresh for Option 1, or #77 on-device iPhone 16 Pro run).
 - **Blockers:** none.
-- **Last test result:** 80/80 Unity EditMode tests (`SliceSceneTests`, `SlicePerformanceTests`, `HudTextTests`, `ReactionsTests`, etc.), `check_unity_project.py`, `check_docs.py`, 69 Python tests, 4 web tests passed (2026-12-10).
-- **Last commit hash:** da7348d (main before M2).
-- **Model + timestamp:** Antigravity (Gemini 4 Neon Medium), 2026-12-10.
+- **Last test result:** 83/83 Unity EditMode tests (`SlicePerformanceTests`: 399.5 fps @ 1x, 452.6 fps @ 100x, 0 GC allocs), `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --locked`, `abi-v12-smoke.c`, `check-ffi-header.sh`, `check_unity_project.py`, `check_docs.py`, 69/69 Python tests, 4/4 web tests passed (2026-12-11).
+- **Last commit hash:** 3a5621b (main before Option 1).
+- **Model + timestamp:** Antigravity (Gemini 4 Neon Medium), 2026-12-11.

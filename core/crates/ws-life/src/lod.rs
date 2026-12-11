@@ -16,8 +16,8 @@ use ws_world::slice::population::PopulatedSlice;
 
 /// Frozen thresholds, cadence, membership and observation-window policy.
 pub const VERSION: u32 = 1;
-/// Exactly the four featured buildings, not surrounding visual massing.
-pub const NODE_COUNT: usize = 4;
+/// Exactly the 16 featured buildings, not surrounding visual massing.
+pub const NODE_COUNT: usize = ws_world::slice::population::FEATURED_BUILDING_COUNT;
 /// Inclusive model-time cache window, in microseconds.
 pub const OBSERVATION_WINDOW_US: i128 = 120_000_000;
 const UPDATE_US: i128 = 200_000;
@@ -176,7 +176,7 @@ pub struct BuildingSummary {
 /// Pure complete count partition at one committed boundary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Summary {
-    /// All four rows in ascending building-ID order.
+    /// All 16 rows in ascending building-ID order.
     pub buildings: [BuildingSummary; NODE_COUNT],
     /// Immutable total identity count.
     pub population: u32,

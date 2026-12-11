@@ -29,7 +29,7 @@ namespace WorldSim.Tests.EditMode
         public void SharedUtcAndSkyByteFixturesMatchNativeLayoutAndInvalidRecordsAreRejected()
         {
             var label = new NativeUtcLabel { Version = NativeWorld.AbiVersion, Size = 40, Year = 2026, Month = 6, Day = 21, Hour = 17 };
-            CollectionAssert.AreEqual(Fixture("utc-label-v11.hex"), NativeBytes(label));
+            CollectionAssert.AreEqual(Fixture("utc-label-v12.hex"), NativeBytes(label));
             using (var world = new NativeSlice(7, NativeWorld.UtcToSim(2026, 6, 21, 17, 0, 0)))
             {
                 var sky = world.GetCalendarSky();
@@ -37,7 +37,7 @@ namespace WorldSim.Tests.EditMode
                 // The shared transport fixture uses a deliberate zero hash
                 // sentinel; canonical hash/query invariance is tested separately.
                 sky.StateHash = 0;
-                CollectionAssert.AreEqual(Fixture("calendar-sky-v11.hex"), NativeBytes(sky));
+                CollectionAssert.AreEqual(Fixture("calendar-sky-v12.hex"), NativeBytes(sky));
                 Assert.That(world.GetCalendarSky().StateHash, Is.EqualTo(realHash));
                 sky = world.GetCalendarSky(); sky.Version = 3;
                 Assert.Throws<InvalidOperationException>(() => sky.Validate());

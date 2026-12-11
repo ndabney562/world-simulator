@@ -40,7 +40,7 @@ namespace WorldSim.Tests.EditMode
             var loading=EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/WorldSim/Scenes/RealBlock.unity",new LoadSceneParameters(LoadSceneMode.Single));
             while(!loading.isDone) yield return null;
             var demo=Object.FindFirstObjectByType<SliceDemo>();Assert.That(demo,Is.Not.Null);
-            Assert.That(demo.CurrentFrame.Population,Is.EqualTo(30));Assert.That(demo.Geometry.Buildings.Length,Is.EqualTo(58));
+            Assert.That(demo.CurrentFrame.Population,Is.EqualTo(77));Assert.That(demo.Geometry.Buildings.Length,Is.EqualTo(58));
             var camera=demo.SceneCamera;RenderTexture previous=camera.targetTexture;RenderTexture target=null;Texture2D image=null;
             try
             {

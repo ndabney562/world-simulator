@@ -7,7 +7,7 @@
 //! ```
 //! use ws_world::slice::SliceWorld;
 //! let world = SliceWorld::new(42)?;
-//! assert_eq!(world.buildings().len(), 4);
+//! assert_eq!(world.buildings().len(), 16);
 //! for (id, building) in world.buildings().iter() {
 //!     // The pipeline supplies ellipsoidal terrain height later. Zero here
 //!     // explicitly means the WGS84 ellipsoid, not surveyed street level.
@@ -344,7 +344,7 @@ mod tests {
             SliceWorld::load(42, BLOCK_BUILDINGS, |_| id),
             Err(SliceError::Collision(id))
         );
-        assert_eq!(SliceWorld::new(42).unwrap().buildings().len(), 4);
+        assert_eq!(SliceWorld::new(42).unwrap().buildings().len(), 16);
     }
 
     #[test]

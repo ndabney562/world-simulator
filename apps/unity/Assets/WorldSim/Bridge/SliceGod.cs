@@ -29,10 +29,10 @@ namespace WorldSim.Bridge
             return 0;
         }
     }
-    /// <summary>Decode-then-validate for the 560-byte WsSliceGod; a bad record is never published.</summary>
+    /// <summary>Decode-then-validate for the 2000-byte WsSliceGod; a bad record is never published.</summary>
     public static class SliceGodDecoder
     {
-        public const int Size=560;
+        public const int Size=2000;
         static void Require(bool valid,string why) {if(!valid) throw new InvalidOperationException("Invalid native god record: "+why);}
         public static SliceGod Decode(NativeArray<byte> b)
         {
@@ -48,10 +48,10 @@ namespace WorldSim.Bridge
                 Require(kind>=1&&kind<=4,"goal kind");Require(done<=1,"done flag");Require(done==1||progress<=target,"progress");Require(done==0||progress>=target,"done progress");
                 god.Goals[i]=new SliceGoal {Kind=kind,Target=target,Progress=progress,Done=done==1};
             }
-            uint count=SliceDecoder.U32(b,72);Require(count<=30,"resident_count");Require(SliceDecoder.U32(b,76)==0,"reserved2");
+            uint count=SliceDecoder.U32(b,72);Require(count<=SliceFrame.MaxPopulation,"resident_count");Require(SliceDecoder.U32(b,76)==0,"reserved2");
             god.Faith=new (ulong,int)[count];
             long sum=0;
-            for(int i=0;i<30;i++)
+            for(int i=0;i<SliceFrame.MaxPopulation;i++)
             {
                 int at=80+i*16;ulong id=SliceDecoder.U64(b,at);int faith=unchecked((int)SliceDecoder.U32(b,at+8));uint reserved=SliceDecoder.U32(b,at+12);
                 if(i>=count) {Require(id==0&&faith==0&&reserved==0,"unused resident row");continue;}

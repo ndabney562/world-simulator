@@ -9,7 +9,7 @@ from pathlib import Path
 import struct
 import sys
 
-ABI = 11
+ABI = 12
 SUFFIX = "-v%d" % ABI
 
 
@@ -99,7 +99,8 @@ def main():
         calendar = bytearray(c.string_at(c.byref(sky), 160))
         assert snapshot[8:32] == calendar[8:32]
         snapshot[24:32] = calendar[24:32] = bytes(8)  # Explicit Tier2 hash sentinel.
-        for label, offset in (("resident", 128), ("building", 128 + 30 * 48)):
+        pop = struct.unpack_from("<I", snapshot, 52)[0]
+        for label, offset in (("resident", 128), ("building", 128 + pop * 48)):
             entity = struct.unpack_from("<Q", snapshot, offset)[0]
             out = c.create_string_buffer(8192)
             size = c.c_size_t()
@@ -147,7 +148,7 @@ def main():
         for _ in range(7):
             apply(1, 100)
         consequences("consequences-storm", storm)
-        building = struct.unpack_from("<Q", snapshot, 128 + 30 * 48)[0]
+        building = struct.unpack_from("<Q", snapshot, 128 + pop * 48)[0]
         apply(8, building, 600000000)
         consequences("consequences-gathering", last_root())
     finally:

@@ -30,8 +30,8 @@ fn geometry_sky_and_bulk_queries_leave_state_history_operations_and_pending_poli
             (s.tick, s.time, s.state_hash, s.scale),
             (sky.tick, sky.time, sky.state_hash, sky.scale_tag)
         );
-        assert_eq!(s.summary.population, 30);
-        assert_eq!(s.residents.len(), 30);
+        assert_eq!(s.summary.population, 77);
+        assert_eq!(s.residents.len(), 77);
         assert!(s.residents.iter().all(|r| r.detail == 2
             && r.location == 0
             && r.position == [0.0; 3]
