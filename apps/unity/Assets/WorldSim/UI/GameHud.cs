@@ -160,9 +160,9 @@ namespace WorldSim.UI
             muteToggle=Action(view,"Sound",ToggleMute);
             earthToggle=Action(view,"Earth",ToggleEarth);
             cityRow=Row(controls);
-            Action(cityRow,"Bay Ridge",()=>demo.EarthBackdrop?.SetOrigin(40.622079256973,-74.030160593242,0));
-            Action(cityRow,"Tokyo",()=>demo.EarthBackdrop?.SetOrigin(35.6595,139.7004,0));
-            Action(cityRow,"London",()=>demo.EarthBackdrop?.SetOrigin(51.5136,-0.1365,0));
+            Action(cityRow,"Bay Ridge",demo.ReturnToBayRidge);
+            Action(cityRow,"Tokyo",()=>demo.SwitchToRegion("jp-tokyo-shibuya","Shibuya, Tokyo"));
+            Action(cityRow,"London",()=>demo.SwitchToRegion("gb-london-soho","Soho, London"));
             notice=Line(controls,"",Accent,12);notice.style.marginTop=3;
             stats=Line(controls,"",Dim,10);stats.style.display=DisplayStyle.None;
 

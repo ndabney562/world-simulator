@@ -60,6 +60,11 @@
 #define SAVE_IN_PROGRESS 8
 
 /**
+ * Opaque native handle owning a [`RegionSimulation`].
+ */
+typedef struct WsRegionHandle WsRegionHandle;
+
+/**
  * Opaque serialized real-slice owner.
  */
 typedef struct WsSliceHandle WsSliceHandle;
@@ -386,6 +391,128 @@ typedef struct {
 } WsUtcLabel;
 
 /**
+ * Summary metrics for a [`RegionSimulation`] at the current committed tick.
+ */
+typedef struct {
+  /**
+   * Committed 1-minute tick count.
+   */
+  uint64_t tick;
+  /**
+   * Current simulation time in microseconds since J2000 epoch.
+   */
+  int64_t sim_time_us;
+  /**
+   * Total simulated residents.
+   */
+  uint32_t total_residents;
+  /**
+   * Residents currently at L1 active LOD.
+   */
+  uint32_t l1_count;
+  /**
+   * Residents currently at L2 aggregate LOD.
+   */
+  uint32_t l2_count;
+  /**
+   * Residents currently commuting outside buildings.
+   */
+  uint32_t in_transit;
+  /**
+   * Residents currently ill.
+   */
+  uint32_t sick_count;
+  /**
+   * Mean societal order/stability score (-100..=100).
+   */
+  int32_t order_score;
+  /**
+   * Nonzero when a storm is active.
+   */
+  uint32_t storm_active;
+  /**
+   * Deterministic 64-bit FNV-1a state digest.
+   */
+  uint64_t state_hash;
+  /**
+   * Region origin latitude in WGS84 degrees.
+   */
+  double origin_lat_deg;
+  /**
+   * Region origin longitude in WGS84 degrees.
+   */
+  double origin_lon_deg;
+} WsRegionSummary;
+
+/**
+ * One resident record streamed over FFI for rendering.
+ */
+typedef struct {
+  /**
+   * Entity raw ID.
+   */
+  uint64_t id;
+  /**
+   * Local east position in metres.
+   */
+  float east_m;
+  /**
+   * Local north position in metres.
+   */
+  float north_m;
+  /**
+   * 0 = L1Active, 1 = L2Aggregate.
+   */
+  uint32_t lod;
+  /**
+   * Activity enum index.
+   */
+  uint32_t activity;
+  /**
+   * Health 0..=100.
+   */
+  uint32_t health;
+  /**
+   * Stability -100..=100.
+   */
+  int32_t stability;
+} WsRegionAgent;
+
+/**
+ * One building record streamed over FFI for rendering.
+ */
+typedef struct {
+  /**
+   * Building `source_id`.
+   */
+  uint64_t source_id;
+  /**
+   * Local east centroid in metres.
+   */
+  float east_m;
+  /**
+   * Local north centroid in metres.
+   */
+  float north_m;
+  /**
+   * Roof height in metres.
+   */
+  float height_m;
+  /**
+   * Current resident occupancy.
+   */
+  uint32_t occupancy;
+  /**
+   * BuildingUse enum index.
+   */
+  uint32_t use_kind;
+  /**
+   * Residential units in building.
+   */
+  uint32_t residential_units;
+} WsRegionBuilding;
+
+/**
  * Returns ABI version without creating a world.
  */
 uint32_t ws_abi_version(void);
@@ -539,5 +666,80 @@ WsStatus ws_slice_consequences(WsSliceHandle *handle,
  * output points to writable aligned i64 storage, disjoint from input.
  */
 WsStatus ws_utc_to_sim(const WsUtcLabel *input, int64_t *out_time);
+
+/**
+ * Creates a new [`WsRegionHandle`] from UTF-8 `RegionTile` v1 JSON bytes.
+ *
+ * # Safety
+ * `json_ptr` must point to `json_len` valid UTF-8 bytes and `out_handle` must be writable.
+ */
+WsStatus ws_region_create(const uint8_t *json_ptr,
+                          size_t json_len,
+                          uint64_t seed,
+                          int64_t start_time_us,
+                          WsRegionHandle **out_handle);
+
+/**
+ * Destroys a [`WsRegionHandle`] created by [`ws_region_create`].
+ *
+ * # Safety
+ * `handle` must be null or a live pointer returned by [`ws_region_create`].
+ */
+void ws_region_destroy(WsRegionHandle *handle);
+
+/**
+ * Advances the region simulation by `ticks` 1-minute steps.
+ */
+WsStatus ws_region_step(WsRegionHandle *handle, uint32_t ticks);
+
+/**
+ * Updates the camera interest region in local ENU metres.
+ */
+WsStatus ws_region_set_camera(WsRegionHandle *handle,
+                              double east_m,
+                              double north_m,
+                              double l1_radius_m);
+
+/**
+ * Applies a grounded intervention (`kind`: 1=Storm, 2=Outbreak, 3=DeliverAid, 4=PowerOutage).
+ *
+ * # Safety
+ * `out_root_seq` may be null or writable.
+ */
+WsStatus ws_region_apply(WsRegionHandle *handle,
+                         uint32_t kind,
+                         uint64_t target_building,
+                         uint32_t duration_ticks,
+                         uint64_t *out_root_seq);
+
+/**
+ * Writes the current [`WsRegionSummary`].
+ *
+ * # Safety
+ * `out_summary` must be non-null and writable.
+ */
+WsStatus ws_region_summary(WsRegionHandle *handle, WsRegionSummary *out_summary);
+
+/**
+ * Copies up to `capacity` resident records into `out_agents`.
+ *
+ * # Safety
+ * `out_agents` must point to `capacity` writable [`WsRegionAgent`] slots, and `out_written` must be writable.
+ */
+WsStatus ws_region_fill_agents(WsRegionHandle *handle,
+                               WsRegionAgent *out_agents,
+                               uint32_t capacity,
+                               uint32_t *out_written);
+
+/**
+ * Copies up to `capacity` building records into `out_buildings`.
+ *
+ * # Safety
+ * `out_buildings` must point to `capacity` writable [`WsRegionBuilding`] slots, and `out_written` must be writable.
+ */
+WsStatus ws_region_fill_buildings(WsRegionHandle *handle,
+                                  WsRegionBuilding *out_buildings,
+                                  uint32_t capacity,
+                                  uint32_t *out_written);
 
 #endif  /* WS_FFI_H */

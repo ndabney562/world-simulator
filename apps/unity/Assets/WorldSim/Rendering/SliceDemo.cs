@@ -18,6 +18,7 @@ namespace WorldSim.Rendering
         public int StartYear=2026,StartMonth=6,StartDay=22,StartHourUtc=11,StartMinuteUtc=22,StartSecondUtc=30;
         SliceHost host;
         CesiumEarthBackdrop earthBackdrop;
+        RegionRenderer regionRenderer;
         readonly SliceFrame frame=new SliceFrame();
         SliceCamera orbit;
         SlicePicker picker;
@@ -60,6 +61,7 @@ namespace WorldSim.Rendering
         public SliceFrame CurrentFrame => frame;
         public SliceGeometry Geometry => host?.Geometry;
         public CesiumEarthBackdrop EarthBackdrop => earthBackdrop;
+        public bool InGlobalRegion => regionRenderer != null && regionRenderer.Active;
         public SliceCamera Orbit => orbit;
         public Camera SceneCamera => sceneCamera;
         public string CsvPath => logPath;
@@ -312,6 +314,11 @@ namespace WorldSim.Rendering
         public void DrawInstances()
         {
             if(host==null||residentMaterial==null) return;
+            if(regionRenderer!=null&&regionRenderer.Active)
+            {
+                regionRenderer.TickAndDraw(frame.Scale,Time.unscaledDeltaTime,drawBounds,barMesh,staticMaterials!=null&&staticMaterials.Length>0?staticMaterials[0]:null,capsuleMesh,residentMaterial);
+                return;
+            }
             if(frame.RenderedResidents>0)
             {
                 var parameters=new RenderParams(residentMaterial) {worldBounds=drawBounds,shadowCastingMode=ShadowCastingMode.On,receiveShadows=false};
@@ -364,6 +371,29 @@ namespace WorldSim.Rendering
             if(streetRequested) notice=scale==0?"Paused: resume x1 for nearby detail.":scale>10?"Select x1 or x10 for nearby detail.":"Waiting for a local walker…";
         }
         public void ResetView() {streetRequested=false;notice="";orbit?.Reset();}
+        public bool SwitchToRegion(string resourceName,string displayName)
+        {
+            if(host==null) return false;
+            regionRenderer??=new RegionRenderer();
+            long start=NativeWorld.UtcToSim(StartYear,(uint)StartMonth,(uint)StartDay,(uint)StartHourUtc,(uint)StartMinuteUtc,(uint)StartSecondUtc);
+            if(!regionRenderer.LoadCity(resourceName,displayName,unchecked((ulong)Seed),start)) return false;
+            if(staticRoot!=null) staticRoot.SetActive(false);
+            if(groundRoot!=null) groundRoot.SetActive(false);
+            var s=regionRenderer.LastSummary;
+            earthBackdrop?.SetOrigin(s.OriginLatDeg,s.OriginLonDeg,0);
+            notice=displayName+" · "+s.TotalResidents+" residents (L1 "+s.L1Count+" / L2 "+s.L2Count+") · Order "+s.OrderScore;
+            orbit?.Reset();
+            return true;
+        }
+        public void ReturnToBayRidge()
+        {
+            regionRenderer?.Unload();
+            if(staticRoot!=null) staticRoot.SetActive(true);
+            if(groundRoot!=null) groundRoot.SetActive(true);
+            if(host!=null) earthBackdrop?.SetOrigin(host.Geometry.Latitude,host.Geometry.Longitude,host.Geometry.EllipsoidalHeight);
+            notice="";
+            orbit?.Reset();
+        }
         public string SavePath => Path.Combine(Application.persistentDataPath,"slice-demo.wssave");
         public void SaveSlice()
         {
@@ -475,6 +505,7 @@ namespace WorldSim.Rendering
         void Release()
         {
             ClearInspection();tap.Cancel();pointerUiCapture=false;picker=null;InspectionQueries=0;
+            regionRenderer?.Dispose();regionRenderer=null;
             host?.Dispose();host=null;log?.Dispose();log=null;
             if(staticRoot!=null) DestroyImmediate(staticRoot);if(groundRoot!=null) DestroyImmediate(groundRoot);staticRoot=groundRoot=null;
             foreach(var mesh in new[]{staticMesh,groundMesh,capsuleMesh,barMesh}) if(mesh!=null) DestroyImmediate(mesh);staticMesh=groundMesh=capsuleMesh=barMesh=null;
