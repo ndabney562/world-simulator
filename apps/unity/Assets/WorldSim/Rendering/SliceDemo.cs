@@ -238,9 +238,12 @@ namespace WorldSim.Rendering
             if(host==null||OverHud(position)||!sceneCamera.pixelRect.Contains(position)) return false;
             if(InPlanetGlobe)
             {
-                DrawInstances();
+                ClearInspection();
+                var s=planetGlobe.LastSummary;
+                notice="Planet Earth · Day "+s.Day+" · Order "+s.GlobalOrder;
+                return false;
             }
-            else if(InGlobalRegion)
+            if(InGlobalRegion)
             {
                 ClearInspection();
                 if(regionRenderer.TryPickBuilding(sceneCamera.ScreenPointToRay(position),out ulong bid))

@@ -390,7 +390,7 @@ impl PlanetSimulation {
             (2, 10),
             (2, 9),
             (10, 9),
-            (3, 1),
+            (5, 10),
             (4, 12),
         ];
         let mut corridors = Vec::with_capacity(pairs.len());
@@ -630,6 +630,11 @@ impl PlanetSimulation {
             }
 
             // Pandemic progression & corridor spread every 7 days.
+            let infected_before: Vec<bool> = self
+                .cities
+                .iter()
+                .map(|c| c.pandemic_days_remaining > 0)
+                .collect();
             let mut spreads: Vec<(u32, u64, &'static str)> = Vec::new();
             for c in &mut self.cities {
                 if c.pandemic_days_remaining > 0 {
@@ -647,7 +652,9 @@ impl PlanetSimulation {
                             } else {
                                 None
                             };
-                            if let Some(nid) = neighbor {
+                            if let Some(nid) = neighbor
+                                && !infected_before[(nid - 1) as usize]
+                            {
                                 spreads.push((nid, root, c.name));
                                 break;
                             }
