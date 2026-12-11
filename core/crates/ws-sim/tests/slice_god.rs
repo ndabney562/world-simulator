@@ -157,9 +157,21 @@ fn bless_goal_completes_and_records_event() {
     let root = last(&w, |p| matches!(p, Payload::BlessApplied { .. }));
     assert_goal(&g[0], day, s, GoalKind::BlessDistinct, target, root);
     assert!(w.god().goals().goals()[s].done);
-    // Each blessed +15, everyone +10 for the goal.
+    // Each blessed +15, everyone +10 for the goal, plus +4 per blessed housemate.
+    let households: Vec<_> = w
+        .population()
+        .residents()
+        .iter()
+        .map(|(r, res)| (r, res.household))
+        .collect();
+    let blessed = &ids[..usize::from(target)];
     for (i, id) in ids.iter().enumerate() {
-        let want = if i < usize::from(target) { 25 } else { 10 };
+        let my_household = households.iter().find(|&&(r, _)| r == *id).unwrap().1;
+        let mates = blessed
+            .iter()
+            .filter(|&&b| b != *id && households.iter().any(|&(r, h)| r == b && h == my_household))
+            .count() as i16;
+        let want = (if i < usize::from(target) { 25 } else { 10 }) + mates * 4;
         assert_eq!(faith(&w, *id), want, "resident {i}");
     }
     assert!(w.god().block_faith() >= 10);
@@ -577,9 +589,212 @@ fn two_goals_complete_in_one_batch() {
     assert!(g[0].id < g[1].id);
     let state = w.god().goals().goals();
     assert!(state[bless].done && state[cure].done);
-    // Two rewards on top of -20 + 15 for the cured resident.
-    assert_eq!(faith(&w, ids[0]), 15);
+    // Two rewards on top of -20 + 15 for the cured resident, plus +4 per blessed housemate.
+    let hh0 = w.population().residents().get(ids[0]).unwrap().household;
+    let mates = ids[1..usize::from(target)]
+        .iter()
+        .filter(|&&b| w.population().residents().get(b).unwrap().household == hh0)
+        .count() as i16;
+    assert_eq!(faith(&w, ids[0]), 15 + mates * 4);
     assert_never_indexed(&mut w);
     let (replay, _) = SliceSimulation::replay(w.config(), w.operations()).unwrap();
+    assert_eq!(replay.checkpoint(), w.checkpoint());
+}
+
+#[test]
+fn household_contagion_and_devotion_gathering_replay() {
+    let mut w = world_at(10 * HOUR);
+    set_l1(&mut w);
+    let target = rowhouse(&w);
+    // Find two residents sharing a household.
+    let residents: Vec<_> = w
+        .population()
+        .residents()
+        .iter()
+        .map(|(id, r)| (id, r.household))
+        .collect();
+    let (subject, subject_hh, housemate) = residents
+        .iter()
+        .find_map(|&(id, h)| {
+            residents
+                .iter()
+                .find(|&&(o, oh)| o != id && oh == h)
+                .map(|&(o, _)| (id, h, o))
+        })
+        .expect("at least one multi-person household");
+    ok(&mut w, Operation::Bless { resident: subject });
+    assert_eq!(w.god().faith_of(subject), 15);
+    assert!(
+        w.god().faith_of(housemate) >= 4,
+        "housemate shares in blessing word-of-mouth"
+    );
+
+    // Curse a resident in a different household down to fearful (-40) and verify they refuse a gathering.
+    let fearful = residents.iter().find(|&&(_, h)| h != subject_hh).unwrap().0;
+    for _ in 0..2 {
+        ok(
+            &mut w,
+            Operation::Afflict {
+                resident: fearful,
+                severity: 5,
+                duration_us: 15 * 60_000_000,
+            },
+        );
+        ok(&mut w, Operation::Steps(60 * MINUTE));
+    }
+    assert!(w.god().faith_of(fearful) <= -40);
+    // Advance to night when everyone is home and call a gathering.
+    ok(&mut w, Operation::Steps(12 * 60 * MINUTE));
+    ok(
+        &mut w,
+        Operation::Gather {
+            building: target,
+            duration_us: 30 * 60_000_000,
+        },
+    );
+    let attendees = w.gathering().unwrap().attendees();
+    assert!(
+        attendees.iter().all(|(id, _)| *id != fearful),
+        "fearful resident must refuse the gathering"
+    );
+    let (replay, _) = SliceSimulation::replay(w.config(), w.operations()).unwrap();
+    assert_eq!(replay.god(), w.god());
+    assert_eq!(replay.checkpoint(), w.checkpoint());
+}
+
+#[test]
+fn miracle_ripple_relieves_housemates_at_devoted_block_faith() {
+    let mut w = world_at(10 * HOUR);
+    let residents: Vec<_> = w
+        .population()
+        .residents()
+        .iter()
+        .map(|(id, r)| (id, r.household))
+        .collect();
+    let (subject, housemate) = residents
+        .iter()
+        .find_map(|&(id, hh)| {
+            residents
+                .iter()
+                .find(|&&(o, ohh)| o != id && ohh == hh)
+                .map(|&(o, _)| (id, o))
+        })
+        .expect("at least one multi-person household");
+    // Advance 2 hours so residents accrue need deficits, and bless others to reach block_faith >= 25.
+    ok(&mut w, Operation::Steps(120 * MINUTE));
+    for _ in 0..3 {
+        for &(id, _) in &residents {
+            if w.god().block_faith() >= 25 {
+                break;
+            }
+            if id != subject && id != housemate {
+                ok(&mut w, Operation::Bless { resident: id });
+            }
+        }
+    }
+    assert!(w.god().block_faith() >= 25);
+    let before_events = w.events().records().len();
+    ok(&mut w, Operation::Bless { resident: subject });
+    let new_events = &w.events().records()[before_events..];
+    assert!(
+        new_events.iter().any(|e| matches!(
+            e.record.payload,
+            Payload::NeedsRelieved { resident } if resident == subject
+        )),
+        "subject should be relieved"
+    );
+    assert!(
+        new_events.iter().any(|e| matches!(
+            e.record.payload,
+            Payload::NeedsRelieved { resident } if resident == housemate
+        )),
+        "healthy housemate should be relieved by Miracle Ripple"
+    );
+    let (replay, _) = SliceSimulation::replay(w.config(), w.operations()).unwrap();
+    assert_eq!(replay.checkpoint(), w.checkpoint());
+}
+
+#[test]
+fn devoted_block_faith_doubles_gathering_reach() {
+    let mut w = world_at(10 * HOUR);
+    set_l1(&mut w);
+    let target = rowhouse(&w);
+    let residents: Vec<_> = w.population().residents().ids().to_vec();
+    for _ in 0..4 {
+        for &id in &residents {
+            if w.god().block_faith() >= 50 {
+                break;
+            }
+            ok(&mut w, Operation::Bless { resident: id });
+        }
+    }
+    assert!(w.god().block_faith() >= 50);
+    // Advance to night when everyone is home and call a gathering.
+    ok(&mut w, Operation::Steps(12 * 60 * MINUTE));
+    ok(
+        &mut w,
+        Operation::Gather {
+            building: target,
+            duration_us: 30 * 60_000_000,
+        },
+    );
+    assert!(!w.gathering().unwrap().attendees().is_empty());
+    let (replay, _) = SliceSimulation::replay(w.config(), w.operations()).unwrap();
+    assert_eq!(replay.checkpoint(), w.checkpoint());
+}
+
+#[test]
+fn whisper_inspire_and_dread_ripple_and_replay() {
+    let mut w = world_at(10 * HOUR);
+    let residents: Vec<_> = w
+        .population()
+        .residents()
+        .iter()
+        .map(|(id, r)| (id, r.household, r.home))
+        .collect();
+    let (subject, housemate) = residents
+        .iter()
+        .find_map(|&(id, hh, _)| {
+            residents
+                .iter()
+                .find(|&&(o, ohh, _)| o != id && ohh == hh)
+                .map(|&(o, _, _)| (id, o))
+        })
+        .expect("at least one multi-person household");
+
+    // Inspire raises target by +25 and housemate by +8.
+    ok(
+        &mut w,
+        Operation::Whisper {
+            resident: subject,
+            positive: true,
+        },
+    );
+    assert_eq!(w.god().faith_of(subject), 25);
+    assert_eq!(w.god().faith_of(housemate), 8);
+
+    // Dread drops target by -25 and housemate by -8 (back to 0).
+    ok(
+        &mut w,
+        Operation::Whisper {
+            resident: subject,
+            positive: false,
+        },
+    );
+    assert_eq!(w.god().faith_of(subject), 0);
+    assert_eq!(w.god().faith_of(housemate), 0);
+
+    // Unknown resident is rejected cleanly without mutating god state.
+    let err = w
+        .apply(Operation::Whisper {
+            resident: EntityId::procedural(999_999),
+            positive: true,
+        })
+        .unwrap()
+        .error;
+    assert!(err.is_some());
+
+    let (replay, _) = SliceSimulation::replay(w.config(), w.operations()).unwrap();
+    assert_eq!(replay.god(), w.god());
     assert_eq!(replay.checkpoint(), w.checkpoint());
 }

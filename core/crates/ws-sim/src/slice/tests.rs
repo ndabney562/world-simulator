@@ -461,3 +461,52 @@ fn god_pass_rolls_the_day_before_counting_the_midnight_batch() {
         }
     );
 }
+
+#[test]
+fn compact_history_bounds_records_and_preserves_stepping() {
+    let mut w = SliceSimulation::new(SliceConfig {
+        seed: 71449,
+        start: SimTime::EPOCH,
+        schedule_epoch: SimTime::EPOCH,
+    })
+    .unwrap();
+    let ids = w.population().residents().ids().to_vec();
+    for &id in ids.iter().take(15) {
+        w.apply(Operation::Whisper {
+            resident: id,
+            positive: true,
+        })
+        .unwrap();
+    }
+    let before = w.events().records().len();
+    assert!(before > 10, "expected > 10 events, got {before}");
+    let dropped = w.compact_history(10);
+    assert_eq!(dropped, before - 10);
+    assert_eq!(w.events().records().len(), 10);
+    // Subsequent operations and stepping continue cleanly after compaction.
+    w.apply(Operation::Whisper {
+        resident: ids[0],
+        positive: false,
+    })
+    .unwrap();
+    w.apply(Operation::Steps(600)).unwrap();
+    assert!(w.events().records().len() >= 11);
+
+    // Active illness causes are preserved even when compact_history(0) is called.
+    let report = w
+        .apply(Operation::Afflict {
+            resident: ids[1],
+            severity: 3,
+            duration_us: 10 * 60_000_000,
+        })
+        .unwrap();
+    assert_eq!(report.error, None);
+    let _ = w.compact_history(0);
+    assert!(
+        !w.events().records().is_empty(),
+        "active illness cause events must be preserved"
+    );
+    // Step through full recovery without EventError::Cause.
+    let step_report = w.apply(Operation::Steps(20 * 600)).unwrap();
+    assert_eq!(step_report.error, None);
+}

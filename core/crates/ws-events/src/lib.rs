@@ -407,6 +407,15 @@ pub enum Payload {
         /// Goal target code.
         target: u8,
     },
+    /// Targeted belief whisper (Inspire if positive == 1, Dread if positive == 0).
+    WhisperSent {
+        /// Target resident.
+        resident: EntityId,
+        /// Normalized operation-record index.
+        sequence: u64,
+        /// 1 for Inspire (+faith), 0 for Dread (-faith).
+        positive: u8,
+    },
     /// An ill resident arrived at its home.
     ReturnedHome {
         /// The resident.
@@ -433,6 +442,7 @@ impl Payload {
             Self::JoinedGathering { .. } => "social.joined_gathering",
             Self::GatheringEnded { .. } => "social.gathering_ended",
             Self::GoalCompleted { .. } => "god.goal_completed",
+            Self::WhisperSent { .. } => "god.whisper_sent",
             Self::WorldCreated { .. } => "sim.world_created",
             Self::CommandApplied { .. } => "sim.command_applied",
             Self::LodChanged { .. } => "sim.lod_changed",
@@ -462,6 +472,7 @@ impl Payload {
             Self::JoinedGathering { .. } => 21,
             Self::GatheringEnded { .. } => 22,
             Self::GoalCompleted { .. } => 23,
+            Self::WhisperSent { .. } => 24,
             Self::WorldCreated { .. } => 0,
             Self::CommandApplied { .. } => 1,
             Self::LodChanged { .. } => 2,
@@ -490,7 +501,8 @@ impl Payload {
             Self::SliceIllnessApplied { .. }
             | Self::BlessApplied { .. }
             | Self::StormApplied { .. }
-            | Self::GatheringCalled { .. } => 32768,
+            | Self::GatheringCalled { .. }
+            | Self::WhisperSent { .. } => 32768,
             Self::WorldCreated { .. } => 65535,
             Self::CommandApplied { .. } => 0,
             Self::LodChanged { .. } => 16384,
@@ -689,6 +701,11 @@ impl Event {
                 u64::from(kind),
                 u64::from(target),
             ]),
+            Payload::WhisperSent {
+                resident,
+                sequence,
+                positive,
+            } => sink(&[resident.raw(), sequence, u64::from(positive)]),
             Payload::WorldCreated {
                 seed,
                 dataset,
@@ -852,6 +869,9 @@ pub struct EventStore {
     // Rebuildable occurrence-time/ID order for bounded recent actor queries.
     actor_time: Vec<Vec<EventId>>,
     known: Vec<EntityId>,
+    base_id: u64,
+    base_ordinal: u64,
+    base_digest: u64,
     ordinal: u64,
     digest: u64,
 }
@@ -881,9 +901,54 @@ impl EventStore {
     }
     /// Constant-time lookup, retaining stable IDs.
     pub fn get(&self, id: EventId) -> Option<&Event> {
-        usize::try_from(id.0.checked_sub(1)?)
-            .ok()
-            .and_then(|i| self.events.get(i))
+        let idx = id.0.checked_sub(self.base_id.checked_add(1)?)?;
+        usize::try_from(idx).ok().and_then(|i| self.events.get(i))
+    }
+    /// Number of oldest events already compacted away (`0` when uncompacted).
+    pub const fn retained_base_id(&self) -> u64 {
+        self.base_id
+    }
+    /// Base `(id, ordinal, digest)` of the compacted prefix (`(0, 0, 0)` when uncompacted).
+    pub const fn base_state(&self) -> (u64, u64, u64) {
+        (self.base_id, self.base_ordinal, self.base_digest)
+    }
+    /// Drops the oldest events so at most `max_events` remain (aligned to commit
+    /// ordinal boundaries), shrinking index and arena capacities while keeping
+    /// cumulative digest and subsequent [`EventId`]s strictly monotonic.
+    pub fn retain_recent(&mut self, max_events: usize) -> usize {
+        if self.events.len() <= max_events {
+            return 0;
+        }
+        let mut drop_count = self.events.len() - max_events;
+        while drop_count > 0
+            && drop_count < self.events.len()
+            && self.events[drop_count - 1].ordinal == self.events[drop_count].ordinal
+        {
+            drop_count -= 1;
+        }
+        if drop_count == 0 {
+            return 0;
+        }
+        for e in &self.events[..drop_count] {
+            self.base_digest = ws_rng::hash(0, 0x4556_4c4f_4731, &[self.base_digest, e.digest()]);
+        }
+        let cutoff_id = self.events[drop_count - 1].id.0;
+        let cutoff_ordinal = self.events[drop_count - 1].ordinal;
+        self.events.drain(..drop_count);
+        self.events.shrink_to_fit();
+        self.base_id = cutoff_id;
+        self.base_ordinal = cutoff_ordinal;
+        self.time.retain(|(_, id)| id.0 > cutoff_id);
+        self.time.shrink_to_fit();
+        for ids in &mut self.actors {
+            ids.retain(|id| id.0 > cutoff_id);
+            ids.shrink_to_fit();
+        }
+        for ids in &mut self.actor_time {
+            ids.retain(|id| id.0 > cutoff_id);
+            ids.shrink_to_fit();
+        }
+        drop_count
     }
     /// Independent history digest, excluding derived index capacity/order.
     pub fn digest(&self) -> u64 {
@@ -891,10 +956,13 @@ impl EventStore {
     }
     /// Next event ID and next event-bearing commit ordinal.
     pub fn counters(&self) -> Result<(u64, u64), EventError> {
+        let next_id = self
+            .base_id
+            .checked_add(self.events.len() as u64)
+            .and_then(|n| n.checked_add(1))
+            .ok_or(EventError::Limit)?;
         Ok((
-            (self.events.len() as u64)
-                .checked_add(1)
-                .ok_or(EventError::Limit)?,
+            next_id,
             self.ordinal.checked_add(1).ok_or(EventError::Limit)?,
         ))
     }
@@ -931,8 +999,10 @@ impl EventStore {
             return Err(EventError::Order);
         }
         let ordinal = self.ordinal.checked_add(1).ok_or(EventError::Limit)?;
-        let first = (self.events.len() as u64)
-            .checked_add(1)
+        let first = self
+            .base_id
+            .checked_add(self.events.len() as u64)
+            .and_then(|n| n.checked_add(1))
             .ok_or(EventError::Limit)?;
         first
             .checked_add(candidates.len() as u64)
@@ -1248,6 +1318,19 @@ impl EventStore {
                 Payload::StormKeptInside { .. }
                 | Payload::StormEnded { .. }
                 | Payload::GoalCompleted { .. } => {}
+                Payload::WhisperSent {
+                    resident,
+                    sequence,
+                    positive,
+                } => {
+                    if !known(resident) {
+                        return Err(EventError::UnknownActor);
+                    }
+                    if positive > 1 || c.origin != Origin::Command(sequence) || !c.causes.is_empty()
+                    {
+                        return Err(EventError::Order);
+                    }
+                }
                 Payload::WorldCreated { .. } => {
                     if c.system != 0 || c.lod != 0 {
                         return Err(EventError::Order);
@@ -1275,6 +1358,16 @@ impl EventStore {
             let mut record = *c;
             record.causes = Small::default();
             for link in c.causes.iter() {
+                if let Target::Id(id) = link.target
+                    && id.0 >= 1
+                    && id.0 <= self.base_id
+                {
+                    record.causes.push(Cause {
+                        target: Target::Id(id),
+                        ..*link
+                    })?;
+                    continue;
+                }
                 let target = match link.target {
                     Target::Id(id) => self
                         .get(id)
@@ -1292,7 +1385,10 @@ impl EventStore {
                 })?;
             }
             for related in c.related.iter() {
-                if related.kind > 2 || self.get(related.id).is_none() {
+                if related.kind > 2
+                    || related.id.0 == 0
+                    || (related.id.0 > self.base_id && self.get(related.id).is_none())
+                {
                     return Err(EventError::Cause);
                 }
             }
@@ -1480,8 +1576,27 @@ impl EventStore {
         .then_some(at)
     }
     /// Reconstructs counters/indices from committed records (not a save codec).
+    /// Reconstructs an [`EventStore`] from validated records, validating ids, ordinals, and causes.
     pub fn from_records(known: Vec<EntityId>, records: &[Event]) -> Result<Self, EventError> {
+        Self::from_compacted_records(known, 0, 0, 0, records)
+    }
+    /// Reconstructs an [`EventStore`] from a compacted suffix and its base prefix metadata.
+    pub fn from_compacted_records(
+        known: Vec<EntityId>,
+        base_id: u64,
+        base_ordinal: u64,
+        base_digest: u64,
+        records: &[Event],
+    ) -> Result<Self, EventError> {
+        if base_id == 0 && (base_ordinal != 0 || base_digest != 0) {
+            return Err(EventError::Order);
+        }
         let mut store = Self::new(known);
+        store.base_id = base_id;
+        store.base_ordinal = base_ordinal;
+        store.ordinal = base_ordinal;
+        store.base_digest = base_digest;
+        store.digest = base_digest;
         let mut at = 0;
         while at < records.len() {
             let ordinal = records[at].ordinal;
@@ -1554,17 +1669,18 @@ impl PreparedEvents<'_> {
                 if ids.last() != Some(&e.id) {
                     ids.push(e.id);
                 }
+                let base = self.store.base_id;
                 let arena = &self.store.events;
                 let ordered = &mut self.store.actor_time[i];
                 let key = (e.record.time, e.id);
                 let position = if ordered.last().is_none_or(|id| {
-                    let prior = &arena[(id.0 - 1) as usize];
+                    let prior = &arena[(id.0 - 1 - base) as usize];
                     (prior.record.time, prior.id) <= key
                 }) {
                     ordered.len()
                 } else {
                     ordered.partition_point(|id| {
-                        let prior = &arena[(id.0 - 1) as usize];
+                        let prior = &arena[(id.0 - 1 - base) as usize];
                         (prior.record.time, prior.id) <= key
                     })
                 };
@@ -1664,5 +1780,49 @@ mod tests {
         );
         assert!(matches!(store.prepare(0, &[c]), Err(EventError::Limit)));
         assert!(store.records().is_empty());
+    }
+
+    #[test]
+    fn retain_recent_drops_oldest_preserves_ids_and_shrinks_capacity() {
+        let id0 = EntityId::procedural(1);
+        let mut store = EventStore::new(vec![id0]);
+        let make = |seq: u64| {
+            let mut c = Candidate::new(
+                SimTime::EPOCH,
+                10,
+                seq,
+                Payload::NeedsRelieved { resident: id0 },
+                Origin::Command(seq),
+            );
+            c.actors
+                .push(Actor {
+                    id: id0,
+                    role: Role::Subject,
+                })
+                .unwrap();
+            c
+        };
+        for seq in 1..=100 {
+            store.prepare(seq, &[make(seq)]).unwrap().commit();
+        }
+        let before_bytes = store.capacity_bytes();
+        assert_eq!(store.records().len(), 100);
+        assert_eq!(store.counters().unwrap().0, 101);
+
+        let dropped = store.retain_recent(20);
+        assert_eq!(dropped, 80);
+        assert_eq!(store.retained_base_id(), 80);
+        assert_eq!(store.records().len(), 20);
+        assert!(store.get(EventId(80)).is_none());
+        assert_eq!(store.get(EventId(81)).unwrap().id, EventId(81));
+        assert_eq!(store.get(EventId(100)).unwrap().id, EventId(100));
+        assert_eq!(store.counters().unwrap().0, 101);
+        assert!(store.capacity_bytes() < before_bytes);
+
+        // Subsequent commits continue with EventId 101+.
+        store.prepare(101, &[make(101)]).unwrap().commit();
+        assert_eq!(store.records().len(), 21);
+        assert_eq!(store.get(EventId(101)).unwrap().id, EventId(101));
+        assert_eq!(store.counters().unwrap().0, 102);
     }
 }

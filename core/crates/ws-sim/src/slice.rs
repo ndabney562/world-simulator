@@ -133,6 +133,13 @@ pub enum Operation {
     },
     /// One coarse camera-interest input for the complete real slice.
     CameraInterest(CameraInterest),
+    /// Targeted belief whisper (`positive == true` for Inspire, `false` for Dread).
+    Whisper {
+        /// Existing resident identity.
+        resident: EntityId,
+        /// True for Inspire (+faith), false for Dread (-faith).
+        positive: bool,
+    },
 }
 /// Result of an operation after operation-log reservation succeeds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -335,6 +342,50 @@ impl SliceSimulation {
     pub const fn events(&self) -> &EventStore {
         &self.events
     }
+    /// Bounds in-memory factual event history to at most `max_events` most-recent
+    /// records for long-running sessions, returning the number of dropped events.
+    /// Events still referenced by active episodes, storms, or gatherings are preserved.
+    pub fn compact_history(&mut self, max_events: usize) -> usize {
+        let mut min_active: Option<u64> = None;
+        let mut keep = |id: u64| {
+            min_active = Some(match min_active {
+                Some(cur) => cur.min(id),
+                None => id,
+            });
+        };
+        for e in self.illness.episodes() {
+            if !e.recovered {
+                keep(e.root.0);
+                keep(e.illness.0);
+            }
+        }
+        if let Some(s) = self.powers.storm {
+            keep(s.root.0);
+        }
+        if let Some(w) = self.behavior.storm() {
+            keep(w.root);
+        }
+        if let Some(g) = self.powers.gathering {
+            keep(g.root.0);
+        }
+        let effective_max = match min_active {
+            Some(min_id) => {
+                let protected = self
+                    .events
+                    .records()
+                    .iter()
+                    .filter(|e| e.id.0 >= min_id)
+                    .count();
+                max_events.max(protected)
+            }
+            None => max_events,
+        };
+        let dropped = self.events.retain_recent(effective_max);
+        if dropped > 0 {
+            let _ = self.rebuild_consequence_index();
+        }
+        dropped
+    }
     /// Typed normalized session records, not a persistent transport.
     pub fn operations(&self) -> &[OperationRecord] {
         &self.operations
@@ -479,6 +530,11 @@ impl SliceSimulation {
                 self.operation_hash
                     .write_words(&[10, building.raw(), duration_us]);
                 report.error = self.gather(building, duration_us).err();
+            }
+            Operation::Whisper { resident, positive } => {
+                self.operation_hash
+                    .write_words(&[11, resident.raw(), u64::from(positive)]);
+                report.error = self.whisper(resident, positive).err();
             }
             Operation::CameraInterest(camera) => {
                 self.operation_hash.write_words(&[
@@ -671,6 +727,16 @@ impl SliceSimulation {
                         world
                             .operation_hash
                             .write_words(&[10, building.raw(), duration_us]);
+                    }
+                    Operation::Whisper { resident, positive } if record.report.committed == 0 => {
+                        world
+                            .whisper_preflight(resident)
+                            .map_err(|_| ReplayError::Record(index))?;
+                        world.operation_hash.write_words(&[
+                            11,
+                            resident.raw(),
+                            u64::from(positive),
+                        ]);
                     }
                     Operation::HostElapsed(elapsed) => {
                         let mut target = world.clock.clone();
@@ -959,7 +1025,12 @@ fn god_pass(
         index,
         payload: &c.payload,
     }));
-    let (next, completed) = base.plan(&observed, &cured);
+    let social: Vec<(EntityId, EntityId, EntityId)> = population
+        .residents()
+        .iter()
+        .map(|(id, r)| (id, r.household, r.home))
+        .collect();
+    let (next, completed) = base.plan_with_social(&observed, &cured, &social);
     drop(observed);
     facts
         .try_reserve(completed.len())

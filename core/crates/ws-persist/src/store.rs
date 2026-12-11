@@ -311,7 +311,13 @@ fn write_slice_file(
         "INSERT INTO clock VALUES (1, ?, ?)",
         params![
             CLOCK_SCHEMA_V3,
-            codec::put_clock_v3(&parts.clock, 0, 0, 0, (parts.events.len() as u64) + 1,)
+            codec::put_clock_v3(
+                &parts.clock,
+                parts.events_base.0,
+                parts.events_base.1,
+                parts.events_base.2,
+                parts.events_base.0 + (parts.events.len() as u64) + 1,
+            )
         ],
     )?;
     {
@@ -643,8 +649,9 @@ pub fn load_slice_parts(path: &Path) -> Result<(Header, SliceParts), LoadError> 
     let (camera, nodes) = codec::get_slice_lod(&lod_data).map_err(|e| corrupt("slice_lod", e))?;
 
     let events = load_events(&conn)?;
+    let events_base = (clock.next_sequence, clock.boundary, clock.next_spawned_id);
 
-    if clock.next_event_id != (events.len() as u64) + 1 {
+    if clock.next_event_id != events_base.0 + (events.len() as u64) + 1 {
         return Err(bad("clock", "next_event_id disagrees with events"));
     }
 
@@ -680,6 +687,7 @@ pub fn load_slice_parts(path: &Path) -> Result<(Header, SliceParts), LoadError> 
         camera,
         nodes,
         events,
+        events_base,
         operations,
         storm,
         storm_window,

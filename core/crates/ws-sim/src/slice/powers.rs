@@ -23,6 +23,12 @@ const GATHER_DURATION_US: core::ops::RangeInclusive<u64> = 600_000_000..=3_600_0
 pub const MAX_ATTENDEES: usize = 7;
 /// Inclusive attendee reach from home to the target, in millimetres (ADR 0038 §4).
 pub const REACH_MM: i64 = 150_000;
+/// Residents at or below this faith threshold ("fearful") refuse a gathering call.
+pub const FEARFUL_REFUSAL_FAITH: i16 = -40;
+/// Block faith threshold unlocking household Miracle Ripple on `Bless`.
+pub const MIRACLE_RIPPLE_FAITH: i32 = 25;
+/// Block faith threshold doubling `Gathering` reach.
+pub const DEVOTED_REACH_FAITH: i32 = 50;
 
 /// Block-level storm episode (ADR 0038 §3). Present from the cast until the
 /// tick at or after `end` that records `StormKeptInside` and `StormEnded`.
@@ -135,11 +141,15 @@ pub fn offset_mm(a: &SourceBuilding, b: &SourceBuilding) -> (i64, i64) {
         axis(a.centroid.lat_pdeg, b.centroid.lat_pdeg, 111_133),
     )
 }
-/// Whether `b` lies within [`REACH_MM`] of `a`, inclusive, in integer arithmetic.
-pub fn distance_ok(a: &SourceBuilding, b: &SourceBuilding) -> bool {
+/// Whether `b` lies within `reach_mm` of `a`, inclusive, in integer arithmetic.
+pub fn within_reach(a: &SourceBuilding, b: &SourceBuilding, reach_mm: i64) -> bool {
     let (dx, dy) = offset_mm(a, b);
     let (dx, dy) = (i128::from(dx), i128::from(dy));
-    dx * dx + dy * dy <= i128::from(REACH_MM) * i128::from(REACH_MM)
+    dx * dx + dy * dy <= i128::from(reach_mm) * i128::from(reach_mm)
+}
+/// Whether `b` lies within [`REACH_MM`] of `a`, inclusive, in integer arithmetic.
+pub fn distance_ok(a: &SourceBuilding, b: &SourceBuilding) -> bool {
+    within_reach(a, b, REACH_MM)
 }
 
 /// Block-level power episodes in canonical slice state. At most one is active:
@@ -339,6 +349,53 @@ impl SliceSimulation {
                 )?);
             }
         }
+        if blessing != Blessing::Noop
+            && self.god.block_faith() >= MIRACLE_RIPPLE_FAITH
+            && let Some(subject_hh) = self
+                .population
+                .residents()
+                .get(resident)
+                .map(|r| r.household)
+            && let Some(prepared) = behavior.as_mut()
+        {
+            let mut ripple_targets = Vec::new();
+            for (other_id, other_res) in self.population.residents().iter() {
+                if other_id == resident || other_res.household != subject_hh {
+                    continue;
+                }
+                if !self
+                    .vitals
+                    .get(other_id)
+                    .is_some_and(|v| v.life() == Life::Alive)
+                    || !self.illness.episode(other_id).is_none_or(|e| e.recovered)
+                {
+                    continue;
+                }
+                let other = prepared.common(other_id).map_err(SliceError::Behavior)?;
+                if other.needs.values() != [0; 4] {
+                    ripple_targets.push((other_id, other.detail));
+                }
+            }
+            if !ripple_targets.is_empty() {
+                let cap = crate::slice::illness::MAX_CONSEQUENCES.saturating_sub(facts.len());
+                let count = ripple_targets.len().min(cap);
+                if count > 0 {
+                    facts
+                        .try_reserve(count)
+                        .map_err(|_| SliceError::History(EventError::Resource))?;
+                    for (other_id, other_detail) in ripple_targets.into_iter().take(count) {
+                        prepared.relieve(other_id).map_err(SliceError::Behavior)?;
+                        facts.push(effect(
+                            time,
+                            Payload::NeedsRelieved { resident: other_id },
+                            other_detail,
+                            other_id,
+                            None,
+                        )?);
+                    }
+                }
+            }
+        }
         // The root (system 10) stays first, so the effects' Local(0) link holds.
         facts.sort_unstable_by_key(|c| (c.system, c.sequence));
         let god = super::god_pass(
@@ -377,6 +434,54 @@ impl SliceSimulation {
             assert!(self.vitals.set_living_health(resident, 100));
         }
         self.illness.groups.push(group);
+        Ok(())
+    }
+
+    /// Deterministic semantic validation for `Operation::Whisper`.
+    pub(super) fn whisper_preflight(&self, resident: EntityId) -> Result<(), SliceError> {
+        let reject = SliceError::Rejected;
+        self.population
+            .residents()
+            .get(resident)
+            .ok_or(reject(Rejection::Target))?;
+        let vital = self.vitals.get(resident).ok_or(reject(Rejection::Target))?;
+        if vital.life() != Life::Alive {
+            return Err(reject(Rejection::Dead));
+        }
+        Ok(())
+    }
+
+    /// Targeted belief whisper (`positive == true` for Inspire, `false` for Dread).
+    pub(super) fn whisper(&mut self, resident: EntityId, positive: bool) -> Result<(), SliceError> {
+        self.whisper_preflight(resident)?;
+        let time = self.clock.now();
+        let sequence = self.operations.len() as u64;
+        let payload = Payload::WhisperSent {
+            resident,
+            sequence,
+            positive: u8::from(positive),
+        };
+        let mut c = Candidate::new(time, 10, sequence, payload, Origin::Command(sequence));
+        c.actors
+            .push(Actor {
+                id: resident,
+                role: Role::Subject,
+            })
+            .map_err(SliceError::History)?;
+        let mut facts = vec![c];
+        let god = super::god_pass(
+            &self.god,
+            self.config,
+            &self.population,
+            &self.vitals,
+            &mut facts,
+            time,
+        )?;
+        self.events
+            .prepare(self.clock.steps(), &facts)
+            .map_err(SliceError::History)?
+            .commit();
+        self.god = god;
         Ok(())
     }
 }
@@ -559,9 +664,15 @@ impl SliceSimulation {
             activity: Activity::Home,
             location: Location::AtBuilding(home),
         };
+        let reach_mm = if self.god.block_faith() >= DEVOTED_REACH_FAITH {
+            REACH_MM * 2
+        } else {
+            REACH_MM
+        };
+        let mut candidates = Vec::new();
         for (id, resident) in self.population.residents().iter() {
-            if gathering.len == MAX_ATTENDEES {
-                break;
+            if self.god.faith_of(id) <= FEARFUL_REFUSAL_FAITH {
+                continue;
             }
             let home = resident.home;
             // The planned answer at this boundary, never a stale stored field:
@@ -570,7 +681,9 @@ impl SliceSimulation {
             let state = prepared.common(id).map_err(SliceError::Behavior)?;
             let eligible = state.detail == Detail::L1
                 && state.logical == at_home(home)
-                && buildings.get(home).is_some_and(|b| distance_ok(b, target))
+                && buildings
+                    .get(home)
+                    .is_some_and(|b| within_reach(b, target, reach_mm))
                 && self
                     .vitals
                     .get(id)
@@ -580,15 +693,24 @@ impl SliceSimulation {
                     .routine(id)
                     .map_err(SliceError::Behavior)?
                     .is_none();
-            if !eligible {
-                continue;
+            if eligible {
+                candidates.push((id, home));
             }
+        }
+        candidates.sort_by(|&(a, _), &(b, _)| {
+            self.god
+                .faith_of(b)
+                .cmp(&self.god.faith_of(a))
+                .then_with(|| a.cmp(&b))
+        });
+        for (id, home) in candidates.into_iter().take(MAX_ATTENDEES) {
             prepared
                 .gather(id, home, building, end, root.0)
                 .map_err(SliceError::Behavior)?;
             gathering.attendees[gathering.len] = (id, Phase::Outbound);
             gathering.len += 1;
         }
+        gathering.attendees[..gathering.len].sort_by_key(|(id, _)| *id);
         let payload = Payload::GatheringCalled {
             building,
             sequence,
