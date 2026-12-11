@@ -6,19 +6,25 @@ using WorldSim.Bridge;
 namespace WorldSim.Rendering
 {
     /// <summary>
-    /// Streams and renders L4–L6 <see cref="NativePlanet"/> cities on a 3D Earth sphere
-    /// with fixed instanced buffers (zero per-frame GC allocations once loaded).
+    /// Streams and renders L4–L6 <see cref="NativePlanet"/> cities on a textured 3D Earth sphere
+    /// with starfield, corridor arcs, and color-coded clickable city beacons (zero GC per frame).
     /// </summary>
     public sealed class PlanetGlobeView : IDisposable
     {
         public const float GlobeRadius = 40f;
         const int MaxCities = 16;
+        const int MaxCorridorDots = 128;
 
         NativePlanet planet;
         readonly PlanetCity[] cities = new PlanetCity[MaxCities];
         readonly PlanetEvent[] events = new PlanetEvent[16];
-        readonly Matrix4x4[] cityMatrices = new Matrix4x4[MaxCities];
+        readonly Vector3[] cityPositions = new Vector3[MaxCities];
+        readonly Matrix4x4[] playableMatrices = new Matrix4x4[MaxCities];
+        readonly Matrix4x4[] normalMatrices = new Matrix4x4[MaxCities];
+        readonly Matrix4x4[] crisisMatrices = new Matrix4x4[MaxCities];
+        readonly Matrix4x4[] corridorMatrices = new Matrix4x4[MaxCorridorDots];
         readonly Matrix4x4[] globeMatrix = new Matrix4x4[1];
+        int playableCount, normalCount, crisisCount, corridorCount;
         float dayAccumulator;
 
         public bool Active => planet != null;
@@ -29,6 +35,16 @@ namespace WorldSim.Rendering
 
         public PlanetCity GetCity(int index) => cities[index];
         public PlanetEvent GetEvent(int index) => events[index];
+
+        public PlanetCity SelectedCity
+        {
+            get
+            {
+                for (int i = 0; i < CityCount; i++)
+                    if (cities[i].Id == SelectedCityId) return cities[i];
+                return CityCount > 0 ? cities[0] : default;
+            }
+        }
 
         public string SelectedCityName
         {
@@ -46,7 +62,7 @@ namespace WorldSim.Rendering
             planet = NativePlanet.Create(seed, startTimeUs);
             SelectedCityId = 1;
             dayAccumulator = 0f;
-            globeMatrix[0] = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, Vector3.one * (GlobeRadius * 2f));
+            globeMatrix[0] = Matrix4x4.TRS(Vector3.zero, Quaternion.Euler(0f, -90f, 0f), Vector3.one * (GlobeRadius * 2f));
             RefreshBuffers();
         }
 
@@ -56,8 +72,38 @@ namespace WorldSim.Rendering
             planet = null;
             CityCount = 0;
             EventCount = 0;
+            playableCount = normalCount = crisisCount = corridorCount = 0;
             SelectedCityId = 1;
             dayAccumulator = 0f;
+        }
+
+        public void FocusCity(uint cityId)
+        {
+            for (int i = 0; i < CityCount; i++)
+            {
+                if (cities[i].Id == cityId) { SelectedCityId = cityId; return; }
+            }
+        }
+
+        public bool TryPickCity(Ray ray, out PlanetCity picked)
+        {
+            picked = default;
+            if (planet == null || CityCount <= 0) return false;
+            float bestDist = float.MaxValue;
+            int bestIdx = -1;
+            for (int i = 0; i < CityCount; i++)
+            {
+                var bounds = new Bounds(cityPositions[i], Vector3.one * 5.5f);
+                if (bounds.IntersectRay(ray, out float dist) && dist < bestDist)
+                {
+                    bestDist = dist;
+                    bestIdx = i;
+                }
+            }
+            if (bestIdx < 0) return false;
+            picked = cities[bestIdx];
+            SelectedCityId = picked.Id;
+            return true;
         }
 
         public uint CycleSelectedCity()
@@ -87,7 +133,11 @@ namespace WorldSim.Rendering
             return seq;
         }
 
-        public void TickAndDraw(uint scale, float dt, Bounds drawBounds, Mesh globeMesh, Material globeMat, Mesh markerMesh, Material markerMat)
+        public void TickAndDraw(
+            uint scale, float dt, Bounds drawBounds,
+            Mesh globeMesh, Material globeMat,
+            Mesh markerMesh, Material playableMat, Material normalMat, Material crisisMat,
+            Material corridorMat, Material starMat, Matrix4x4[] starMatrices)
         {
             if (planet == null) return;
             if (scale > 0)
@@ -101,16 +151,47 @@ namespace WorldSim.Rendering
                     RefreshBuffers();
                 }
             }
+            if (markerMesh != null && starMat != null && starMatrices != null && starMatrices.Length > 0)
+            {
+                var sp = new RenderParams(starMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                Graphics.RenderMeshInstanced(sp, markerMesh, 0, starMatrices, starMatrices.Length);
+            }
             if (globeMesh != null && globeMat != null)
             {
                 var p = new RenderParams(globeMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
                 Graphics.RenderMeshInstanced(p, globeMesh, 0, globeMatrix, 1);
             }
-            if (CityCount > 0 && markerMesh != null && markerMat != null)
+            if (corridorCount > 0 && globeMesh != null && corridorMat != null)
             {
-                var p = new RenderParams(markerMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
-                Graphics.RenderMeshInstanced(p, markerMesh, 0, cityMatrices, CityCount);
+                var cp = new RenderParams(corridorMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                Graphics.RenderMeshInstanced(cp, globeMesh, 0, corridorMatrices, corridorCount);
             }
+            if (markerMesh != null)
+            {
+                if (playableCount > 0 && playableMat != null)
+                {
+                    var p = new RenderParams(playableMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                    Graphics.RenderMeshInstanced(p, markerMesh, 0, playableMatrices, playableCount);
+                }
+                if (normalCount > 0 && normalMat != null)
+                {
+                    var p = new RenderParams(normalMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                    Graphics.RenderMeshInstanced(p, markerMesh, 0, normalMatrices, normalCount);
+                }
+                if (crisisCount > 0 && crisisMat != null)
+                {
+                    var p = new RenderParams(crisisMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                    Graphics.RenderMeshInstanced(p, markerMesh, 0, crisisMatrices, crisisCount);
+                }
+            }
+        }
+
+        static Vector3 LatLonNormal(double latDeg, double lonDeg)
+        {
+            float lat = (float)(latDeg * Math.PI / 180.0);
+            float lon = (float)(lonDeg * Math.PI / 180.0);
+            float cosLat = Mathf.Cos(lat);
+            return new Vector3(cosLat * Mathf.Sin(lon), Mathf.Sin(lat), cosLat * Mathf.Cos(lon));
         }
 
         void RefreshBuffers()
@@ -118,16 +199,43 @@ namespace WorldSim.Rendering
             LastSummary = planet.Summary();
             CityCount = planet.FillCities(cities);
             EventCount = planet.FillEvents(0, events);
+            playableCount = normalCount = crisisCount = corridorCount = 0;
+
             for (int i = 0; i < CityCount; i++)
             {
                 var c = cities[i];
-                float lat = (float)(c.LatDeg * Math.PI / 180.0);
-                float lon = (float)(c.LonDeg * Math.PI / 180.0);
-                float cosLat = Mathf.Cos(lat);
-                Vector3 normal = new Vector3(cosLat * Mathf.Sin(lon), Mathf.Sin(lat), cosLat * Mathf.Cos(lon));
-                float scale = 1.4f + Mathf.Clamp((float)c.Population / 10_000_000f, 0.2f, 2.2f);
+                Vector3 normal = LatLonNormal(c.LatDeg, c.LonDeg);
+                float scale = (c.PlayableTile != 0 ? 2.4f : 1.5f) + Mathf.Clamp((float)c.Population / 10_000_000f, 0.2f, 2.0f);
                 Quaternion rot = Quaternion.FromToRotation(Vector3.up, normal);
-                cityMatrices[i] = Matrix4x4.TRS(normal * (GlobeRadius + scale * 0.5f), rot, new Vector3(1.2f, scale, 1.2f));
+                Vector3 center = normal * (GlobeRadius + scale * 0.5f);
+                cityPositions[i] = center;
+                Matrix4x4 m = Matrix4x4.TRS(center, rot, new Vector3(c.PlayableTile != 0 ? 1.35f : 1.0f, scale, c.PlayableTile != 0 ? 1.35f : 1.0f));
+
+                if (c.PandemicActive != 0 || c.OrderScore <= -20)
+                {
+                    if (crisisCount < MaxCities) crisisMatrices[crisisCount++] = m;
+                }
+                else if (c.PlayableTile != 0)
+                {
+                    if (playableCount < MaxCities) playableMatrices[playableCount++] = m;
+                }
+                else
+                {
+                    if (normalCount < MaxCities) normalMatrices[normalCount++] = m;
+                }
+            }
+
+            // Connect playable hubs and major trade routes with dotted great-circle arcs.
+            for (int i = 0; i < CityCount && corridorCount + 8 <= MaxCorridorDots; i++)
+            {
+                int next = (i + 1) % CityCount;
+                Vector3 a = LatLonNormal(cities[i].LatDeg, cities[i].LonDeg);
+                Vector3 b = LatLonNormal(cities[next].LatDeg, cities[next].LonDeg);
+                for (int s = 1; s <= 7; s++)
+                {
+                    Vector3 arc = Vector3.Slerp(a, b, s / 8f).normalized * (GlobeRadius + 0.45f);
+                    corridorMatrices[corridorCount++] = Matrix4x4.TRS(arc, Quaternion.identity, Vector3.one * 0.42f);
+                }
             }
         }
 
