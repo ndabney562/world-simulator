@@ -354,6 +354,7 @@ namespace WorldSim.Tests.EditMode
                 // ADR0039 §1: bless is +15; each goal completed meanwhile is +10 for every resident
                 // (seed 71449 opens with "bless 2 different people", so the second bless completes it).
                 int done=0;foreach(var g in god.Goals) if(g.Done) done++;
+                Assert.That(done,Is.GreaterThanOrEqualTo(1),"Seed 71449 completes a goal on the second bless.");
                 Assert.That(god.FaithOf(a),Is.EqualTo(15+10*done));Assert.That(god.FaithOf(b),Is.EqualTo(15+10*done));
                 Assert.That(god.BlockFaith,Is.EqualTo(1+10*done),"30 faith over 30 residents truncates to 1, plus 10 per completed goal.");
                 Assert.That(god.FaithOf(0xDEADBEEFUL),Is.Zero);

@@ -987,3 +987,27 @@ fn compacted_history_saves_and_restores_with_matching_digest_and_stepping() {
     assert_eq!(a.events().digest(), b.events().digest());
     assert_eq!(a.state_hash(), b.state_hash());
 }
+
+#[test]
+fn canonical_format5_save_round_trip_preserves_state_and_event_counts() {
+    let dir = Scratch::new("format5-stability");
+    let path = dir.path("slice-v5.wssave");
+    let mut sim = sample_slice(71449);
+    let ids = sim.population().residents().ids().to_vec();
+    sim.apply(ws_sim::slice::Operation::Steps(20)).unwrap();
+    sim.apply(ws_sim::slice::Operation::Bless { resident: ids[0] })
+        .unwrap();
+    sim.apply(ws_sim::slice::Operation::Whisper {
+        resident: ids[1],
+        positive: true,
+    })
+    .unwrap();
+    let expected_hash = sim.state_hash();
+    let expected_events = sim.events().records().len();
+    save_slice(&sim, &path).unwrap();
+    let loaded = load_slice(&path).unwrap();
+    assert_eq!(loaded.state_hash(), expected_hash);
+    assert_eq!(loaded.events().records().len(), expected_events);
+    assert_eq!(loaded.god().faith_of(ids[0]), sim.god().faith_of(ids[0]));
+    assert_eq!(loaded.god().faith_of(ids[1]), sim.god().faith_of(ids[1]));
+}
