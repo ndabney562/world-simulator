@@ -365,6 +365,22 @@ impl God {
         }
     }
 
+    /// Whether a committed payload can affect resident faith, goals, or gathering resonance.
+    pub fn is_relevant(payload: &Payload) -> bool {
+        matches!(
+            payload,
+            Payload::BlessApplied { .. }
+                | Payload::SliceIllnessApplied { .. }
+                | Payload::WhisperSent { .. }
+                | Payload::NeighbourCheckIn { .. }
+                | Payload::StayedInside { .. }
+                | Payload::JoinedGathering { .. }
+                | Payload::GatheringEnded { .. }
+                | Payload::StormKeptInside { .. }
+                | Payload::Recovered { .. }
+        )
+    }
+
     /// Apply the §1 rules and goal progress in batch order without household context.
     pub fn plan(&self, batch: &[Observed], cure_residents: &[EntityId]) -> (God, Vec<GoalFact>) {
         self.plan_with_social(batch, cure_residents, &[])
@@ -942,5 +958,46 @@ mod tests {
         assert_eq!(neg.faith_of(b), -8);
         assert_eq!(neg.faith_of(c), -3);
         assert_eq!(neg.faith_of(d), 0);
+    }
+
+    #[test]
+    fn block_faith_truncates_toward_zero_and_clamps_at_minus_100() {
+        let mut ids: Vec<EntityId> = (1..=5).map(id).collect();
+        ids.sort();
+        let mut god = God::new(&ids, goals_of(&[(GoalKind::Storm, 1)]));
+        // -1 across 5 residents: truncating toward zero gives 0, whereas floor gives -1.
+        let (n, _) = god.plan(
+            &obs(&[Payload::Recovered {
+                resident: ids[0],
+                health: 100,
+            }]),
+            &[],
+        );
+        assert_eq!(n.block_faith(), 0);
+        // Directly exercise -100 clamp via repeated Dread whispers.
+        let dread = Payload::WhisperSent {
+            resident: ids[0],
+            sequence: 0,
+            positive: 0,
+        };
+        for _ in 0..6 {
+            god = god.plan(&obs(&[dread]), &[]).0;
+        }
+        assert_eq!(god.faith_of(ids[0]), FAITH_MIN);
+        assert_eq!(god.block_faith(), -20);
+        // -1 across 5 residents: truncating toward zero gives 0, whereas floor gives -1.
+        let mixed = God::from_parts(
+            vec![
+                (ids[0], -1),
+                (ids[1], 0),
+                (ids[2], 0),
+                (ids[3], 0),
+                (ids[4], 0),
+            ],
+            goals_of(&[(GoalKind::Storm, 1)]),
+            None,
+        )
+        .unwrap();
+        assert_eq!(mixed.block_faith(), 0);
     }
 }

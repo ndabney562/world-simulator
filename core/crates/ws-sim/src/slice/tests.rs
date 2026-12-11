@@ -426,6 +426,7 @@ fn god_pass_rolls_the_day_before_counting_the_midnight_batch() {
         &mut facts,
         now,
     )
+    .unwrap()
     .unwrap();
     // No completion of yesterday's goal: the join is today's first.
     assert_eq!(facts.len(), 1);
@@ -447,6 +448,7 @@ fn god_pass_rolls_the_day_before_counting_the_midnight_batch() {
         &mut facts,
         before,
     )
+    .unwrap()
     .unwrap();
     assert_eq!(next.goals().day, old_day);
     assert!(next.goals().goals()[os].done);

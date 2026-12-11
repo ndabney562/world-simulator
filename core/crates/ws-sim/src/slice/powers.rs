@@ -422,7 +422,9 @@ impl SliceSimulation {
             plan.commit();
         }
         self.powers = powers;
-        self.god = god;
+        if let Some(god) = god {
+            self.god = god;
+        }
         if blessing == Blessing::Cure {
             let e = self
                 .illness
@@ -489,7 +491,9 @@ impl SliceSimulation {
             .prepare(self.clock.steps(), &facts)
             .map_err(SliceError::History)?
             .commit();
-        self.god = god;
+        if let Some(god) = god {
+            self.god = god;
+        }
         self.illness.groups.push(group);
         Ok(())
     }
@@ -583,7 +587,9 @@ impl SliceSimulation {
             .commit();
         prepared.commit();
         plan.commit();
-        self.god = god;
+        if let Some(god) = god {
+            self.god = god;
+        }
         self.powers.storm = Some(Storm {
             root,
             start: time,
@@ -764,7 +770,9 @@ impl SliceSimulation {
             .commit();
         prepared.commit();
         plan.commit();
-        self.god = god;
+        if let Some(god) = god {
+            self.god = god;
+        }
         self.powers.gathering = Some(gathering);
         self.illness.groups.push(group);
         Ok(())

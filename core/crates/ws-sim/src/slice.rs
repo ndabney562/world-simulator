@@ -920,7 +920,9 @@ impl SliceSimulation {
         lod.commit();
         self.illness.commit(illness_plan, updates, &mut self.vitals);
         self.powers = powers;
-        self.god = god;
+        if let Some(god) = god {
+            self.god = god;
+        }
         self.next_change = next;
         self.clock = clock;
         Ok(())
@@ -985,9 +987,12 @@ fn god_pass(
     vitals: &ws_world::slice::vitals::Vitals,
     facts: &mut Vec<Candidate>,
     now: SimTime,
-) -> Result<god::God, SliceError> {
+) -> Result<Option<god::God>, SliceError> {
     use ws_events::{Cause, Confidence, Relation, Target};
     let day = god::day_of(now, config.schedule_epoch);
+    if day == current.goals().day && !facts.iter().any(|c| god::God::is_relevant(&c.payload)) {
+        return Ok(None);
+    }
     let rolled;
     let base = if day == current.goals().day {
         current
@@ -1062,7 +1067,7 @@ fn god_pass(
             .map_err(SliceError::History)?;
         facts.push(c);
     }
-    Ok(next)
+    Ok(Some(next))
 }
 fn lod_error(error: LodError) -> SliceError {
     match error {

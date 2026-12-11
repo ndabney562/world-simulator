@@ -325,7 +325,7 @@ namespace WorldSim.Tests.EditMode
             Rejects("kind 5",b=>U32(b,24,5));
             Rejects("progress over target",b=>U32(b,32,3));
             Rejects("done flag",b=>U32(b,36,2));
-            Rejects("done below target",b=>U32(b,52,0));
+            Rejects("done below target",b=>U32(b,48,0));
             Rejects("unused goal row",b=>U32(b,56,1));
             Rejects("resident_count",b=>U32(b,72,31));
             Rejects("reserved2",b=>U32(b,76,1));

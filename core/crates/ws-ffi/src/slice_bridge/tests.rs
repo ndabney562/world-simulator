@@ -1491,6 +1491,16 @@ fn event_words_rows_for_power_tags_match_adr_0038() {
             },
             [br, 2, 0, 0, 0],
         ),
+        (
+            23,
+            Payload::GoalCompleted {
+                day: 5,
+                slot: 1,
+                kind: 2,
+                target: 3,
+            },
+            [5, 1, 2, 3, 0],
+        ),
     ];
     for (tag, payload, words) in rows {
         assert_eq!(payload.tag(), tag);
