@@ -85,6 +85,7 @@ namespace WorldSim.Rendering
             region?.Dispose();
             region = next;
             ActiveCityName = displayName;
+            SelectedBuildingId = 0;
             stepAccumulator = 0f;
             RefreshBuffers();
             return true;
