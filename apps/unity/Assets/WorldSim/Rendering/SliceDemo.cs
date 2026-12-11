@@ -395,10 +395,11 @@ namespace WorldSim.Rendering
         public bool SwitchToRegion(string resourceName,string displayName)
         {
             if(host==null) return false;
+            bool wasInRegion=InGlobalRegion;
             regionRenderer??=new RegionRenderer();
             long start=NativeWorld.UtcToSim(StartYear,(uint)StartMonth,(uint)StartDay,(uint)StartHourUtc,(uint)StartMinuteUtc,(uint)StartSecondUtc);
             if(!regionRenderer.LoadCity(resourceName,displayName,unchecked((ulong)Seed),start)) return false;
-            regionScale=frame.Scale;
+            if(!wasInRegion) regionScale=frame.Scale;
             ClearInspection();
             if(staticRoot!=null) staticRoot.SetActive(false);
             if(groundRoot!=null) groundRoot.SetActive(false);
