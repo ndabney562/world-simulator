@@ -120,18 +120,39 @@ namespace WorldSim.Rendering
             LastSummary = solar.Summary();
             BodyCount = solar.FillBodies(bodies);
             EventCount = solar.FillEvents(0, events);
+            CelestialBody earth = default;
+            Vector3 earthPos = Vector3.zero;
+            for (int i = 0; i < BodyCount; i++)
+            {
+                if (bodies[i].Id == 3)
+                {
+                    earth = bodies[i];
+                    float eDist = (float)earth.DistanceSunAu;
+                    if (eDist > 1e-6f)
+                    {
+                        Vector3 dir = new Vector3((float)earth.XAu, (float)earth.ZAu, (float)earth.YAu).normalized;
+                        earthPos = dir * (8f + 16f * Mathf.Log10(1f + eDist * 4f));
+                    }
+                    break;
+                }
+            }
             for (int i = 0; i < BodyCount; i++)
             {
                 var b = bodies[i];
                 Vector3 pos = Vector3.zero;
                 float distAu = (float)b.DistanceSunAu;
-                if (b.Id != 0 && distAu > 1e-6f)
+                if (b.Id == 4)
+                {
+                    Vector3 geoDir = new Vector3((float)(b.XAu - earth.XAu), (float)(b.ZAu - earth.ZAu), (float)(b.YAu - earth.YAu));
+                    pos = earthPos + (geoDir.sqrMagnitude > 1e-12f ? geoDir.normalized : Vector3.right) * 3.8f;
+                }
+                else if (b.Id != 0 && distAu > 1e-6f)
                 {
                     Vector3 dir = new Vector3((float)b.XAu, (float)b.ZAu, (float)b.YAu).normalized;
                     float scaledDist = 8f + 16f * Mathf.Log10(1f + distAu * 4f);
                     pos = dir * scaledDist;
                 }
-                float visualScale = b.Id == 0 ? 7f : Mathf.Clamp(Mathf.Log10((float)b.RadiusKm) * 0.9f, 1.4f, 4.5f);
+                float visualScale = b.Id == 0 ? 7f : b.Id == 4 ? 1.1f : Mathf.Clamp(Mathf.Log10((float)b.RadiusKm) * 0.9f, 1.4f, 4.5f);
                 bodyMatrices[i] = Matrix4x4.TRS(pos, Quaternion.identity, Vector3.one * visualScale);
             }
         }

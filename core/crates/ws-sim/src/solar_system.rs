@@ -213,6 +213,37 @@ impl SolarSystemSimulation {
     }
 
     fn recompute_ephemerides(&mut self) {
+        // J2000 (longitude of ascending node Ω, argument of perihelion ω) in degrees per body ID.
+        const ANGLES_DEG: [(f64, f64); 10] = [
+            (0.0, 0.0),         // Sun
+            (48.331, 29.124),   // Mercury
+            (76.680, 54.884),   // Venus
+            (-11.261, 114.208), // Earth
+            (125.080, 318.150), // Moon
+            (49.558, 286.502),  // Mars
+            (100.464, 273.867), // Jupiter
+            (113.665, 339.392), // Saturn
+            (74.006, 96.998),   // Uranus
+            (131.784, 276.336), // Neptune
+        ];
+        fn rotate_ecliptic(
+            x_orb: f64,
+            y_orb: f64,
+            inc_deg: f64,
+            node_deg: f64,
+            peri_deg: f64,
+        ) -> (f64, f64, f64) {
+            let (sin_i, cos_i) = inc_deg.to_radians().sin_cos();
+            let (sin_o, cos_o) = node_deg.to_radians().sin_cos();
+            let (sin_w, cos_w) = peri_deg.to_radians().sin_cos();
+            let x = (cos_o * cos_w - sin_o * sin_w * cos_i) * x_orb
+                + (-cos_o * sin_w - sin_o * cos_w * cos_i) * y_orb;
+            let y = (sin_o * cos_w + cos_o * sin_w * cos_i) * x_orb
+                + (-sin_o * sin_w + cos_o * cos_w * cos_i) * y_orb;
+            let z = (sin_w * sin_i) * x_orb + (cos_w * sin_i) * y_orb;
+            (x, y, z)
+        }
+
         let t_days = (self.sim_time.as_micros_since_epoch() as f64) / (DAY_US as f64);
         let mut earth_pos = (0.0f64, 0.0f64, 0.0f64);
 
@@ -225,13 +256,14 @@ impl SolarSystemSimulation {
             let x_orb = b.semi_major_au * (ecc_anom.cos() - b.eccentricity);
             let y_orb =
                 b.semi_major_au * (1.0 - b.eccentricity * b.eccentricity).sqrt() * ecc_anom.sin();
-            let inc_rad = b.inclination_deg.to_radians();
-            b.x_au = x_orb;
-            b.y_au = y_orb * inc_rad.cos();
-            b.z_au = y_orb * inc_rad.sin();
-            b.distance_sun_au = (b.x_au * b.x_au + b.y_au * b.y_au + b.z_au * b.z_au).sqrt();
+            let (node_deg, peri_deg) = ANGLES_DEG[b.id as usize];
+            let (x, y, z) = rotate_ecliptic(x_orb, y_orb, b.inclination_deg, node_deg, peri_deg);
+            b.x_au = x;
+            b.y_au = y;
+            b.z_au = z;
+            b.distance_sun_au = (x * x + y * y + z * z).sqrt();
             if b.id == 3 {
-                earth_pos = (b.x_au, b.y_au, b.z_au);
+                earth_pos = (x, y, z);
             }
         }
 
@@ -243,10 +275,12 @@ impl SolarSystemSimulation {
             let y_orb = moon.semi_major_au
                 * (1.0 - moon.eccentricity * moon.eccentricity).sqrt()
                 * ecc_anom.sin();
-            let inc_rad = moon.inclination_deg.to_radians();
-            moon.x_au = earth_pos.0 + x_orb;
-            moon.y_au = earth_pos.1 + y_orb * inc_rad.cos();
-            moon.z_au = earth_pos.2 + y_orb * inc_rad.sin();
+            let (node_deg, peri_deg) = ANGLES_DEG[4];
+            let (gx, gy, gz) =
+                rotate_ecliptic(x_orb, y_orb, moon.inclination_deg, node_deg, peri_deg);
+            moon.x_au = earth_pos.0 + gx;
+            moon.y_au = earth_pos.1 + gy;
+            moon.z_au = earth_pos.2 + gz;
             moon.distance_sun_au =
                 (moon.x_au * moon.x_au + moon.y_au * moon.y_au + moon.z_au * moon.z_au).sqrt();
         }
@@ -367,7 +401,12 @@ impl SolarSystemSimulation {
             ^ (self.sim_time.as_micros_since_epoch() as u64)
             ^ (self.irradiance_ppm as u64)
             ^ (self.earth_temp_delta_mdeg_c as u64)
-            ^ (self.earth_order_delta as u64);
+            ^ (self.earth_order_delta as u64)
+            ^ u64::from(self.geomagnetic_storm_days)
+            ^ self.storm_root.unwrap_or(0)
+            ^ u64::from(self.active_threat_days)
+            ^ self.threat_root.unwrap_or(0)
+            ^ (self.events.len() as u64);
         for b in &self.bodies {
             for w in [
                 u64::from(b.id),
