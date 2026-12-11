@@ -906,6 +906,34 @@ impl<'a> JsonParser<'a> {
                     b'n' => out.push('\n'),
                     b'r' => out.push('\r'),
                     b't' => out.push('\t'),
+                    b'u' => {
+                        let code = self.parse_hex4()?;
+                        if (0xD800..=0xDBFF).contains(&code) {
+                            if self.next()? != b'\\' || self.next()? != b'u' {
+                                return Err(RegionError::Json(
+                                    "unpaired high surrogate in \\u escape".to_owned(),
+                                ));
+                            }
+                            let low = self.parse_hex4()?;
+                            if !(0xDC00..=0xDFFF).contains(&low) {
+                                return Err(RegionError::Json(
+                                    "invalid low surrogate in \\u escape".to_owned(),
+                                ));
+                            }
+                            let cp = 0x10000
+                                + ((u32::from(code) - 0xD800) << 10)
+                                + (u32::from(low) - 0xDC00);
+                            let ch = char::from_u32(cp).ok_or_else(|| {
+                                RegionError::Json("invalid unicode scalar".to_owned())
+                            })?;
+                            out.push(ch);
+                        } else {
+                            let ch = char::from_u32(u32::from(code)).ok_or_else(|| {
+                                RegionError::Json("invalid unicode scalar".to_owned())
+                            })?;
+                            out.push(ch);
+                        }
+                    }
                     _ => return Err(RegionError::Json("unsupported escape".to_owned())),
                 },
                 _ => {
@@ -919,6 +947,23 @@ impl<'a> JsonParser<'a> {
                 }
             }
         }
+    }
+    fn parse_hex4(&mut self) -> Result<u16, RegionError> {
+        let mut val: u16 = 0;
+        for _ in 0..4 {
+            let d = match self.next()? {
+                b @ b'0'..=b'9' => u16::from(b - b'0'),
+                b @ b'a'..=b'f' => u16::from(b - b'a' + 10),
+                b @ b'A'..=b'F' => u16::from(b - b'A' + 10),
+                _ => {
+                    return Err(RegionError::Json(
+                        "invalid hex digit in \\u escape".to_owned(),
+                    ));
+                }
+            };
+            val = (val << 4) | d;
+        }
+        Ok(val)
     }
     fn parse_array(&mut self) -> Result<JsonVal, RegionError> {
         self.expect(b'[')?;

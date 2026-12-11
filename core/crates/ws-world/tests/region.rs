@@ -91,3 +91,14 @@ fn invalid_tiles_and_json_are_rejected() {
         Err(RegionError::Json(_))
     ));
 }
+
+#[test]
+fn unicode_escapes_and_surrogate_pairs_decode_in_region_json() {
+    let base = RegionTile::bay_ridge_block_6049();
+    let json = base.to_json().replace(
+        "\"Bay Ridge, New York\"",
+        "\"\\u6e0b\\u8c37\\u533a \\u00e9 \\ud83c\\uddef\\ud83c\\uddf5\"",
+    );
+    let parsed = RegionTile::from_json(&json).unwrap();
+    assert_eq!(parsed.metadata.name, "渋谷区 é 🇯🇵");
+}
