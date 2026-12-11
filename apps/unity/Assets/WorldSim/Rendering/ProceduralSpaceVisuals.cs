@@ -189,7 +189,58 @@ namespace WorldSim.Rendering
             return mesh;
         }
 
-        public static Matrix4x4[] CreateStarfieldMatrices(int count = 280, float radius = 250f, int seed = 71449)
+        public static Mesh CreateUvSphereMesh(int lonSegments = 32, int latSegments = 20, float radius = 0.5f)
+        {
+            var mesh = new Mesh { name = "ProceduralUvSphere" };
+            int vCount = (lonSegments + 1) * (latSegments + 1);
+            var verts = new Vector3[vCount];
+            var norms = new Vector3[vCount];
+            var uvs = new Vector2[vCount];
+            var tris = new int[lonSegments * latSegments * 6];
+
+            int vi = 0;
+            for (int lat = 0; lat <= latSegments; lat++)
+            {
+                float v = lat / (float)latSegments;
+                float phi = (v - 0.5f) * Mathf.PI;
+                float cosPhi = Mathf.Cos(phi);
+                float sinPhi = Mathf.Sin(phi);
+                for (int lon = 0; lon <= lonSegments; lon++)
+                {
+                    float u = lon / (float)lonSegments;
+                    float theta = u * Mathf.PI * 2f;
+                    Vector3 n = new Vector3(cosPhi * Mathf.Cos(theta), sinPhi, cosPhi * Mathf.Sin(theta));
+                    norms[vi] = n;
+                    verts[vi] = n * radius;
+                    uvs[vi] = new Vector2(u, v);
+                    vi++;
+                }
+            }
+
+            int ti = 0;
+            int stride = lonSegments + 1;
+            for (int lat = 0; lat < latSegments; lat++)
+            {
+                for (int lon = 0; lon < lonSegments; lon++)
+                {
+                    int a = lat * stride + lon;
+                    int b = a + 1;
+                    int c = a + stride;
+                    int d = c + 1;
+                    tris[ti++] = a; tris[ti++] = c; tris[ti++] = b;
+                    tris[ti++] = b; tris[ti++] = c; tris[ti++] = d;
+                }
+            }
+
+            mesh.vertices = verts;
+            mesh.normals = norms;
+            mesh.uv = uvs;
+            mesh.triangles = tris;
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Matrix4x4[] CreateStarfieldMatrices(int count = 280, float radius = 950f, int seed = 71449)
         {
             var matrices = new Matrix4x4[count];
             var rng = new System.Random(seed);
@@ -199,7 +250,7 @@ namespace WorldSim.Rendering
                 float phi = (float)rng.NextDouble() * Mathf.PI * 2f;
                 float s = Mathf.Sqrt(Mathf.Max(0f, 1f - u * u));
                 Vector3 pos = new Vector3(s * Mathf.Cos(phi), u, s * Mathf.Sin(phi)) * radius;
-                float sz = 0.28f + (float)rng.NextDouble() * 0.45f;
+                float sz = 1.1f + (float)rng.NextDouble() * 1.6f;
                 matrices[i] = Matrix4x4.TRS(pos, Quaternion.identity, Vector3.one * sz);
             }
             return matrices;

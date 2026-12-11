@@ -28,6 +28,7 @@ namespace WorldSim.UI
         Label calendar,notice,stats,cardTitle,cardBody,cardFaith,faithMeter,faithUnlocks,faithSentiment,feedEmpty,hint,scaleLabel;
         readonly Label[] goalLabels=new Label[GoalRows];
         Button curse,bless,inspire,dread,storm,gather,closeCard,follow,statsToggle,muteToggle,earthToggle,regionTarget,enterCity;
+        Button[] powerButtons;
         readonly Dictionary<uint,Button> speeds=new Dictionary<uint,Button>();
         Reactions reactions;
         GodAudio audioCues;
@@ -164,8 +165,8 @@ namespace WorldSim.UI
             earthToggle=Action(view,"Earth",ToggleEarth);
             cityRow=Row(controls);
             scaleLabel=Line(controls,"Scale: Bay Ridge, NYC",Accent,12);scaleLabel.style.marginTop=2;
-            Action(cityRow,"Zoom +",()=>demo.ZoomStep(0.68f));
-            Action(cityRow,"Zoom −",()=>demo.ZoomStep(1.45f));
+            Action(cityRow,"Zoom +",demo.StepScaleIn);
+            Action(cityRow,"Zoom -",demo.StepScaleOut);
             regionTarget=Action(cityRow,"Target",()=>{if(demo.InSolarSystem) demo.CycleSolarBody(); else if(demo.InPlanetGlobe) demo.CyclePlanetCity(); else demo.CycleRegionTarget();});
             enterCity=Action(cityRow,"Enter City",demo.EnterFocusedCity);
             notice=Line(controls,"",Accent,12);notice.style.marginTop=3;
@@ -218,6 +219,7 @@ namespace WorldSim.UI
             curse=Action(bar,"Infect",TogglePower);curse.style.fontSize=14;curse.style.marginTop=0;
             storm=Action(bar,"Storm",CastStorm);storm.style.fontSize=14;storm.style.marginTop=0;
             gather=Action(bar,"Gathering",ToggleGather);gather.style.fontSize=14;gather.style.marginTop=0;gather.style.marginRight=0;
+            powerButtons=new[]{bless,inspire,dread,curse,storm,gather};
             built=true;
         }
         void Warn(string text) {warning=text;warningUntil=Time.realtimeSinceStartupAsDouble+3;}
@@ -442,7 +444,7 @@ namespace WorldSim.UI
                     {
                         var g=reg.GetGoal(i);
                         string tag=g.Polarity>0?"Order":g.Polarity<0?"Disorder":"Resilience";
-                        string mark=g.Completed!=0?"[✓] ":"[ ] ";
+                        string mark=g.Completed!=0?"[x] ":"[ ] ";
                         goalLabels[i].text=mark+"["+tag+"] "+g.TitleText()+" ("+g.Progress+"/"+g.Target+")";
                     }
                 }
@@ -470,16 +472,26 @@ namespace WorldSim.UI
             if(resident) follow.text=reactions.Following==inspection.Id?"Stop following":"Follow";
 
             float logicalWidth=Screen.width/SliceDemo.HudUnits;
-            bool narrow=logicalWidth<900,phone=logicalWidth<460;
+            bool narrow=logicalWidth<900,phone=logicalWidth<520;
             feedPanel.style.display=narrow&&inspection!=null?DisplayStyle.None:DisplayStyle.Flex;
             if(phone)
             {
                 float fullWidth=Mathf.Max(180f,logicalWidth-24f);
                 controls.style.width=fullWidth;
-                faithPanel.style.top=152;
+                float controlsH=controls.layout.height>10f?controls.layout.height:206f;
+                faithPanel.style.top=Mathf.Ceil(controlsH)+20f;
                 faithPanel.style.width=fullWidth;
-                card.style.top=330;
+                float faithH=faithPanel.layout.height>10f?faithPanel.layout.height:120f;
+                card.style.top=Mathf.Ceil(controlsH+faithH)+28f;
                 card.style.width=fullWidth;
+                feedPanel.style.bottom=68;
+                feedPanel.style.width=fullWidth;
+                feedPanel.style.maxHeight=76;
+                if(powerButtons!=null) foreach(var pb in powerButtons)
+                {
+                    if(pb==null) continue;
+                    pb.style.fontSize=12;pb.style.paddingLeft=7;pb.style.paddingRight=7;pb.style.marginRight=pb==gather?0:4;
+                }
             }
             else
             {
@@ -488,6 +500,14 @@ namespace WorldSim.UI
                 faithPanel.style.width=narrow?210:270;
                 card.style.top=206;
                 card.style.width=narrow?220:290;
+                feedPanel.style.bottom=84;
+                feedPanel.style.width=320;
+                feedPanel.style.maxHeight=210;
+                if(powerButtons!=null) foreach(var pb in powerButtons)
+                {
+                    if(pb==null) continue;
+                    pb.style.fontSize=14;pb.style.paddingLeft=10;pb.style.paddingRight=10;pb.style.marginRight=pb==gather?0:6;
+                }
             }
             if(demo.InSolarSystem&&demo.ActiveSolar!=null)
             {

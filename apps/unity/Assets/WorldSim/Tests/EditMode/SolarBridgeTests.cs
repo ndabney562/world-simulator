@@ -102,5 +102,54 @@ namespace WorldSim.Tests.EditMode
             Assert.That(demo.InSolarSystem, Is.False);
             yield return new ExitPlayMode();
         }
+
+        [Test]
+        public void ProceduralUvSphereHasUnitDiameterAndValidAttributes()
+        {
+            var mesh = ProceduralSpaceVisuals.CreateUvSphereMesh();
+            try
+            {
+                Assert.That(mesh.vertexCount, Is.GreaterThan(0));
+                Assert.That(mesh.normals.Length, Is.EqualTo(mesh.vertexCount));
+                Assert.That(mesh.uv.Length, Is.EqualTo(mesh.vertexCount));
+                Assert.That(mesh.triangles.Length, Is.GreaterThan(0));
+                Assert.That(mesh.bounds.extents.magnitude, Is.GreaterThan(0.75f).And.LessThan(1.0f));
+                Assert.That(Mathf.Abs(mesh.bounds.extents.x - 0.5f), Is.LessThan(0.02f));
+                Assert.That(Mathf.Abs(mesh.bounds.extents.y - 0.5f), Is.LessThan(0.02f));
+            }
+            finally
+            {
+                Object.DestroyImmediate(mesh);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator StepScaleOutInAndSolarClampWorkAcrossScales()
+        {
+            yield return new EnterPlayMode();
+            var loading = EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/WorldSim/Scenes/RealBlock.unity", new LoadSceneParameters(LoadSceneMode.Single));
+            while (!loading.isDone) yield return null;
+            var demo = Object.FindFirstObjectByType<SliceDemo>();
+            Assert.That(demo, Is.Not.Null);
+            for (int i = 0; i < 3; i++) yield return null;
+
+            demo.StepScaleOut();
+            Assert.That(demo.InPlanetGlobe, Is.True);
+
+            demo.StepScaleOut();
+            Assert.That(demo.InSolarSystem, Is.True);
+
+            demo.Orbit.SetView(Vector3.zero, 400f, 25f, 35f);
+            demo.StepScaleTransitions(true);
+            Assert.That(demo.Orbit.Distance, Is.LessThanOrEqualTo(240.01f));
+
+            demo.StepScaleIn();
+            Assert.That(demo.InPlanetGlobe, Is.True);
+
+            demo.StepScaleIn();
+            Assert.That(demo.InPlanetGlobe, Is.False);
+            Assert.That(demo.InSolarSystem, Is.False);
+            yield return new ExitPlayMode();
+        }
     }
 }

@@ -83,6 +83,26 @@ namespace WorldSim.Rendering
         public bool WaitingForStreet => streetRequested;
         public string ScaleLabel => InSolarSystem ? "Solar System" : InPlanetGlobe ? "Planet Earth" : InGlobalRegion ? regionRenderer.ActiveCityName : "Bay Ridge, NYC";
         public void ZoomStep(float factor) { orbit?.Zoom(factor); }
+        public void StepScaleOut()
+        {
+            if (orbit == null) return;
+            if (InSolarSystem) { orbit.SetView(Vector3.zero, 165f, orbit.Yaw, 35f); return; }
+            if (InPlanetGlobe) { SwitchToSolarSystem(); return; }
+            SwitchToPlanetGlobe();
+        }
+        public void StepScaleIn()
+        {
+            if (orbit == null) return;
+            if (InSolarSystem) { SwitchToPlanetGlobe(); return; }
+            if (InPlanetGlobe)
+            {
+                if (planetGlobe.SelectedCity.PlayableTile != 0) EnterFocusedCity();
+                else ReturnToBayRidge();
+                return;
+            }
+            orbit.Zoom(0.65f);
+        }
+        static readonly Bounds SpaceDrawBounds = new Bounds(Vector3.zero, Vector3.one * 2400f);
         static readonly Color[] FeaturedColours={new Color(0.56f,0.34f,0.24f),new Color(0.68f,0.25f,0.20f),new Color(0.78f,0.72f,0.58f),new Color(0.30f,0.44f,0.56f)};
 
 #if UNITY_WEBGL && !UNITY_EDITOR
@@ -117,7 +137,7 @@ namespace WorldSim.Rendering
             earthBackdrop.Configure(host.Geometry.Latitude,host.Geometry.Longitude,host.Geometry.EllipsoidalHeight);
             UpdateLayout();orbit=new SliceCamera(sceneCamera,host.Geometry.Bounds);
             capsuleMesh=ToyMeshes.Person();barMesh=ToyMeshes.Box();
-            var sp=GameObject.CreatePrimitive(PrimitiveType.Sphere);globeMesh=Instantiate(sp.GetComponent<MeshFilter>().sharedMesh);DestroyImmediate(sp);
+            globeMesh=ProceduralSpaceVisuals.CreateUvSphereMesh();
             orbitRingMesh=ProceduralSpaceVisuals.CreateRingMesh(0.992f,1.008f,72);
             saturnRingMesh=ProceduralSpaceVisuals.CreateRingMesh(1.35f,2.25f,48);
             starMatrices=ProceduralSpaceVisuals.CreateStarfieldMatrices();
@@ -203,7 +223,7 @@ namespace WorldSim.Rendering
                     bool gridX=x<3;
                     int hash=((x*83492791)^(y*297121507))&0xff;
                     float grain=(hash/255f-0.5f)*0.07f;
-                    float baseTone=(gridX||gridY)?0.24f:0.17f+grain;
+                    float baseTone=(gridX||gridY)?0.38f:0.30f+grain;
                     byte r=(byte)Mathf.Clamp(Mathf.RoundToInt(baseTone*255f),0,255);
                     byte g=(byte)Mathf.Clamp(Mathf.RoundToInt((baseTone+0.01f)*255f),0,255);
                     byte b=(byte)Mathf.Clamp(Mathf.RoundToInt((baseTone+0.025f)*255f),0,255);
@@ -234,8 +254,8 @@ namespace WorldSim.Rendering
             for(int i=0;i<5;i++) staticMesh.SetTriangles(groups[i],i,false);staticMesh.bounds=geometry.Bounds;
             staticRoot=new GameObject("Native real block massing");staticRoot.AddComponent<MeshFilter>().sharedMesh=staticMesh;
             var renderer=staticRoot.AddComponent<MeshRenderer>();renderer.sharedMaterials=staticMaterials;renderer.shadowCastingMode=ShadowCastingMode.On;renderer.receiveShadows=true;
-            Vector3 min=geometry.Bounds.min-Vector3.one*10,max=geometry.Bounds.max+Vector3.one*10;float up=geometry.Bounds.min.y-0.1f;
-            float tileU=(max.x-min.x)*0.12f,tileV=(max.z-min.z)*0.12f;
+            Vector3 center=geometry.Bounds.center;Vector3 min=new Vector3(center.x-1400f,0,center.z-1400f),max=new Vector3(center.x+1400f,0,center.z+1400f);float up=geometry.Bounds.min.y-0.1f;
+            float tileU=2800f*0.08f,tileV=2800f*0.08f;
             groundMesh=new Mesh {name="Presentation ground plane",vertices=new[]{new Vector3(min.x,up,min.z),new Vector3(min.x,up,max.z),new Vector3(max.x,up,max.z),new Vector3(max.x,up,min.z)},normals=new[]{Vector3.up,Vector3.up,Vector3.up,Vector3.up},uv=new[]{new Vector2(0,0),new Vector2(0,tileV),new Vector2(tileU,tileV),new Vector2(tileU,0)},triangles=new[]{0,1,2,0,2,3}};
             groundMaterial=Material("Flat presentation ground",Color.white);groundMaterial.mainTexture=groundTexture;groundRoot=new GameObject("Presentation ground plane");
             groundRoot.AddComponent<MeshFilter>().sharedMesh=groundMesh;var groundRenderer=groundRoot.AddComponent<MeshRenderer>();groundRenderer.sharedMaterial=groundMaterial;groundRenderer.shadowCastingMode=ShadowCastingMode.Off;groundRenderer.receiveShadows=true;
@@ -424,12 +444,12 @@ namespace WorldSim.Rendering
             if(host==null||residentMaterial==null) return;
             if(solarSystem!=null&&solarSystem.Active)
             {
-                solarSystem.TickAndDraw(regionScale,Time.unscaledDeltaTime,new Bounds(Vector3.zero,Vector3.one*600f),globeMesh,solarBodyMaterials,orbitRingMesh,orbitMaterial,saturnRingMesh,saturnRingMaterial,barMesh,starMaterial,starMatrices);
+                solarSystem.TickAndDraw(regionScale,Time.unscaledDeltaTime,SpaceDrawBounds,globeMesh,solarBodyMaterials,orbitRingMesh,orbitMaterial,saturnRingMesh,saturnRingMaterial,barMesh,starMaterial,starMatrices);
                 return;
             }
             if(planetGlobe!=null&&planetGlobe.Active)
             {
-                planetGlobe.TickAndDraw(regionScale,Time.unscaledDeltaTime,new Bounds(Vector3.zero,Vector3.one*600f),globeMesh,globeMaterial,barMesh,planetPlayableMaterial,planetNormalMaterial,planetCrisisMaterial,planetCorridorMaterial,starMaterial,starMatrices);
+                planetGlobe.TickAndDraw(regionScale,Time.unscaledDeltaTime,SpaceDrawBounds,globeMesh,globeMaterial,barMesh,planetPlayableMaterial,planetNormalMaterial,planetCrisisMaterial,planetCorridorMaterial,starMaterial,starMatrices);
                 return;
             }
             if(regionRenderer!=null&&regionRenderer.Active)
@@ -504,6 +524,10 @@ namespace WorldSim.Rendering
                     orbit.SetView(Vector3.zero,155f,orbit.Yaw,orbit.Pitch);
                     scaleTransitionLockUntil=nowTime+0.35;
                 }
+                else if(orbit.Distance>240f)
+                {
+                    orbit.SetView(orbit.Target,240f,orbit.Yaw,orbit.Pitch);
+                }
             }
             else if(InPlanetGlobe)
             {
@@ -537,6 +561,7 @@ namespace WorldSim.Rendering
         }
         void SetSpaceBackdrop(bool space)
         {
+            RenderSettings.fog=!space;
             if(sceneCamera==null) return;
             if(space) { sceneCamera.clearFlags=CameraClearFlags.SolidColor; sceneCamera.backgroundColor=new Color(0.015f,0.022f,0.045f,1f); }
             else { sceneCamera.clearFlags=CameraClearFlags.Skybox; }
