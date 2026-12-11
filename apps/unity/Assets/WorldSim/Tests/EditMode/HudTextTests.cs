@@ -178,6 +178,15 @@ namespace WorldSim.Tests.EditMode
             Assert.That(HudText.Unlocks(49),Is.EqualTo("Unlocked: Miracle Ripple · Next at +50"));
             Assert.That(HudText.Unlocks(50),Is.EqualTo("Unlocked: Miracle Ripple · 2× Gathering Reach"));
         }
+        [Test]
+        public void SentimentSummarizesFactions()
+        {
+            Assert.That(HudText.Sentiment(null),Is.EqualTo("Block mood: unsure"));
+            Assert.That(HudText.Sentiment(new SliceGod()),Is.EqualTo("Block mood: unsure"));
+            Assert.That(HudText.Sentiment(new SliceGod {Faith=new[]{(1UL,0),(2UL,9),(3UL,-9)}}),Is.EqualTo("Block mood: unsure"));
+            Assert.That(HudText.Sentiment(new SliceGod {Faith=new[]{(1UL,40),(2UL,55),(3UL,-40),(4UL,5)}}),Is.EqualTo("Block mood: 2 devoted · 1 fearful"));
+            Assert.That(HudText.Sentiment(new SliceGod {Faith=new[]{(1UL,15),(2UL,-20)}}),Is.EqualTo("Block mood: 1 trusting · 1 wary"));
+        }
         static SliceGod Day(long day,params SliceGoal[] goals)=>new SliceGod {Day=day,Goals=goals};
         [Test]
         public void GoalWatchReportsOnlySameDayFlips()

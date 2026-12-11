@@ -64,6 +64,27 @@ namespace WorldSim.UI
         public static string Faith(int blockFaith)=>blockFaith==0?"Faith 0":"Faith "+(blockFaith>0?"+":"")+blockFaith.ToString(CultureInfo.InvariantCulture);
         /// <summary>Faith unlock progress line for the HUD faith panel.</summary>
         public static string Unlocks(int blockFaith)=>blockFaith>=50?"Unlocked: Miracle Ripple · 2× Gathering Reach":blockFaith>=25?"Unlocked: Miracle Ripple · Next at +50":"Next unlock: Miracle Ripple at Faith +25";
+        /// <summary>Neighborhood sentiment summary across resident faith factions.</summary>
+        public static string Sentiment(SliceGod g)
+        {
+            if(g==null||g.Faith==null||g.Faith.Length==0) return "Block mood: unsure";
+            int devoted=0,trusting=0,wary=0,fearful=0;
+            foreach(var entry in g.Faith)
+            {
+                int f=entry.Faith;
+                if(f>=40) devoted++;
+                else if(f>=10) trusting++;
+                else if(f<=-40) fearful++;
+                else if(f<=-10) wary++;
+            }
+            if(devoted==0&&trusting==0&&wary==0&&fearful==0) return "Block mood: unsure";
+            var parts=new List<string>(4);
+            if(devoted>0) parts.Add(devoted.ToString(CultureInfo.InvariantCulture)+" devoted");
+            if(trusting>0) parts.Add(trusting.ToString(CultureInfo.InvariantCulture)+" trusting");
+            if(wary>0) parts.Add(wary.ToString(CultureInfo.InvariantCulture)+" wary");
+            if(fearful>0) parts.Add(fearful.ToString(CultureInfo.InvariantCulture)+" fearful");
+            return "Block mood: "+string.Join(" · ",parts);
+        }
         /// <summary>The goal in plain words, singular for a target of 1 (kinds 1-4: gathering, bless, cure, storm).</summary>
         public static string Goal(SliceGoal g)
         {

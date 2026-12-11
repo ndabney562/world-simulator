@@ -25,7 +25,7 @@ namespace WorldSim.UI
         PanelSettings settings;
         ThemeStyleSheet theme;
         VisualElement root,card,controls,faithPanel,faithFill,feedPanel,powerBar,schedule;
-        Label calendar,notice,stats,cardTitle,cardBody,cardFaith,faithMeter,faithUnlocks,feedEmpty,hint;
+        Label calendar,notice,stats,cardTitle,cardBody,cardFaith,faithMeter,faithUnlocks,faithSentiment,feedEmpty,hint;
         readonly Label[] goalLabels=new Label[GoalRows];
         Button curse,bless,inspire,dread,storm,gather,closeCard,follow,statsToggle,muteToggle;
         readonly Dictionary<uint,Button> speeds=new Dictionary<uint,Button>();
@@ -45,6 +45,8 @@ namespace WorldSim.UI
         readonly GoalWatch goalWatch=new GoalWatch();
         readonly List<SliceGoal> completedGoals=new List<SliceGoal>();
         public string MeterText=>faithMeter!=null?faithMeter.text:"";
+        public string SentimentText=>faithSentiment!=null?faithSentiment.text:"";
+        public SliceGod CurrentGod=>god;
         public string CardFaithText=>cardFaith!=null&&cardFaith.resolvedStyle.display!=DisplayStyle.None?cardFaith.text:"";
         public bool PowerArmed=>armed!=Power.None;
         public IReadOnlyList<string> Feed=>feed;
@@ -170,7 +172,8 @@ namespace WorldSim.UI
             faithFill=new VisualElement();var ffs=faithFill.style;
             ffs.height=6;ffs.width=Length.Percent(50f);ffs.backgroundColor=Accent;faithFill.pickingMode=PickingMode.Ignore;
             track.Add(faithFill);
-            faithUnlocks=Line(faithPanel,HudText.Unlocks(0),Dim,11);faithUnlocks.style.marginBottom=3;
+            faithUnlocks=Line(faithPanel,HudText.Unlocks(0),Dim,11);faithUnlocks.style.marginBottom=2;
+            faithSentiment=Line(faithPanel,HudText.Sentiment(null),Dim,11);faithSentiment.style.marginBottom=3;
             for(int i=0;i<GoalRows;i++) {goalLabels[i]=Line(faithPanel,"",Text,11);goalLabels[i].style.display=DisplayStyle.None;goalLabels[i].style.marginTop=2;}
 
             // Right-side floating Inspector Card (below Faith & Goals).
@@ -281,6 +284,7 @@ namespace WorldSim.UI
             god=g;
             faithMeter.text=HudText.Faith(g.BlockFaith);
             faithUnlocks.text=HudText.Unlocks(g.BlockFaith);
+            faithSentiment.text=HudText.Sentiment(g);
             float pct=Mathf.Clamp((g.BlockFaith+100)*0.5f,4f,100f);
             faithFill.style.width=Length.Percent(pct);
             faithFill.style.backgroundColor=g.BlockFaith>=0?Accent:NegativeFaith;
@@ -372,7 +376,7 @@ namespace WorldSim.UI
                 controls.style.width=fullWidth;
                 faithPanel.style.top=152;
                 faithPanel.style.width=fullWidth;
-                card.style.top=312;
+                card.style.top=330;
                 card.style.width=fullWidth;
             }
             else
@@ -380,7 +384,7 @@ namespace WorldSim.UI
                 controls.style.width=narrow?220:290;
                 faithPanel.style.top=12;
                 faithPanel.style.width=narrow?210:270;
-                card.style.top=188;
+                card.style.top=206;
                 card.style.width=narrow?220:290;
             }
             feedEmpty.style.display=feed.Count==0?DisplayStyle.Flex:DisplayStyle.None;

@@ -165,11 +165,22 @@ namespace WorldSim.Tests.EditMode
             double waitEffect=Time.realtimeSinceStartupAsDouble+1;
             while(reactions.ActiveEffects==0&&Time.realtimeSinceStartupAsDouble<waitEffect) yield return null;
             Assert.That(reactions.ActiveEffects,Is.EqualTo(1),"Whisper Inspire triggers a reaction effect.");
+            // Second and third Inspires push the resident >= +40 (devoted) even if previously cursed (-20).
+            ulong inspiredId=demo.CurrentInspection.Id;
+            demo.Whisper(inspiredId,true);
+            demo.Whisper(inspiredId,true);
+            double waitHalo=Time.realtimeSinceStartupAsDouble+2.5;
+            while(reactions.DrawnHalos==0&&Time.realtimeSinceStartupAsDouble<waitHalo)
+            {
+                yield return null;
+                reactions.Draw(Time.realtimeSinceStartupAsDouble);
+            }
+            Assert.That(reactions.DrawnHalos,Is.GreaterThanOrEqualTo(1),"Devoted resident displays a ground halo.");
             double t0=Time.realtimeSinceStartupAsDouble;
             for(int i=0;i<5;i++) reactions.Draw(t0+i*0.01);
             long alloc2=GC.GetAllocatedBytesForCurrentThread();
             for(int i=5;i<15;i++) reactions.Draw(t0+i*0.01);
-            Assert.That(GC.GetAllocatedBytesForCurrentThread()-alloc2,Is.Zero,"Inspire reaction drawing allocates nothing.");
+            Assert.That(GC.GetAllocatedBytesForCurrentThread()-alloc2,Is.Zero,"Inspire and halo drawing allocates nothing.");
             patient=demo.CurrentInspection.Id;
             // Follow, then Overview hands the camera back: no pull to the resident, the default fit holds.
             hud.ToggleFollow();Assert.That(reactions.Following,Is.EqualTo(patient));
