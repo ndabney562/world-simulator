@@ -11,13 +11,13 @@ fn require(ok: bool, message: &str) -> Result<()> {
 pub fn main_entry(args: Vec<String>) -> Result<()> {
     if args.is_empty() || args[0] == "--help" {
         println!(
-            "ws-cli run --seed S --ticks N [--hash-every K] [--script FILE]\nws-cli save --seed S --ticks N --out FILE [run options]\nws-cli load --file FILE [--ticks N] [--hash-every K]"
+            "ws-cli run --seed S --ticks N [--hash-every K] [--script FILE]\nws-cli save --seed S --ticks N --out FILE [run options]\nws-cli load --file FILE [--ticks N] [--hash-every K]\nws-cli region-info --file FILE [--seed S]"
         );
         return Ok(());
     }
     let mode = &args[0];
     require(
-        ["run", "save", "load"].contains(&mode.as_str()),
+        ["run", "save", "load", "region-info"].contains(&mode.as_str()),
         "unknown mode",
     )?;
     let mut opts = std::collections::BTreeMap::new();
@@ -38,12 +38,16 @@ pub fn main_entry(args: Vec<String>) -> Result<()> {
                     || (mode == "save" && *k == "--out")
             }
             "load" => ["--file", "--ticks", "--hash-every"].contains(k),
+            "region-info" => ["--file", "--seed"].contains(k),
             _ => false,
         }),
         "unknown option/mode",
     )?;
     if mode == "load" {
         return load_and_continue(&opts);
+    }
+    if mode == "region-info" {
+        return region_info(&opts);
     }
     let out = opts.get("--out").copied();
     require(
@@ -180,5 +184,26 @@ fn load_and_continue(opts: &std::collections::BTreeMap<&str, &str>) -> Result<()
             );
         }
     }
+    Ok(())
+}
+
+/// `region-info`: loads a global `RegionTile` JSON file and prints deterministic population summary.
+fn region_info(opts: &std::collections::BTreeMap<&str, &str>) -> Result<()> {
+    let path = std::path::Path::new(opts.get("--file").ok_or("region-info requires --file")?);
+    let seed: u64 = opts.get("--seed").unwrap_or(&"71449").parse()?;
+    let raw = std::fs::read_to_string(path)?;
+    let tile = ws_world::region::RegionTile::from_json(&raw)?;
+    let pop = tile.synthesize_population(seed)?;
+    let a = &pop.aggregates;
+    println!(
+        "region={} name=\"{}\" buildings={} units={} households={} residents={} hash=0x{:016x}",
+        tile.metadata.id,
+        tile.metadata.name,
+        a.building_count,
+        a.residential_units,
+        a.household_count,
+        a.total_residents,
+        a.state_hash
+    );
     Ok(())
 }
