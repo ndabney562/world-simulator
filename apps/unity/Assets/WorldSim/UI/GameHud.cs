@@ -365,7 +365,7 @@ namespace WorldSim.UI
                 earthToggle.style.backgroundColor=earthOn?ActiveSpeed:IdleButton;
             }
 
-            uint current=demo.CurrentFrame.Scale;
+            uint current=demo.ActiveScale;
             foreach(var pair in speeds) pair.Value.style.backgroundColor=pair.Key==current?ActiveSpeed:IdleButton;
 
             StylePowerButton(curse,Power.Curse);

@@ -50,6 +50,7 @@ namespace WorldSim.Rendering
         readonly SliceBuilding[] featured=new SliceBuilding[SliceFrame.BuildingCount];
         Bounds drawBounds;
         bool streetRequested,pointerUiCapture,saving;
+        uint regionScale=1;
         string notice="",status="",logPath="";
         StreamWriter log;
         double runStart,nextLog,nextStatus;
@@ -62,6 +63,7 @@ namespace WorldSim.Rendering
         public SliceGeometry Geometry => host?.Geometry;
         public CesiumEarthBackdrop EarthBackdrop => earthBackdrop;
         public bool InGlobalRegion => regionRenderer != null && regionRenderer.Active;
+        public uint ActiveScale => InGlobalRegion ? regionScale : frame.Scale;
         public SliceCamera Orbit => orbit;
         public Camera SceneCamera => sceneCamera;
         public string CsvPath => logPath;
@@ -287,20 +289,22 @@ namespace WorldSim.Rendering
                 if(orbit.TryInterest(Time.realtimeSinceStartupAsDouble,out var regionTarget,out double regionRadius))
                     regionRenderer.SetCamera(regionTarget.x,regionTarget.z,regionRadius);
                 DrawInstances();
-                return;
             }
-            if(streetRequested) TryFocusStreetResident();
-            if(orbit.TryInterest(Time.realtimeSinceStartupAsDouble,out var target,out double radius)) host.SetCamera(target,radius);
-            LastFillMs=host.Fill(frame,out var stats);LastAdvance=stats;calendar.Apply(frame.Sky);DrawInstances();
-            double now=Time.realtimeSinceStartupAsDouble,frameMs=Time.unscaledDeltaTime*1000.0;
-            windowFrames++;frameSum+=frameMs;frameMax=Math.Max(frameMax,frameMs);fillSum+=LastFillMs;applySum+=stats.ApplyTotalMs;applyMax=Math.Max(applyMax,stats.MaxApplyMs);
-            if(now>=nextStatus)
+            else
             {
-                meanFrame=(float)(frameSum/Math.Max(1,windowFrames));maxFrame=(float)frameMax;meanFill=(float)(fillSum/Math.Max(1,windowFrames));fps=meanFrame>0?1000/meanFrame:0;
-                meanApply=frame.Tick==tickStart?0:(float)(applySum/(frame.Tick-tickStart));maxApply=(float)applyMax;RefreshStatus();
-                windowFrames=0;frameSum=frameMax=fillSum=applySum=applyMax=0;tickStart=frame.Tick;nextStatus=now+0.5;
+                if(streetRequested) TryFocusStreetResident();
+                if(orbit.TryInterest(Time.realtimeSinceStartupAsDouble,out var target,out double radius)) host.SetCamera(target,radius);
+                LastFillMs=host.Fill(frame,out var stats);LastAdvance=stats;calendar.Apply(frame.Sky);DrawInstances();
+                double now=Time.realtimeSinceStartupAsDouble,frameMs=Time.unscaledDeltaTime*1000.0;
+                windowFrames++;frameSum+=frameMs;frameMax=Math.Max(frameMax,frameMs);fillSum+=LastFillMs;applySum+=stats.ApplyTotalMs;applyMax=Math.Max(applyMax,stats.MaxApplyMs);
+                if(now>=nextStatus)
+                {
+                    meanFrame=(float)(frameSum/Math.Max(1,windowFrames));maxFrame=(float)frameMax;meanFill=(float)(fillSum/Math.Max(1,windowFrames));fps=meanFrame>0?1000/meanFrame:0;
+                    meanApply=frame.Tick==tickStart?0:(float)(applySum/(frame.Tick-tickStart));maxApply=(float)applyMax;RefreshStatus();
+                    windowFrames=0;frameSum=frameMax=fillSum=applySum=applyMax=0;tickStart=frame.Tick;nextStatus=now+0.5;
+                }
+                if(log!=null&&now>=nextLog) {WriteCsv(now);nextLog=now+1;}
             }
-            if(log!=null&&now>=nextLog) {WriteCsv(now);nextLog=now+1;}
             if(saving&&host!=null)
             {
                 uint saveStatus=host.SaveStatus();
@@ -331,7 +335,7 @@ namespace WorldSim.Rendering
             if(host==null||residentMaterial==null) return;
             if(regionRenderer!=null&&regionRenderer.Active)
             {
-                regionRenderer.TickAndDraw(frame.Scale,Time.unscaledDeltaTime,drawBounds,barMesh,regionBuildingMaterial,capsuleMesh,residentMaterial);
+                regionRenderer.TickAndDraw(regionScale,Time.unscaledDeltaTime,drawBounds,barMesh,regionBuildingMaterial,capsuleMesh,residentMaterial);
                 return;
             }
             if(frame.RenderedResidents>0)
@@ -382,7 +386,9 @@ namespace WorldSim.Rendering
         }
         public void SetSpeed(uint scale)
         {
-            if(host==null) throw new InvalidOperationException("No real slice.");host.SetScale(scale);
+            if(host==null) throw new InvalidOperationException("No real slice.");
+            regionScale=scale;
+            host.SetScale(scale);
             if(streetRequested) notice=scale==0?"Paused: resume x1 for nearby detail.":scale>10?"Select x1 or x10 for nearby detail.":"Waiting for a local walker…";
         }
         public void ResetView() {streetRequested=false;notice="";orbit?.Reset();}
@@ -392,6 +398,7 @@ namespace WorldSim.Rendering
             regionRenderer??=new RegionRenderer();
             long start=NativeWorld.UtcToSim(StartYear,(uint)StartMonth,(uint)StartDay,(uint)StartHourUtc,(uint)StartMinuteUtc,(uint)StartSecondUtc);
             if(!regionRenderer.LoadCity(resourceName,displayName,unchecked((ulong)Seed),start)) return false;
+            regionScale=frame.Scale;
             ClearInspection();
             if(staticRoot!=null) staticRoot.SetActive(false);
             if(groundRoot!=null) groundRoot.SetActive(false);
