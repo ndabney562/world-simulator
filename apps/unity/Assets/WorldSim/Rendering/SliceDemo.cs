@@ -509,8 +509,16 @@ namespace WorldSim.Rendering
             {
                 if(orbit.Distance<=58f)
                 {
-                    EnterFocusedCity();
-                    orbit.SetView(orbit.Target,240f,orbit.Yaw,60f);
+                    if(planetGlobe.SelectedCity.PlayableTile!=0)
+                    {
+                        EnterFocusedCity();
+                        orbit.SetView(orbit.Target,240f,orbit.Yaw,60f);
+                    }
+                    else
+                    {
+                        notice=planetGlobe.SelectedCityName+" is macro-only; select New York, Tokyo, or London to enter.";
+                        orbit.SetView(Vector3.zero,62f,orbit.Yaw,orbit.Pitch);
+                    }
                     scaleTransitionLockUntil=nowTime+0.35;
                 }
                 else if(orbit.Distance>=230f)
@@ -536,10 +544,15 @@ namespace WorldSim.Rendering
         public void EnterFocusedCity()
         {
             if(!InPlanetGlobe) return;
-            uint cid=planetGlobe.SelectedCityId;
-            if(cid==2) SwitchToRegion("jp-tokyo-shibuya","Shibuya, Tokyo");
-            else if(cid==3) SwitchToRegion("gb-london-soho","Soho, London");
-            else ReturnToBayRidge();
+            var city=planetGlobe.SelectedCity;
+            if(city.PlayableTile==0)
+            {
+                notice=city.NameText()+" is macro-only; select New York, Tokyo, or London to enter.";
+                return;
+            }
+            if(city.Id==1) ReturnToBayRidge();
+            else if(city.Id==2) SwitchToRegion("jp-tokyo-shibuya","Shibuya, Tokyo");
+            else if(city.Id==3) SwitchToRegion("gb-london-soho","Soho, London");
         }
         public bool SwitchToRegion(string resourceName,string displayName)
         {

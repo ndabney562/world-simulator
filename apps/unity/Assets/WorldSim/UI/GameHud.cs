@@ -381,7 +381,7 @@ namespace WorldSim.UI
             StylePowerButton(gather,Power.Gather);
             gather.text=(demo.InPlanetGlobe||demo.InSolarSystem)?"Warp +30d":demo.InGlobalRegion?"Outage":"Gathering";
             if(scaleLabel!=null) scaleLabel.text="Scale: "+demo.ScaleLabel;
-            if(enterCity!=null) enterCity.style.display=demo.InPlanetGlobe?DisplayStyle.Flex:DisplayStyle.None;
+            if(enterCity!=null) enterCity.style.display=(demo.InPlanetGlobe&&demo.ActivePlanet!=null&&demo.ActivePlanet.SelectedCity.PlayableTile!=0)?DisplayStyle.Flex:DisplayStyle.None;
             if(regionTarget!=null)
             {
                 regionTarget.style.display=(demo.InGlobalRegion||demo.InPlanetGlobe||demo.InSolarSystem)?DisplayStyle.Flex:DisplayStyle.None;

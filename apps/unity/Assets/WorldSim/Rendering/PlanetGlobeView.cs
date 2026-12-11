@@ -89,12 +89,22 @@ namespace WorldSim.Rendering
         {
             picked = default;
             if (planet == null || CityCount <= 0) return false;
+            float globeNear = float.MaxValue;
+            Vector3 d = ray.direction.normalized;
+            float b = Vector3.Dot(ray.origin, d);
+            float c = Vector3.Dot(ray.origin, ray.origin) - GlobeRadius * GlobeRadius;
+            float disc = b * b - c;
+            if (disc >= 0f)
+            {
+                float t = -b - Mathf.Sqrt(disc);
+                if (t > 0f) globeNear = t;
+            }
             float bestDist = float.MaxValue;
             int bestIdx = -1;
             for (int i = 0; i < CityCount; i++)
             {
                 var bounds = new Bounds(cityPositions[i], Vector3.one * 5.5f);
-                if (bounds.IntersectRay(ray, out float dist) && dist < bestDist)
+                if (bounds.IntersectRay(ray, out float dist) && dist < globeNear && dist < bestDist)
                 {
                     bestDist = dist;
                     bestIdx = i;
