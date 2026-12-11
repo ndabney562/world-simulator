@@ -68,7 +68,7 @@ namespace WorldSim.Tests.EditMode
                 Assert.That(orange,Is.GreaterThan(20),"A real native resident must be visible from the street view.");
                 Assert.That(demo.CurrentFrame.RenderedResidents,Is.GreaterThan(0));Assert.That(demo.CurrentFrame.Tick,Is.EqualTo(demo.CurrentFrame.Sky.Tick));
                 File.WriteAllBytes(Path.Combine(Path.GetTempPath(),"worldsim72-street.png"),image.EncodeToPNG());
-                demo.SetSpeed(0);yield return null;ulong tick=demo.CurrentFrame.Tick;
+                demo.SetSpeed(0);double pauseWait=Time.realtimeSinceStartupAsDouble+2;while(demo.CurrentFrame.Scale!=0&&Time.realtimeSinceStartupAsDouble<pauseWait) yield return null;ulong tick=demo.CurrentFrame.Tick;
                 yield return new WaitForSecondsRealtime(0.1f);Assert.That(demo.CurrentFrame.Tick,Is.EqualTo(tick));
                 demo.RequestStreetView();yield return new WaitForSecondsRealtime(0.1f);
                 Assert.That(demo.CurrentFrame.Scale,Is.Zero,"Camera shortcuts preserve an explicit pause.");Assert.That(demo.CurrentFrame.Tick,Is.EqualTo(tick));
