@@ -363,11 +363,11 @@ namespace WorldSim.UI
                 muteToggle.text=muted?"Muted":"Sound";
                 muteToggle.style.backgroundColor=muted?ArmedButton:IdleButton;
             }
+            if(cityRow!=null) cityRow.style.display=DisplayStyle.Flex;
             if(earthToggle!=null)
             {
                 bool supported=demo.EarthBackdrop!=null&&demo.EarthBackdrop.IsSupported;
                 earthToggle.style.display=supported?DisplayStyle.Flex:DisplayStyle.None;
-                if(cityRow!=null) cityRow.style.display=supported?DisplayStyle.Flex:DisplayStyle.None;
                 bool earthOn=supported&&demo.EarthBackdrop.BackdropEnabled;
                 earthToggle.style.backgroundColor=earthOn?ActiveSpeed:IdleButton;
             }
