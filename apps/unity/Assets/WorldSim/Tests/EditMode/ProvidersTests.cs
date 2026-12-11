@@ -1,4 +1,6 @@
+#if WORLD_SIM_CESIUM
 using CesiumForUnity;
+#endif
 using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -20,10 +22,12 @@ namespace WorldSim.Tests.EditMode
         static void OnSceneClosing(Scene scene, bool removingScene)
         {
             if (!EditorApplication.isPlaying) return;
+#if WORLD_SIM_CESIUM
             foreach (var cs in Object.FindObjectsByType<CesiumCreditSystem>(FindObjectsInactive.Include, FindObjectsSortMode.None))
             {
                 if (cs != null) Object.DestroyImmediate(cs.gameObject);
             }
+#endif
             foreach (var es in Object.FindObjectsByType<EventSystem>(FindObjectsInactive.Include, FindObjectsSortMode.None))
             {
                 if (es != null) Object.DestroyImmediate(es.gameObject);
@@ -42,10 +46,12 @@ namespace WorldSim.Tests.EditMode
                 var backdrop = host.AddComponent<CesiumEarthBackdrop>();
                 backdrop.Configure(40.622079256973, -74.030160593242, 0.0, enableStreaming: false);
 
+#if WORLD_SIM_CESIUM
                 Assert.That(backdrop.Georeference, Is.Not.Null);
                 Assert.That(backdrop.Georeference.latitude, Is.EqualTo(40.622079256973).Within(1e-9));
                 Assert.That(backdrop.Georeference.longitude, Is.EqualTo(-74.030160593242).Within(1e-9));
                 Assert.That(backdrop.Georeference.height, Is.EqualTo(0.0).Within(1e-9));
+#endif
                 Assert.That(host.GetComponentsInChildren<Collider>(true), Is.Empty);
             }
             finally
@@ -65,9 +71,11 @@ namespace WorldSim.Tests.EditMode
                 Assert.That(backdrop.BackdropEnabled, Is.False);
 
                 backdrop.SetOrigin(35.6762, 139.6503, 12.5);
+#if WORLD_SIM_CESIUM
                 Assert.That(backdrop.Georeference.latitude, Is.EqualTo(35.6762).Within(1e-6));
                 Assert.That(backdrop.Georeference.longitude, Is.EqualTo(139.6503).Within(1e-6));
                 Assert.That(backdrop.Georeference.height, Is.EqualTo(12.5).Within(1e-6));
+#endif
 
                 Assert.That(backdrop.ToggleBackdrop(), Is.True);
                 Assert.That(backdrop.BackdropEnabled, Is.True);

@@ -24,6 +24,12 @@
     "defineConstraints": [
         "UNITY_INCLUDE_TESTS"
     ],
-    "versionDefines": [],
+    "versionDefines": [
+        {
+            "name": "com.cesium.unity",
+            "expression": "",
+            "define": "WORLD_SIM_CESIUM"
+        }
+    ],
     "noEngineReferences": false
 }
