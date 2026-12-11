@@ -1,6 +1,6 @@
 using System;
 using System.IO;
-#if !UNITY_WEBGL || UNITY_EDITOR
+#if WORLD_SIM_CESIUM && (!UNITY_WEBGL || UNITY_EDITOR)
 using CesiumForUnity;
 #endif
 using UnityEngine;
@@ -20,14 +20,14 @@ namespace WorldSim.Providers
         public const long OsmBuildingsIonAssetId = 96188;
 
         GameObject root;
-#if !UNITY_WEBGL || UNITY_EDITOR
+#if WORLD_SIM_CESIUM && (!UNITY_WEBGL || UNITY_EDITOR)
         CesiumGeoreference georeference;
         Cesium3DTileset terrainTileset;
         Cesium3DTileset buildingsTileset;
 #endif
 
         public bool IsSupported =>
-#if !UNITY_WEBGL || UNITY_EDITOR
+#if WORLD_SIM_CESIUM && (!UNITY_WEBGL || UNITY_EDITOR)
             true;
 #else
             false;
@@ -37,7 +37,7 @@ namespace WorldSim.Providers
         public double OriginLatitude { get; private set; }
         public double OriginLongitude { get; private set; }
         public double OriginHeight { get; private set; }
-#if !UNITY_WEBGL || UNITY_EDITOR
+#if WORLD_SIM_CESIUM && (!UNITY_WEBGL || UNITY_EDITOR)
         public CesiumGeoreference Georeference => georeference;
 #endif
 
@@ -70,7 +70,7 @@ namespace WorldSim.Providers
 
         public void Configure(double latitude, double longitude, double ellipsoidalHeight, bool enableStreaming = true)
         {
-#if UNITY_WEBGL && !UNITY_EDITOR
+#if !WORLD_SIM_CESIUM || (UNITY_WEBGL && !UNITY_EDITOR)
             OriginLatitude = latitude;
             OriginLongitude = longitude;
             OriginHeight = ellipsoidalHeight;
@@ -95,7 +95,7 @@ namespace WorldSim.Providers
             OriginLatitude = latitude;
             OriginLongitude = longitude;
             OriginHeight = ellipsoidalHeight;
-#if !UNITY_WEBGL || UNITY_EDITOR
+#if WORLD_SIM_CESIUM && (!UNITY_WEBGL || UNITY_EDITOR)
             EnsureRoot();
             georeference.latitude = latitude;
             georeference.longitude = longitude;
@@ -105,7 +105,7 @@ namespace WorldSim.Providers
 
         public void SetBackdropEnabled(bool enabled)
         {
-#if UNITY_WEBGL && !UNITY_EDITOR
+#if !WORLD_SIM_CESIUM || (UNITY_WEBGL && !UNITY_EDITOR)
             BackdropEnabled = false;
 #else
             BackdropEnabled = enabled;
@@ -120,7 +120,7 @@ namespace WorldSim.Providers
             return BackdropEnabled;
         }
 
-#if !UNITY_WEBGL || UNITY_EDITOR
+#if WORLD_SIM_CESIUM && (!UNITY_WEBGL || UNITY_EDITOR)
         void EnsureRoot()
         {
             if (root != null && georeference != null) return;

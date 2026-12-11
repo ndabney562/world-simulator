@@ -12,6 +12,12 @@
     "precompiledReferences": [],
     "autoReferenced": true,
     "defineConstraints": [],
-    "versionDefines": [],
+    "versionDefines": [
+        {
+            "name": "com.cesium.unity",
+            "expression": "",
+            "define": "WORLD_SIM_CESIUM"
+        }
+    ],
     "noEngineReferences": false
 }
