@@ -1,12 +1,18 @@
-# World Simulator
+<div align="center">
 
-A continuous-scale simulation of real Earth, from a single Bay Ridge street to the solar system, targeting iPhone and desktop WebGL. **[Play the desktop preview](https://ndabney562.github.io/world-simulator/)** — open the link in a desktop browser; no build required.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ndabney562/ndabney562/main/assets/banners/world-simulator-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/ndabney562/ndabney562/main/assets/banners/world-simulator-light.svg">
+  <img alt="World Simulator" src="https://raw.githubusercontent.com/ndabney562/ndabney562/main/assets/banners/world-simulator-dark.svg" width="100%">
+</picture>
 
-![Rust Core](https://img.shields.io/badge/Rust-ws--*%20crates-2563EB?style=flat-square&labelColor=0F172A)
-![Unity](https://img.shields.io/badge/Unity-6000.3.26f1%20URP-2563EB?style=flat-square&labelColor=0F172A)
-![ABI](https://img.shields.io/badge/ABI-v12-2563EB?style=flat-square&labelColor=0F172A)
-![Save Format](https://img.shields.io/badge/Save%20Format-5-2563EB?style=flat-square&labelColor=0F172A)
-![Target](https://img.shields.io/badge/Target-iPhone%2016%20Pro%20%26%20WebGL-2563EB?style=flat-square&labelColor=0F172A)
+<br/>
+
+<p><a href="https://ndabney562.github.io/world-simulator/"><b>Play Live</b></a> · <code>Rust FFI · Unity 6 · WebGL</code> · <a href="#connected-projects">Connected Projects</a> · <a href="https://github.com/ndabney562">← Noah Dabney</a></p>
+
+</div>
+
+<br/>
 
 ## Overview
 
@@ -49,3 +55,24 @@ flowchart LR
 - [Technical Prototype backlog](docs/process/technical-prototype-backlog.md)
 - [Conventions for AI collaborators](AGENTS.md)
 - [Shared daily development workflow](docs/process/shared-development.md)
+
+<br/>
+
+## Connected Projects
+
+- **EUGENEICKS** — Comedic wave-survival game for iPhone, iPad & web · [**Live**](https://ndabney562.github.io/eugeneicks/) · [Repository](https://github.com/ndabney562/eugeneicks)
+- **Auto AI Gen** — Multi-model autonomous AI engineering control plane · [Repository](https://github.com/ndabney562/auto-ai-gen)
+
+<br/>
+
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ndabney562/ndabney562/main/assets/dividers/rule-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/ndabney562/ndabney562/main/assets/dividers/rule-light.svg">
+  <img alt="" src="https://raw.githubusercontent.com/ndabney562/ndabney562/main/assets/dividers/rule-dark.svg" width="100%">
+</picture>
+
+<sub>Part of <a href="https://github.com/ndabney562">Noah Dabney (@ndabney562)</a> · Editorial Engineering Studio</sub>
+
+</div>
