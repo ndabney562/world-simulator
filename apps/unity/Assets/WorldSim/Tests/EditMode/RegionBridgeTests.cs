@@ -1,11 +1,37 @@
+using System.Collections;
 using NUnit.Framework;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
 using WorldSim.Bridge;
+using WorldSim.Rendering;
 
 namespace WorldSim.Tests.EditMode
 {
     public sealed class RegionBridgeTests
     {
+        [UnityTest]
+        public IEnumerator SliceDemoSwitchesToTokyoAndDrawsWithoutErrors()
+        {
+            yield return new EnterPlayMode();
+            var loading = EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/WorldSim/Scenes/RealBlock.unity", new LoadSceneParameters(LoadSceneMode.Single));
+            while (!loading.isDone) yield return null;
+            var demo = Object.FindFirstObjectByType<SliceDemo>();
+            Assert.That(demo, Is.Not.Null);
+            for (int i = 0; i < 3; i++) yield return null;
+
+            Assert.That(demo.SwitchToRegion("jp-tokyo-shibuya", "Shibuya, Tokyo"), Is.True);
+            Assert.That(demo.InGlobalRegion, Is.True);
+            yield return null;
+            demo.DrawInstances();
+            Assert.That(demo.InspectScreenPoint(new Vector2(Screen.width * 0.5f, Screen.height * 0.5f)), Is.False);
+
+            demo.ReturnToBayRidge();
+            Assert.That(demo.InGlobalRegion, Is.False);
+            yield return new ExitPlayMode();
+        }
+
         [Test]
         public void NativeRegionLoadsTokyoAndLondonFromResourcesAndSimulates()
         {

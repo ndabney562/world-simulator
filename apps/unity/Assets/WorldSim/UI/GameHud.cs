@@ -373,6 +373,8 @@ namespace WorldSim.UI
             StylePowerButton(inspire,Power.Inspire);
             StylePowerButton(dread,Power.Dread);
             StylePowerButton(gather,Power.Gather);
+            var sliceOnly=demo.InGlobalRegion?DisplayStyle.None:DisplayStyle.Flex;
+            curse.style.display=bless.style.display=inspire.style.display=dread.style.display=gather.style.display=storm.style.display=sliceOnly;
 
             string hintText=Time.realtimeSinceStartupAsDouble<warningUntil?warning:armed==Power.Gather?"Tap a building to cast.":armed!=Power.None?"Tap a resident to cast.":"";
             hint.text=hintText;

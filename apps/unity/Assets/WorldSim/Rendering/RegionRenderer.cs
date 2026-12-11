@@ -55,6 +55,21 @@ namespace WorldSim.Rendering
             stepAccumulator = 0f;
         }
 
+        public void SetCamera(double eastM, double northM, double l1RadiusM)
+        {
+            if (region == null) return;
+            region.SetCamera(eastM, northM, l1RadiusM);
+            LastSummary = region.Summary();
+        }
+
+        public ulong ApplyStorm(uint durationTicks)
+        {
+            if (region == null) return 0;
+            ulong seq = region.Apply(1, 0, durationTicks);
+            RefreshBuffers();
+            return seq;
+        }
+
         public void TickAndDraw(uint scale, float dt, Bounds drawBounds, Mesh buildingMesh, Material buildingMat, Mesh personMesh, Material personMat)
         {
             if (region == null) return;

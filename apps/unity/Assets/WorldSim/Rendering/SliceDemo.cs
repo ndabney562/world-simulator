@@ -44,7 +44,7 @@ namespace WorldSim.Rendering
         GameObject staticRoot,groundRoot;
         Mesh staticMesh,groundMesh,capsuleMesh,barMesh;
         Material[] staticMaterials;
-        Material groundMaterial,residentMaterial,aggregateMaterial;
+        Material groundMaterial,residentMaterial,aggregateMaterial,regionBuildingMaterial;
         Texture2D facadeTexture,groundTexture;
         readonly Matrix4x4[] aggregateMatrices=new Matrix4x4[SliceFrame.BuildingCount];
         readonly SliceBuilding[] featured=new SliceBuilding[SliceFrame.BuildingCount];
@@ -105,6 +105,7 @@ namespace WorldSim.Rendering
             capsuleMesh=ToyMeshes.Person();barMesh=ToyMeshes.Box();residentMaterial=Material("Real slice residents",new Color(0.90f,0.40f,0.16f),true);
             picker=new SlicePicker(host.Geometry,capsuleMesh);
             aggregateMaterial=Material("Coarse occupancy bars",new Color(0.15f,0.45f,1),true);
+            regionBuildingMaterial=Material("Region buildings",new Color(0.50f,0.49f,0.47f),true);
             drawBounds=host.Geometry.Bounds;drawBounds.Expand(30);Application.targetFrameRate=60;
             runStart=Time.realtimeSinceStartupAsDouble;nextLog=runStart+1;nextStatus=runStart+0.5;tickStart=frame.Tick;
             logPath=Path.Combine(Application.persistentDataPath,"vs008-real-"+Seed+"-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss",CultureInfo.InvariantCulture)+".csv");
@@ -226,6 +227,13 @@ namespace WorldSim.Rendering
         public bool InspectScreenPoint(Vector2 position)
         {
             if(host==null||OverHud(position)||!sceneCamera.pixelRect.Contains(position)) return false;
+            if(InGlobalRegion)
+            {
+                ClearInspection();
+                var s=regionRenderer.LastSummary;
+                notice=regionRenderer.ActiveCityName+" · "+s.TotalResidents+" residents · Order "+s.OrderScore;
+                return false;
+            }
             if(!picker.TryPick(sceneCamera.ScreenPointToRay(position),frame,out var hit)) {ClearInspection();return false;}
             if(hit.Id==0) {ClearInspection();notice="Source context BIN "+hit.Bin+"; no simulated population.";return false;}
             try
@@ -274,6 +282,13 @@ namespace WorldSim.Rendering
         {
             if(host==null) return;if(host.Failure!=null) throw new InvalidOperationException("Real slice worker stopped.",host.Failure);
             UpdateLayout();ReadTap();orbit.Update(PointerOverHud());
+            if(InGlobalRegion)
+            {
+                if(orbit.TryInterest(Time.realtimeSinceStartupAsDouble,out var regionTarget,out double regionRadius))
+                    regionRenderer.SetCamera(regionTarget.x,regionTarget.z,regionRadius);
+                DrawInstances();
+                return;
+            }
             if(streetRequested) TryFocusStreetResident();
             if(orbit.TryInterest(Time.realtimeSinceStartupAsDouble,out var target,out double radius)) host.SetCamera(target,radius);
             LastFillMs=host.Fill(frame,out var stats);LastAdvance=stats;calendar.Apply(frame.Sky);DrawInstances();
@@ -316,7 +331,7 @@ namespace WorldSim.Rendering
             if(host==null||residentMaterial==null) return;
             if(regionRenderer!=null&&regionRenderer.Active)
             {
-                regionRenderer.TickAndDraw(frame.Scale,Time.unscaledDeltaTime,drawBounds,barMesh,staticMaterials!=null&&staticMaterials.Length>0?staticMaterials[0]:null,capsuleMesh,residentMaterial);
+                regionRenderer.TickAndDraw(frame.Scale,Time.unscaledDeltaTime,drawBounds,barMesh,regionBuildingMaterial,capsuleMesh,residentMaterial);
                 return;
             }
             if(frame.RenderedResidents>0)
@@ -377,6 +392,7 @@ namespace WorldSim.Rendering
             regionRenderer??=new RegionRenderer();
             long start=NativeWorld.UtcToSim(StartYear,(uint)StartMonth,(uint)StartDay,(uint)StartHourUtc,(uint)StartMinuteUtc,(uint)StartSecondUtc);
             if(!regionRenderer.LoadCity(resourceName,displayName,unchecked((ulong)Seed),start)) return false;
+            ClearInspection();
             if(staticRoot!=null) staticRoot.SetActive(false);
             if(groundRoot!=null) groundRoot.SetActive(false);
             var s=regionRenderer.LastSummary;
@@ -388,6 +404,7 @@ namespace WorldSim.Rendering
         public void ReturnToBayRidge()
         {
             regionRenderer?.Unload();
+            ClearInspection();
             if(staticRoot!=null) staticRoot.SetActive(true);
             if(groundRoot!=null) groundRoot.SetActive(true);
             if(host!=null) earthBackdrop?.SetOrigin(host.Geometry.Latitude,host.Geometry.Longitude,host.Geometry.EllipsoidalHeight);
@@ -510,8 +527,8 @@ namespace WorldSim.Rendering
             if(staticRoot!=null) DestroyImmediate(staticRoot);if(groundRoot!=null) DestroyImmediate(groundRoot);staticRoot=groundRoot=null;
             foreach(var mesh in new[]{staticMesh,groundMesh,capsuleMesh,barMesh}) if(mesh!=null) DestroyImmediate(mesh);staticMesh=groundMesh=capsuleMesh=barMesh=null;
             if(staticMaterials!=null) foreach(var material in staticMaterials) if(material!=null) DestroyImmediate(material);staticMaterials=null;
-            if(groundMaterial!=null) DestroyImmediate(groundMaterial);if(residentMaterial!=null) DestroyImmediate(residentMaterial);if(aggregateMaterial!=null) DestroyImmediate(aggregateMaterial);
-            groundMaterial=residentMaterial=aggregateMaterial=null;
+            if(groundMaterial!=null) DestroyImmediate(groundMaterial);if(residentMaterial!=null) DestroyImmediate(residentMaterial);if(aggregateMaterial!=null) DestroyImmediate(aggregateMaterial);if(regionBuildingMaterial!=null) DestroyImmediate(regionBuildingMaterial);
+            groundMaterial=residentMaterial=aggregateMaterial=regionBuildingMaterial=null;
             if(facadeTexture!=null) DestroyImmediate(facadeTexture);if(groundTexture!=null) DestroyImmediate(groundTexture);
             facadeTexture=groundTexture=null;
         }
