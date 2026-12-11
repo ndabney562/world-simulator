@@ -742,7 +742,9 @@ impl SliceSimulation {
                 .map_err(SliceError::History)?
                 .commit();
             self.illness.groups.push(group);
-            self.god = god;
+            if let Some(god) = god {
+                self.god = god;
+            }
             return Ok(());
         }
         let mut episodes = self.illness.copied_episodes()?;
@@ -847,7 +849,9 @@ impl SliceSimulation {
         self.illness.episodes = episodes;
         self.illness.groups.push(group);
         self.powers = powers;
-        self.god = god;
+        if let Some(god) = god {
+            self.god = god;
+        }
         Ok(())
     }
 }

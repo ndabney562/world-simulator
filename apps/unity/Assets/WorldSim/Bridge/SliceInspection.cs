@@ -76,13 +76,13 @@ namespace WorldSim.Bridge
         /// baseline departure would have left, with the kept activity; after the storm it walks out of
         /// that building (Commute, Travel) to a schedule place and keeps the activity there until it
         /// rejoins. The action is the one ws-life chooses for the activity.</summary>
-        static void StormHold(SliceInspection r)
+        static void StormHold(SliceInspection r,SliceGeometry geometry)
         {
             if(r.Location==2)
             {
                 bool heldAt=false;
                 foreach(var row in r.Schedule) if(row.OriginKind==1&&row.Origin==r.From) heldAt=true;
-                Require(r.Action==5&&r.FromExit==uint.MaxValue&&heldAt&&Known(r,r.To,r.ToExit)&&(r.From!=r.To||r.FromExit!=r.ToExit));
+                Require(r.Action==5&&r.FromExit==uint.MaxValue&&geometry.IsFeatured(r.From)&&heldAt&&Known(r,r.To,r.ToExit)&&(r.From!=r.To||r.FromExit!=r.ToExit));
             }
             else Require(Known(r,r.To,r.ToExit)&&(r.Activity==0?r.Action==6:r.Activity==5?r.Action<=4:r.Action==4));
         }
@@ -180,7 +180,7 @@ namespace WorldSim.Bridge
                 Require(r.Activity==current.Activity);
                 if(current.OriginKind==0) Require(r.Location==(current.DestinationKind==0?0u:1u)&&r.To==current.Destination&&r.ToExit==current.DestinationExit);
                 else Require(r.Location==2&&r.From==current.Origin&&r.FromExit==current.OriginExit&&r.To==current.Destination&&r.ToExit==current.DestinationExit);
-                } else if(r.OverrideKind==4) StormHold(r);
+                } else if(r.OverrideKind==4) StormHold(r,geometry);
                 else if(r.Location==2) {
                     bool baselineLeg=false,knownFrom=false;
                     foreach(var row in r.Schedule) {

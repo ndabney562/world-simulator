@@ -93,7 +93,7 @@ namespace WorldSim.UI
             if(demo!=null) {if(demo.UiHitTest==OverHud) demo.UiHitTest=null;demo.Inspected-=OnInspected;demo.Cast-=OnCast;demo.WorldReplaced-=OnWorldReplaced;}
             if(document!=null) Destroy(document);document=null;root=null;built=false;
             if(settings!=null) Destroy(settings);if(theme!=null) Destroy(theme);settings=null;theme=null;
-            watches.Clear();seen.Clear();names.Clear();god=null;goalWatch.Reset();nextGod=0;feed.Clear();feedLabels.Clear();speeds.Clear();shown=null;armed=Power.None;
+            watches.Clear();seen.Clear();names.Clear();god=null;godWarned=false;goalWatch.Reset();nextGod=0;feed.Clear();feedLabels.Clear();speeds.Clear();shown=null;armed=Power.None;
         }
         bool OverHud(Vector2 screen)
         {
@@ -233,7 +233,7 @@ namespace WorldSim.UI
         }
         void OnWorldReplaced()
         {
-            watches.Clear();seen.Clear();names.Clear();goalWatch.Reset();god=null;nextGod=0;Add("Loaded a saved world.");
+            watches.Clear();seen.Clear();names.Clear();goalWatch.Reset();god=null;godWarned=false;nextGod=0;Add("Loaded a saved world.");
         }
         string NameOf(ulong id)
         {
