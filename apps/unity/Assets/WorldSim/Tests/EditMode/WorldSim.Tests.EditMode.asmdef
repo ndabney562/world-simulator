@@ -6,7 +6,9 @@
         "UnityEditor.TestRunner",
         "Unity.RenderPipelines.Universal.Runtime",
         "WorldSim.Bridge",
+        "WorldSim.Providers",
         "WorldSim.Rendering",
+        "CesiumForUnity",
         "Unity.Collections"
     ],
     "includePlatforms": [

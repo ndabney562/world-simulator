@@ -2,7 +2,8 @@
     "name": "WorldSim.Rendering",
     "rootNamespace": "WorldSim.Rendering",
     "references": [
-        "WorldSim.Bridge"
+        "WorldSim.Bridge",
+        "WorldSim.Providers"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
