@@ -176,11 +176,18 @@ namespace WorldSim.Tests.EditMode
                 reactions.Draw(Time.realtimeSinceStartupAsDouble);
             }
             Assert.That(reactions.DrawnHalos,Is.GreaterThanOrEqualTo(1),"Devoted resident displays a ground halo.");
+            // Raise all residents in the inspected resident's governing building to >= +25 mean faith for a building roof aura.
+            ulong home=demo.CurrentInspection.Home;
+            for(int i=0;i<demo.CurrentFrame.Population;i++)
+                if(demo.CurrentFrame.Residents[i].Governing==home) demo.Bless(demo.CurrentFrame.Residents[i].Id);
+            double auraUntil=Time.realtimeSinceStartupAsDouble+2;
+            while(Time.realtimeSinceStartupAsDouble<auraUntil&&reactions.DrawnBuildingAuras==0) { yield return null; reactions.Draw(Time.realtimeSinceStartupAsDouble); }
+            Assert.That(reactions.DrawnBuildingAuras,Is.GreaterThanOrEqualTo(1),"Devoted building displays a roof aura.");
             double t0=Time.realtimeSinceStartupAsDouble;
             for(int i=0;i<5;i++) reactions.Draw(t0+i*0.01);
             long alloc2=GC.GetAllocatedBytesForCurrentThread();
             for(int i=5;i<15;i++) reactions.Draw(t0+i*0.01);
-            Assert.That(GC.GetAllocatedBytesForCurrentThread()-alloc2,Is.Zero,"Inspire and halo drawing allocates nothing.");
+            Assert.That(GC.GetAllocatedBytesForCurrentThread()-alloc2,Is.Zero,"Inspire, halo, and building aura drawing allocates nothing.");
             patient=demo.CurrentInspection.Id;
             // Follow, then Overview hands the camera back: no pull to the resident, the default fit holds.
             hud.ToggleFollow();Assert.That(reactions.Following,Is.EqualTo(patient));

@@ -324,5 +324,13 @@ namespace WorldSim.Tests.EditMode
             Assert.That(hud.Feed,Has.Member("You inspired "+name+" with a whisper"));
             yield return new ExitPlayMode();
         }
+        [Test]
+        public void BuildingMoodFormatsEmptyPositiveZeroAndNegative()
+        {
+            Assert.That(HudText.BuildingMood(0,0),Is.EqualTo("Building mood: empty"));
+            Assert.That(HudText.BuildingMood(42,3),Is.EqualTo("Building mood: devoted (+42)"));
+            Assert.That(HudText.BuildingMood(0,2),Is.EqualTo("Building mood: unsure (0)"));
+            Assert.That(HudText.BuildingMood(-45,4),Is.EqualTo("Building mood: fearful (-45)"));
+        }
     }
 }

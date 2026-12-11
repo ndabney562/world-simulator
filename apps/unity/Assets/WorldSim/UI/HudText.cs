@@ -104,6 +104,13 @@ namespace WorldSim.UI
         /// <summary>How a resident feels about the player: devoted (&gt;= 40), trusting (&gt;= 10), unsure (&gt; -10), wary (&gt; -40), fearful.</summary>
         public static string FaithWord(int faith)=>faith>=40?"devoted":faith>=10?"trusting":faith>-10?"unsure":faith>-40?"wary":"fearful";
         public static string CardFaith(int faith)=>"Faith: "+FaithWord(faith);
+        /// <summary>Building-level mood line for the inspector card, e.g. "Building mood: devoted (+42)".</summary>
+        public static string BuildingMood(int meanFaith,int residents)
+        {
+            if(residents<=0) return "Building mood: empty";
+            string sign=meanFaith>0?"+":"";
+            return "Building mood: "+FaithWord(meanFaith)+" ("+sign+meanFaith.ToString(CultureInfo.InvariantCulture)+")";
+        }
         public static string Resident(SliceInspection r)
         {
             return string.Format(CultureInfo.InvariantCulture,"Age {0} · {1}\nHealth {2}/100{3}\nNow: {4}",
