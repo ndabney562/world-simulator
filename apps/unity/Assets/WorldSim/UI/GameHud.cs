@@ -335,11 +335,26 @@ namespace WorldSim.UI
             follow.style.display=resident?DisplayStyle.Flex:DisplayStyle.None;
             if(resident) follow.text=reactions.Following==inspection.Id?"Stop following":"Follow";
 
-            bool narrow=Screen.width/SliceDemo.HudUnits<900;
+            float logicalWidth=Screen.width/SliceDemo.HudUnits;
+            bool narrow=logicalWidth<900,phone=logicalWidth<460;
             feedPanel.style.display=narrow&&inspection!=null?DisplayStyle.None:DisplayStyle.Flex;
-            controls.style.width=narrow?220:290;
-            faithPanel.style.width=narrow?210:270;
-            card.style.width=narrow?220:290;
+            if(phone)
+            {
+                float fullWidth=Mathf.Max(180f,logicalWidth-24f);
+                controls.style.width=fullWidth;
+                faithPanel.style.top=152;
+                faithPanel.style.width=fullWidth;
+                card.style.top=292;
+                card.style.width=fullWidth;
+            }
+            else
+            {
+                controls.style.width=narrow?220:290;
+                faithPanel.style.top=12;
+                faithPanel.style.width=narrow?210:270;
+                card.style.top=168;
+                card.style.width=narrow?220:290;
+            }
             feedEmpty.style.display=feed.Count==0?DisplayStyle.Flex:DisplayStyle.None;
             for(int i=0;i<feedLabels.Count;i++) feedLabels[i].text=i<feed.Count?feed[i]:"";
         }
