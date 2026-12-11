@@ -12,6 +12,7 @@ crate-type = ["rlib", "cdylib", "staticlib"]
 [dependencies]
 ws-sim = { path = "../ws-sim" }
 ws-persist = { path = "../ws-persist" }
+ws-world = { path = "../ws-world" }
 
 [lints]
 workspace = true

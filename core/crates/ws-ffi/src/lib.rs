@@ -17,6 +17,12 @@ pub use slice_bridge::{
 };
 mod calendar;
 pub use calendar::{WsCalendarSky, WsUtcLabel, ws_utc_to_sim};
+mod region_bridge;
+pub use region_bridge::{
+    WsRegionAgent, WsRegionBuilding, WsRegionHandle, WsRegionSummary, ws_region_apply,
+    ws_region_create, ws_region_destroy, ws_region_fill_agents, ws_region_fill_buildings,
+    ws_region_set_camera, ws_region_step, ws_region_summary,
+};
 /// Fixed-width C status code; numeric values retain their ABI-v1 meanings.
 pub type WsStatus = u32;
 /// Successful operation.

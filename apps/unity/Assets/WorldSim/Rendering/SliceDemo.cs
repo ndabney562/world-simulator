@@ -18,6 +18,7 @@ namespace WorldSim.Rendering
         public int StartYear=2026,StartMonth=6,StartDay=22,StartHourUtc=11,StartMinuteUtc=22,StartSecondUtc=30;
         SliceHost host;
         CesiumEarthBackdrop earthBackdrop;
+        RegionRenderer regionRenderer;
         readonly SliceFrame frame=new SliceFrame();
         SliceCamera orbit;
         SlicePicker picker;
@@ -43,12 +44,13 @@ namespace WorldSim.Rendering
         GameObject staticRoot,groundRoot;
         Mesh staticMesh,groundMesh,capsuleMesh,barMesh;
         Material[] staticMaterials;
-        Material groundMaterial,residentMaterial,aggregateMaterial;
+        Material groundMaterial,residentMaterial,aggregateMaterial,regionBuildingMaterial;
         Texture2D facadeTexture,groundTexture;
         readonly Matrix4x4[] aggregateMatrices=new Matrix4x4[SliceFrame.BuildingCount];
         readonly SliceBuilding[] featured=new SliceBuilding[SliceFrame.BuildingCount];
         Bounds drawBounds;
         bool streetRequested,pointerUiCapture,saving;
+        uint regionScale=1;
         string notice="",status="",logPath="";
         StreamWriter log;
         double runStart,nextLog,nextStatus;
@@ -60,6 +62,8 @@ namespace WorldSim.Rendering
         public SliceFrame CurrentFrame => frame;
         public SliceGeometry Geometry => host?.Geometry;
         public CesiumEarthBackdrop EarthBackdrop => earthBackdrop;
+        public bool InGlobalRegion => regionRenderer != null && regionRenderer.Active;
+        public uint ActiveScale => InGlobalRegion ? regionScale : frame.Scale;
         public SliceCamera Orbit => orbit;
         public Camera SceneCamera => sceneCamera;
         public string CsvPath => logPath;
@@ -103,6 +107,7 @@ namespace WorldSim.Rendering
             capsuleMesh=ToyMeshes.Person();barMesh=ToyMeshes.Box();residentMaterial=Material("Real slice residents",new Color(0.90f,0.40f,0.16f),true);
             picker=new SlicePicker(host.Geometry,capsuleMesh);
             aggregateMaterial=Material("Coarse occupancy bars",new Color(0.15f,0.45f,1),true);
+            regionBuildingMaterial=Material("Region buildings",new Color(0.50f,0.49f,0.47f),true);
             drawBounds=host.Geometry.Bounds;drawBounds.Expand(30);Application.targetFrameRate=60;
             runStart=Time.realtimeSinceStartupAsDouble;nextLog=runStart+1;nextStatus=runStart+0.5;tickStart=frame.Tick;
             logPath=Path.Combine(Application.persistentDataPath,"vs008-real-"+Seed+"-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss",CultureInfo.InvariantCulture)+".csv");
@@ -224,6 +229,13 @@ namespace WorldSim.Rendering
         public bool InspectScreenPoint(Vector2 position)
         {
             if(host==null||OverHud(position)||!sceneCamera.pixelRect.Contains(position)) return false;
+            if(InGlobalRegion)
+            {
+                ClearInspection();
+                var s=regionRenderer.LastSummary;
+                notice=regionRenderer.ActiveCityName+" · "+s.TotalResidents+" residents · Order "+s.OrderScore;
+                return false;
+            }
             if(!picker.TryPick(sceneCamera.ScreenPointToRay(position),frame,out var hit)) {ClearInspection();return false;}
             if(hit.Id==0) {ClearInspection();notice="Source context BIN "+hit.Bin+"; no simulated population.";return false;}
             try
@@ -272,18 +284,27 @@ namespace WorldSim.Rendering
         {
             if(host==null) return;if(host.Failure!=null) throw new InvalidOperationException("Real slice worker stopped.",host.Failure);
             UpdateLayout();ReadTap();orbit.Update(PointerOverHud());
-            if(streetRequested) TryFocusStreetResident();
-            if(orbit.TryInterest(Time.realtimeSinceStartupAsDouble,out var target,out double radius)) host.SetCamera(target,radius);
-            LastFillMs=host.Fill(frame,out var stats);LastAdvance=stats;calendar.Apply(frame.Sky);DrawInstances();
-            double now=Time.realtimeSinceStartupAsDouble,frameMs=Time.unscaledDeltaTime*1000.0;
-            windowFrames++;frameSum+=frameMs;frameMax=Math.Max(frameMax,frameMs);fillSum+=LastFillMs;applySum+=stats.ApplyTotalMs;applyMax=Math.Max(applyMax,stats.MaxApplyMs);
-            if(now>=nextStatus)
+            if(InGlobalRegion)
             {
-                meanFrame=(float)(frameSum/Math.Max(1,windowFrames));maxFrame=(float)frameMax;meanFill=(float)(fillSum/Math.Max(1,windowFrames));fps=meanFrame>0?1000/meanFrame:0;
-                meanApply=frame.Tick==tickStart?0:(float)(applySum/(frame.Tick-tickStart));maxApply=(float)applyMax;RefreshStatus();
-                windowFrames=0;frameSum=frameMax=fillSum=applySum=applyMax=0;tickStart=frame.Tick;nextStatus=now+0.5;
+                if(orbit.TryInterest(Time.realtimeSinceStartupAsDouble,out var regionTarget,out double regionRadius))
+                    regionRenderer.SetCamera(regionTarget.x,regionTarget.z,regionRadius);
+                DrawInstances();
             }
-            if(log!=null&&now>=nextLog) {WriteCsv(now);nextLog=now+1;}
+            else
+            {
+                if(streetRequested) TryFocusStreetResident();
+                if(orbit.TryInterest(Time.realtimeSinceStartupAsDouble,out var target,out double radius)) host.SetCamera(target,radius);
+                LastFillMs=host.Fill(frame,out var stats);LastAdvance=stats;calendar.Apply(frame.Sky);DrawInstances();
+                double now=Time.realtimeSinceStartupAsDouble,frameMs=Time.unscaledDeltaTime*1000.0;
+                windowFrames++;frameSum+=frameMs;frameMax=Math.Max(frameMax,frameMs);fillSum+=LastFillMs;applySum+=stats.ApplyTotalMs;applyMax=Math.Max(applyMax,stats.MaxApplyMs);
+                if(now>=nextStatus)
+                {
+                    meanFrame=(float)(frameSum/Math.Max(1,windowFrames));maxFrame=(float)frameMax;meanFill=(float)(fillSum/Math.Max(1,windowFrames));fps=meanFrame>0?1000/meanFrame:0;
+                    meanApply=frame.Tick==tickStart?0:(float)(applySum/(frame.Tick-tickStart));maxApply=(float)applyMax;RefreshStatus();
+                    windowFrames=0;frameSum=frameMax=fillSum=applySum=applyMax=0;tickStart=frame.Tick;nextStatus=now+0.5;
+                }
+                if(log!=null&&now>=nextLog) {WriteCsv(now);nextLog=now+1;}
+            }
             if(saving&&host!=null)
             {
                 uint saveStatus=host.SaveStatus();
@@ -312,6 +333,11 @@ namespace WorldSim.Rendering
         public void DrawInstances()
         {
             if(host==null||residentMaterial==null) return;
+            if(regionRenderer!=null&&regionRenderer.Active)
+            {
+                regionRenderer.TickAndDraw(regionScale,Time.unscaledDeltaTime,drawBounds,barMesh,regionBuildingMaterial,capsuleMesh,residentMaterial);
+                return;
+            }
             if(frame.RenderedResidents>0)
             {
                 var parameters=new RenderParams(residentMaterial) {worldBounds=drawBounds,shadowCastingMode=ShadowCastingMode.On,receiveShadows=false};
@@ -360,10 +386,39 @@ namespace WorldSim.Rendering
         }
         public void SetSpeed(uint scale)
         {
-            if(host==null) throw new InvalidOperationException("No real slice.");host.SetScale(scale);
+            if(host==null) throw new InvalidOperationException("No real slice.");
+            regionScale=scale;
+            host.SetScale(scale);
             if(streetRequested) notice=scale==0?"Paused: resume x1 for nearby detail.":scale>10?"Select x1 or x10 for nearby detail.":"Waiting for a local walker…";
         }
         public void ResetView() {streetRequested=false;notice="";orbit?.Reset();}
+        public bool SwitchToRegion(string resourceName,string displayName)
+        {
+            if(host==null) return false;
+            bool wasInRegion=InGlobalRegion;
+            regionRenderer??=new RegionRenderer();
+            long start=NativeWorld.UtcToSim(StartYear,(uint)StartMonth,(uint)StartDay,(uint)StartHourUtc,(uint)StartMinuteUtc,(uint)StartSecondUtc);
+            if(!regionRenderer.LoadCity(resourceName,displayName,unchecked((ulong)Seed),start)) return false;
+            if(!wasInRegion) regionScale=frame.Scale;
+            ClearInspection();
+            if(staticRoot!=null) staticRoot.SetActive(false);
+            if(groundRoot!=null) groundRoot.SetActive(false);
+            var s=regionRenderer.LastSummary;
+            earthBackdrop?.SetOrigin(s.OriginLatDeg,s.OriginLonDeg,0);
+            notice=displayName+" · "+s.TotalResidents+" residents (L1 "+s.L1Count+" / L2 "+s.L2Count+") · Order "+s.OrderScore;
+            orbit?.Reset();
+            return true;
+        }
+        public void ReturnToBayRidge()
+        {
+            regionRenderer?.Unload();
+            ClearInspection();
+            if(staticRoot!=null) staticRoot.SetActive(true);
+            if(groundRoot!=null) groundRoot.SetActive(true);
+            if(host!=null) earthBackdrop?.SetOrigin(host.Geometry.Latitude,host.Geometry.Longitude,host.Geometry.EllipsoidalHeight);
+            notice="";
+            orbit?.Reset();
+        }
         public string SavePath => Path.Combine(Application.persistentDataPath,"slice-demo.wssave");
         public void SaveSlice()
         {
@@ -475,12 +530,13 @@ namespace WorldSim.Rendering
         void Release()
         {
             ClearInspection();tap.Cancel();pointerUiCapture=false;picker=null;InspectionQueries=0;
+            regionRenderer?.Dispose();regionRenderer=null;
             host?.Dispose();host=null;log?.Dispose();log=null;
             if(staticRoot!=null) DestroyImmediate(staticRoot);if(groundRoot!=null) DestroyImmediate(groundRoot);staticRoot=groundRoot=null;
             foreach(var mesh in new[]{staticMesh,groundMesh,capsuleMesh,barMesh}) if(mesh!=null) DestroyImmediate(mesh);staticMesh=groundMesh=capsuleMesh=barMesh=null;
             if(staticMaterials!=null) foreach(var material in staticMaterials) if(material!=null) DestroyImmediate(material);staticMaterials=null;
-            if(groundMaterial!=null) DestroyImmediate(groundMaterial);if(residentMaterial!=null) DestroyImmediate(residentMaterial);if(aggregateMaterial!=null) DestroyImmediate(aggregateMaterial);
-            groundMaterial=residentMaterial=aggregateMaterial=null;
+            if(groundMaterial!=null) DestroyImmediate(groundMaterial);if(residentMaterial!=null) DestroyImmediate(residentMaterial);if(aggregateMaterial!=null) DestroyImmediate(aggregateMaterial);if(regionBuildingMaterial!=null) DestroyImmediate(regionBuildingMaterial);
+            groundMaterial=residentMaterial=aggregateMaterial=regionBuildingMaterial=null;
             if(facadeTexture!=null) DestroyImmediate(facadeTexture);if(groundTexture!=null) DestroyImmediate(groundTexture);
             facadeTexture=groundTexture=null;
         }

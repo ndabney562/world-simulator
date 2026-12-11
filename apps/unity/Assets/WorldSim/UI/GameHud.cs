@@ -160,9 +160,9 @@ namespace WorldSim.UI
             muteToggle=Action(view,"Sound",ToggleMute);
             earthToggle=Action(view,"Earth",ToggleEarth);
             cityRow=Row(controls);
-            Action(cityRow,"Bay Ridge",()=>demo.EarthBackdrop?.SetOrigin(40.622079256973,-74.030160593242,0));
-            Action(cityRow,"Tokyo",()=>demo.EarthBackdrop?.SetOrigin(35.6595,139.7004,0));
-            Action(cityRow,"London",()=>demo.EarthBackdrop?.SetOrigin(51.5136,-0.1365,0));
+            Action(cityRow,"Bay Ridge",demo.ReturnToBayRidge);
+            Action(cityRow,"Tokyo",()=>demo.SwitchToRegion("jp-tokyo-shibuya","Shibuya, Tokyo"));
+            Action(cityRow,"London",()=>demo.SwitchToRegion("gb-london-soho","Soho, London"));
             notice=Line(controls,"",Accent,12);notice.style.marginTop=3;
             stats=Line(controls,"",Dim,10);stats.style.display=DisplayStyle.None;
 
@@ -365,7 +365,7 @@ namespace WorldSim.UI
                 earthToggle.style.backgroundColor=earthOn?ActiveSpeed:IdleButton;
             }
 
-            uint current=demo.CurrentFrame.Scale;
+            uint current=demo.ActiveScale;
             foreach(var pair in speeds) pair.Value.style.backgroundColor=pair.Key==current?ActiveSpeed:IdleButton;
 
             StylePowerButton(curse,Power.Curse);
@@ -373,6 +373,8 @@ namespace WorldSim.UI
             StylePowerButton(inspire,Power.Inspire);
             StylePowerButton(dread,Power.Dread);
             StylePowerButton(gather,Power.Gather);
+            var sliceOnly=demo.InGlobalRegion?DisplayStyle.None:DisplayStyle.Flex;
+            curse.style.display=bless.style.display=inspire.style.display=dread.style.display=gather.style.display=storm.style.display=sliceOnly;
 
             string hintText=Time.realtimeSinceStartupAsDouble<warningUntil?warning:armed==Power.Gather?"Tap a building to cast.":armed!=Power.None?"Tap a resident to cast.":"";
             hint.text=hintText;
