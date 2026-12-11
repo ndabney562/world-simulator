@@ -826,6 +826,7 @@ pub unsafe extern "C" fn ws_slice_god(
             value.day = god.goals().day;
             value.block_faith = god.block_faith();
             let goals = god.goals().goals();
+            debug_assert!(goals.len() <= 3);
             value.goal_count = goals.len().min(3) as u32;
             for (row, goal) in value.goals.iter_mut().zip(goals) {
                 *row = WsSliceGoal {
@@ -836,6 +837,7 @@ pub unsafe extern "C" fn ws_slice_god(
                 };
             }
             let faith = god.faith();
+            debug_assert!(faith.len() <= MAX_POPULATION);
             value.resident_count = faith.len().min(MAX_POPULATION) as u32;
             for (row, (id, f)) in value.residents.iter_mut().zip(faith) {
                 *row = WsSliceFaith {

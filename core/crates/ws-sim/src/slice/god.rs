@@ -159,20 +159,22 @@ pub fn day_of(now: SimTime, epoch: SimTime) -> i64 {
 pub fn generate(seed: u64, day: i64, caps: Caps) -> Goals {
     let s = Stream::new(seed, Purpose::new("ws-sim/slice/goals"), &[day as u64]);
     let count = 1 + (s.draw(0) % 3) as usize;
-    let mut order = [1u8, 2, 3, 4];
+    let mut order = [
+        GoalKind::Gathering,
+        GoalKind::BlessDistinct,
+        GoalKind::Cure,
+        GoalKind::Storm,
+    ];
     for i in 0..3 {
         let j = (s.draw(1 + i as u64) % (4 - i as u64)) as usize;
         order.swap(i, i + j);
     }
     let mut goals = Vec::with_capacity(MAX_GOALS);
     let mut next = 4u64;
-    for tag in order {
+    for kind in order {
         if goals.len() == count {
             break;
         }
-        let Some(kind) = GoalKind::from_tag(tag) else {
-            continue;
-        };
         // (cap, base, modulus) from the ADR table; target = min(base + r mod m, cap).
         let (cap, base, m) = match kind {
             GoalKind::Gathering => (caps.gathering_reach, 3, 3),
