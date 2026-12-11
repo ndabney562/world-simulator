@@ -18,7 +18,7 @@ namespace WorldSim.Tests.EditMode
         {
             switch(index)
             {
-                case 0:return p.r>45&&p.g>25&&p.r>p.g*1.15f&&p.g>p.b*1.08f&&p.r<p.g*2.1f;
+                case 0:return p.r>40&&p.g>25&&p.r>p.g*1.15f&&p.r>p.b*1.30f&&p.r<p.g*2.1f;
                 case 1:return p.r>50&&p.r>p.g*1.55f&&p.r>p.b*1.65f;
                 case 2:return p.r>60&&p.g>55&&p.r>p.b*1.12f&&p.g>p.b*1.08f&&p.r<p.g*1.28f;
                 default:return p.b>40&&p.b>p.r*1.25f&&p.g>p.r*1.08f;

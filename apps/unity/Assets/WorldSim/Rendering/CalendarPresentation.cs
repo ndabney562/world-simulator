@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using UnityEngine;
+using UnityEngine.Rendering;
 using WorldSim.Bridge;
 
 namespace WorldSim.Rendering
@@ -64,8 +65,8 @@ namespace WorldSim.Rendering
 
                 RenderSettings.fog = true;
                 RenderSettings.fogMode = FogMode.Linear;
-                RenderSettings.fogStartDistance = 180f;
-                RenderSettings.fogEndDistance = 480f;
+                RenderSettings.fogStartDistance = 450f;
+                RenderSettings.fogEndDistance = 1400f;
                 RenderSettings.fogColor = equatorColor;
             }
             // UTC labels distinguish leap seconds and every integer-range boundary;
