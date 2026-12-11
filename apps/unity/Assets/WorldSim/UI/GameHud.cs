@@ -27,9 +27,10 @@ namespace WorldSim.UI
         VisualElement root,card,controls,faithPanel,faithFill,feedPanel,powerBar,schedule;
         Label calendar,notice,stats,cardTitle,cardBody,cardFaith,faithMeter,faithUnlocks,feedEmpty,hint;
         readonly Label[] goalLabels=new Label[GoalRows];
-        Button curse,bless,inspire,dread,storm,gather,closeCard,follow,statsToggle;
+        Button curse,bless,inspire,dread,storm,gather,closeCard,follow,statsToggle,muteToggle;
         readonly Dictionary<uint,Button> speeds=new Dictionary<uint,Button>();
         Reactions reactions;
+        GodAudio audioCues;
         readonly List<HudWatch> watches=new List<HudWatch>();
         readonly HashSet<ulong> seen=new HashSet<ulong>();
         readonly Dictionary<ulong,string> names=new Dictionary<ulong,string>();
@@ -51,6 +52,10 @@ namespace WorldSim.UI
         public event System.Action<InspectionEvent,SliceConsequences> ConsequenceSeen;
         /// <summary>A power that applied: its root tag and subject (0 for a storm).</summary>
         public event System.Action<ushort,ulong> Casted;
+        /// <summary>A daily goal completed between two polls.</summary>
+        public event System.Action<SliceGoal> GoalCompleted;
+        public bool IsMuted=>audioCues!=null&&audioCues.Muted;
+        public void ToggleMute() {if(audioCues!=null) audioCues.Muted=!audioCues.Muted;}
         /// <summary>Select or deselect the power; the next resident tap casts it.</summary>
         public void TogglePower() {Toggle(Power.Curse);}
         /// <summary>Select or deselect bless; the next resident tap casts it.</summary>
@@ -83,6 +88,7 @@ namespace WorldSim.UI
         void OnEnable()
         {
             demo=GetComponent<SliceDemo>();reactions=GetComponent<Reactions>();
+            audioCues=GetComponent<GodAudio>();if(audioCues==null) audioCues=gameObject.AddComponent<GodAudio>();
             settings=ScriptableObject.CreateInstance<PanelSettings>();theme=ScriptableObject.CreateInstance<ThemeStyleSheet>();
             settings.name="Game HUD panel";settings.themeStyleSheet=theme;settings.scaleMode=PanelScaleMode.ConstantPixelSize;settings.scale=SliceDemo.HudUnits;
             document=gameObject.AddComponent<UIDocument>();document.panelSettings=settings;
@@ -148,6 +154,7 @@ namespace WorldSim.UI
             Action(view,"Save",demo.SaveSlice);
             Action(view,"Load",demo.LoadSlice);
             statsToggle=Action(view,"Stats",ToggleStats);
+            muteToggle=Action(view,"Sound",ToggleMute);
             notice=Line(controls,"",Accent,12);notice.style.marginTop=3;
             stats=Line(controls,"",Dim,10);stats.style.display=DisplayStyle.None;
 
@@ -270,7 +277,7 @@ namespace WorldSim.UI
             nextGod=now+PollSeconds;
             int n=System.Math.Min(g.Goals.Length,GoalRows);
             completedGoals.Clear();goalWatch.Update(g,completedGoals);
-            foreach(var c in completedGoals) Add(HudText.GoalComplete(c));
+            foreach(var c in completedGoals) {Add(HudText.GoalComplete(c));GoalCompleted?.Invoke(c);}
             god=g;
             faithMeter.text=HudText.Faith(g.BlockFaith);
             faithUnlocks.text=HudText.Unlocks(g.BlockFaith);
@@ -319,6 +326,12 @@ namespace WorldSim.UI
             stats.style.display=statsVisible?DisplayStyle.Flex:DisplayStyle.None;
             if(statsVisible) stats.text=demo.StatusText;
             statsToggle.style.backgroundColor=statsVisible?ActiveSpeed:IdleButton;
+            if(muteToggle!=null)
+            {
+                bool muted=IsMuted;
+                muteToggle.text=muted?"Muted":"Sound";
+                muteToggle.style.backgroundColor=muted?ArmedButton:IdleButton;
+            }
 
             uint current=demo.CurrentFrame.Scale;
             foreach(var pair in speeds) pair.Value.style.backgroundColor=pair.Key==current?ActiveSpeed:IdleButton;
