@@ -1,0 +1,216 @@
+using System;
+using UnityEngine;
+
+namespace WorldSim.Rendering
+{
+    /// <summary>
+    /// Procedural textures, orbital/Saturn ring meshes, starfield transforms, and space materials
+    /// so every scale (Street, Earth Globe, Solar System) looks rich and cohesive without external asset bundles.
+    /// </summary>
+    public static class ProceduralSpaceVisuals
+    {
+        struct ContinentBlob
+        {
+            public float Lat, Lon, Rx, Ry, Biome;
+            public ContinentBlob(float lat, float lon, float rx, float ry, float biome)
+            {
+                Lat = lat; Lon = lon; Rx = rx; Ry = ry; Biome = biome;
+            }
+        }
+
+        static readonly ContinentBlob[] Continents =
+        {
+            // North America
+            new ContinentBlob(48f, -104f, 22f, 34f, 0.2f),
+            new ContinentBlob(36f, -95f, 16f, 24f, 0.25f),
+            new ContinentBlob(22f, -102f, 10f, 9f, 0.55f),
+            new ContinentBlob(62f, -118f, 12f, 28f, 0.1f),
+            // Greenland
+            new ContinentBlob(73f, -42f, 11f, 18f, 0.9f),
+            // South America
+            new ContinentBlob(-6f, -60f, 16f, 18f, 0.0f),
+            new ContinentBlob(-24f, -60f, 16f, 12f, 0.3f),
+            new ContinentBlob(-42f, -68f, 12f, 6f, 0.35f),
+            // Europe
+            new ContinentBlob(50f, 12f, 12f, 22f, 0.25f),
+            new ContinentBlob(55f, 40f, 12f, 26f, 0.2f),
+            new ContinentBlob(62f, 16f, 9f, 12f, 0.15f),
+            // Africa
+            new ContinentBlob(20f, 12f, 14f, 24f, 0.75f),
+            new ContinentBlob(4f, 22f, 15f, 18f, 0.05f),
+            new ContinentBlob(-18f, 24f, 14f, 12f, 0.45f),
+            // Asia
+            new ContinentBlob(56f, 88f, 16f, 48f, 0.2f),
+            new ContinentBlob(36f, 104f, 18f, 26f, 0.35f),
+            new ContinentBlob(28f, 46f, 11f, 16f, 0.8f),
+            new ContinentBlob(20f, 78f, 13f, 10f, 0.15f),
+            new ContinentBlob(12f, 105f, 10f, 10f, 0.0f),
+            new ContinentBlob(36f, 139f, 6f, 4f, 0.2f),
+            // Australia
+            new ContinentBlob(-25f, 134f, 12f, 19f, 0.7f),
+            // Antarctica
+            new ContinentBlob(-82f, 0f, 12f, 180f, 0.95f),
+        };
+
+        public static Texture2D CreateEarthTexture()
+        {
+            const int w = 512, h = 256;
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, true)
+            {
+                name = "ProceduralEarth",
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Bilinear
+            };
+            var pixels = new Color32[w * h];
+            Color deepOcean = new Color(0.05f, 0.14f, 0.33f);
+            Color shallowOcean = new Color(0.09f, 0.32f, 0.48f);
+            Color forest = new Color(0.16f, 0.42f, 0.20f);
+            Color temperate = new Color(0.28f, 0.48f, 0.25f);
+            Color desert = new Color(0.72f, 0.61f, 0.41f);
+            Color ice = new Color(0.90f, 0.94f, 0.97f);
+
+            for (int y = 0; y < h; y++)
+            {
+                float lat = (y / (float)(h - 1) - 0.5f) * 180f;
+                float absLat = Mathf.Abs(lat);
+                for (int x = 0; x < w; x++)
+                {
+                    float lon = (x / (float)w - 0.5f) * 360f;
+                    float landScore = 0f;
+                    float biome = 0.25f;
+                    float wobble = Mathf.Sin(lat * 0.22f + lon * 0.13f) * 0.14f + Mathf.Cos(lon * 0.19f - lat * 0.11f) * 0.11f;
+
+                    for (int i = 0; i < Continents.Length; i++)
+                    {
+                        var c = Continents[i];
+                        float dLat = (lat - c.Lat) / c.Rx;
+                        float dLon = Mathf.DeltaAngle(lon, c.Lon) / c.Ry;
+                        float d2 = dLat * dLat + dLon * dLon;
+                        if (d2 < 1.35f)
+                        {
+                            float s = 1.0f - d2 + wobble;
+                            if (s > landScore) { landScore = s; biome = c.Biome; }
+                        }
+                    }
+
+                    Color col;
+                    if (absLat > 78f || (biome > 0.85f && landScore > 0.1f))
+                    {
+                        col = ice;
+                    }
+                    else if (landScore > 0.15f)
+                    {
+                        col = biome < 0.2f ? Color.Lerp(forest, temperate, biome * 5f)
+                            : biome < 0.6f ? Color.Lerp(temperate, desert, (biome - 0.2f) * 2.5f)
+                            : desert;
+                        float shade = 0.90f + 0.18f * Mathf.Clamp01(landScore);
+                        col *= shade;
+                    }
+                    else
+                    {
+                        float coastal = Mathf.Clamp01((landScore + 0.25f) * 2.5f);
+                        col = Color.Lerp(deepOcean, shallowOcean, coastal);
+                    }
+
+                    float cloud = Mathf.Sin(lon * 0.08f + lat * 0.17f) * Mathf.Cos(lat * 0.25f - lon * 0.05f);
+                    if (cloud > 0.62f)
+                    {
+                        col = Color.Lerp(col, Color.white, (cloud - 0.62f) * 1.4f);
+                    }
+                    col.a = 1f;
+                    pixels[y * w + x] = col;
+                }
+            }
+            tex.SetPixels32(pixels);
+            tex.Apply(true, false);
+            return tex;
+        }
+
+        public static Texture2D CreateJupiterTexture()
+        {
+            const int w = 128, h = 64;
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, true)
+            {
+                name = "ProceduralJupiter",
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Bilinear
+            };
+            var pixels = new Color32[w * h];
+            Color a = new Color(0.84f, 0.72f, 0.56f);
+            Color b = new Color(0.65f, 0.42f, 0.28f);
+            for (int y = 0; y < h; y++)
+            {
+                float t = 0.5f + 0.5f * Mathf.Sin(y * 0.45f);
+                Color32 c = Color.Lerp(a, b, t);
+                for (int x = 0; x < w; x++) pixels[y * w + x] = c;
+            }
+            tex.SetPixels32(pixels);
+            tex.Apply(true, false);
+            return tex;
+        }
+
+        public static Mesh CreateRingMesh(float innerRadius, float outerRadius, int segments = 64)
+        {
+            var mesh = new Mesh { name = $"Ring_{innerRadius:F2}_{outerRadius:F2}" };
+            int vCount = (segments + 1) * 4;
+            var verts = new Vector3[vCount];
+            var norms = new Vector3[vCount];
+            var tris = new int[segments * 12];
+
+            for (int i = 0; i <= segments; i++)
+            {
+                float ang = (i / (float)segments) * Mathf.PI * 2f;
+                float cos = Mathf.Cos(ang), sin = Mathf.Sin(ang);
+                int topBase = i * 2;
+                int botBase = (segments + 1) * 2 + i * 2;
+                verts[topBase] = new Vector3(cos * innerRadius, 0f, sin * innerRadius);
+                verts[topBase + 1] = new Vector3(cos * outerRadius, 0f, sin * outerRadius);
+                norms[topBase] = norms[topBase + 1] = Vector3.up;
+
+                verts[botBase] = verts[topBase];
+                verts[botBase + 1] = verts[topBase + 1];
+                norms[botBase] = norms[botBase + 1] = Vector3.down;
+            }
+            int ti = 0;
+            for (int i = 0; i < segments; i++)
+            {
+                int a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+                tris[ti++] = a; tris[ti++] = c; tris[ti++] = b;
+                tris[ti++] = b; tris[ti++] = c; tris[ti++] = d;
+
+                int ba = (segments + 1) * 2 + i * 2, bb = ba + 1, bc = ba + 2, bd = ba + 3;
+                tris[ti++] = ba; tris[ti++] = bb; tris[ti++] = bc;
+                tris[ti++] = bb; tris[ti++] = bd; tris[ti++] = bc;
+            }
+            mesh.vertices = verts;
+            mesh.normals = norms;
+            mesh.triangles = tris;
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Matrix4x4[] CreateStarfieldMatrices(int count = 280, float radius = 250f, int seed = 71449)
+        {
+            var matrices = new Matrix4x4[count];
+            var rng = new System.Random(seed);
+            for (int i = 0; i < count; i++)
+            {
+                float u = (float)rng.NextDouble() * 2f - 1f;
+                float phi = (float)rng.NextDouble() * Mathf.PI * 2f;
+                float s = Mathf.Sqrt(Mathf.Max(0f, 1f - u * u));
+                Vector3 pos = new Vector3(s * Mathf.Cos(phi), u, s * Mathf.Sin(phi)) * radius;
+                float sz = 0.28f + (float)rng.NextDouble() * 0.45f;
+                matrices[i] = Matrix4x4.TRS(pos, Quaternion.identity, Vector3.one * sz);
+            }
+            return matrices;
+        }
+
+        public static Material CreateUnlitMaterial(string name, Color color, bool instanced = true)
+        {
+            Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
+            if (shader == null) shader = Shader.Find("Universal Render Pipeline/Lit");
+            if (shader == null) throw new InvalidOperationException("Missing URP shader for " + name);
+            return new Material(shader) { name = name, color = color, enableInstancing = instanced };
+        }
+    }
+}

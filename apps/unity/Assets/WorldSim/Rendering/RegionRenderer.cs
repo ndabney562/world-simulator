@@ -7,20 +7,29 @@ namespace WorldSim.Rendering
 {
     /// <summary>
     /// Streams and renders any global <see cref="NativeRegion"/> using fixed instanced buffers
-    /// (zero per-frame GC allocations once loaded).
+    /// grouped by building use (zero per-frame GC allocations once loaded).
     /// </summary>
     public sealed class RegionRenderer : IDisposable
     {
         const int MaxBuildings = 256;
         const int MaxAgents = 1024;
         const int BatchSize = 1023;
+        const int BucketCount = 4;
 
         NativeRegion region;
         readonly RegionBuilding[] buildings = new RegionBuilding[MaxBuildings];
         readonly RegionAgent[] agents = new RegionAgent[MaxAgents];
         readonly RegionGoal[] goals = new RegionGoal[8];
         readonly RegionEvent[] events = new RegionEvent[16];
-        readonly Matrix4x4[] buildingMatrices = new Matrix4x4[BatchSize];
+        readonly Matrix4x4[][] bucketMatrices =
+        {
+            new Matrix4x4[MaxBuildings],
+            new Matrix4x4[MaxBuildings],
+            new Matrix4x4[MaxBuildings],
+            new Matrix4x4[MaxBuildings],
+        };
+        readonly int[] bucketCounts = new int[BucketCount];
+        readonly Matrix4x4[] groundMatrix = { Matrix4x4.TRS(new Vector3(0f, -0.25f, 0f), Quaternion.identity, new Vector3(440f, 0.5f, 440f)) };
         readonly Matrix4x4[] agentMatrices = new Matrix4x4[BatchSize];
         int buildingCount;
         int agentCount;
@@ -48,7 +57,8 @@ namespace WorldSim.Rendering
             {
                 var b = buildings[i];
                 float h = Mathf.Max(3f, b.HeightM);
-                var bounds = new Bounds(new Vector3(b.EastM, h * 0.5f, b.NorthM), new Vector3(16f, h, 14f));
+                BuildingFootprint(b, out float w, out float d);
+                var bounds = new Bounds(new Vector3(b.EastM, h * 0.5f, b.NorthM), new Vector3(w, h, d));
                 if (bounds.IntersectRay(ray, out float dist) && dist < bestDist)
                 {
                     bestDist = dist;
@@ -102,6 +112,7 @@ namespace WorldSim.Rendering
             EventCount = 0;
             PrimaryBuildingId = 0;
             SelectedBuildingId = 0;
+            for (int k = 0; k < BucketCount; k++) bucketCounts[k] = 0;
             stepAccumulator = 0f;
         }
 
@@ -124,7 +135,7 @@ namespace WorldSim.Rendering
             return seq;
         }
 
-        public void TickAndDraw(uint scale, float dt, Bounds drawBounds, Mesh buildingMesh, Material buildingMat, Mesh personMesh, Material personMat)
+        public void TickAndDraw(uint scale, float dt, Bounds drawBounds, Mesh buildingMesh, Material[] buildingMats, Material groundMat, Mesh personMesh, Material personMat)
         {
             if (region == null) return;
             if (scale > 0)
@@ -138,11 +149,22 @@ namespace WorldSim.Rendering
                     RefreshBuffers();
                 }
             }
-            if (buildingCount > 0 && buildingMesh != null && buildingMat != null)
+            if (buildingMesh != null && groundMat != null)
             {
-                int n = Math.Min(buildingCount, BatchSize);
-                var p = new RenderParams(buildingMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.On, receiveShadows = true };
-                Graphics.RenderMeshInstanced(p, buildingMesh, 0, buildingMatrices, n);
+                var gp = new RenderParams(groundMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true };
+                Graphics.RenderMeshInstanced(gp, buildingMesh, 0, groundMatrix, 1);
+            }
+            if (buildingMesh != null && buildingMats != null && buildingMats.Length > 0)
+            {
+                for (int k = 0; k < BucketCount; k++)
+                {
+                    int n = bucketCounts[k];
+                    if (n <= 0) continue;
+                    Material mat = buildingMats[Math.Min(k, buildingMats.Length - 1)];
+                    if (mat == null) continue;
+                    var p = new RenderParams(mat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.On, receiveShadows = true };
+                    Graphics.RenderMeshInstanced(p, buildingMesh, 0, bucketMatrices[k], n);
+                }
             }
             if (agentCount > 0 && personMesh != null && personMat != null)
             {
@@ -150,6 +172,14 @@ namespace WorldSim.Rendering
                 var p = new RenderParams(personMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.On, receiveShadows = false };
                 Graphics.RenderMeshInstanced(p, personMesh, 0, agentMatrices, n);
             }
+        }
+
+        static void BuildingFootprint(RegionBuilding b, out float width, out float depth)
+        {
+            uint hash = (uint)(b.SourceId * 2654435761u);
+            float baseW = b.UseKind == 1 ? 18f : b.UseKind == 3 ? 20f : 14f;
+            width = baseW + (hash % 7);
+            depth = baseW - 2f + ((hash >> 4) % 6);
         }
 
         void RefreshBuffers()
@@ -161,6 +191,7 @@ namespace WorldSim.Rendering
             buildingCount = region.FillBuildings(buildings);
             agentCount = region.FillAgents(agents);
 
+            for (int k = 0; k < BucketCount; k++) bucketCounts[k] = 0;
             PrimaryBuildingId = buildingCount > 0 ? buildings[0].SourceId : 0;
             int bLim = Math.Min(buildingCount, BatchSize);
             for (int i = 0; i < bLim; i++)
@@ -175,8 +206,15 @@ namespace WorldSim.Rendering
             for (int i = 0; i < bLim; i++)
             {
                 var b = buildings[i];
-                float h = Mathf.Max(3f, b.HeightM);
-                buildingMatrices[i] = Matrix4x4.TRS(new Vector3(b.EastM, h * 0.5f, b.NorthM), Quaternion.identity, new Vector3(16f, h, 14f));
+                float h = Mathf.Max(3.5f, b.HeightM);
+                BuildingFootprint(b, out float w, out float d);
+                int bucket = b.UseKind < BucketCount ? (int)b.UseKind : 3;
+                int idx = bucketCounts[bucket];
+                if (idx < MaxBuildings)
+                {
+                    bucketMatrices[bucket][idx] = Matrix4x4.TRS(new Vector3(b.EastM, h * 0.5f, b.NorthM), Quaternion.identity, new Vector3(w, h, d));
+                    bucketCounts[bucket] = idx + 1;
+                }
             }
             int aLim = Math.Min(agentCount, BatchSize);
             for (int i = 0; i < aLim; i++)

@@ -47,10 +47,13 @@ namespace WorldSim.Rendering
         CalendarPresentation calendar;
         Camera sceneCamera;
         GameObject staticRoot,groundRoot;
-        Mesh staticMesh,groundMesh,capsuleMesh,barMesh,globeMesh;
-        Material[] staticMaterials;
-        Material groundMaterial,residentMaterial,aggregateMaterial,regionBuildingMaterial,globeMaterial;
-        Texture2D facadeTexture,groundTexture;
+        Mesh staticMesh,groundMesh,capsuleMesh,barMesh,globeMesh,orbitRingMesh,saturnRingMesh;
+        Material[] staticMaterials,regionBuildingMaterials,solarBodyMaterials;
+        Material groundMaterial,residentMaterial,aggregateMaterial,regionBuildingMaterial,regionGroundMaterial,globeMaterial;
+        Material starMaterial,orbitMaterial,saturnRingMaterial,planetPlayableMaterial,planetNormalMaterial,planetCrisisMaterial,planetCorridorMaterial;
+        Texture2D facadeTexture,groundTexture,earthTexture,jupiterTexture;
+        Matrix4x4[] starMatrices;
+        double scaleTransitionLockUntil;
         readonly Matrix4x4[] aggregateMatrices=new Matrix4x4[SliceFrame.BuildingCount];
         readonly SliceBuilding[] featured=new SliceBuilding[SliceFrame.BuildingCount];
         Bounds drawBounds;
@@ -78,6 +81,8 @@ namespace WorldSim.Rendering
         public SliceAdvanceStats LastAdvance { get; private set; }
         public string CalendarText => calendar?.Text??"";
         public bool WaitingForStreet => streetRequested;
+        public string ScaleLabel => InSolarSystem ? "Solar System" : InPlanetGlobe ? "Planet Earth" : InGlobalRegion ? regionRenderer.ActiveCityName : "Bay Ridge, NYC";
+        public void ZoomStep(float factor) { orbit?.Zoom(factor); }
         static readonly Color[] FeaturedColours={new Color(0.56f,0.34f,0.24f),new Color(0.68f,0.25f,0.20f),new Color(0.78f,0.72f,0.58f),new Color(0.30f,0.44f,0.56f)};
 
 #if UNITY_WEBGL && !UNITY_EDITOR
@@ -113,11 +118,49 @@ namespace WorldSim.Rendering
             UpdateLayout();orbit=new SliceCamera(sceneCamera,host.Geometry.Bounds);
             capsuleMesh=ToyMeshes.Person();barMesh=ToyMeshes.Box();
             var sp=GameObject.CreatePrimitive(PrimitiveType.Sphere);globeMesh=Instantiate(sp.GetComponent<MeshFilter>().sharedMesh);DestroyImmediate(sp);
+            orbitRingMesh=ProceduralSpaceVisuals.CreateRingMesh(0.992f,1.008f,72);
+            saturnRingMesh=ProceduralSpaceVisuals.CreateRingMesh(1.35f,2.25f,48);
+            starMatrices=ProceduralSpaceVisuals.CreateStarfieldMatrices();
             residentMaterial=Material("Real slice residents",new Color(0.90f,0.40f,0.16f),true);
             picker=new SlicePicker(host.Geometry,capsuleMesh);
             aggregateMaterial=Material("Coarse occupancy bars",new Color(0.15f,0.45f,1),true);
             regionBuildingMaterial=Material("Region buildings",new Color(0.50f,0.49f,0.47f),true);
-            globeMaterial=Material("Planet globe",new Color(0.14f,0.34f,0.62f),true);
+            regionGroundMaterial=Material("Region ground",new Color(0.22f,0.24f,0.28f),true);
+            if(groundTexture!=null) { regionGroundMaterial.mainTexture=groundTexture; regionGroundMaterial.mainTextureScale=new Vector2(24f,24f); }
+            regionBuildingMaterials=new[] {
+                Material("Region residential",new Color(0.66f,0.46f,0.36f),true),
+                Material("Region commercial",new Color(0.36f,0.48f,0.60f),true),
+                Material("Region mixed",new Color(0.76f,0.70f,0.58f),true),
+                Material("Region civic",new Color(0.54f,0.56f,0.58f),true),
+            };
+            if(facadeTexture!=null) foreach(var m in regionBuildingMaterials) { m.mainTexture=facadeTexture; m.mainTextureScale=new Vector2(2f,2f); }
+            earthTexture=ProceduralSpaceVisuals.CreateEarthTexture();
+            jupiterTexture=ProceduralSpaceVisuals.CreateJupiterTexture();
+            globeMaterial=ProceduralSpaceVisuals.CreateUnlitMaterial("Planet globe",Color.white,true);
+            globeMaterial.mainTexture=earthTexture;
+            starMaterial=ProceduralSpaceVisuals.CreateUnlitMaterial("Space stars",new Color(0.92f,0.95f,1f),true);
+            orbitMaterial=ProceduralSpaceVisuals.CreateUnlitMaterial("Orbit rings",new Color(0.35f,0.52f,0.78f),true);
+            saturnRingMaterial=ProceduralSpaceVisuals.CreateUnlitMaterial("Saturn ring",new Color(0.82f,0.75f,0.60f),true);
+            planetPlayableMaterial=ProceduralSpaceVisuals.CreateUnlitMaterial("Playable city",new Color(0.20f,0.92f,0.96f),true);
+            planetNormalMaterial=ProceduralSpaceVisuals.CreateUnlitMaterial("World city",new Color(0.96f,0.74f,0.28f),true);
+            planetCrisisMaterial=ProceduralSpaceVisuals.CreateUnlitMaterial("Crisis city",new Color(0.95f,0.24f,0.24f),true);
+            planetCorridorMaterial=ProceduralSpaceVisuals.CreateUnlitMaterial("Corridor arc",new Color(0.45f,0.82f,0.98f),true);
+            var earthMiniMat=ProceduralSpaceVisuals.CreateUnlitMaterial("Solar Earth",Color.white,true);
+            earthMiniMat.mainTexture=earthTexture;
+            var jupMat=ProceduralSpaceVisuals.CreateUnlitMaterial("Solar Jupiter",Color.white,true);
+            jupMat.mainTexture=jupiterTexture;
+            solarBodyMaterials=new[] {
+                ProceduralSpaceVisuals.CreateUnlitMaterial("Sun",new Color(1.00f,0.86f,0.32f),true),
+                ProceduralSpaceVisuals.CreateUnlitMaterial("Mercury",new Color(0.62f,0.60f,0.58f),true),
+                ProceduralSpaceVisuals.CreateUnlitMaterial("Venus",new Color(0.92f,0.82f,0.58f),true),
+                earthMiniMat,
+                ProceduralSpaceVisuals.CreateUnlitMaterial("Moon",new Color(0.80f,0.82f,0.85f),true),
+                ProceduralSpaceVisuals.CreateUnlitMaterial("Mars",new Color(0.84f,0.40f,0.25f),true),
+                jupMat,
+                ProceduralSpaceVisuals.CreateUnlitMaterial("Saturn",new Color(0.90f,0.79f,0.54f),true),
+                ProceduralSpaceVisuals.CreateUnlitMaterial("Uranus",new Color(0.55f,0.86f,0.90f),true),
+                ProceduralSpaceVisuals.CreateUnlitMaterial("Neptune",new Color(0.28f,0.48f,0.92f),true),
+            };
             drawBounds=host.Geometry.Bounds;drawBounds.Expand(30);Application.targetFrameRate=60;
             runStart=Time.realtimeSinceStartupAsDouble;nextLog=runStart+1;nextStatus=runStart+0.5;tickStart=frame.Tick;
             logPath=Path.Combine(Application.persistentDataPath,"vs008-real-"+Seed+"-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss",CultureInfo.InvariantCulture)+".csv");
@@ -249,6 +292,17 @@ namespace WorldSim.Rendering
             if(InPlanetGlobe)
             {
                 ClearInspection();
+                uint prev=planetGlobe.SelectedCityId;
+                if(planetGlobe.TryPickCity(sceneCamera.ScreenPointToRay(position),out var picked))
+                {
+                    if(picked.Id==prev&&picked.PlayableTile!=0)
+                    {
+                        EnterFocusedCity();
+                        return true;
+                    }
+                    notice="Earth · "+picked.NameText()+(picked.PlayableTile!=0?" (zoom in or tap again to enter)":" (global macro city)");
+                    return true;
+                }
                 var s=planetGlobe.LastSummary;
                 notice="Planet Earth · Day "+s.Day+" · Order "+s.GlobalOrder;
                 return false;
@@ -314,6 +368,7 @@ namespace WorldSim.Rendering
         {
             if(host==null) return;if(host.Failure!=null) throw new InvalidOperationException("Real slice worker stopped.",host.Failure);
             UpdateLayout();ReadTap();orbit.Update(PointerOverHud());
+            StepScaleTransitions();
             if(InSolarSystem||InPlanetGlobe)
             {
                 DrawInstances();
@@ -369,17 +424,17 @@ namespace WorldSim.Rendering
             if(host==null||residentMaterial==null) return;
             if(solarSystem!=null&&solarSystem.Active)
             {
-                solarSystem.TickAndDraw(regionScale,Time.unscaledDeltaTime,new Bounds(Vector3.zero,Vector3.one*300f),globeMesh,residentMaterial);
+                solarSystem.TickAndDraw(regionScale,Time.unscaledDeltaTime,new Bounds(Vector3.zero,Vector3.one*600f),globeMesh,solarBodyMaterials,orbitRingMesh,orbitMaterial,saturnRingMesh,saturnRingMaterial,barMesh,starMaterial,starMatrices);
                 return;
             }
             if(planetGlobe!=null&&planetGlobe.Active)
             {
-                planetGlobe.TickAndDraw(regionScale,Time.unscaledDeltaTime,new Bounds(Vector3.zero,Vector3.one*200f),globeMesh,globeMaterial,barMesh,residentMaterial);
+                planetGlobe.TickAndDraw(regionScale,Time.unscaledDeltaTime,new Bounds(Vector3.zero,Vector3.one*600f),globeMesh,globeMaterial,barMesh,planetPlayableMaterial,planetNormalMaterial,planetCrisisMaterial,planetCorridorMaterial,starMaterial,starMatrices);
                 return;
             }
             if(regionRenderer!=null&&regionRenderer.Active)
             {
-                regionRenderer.TickAndDraw(regionScale,Time.unscaledDeltaTime,drawBounds,barMesh,regionBuildingMaterial,capsuleMesh,residentMaterial);
+                regionRenderer.TickAndDraw(regionScale,Time.unscaledDeltaTime,drawBounds,barMesh,regionBuildingMaterials,regionGroundMaterial,capsuleMesh,residentMaterial);
                 return;
             }
             if(frame.RenderedResidents>0)
@@ -436,12 +491,76 @@ namespace WorldSim.Rendering
             if(streetRequested) notice=scale==0?"Paused: resume x1 for nearby detail.":scale>10?"Select x1 or x10 for nearby detail.":"Waiting for a local walker…";
         }
         public void ResetView() {streetRequested=false;notice="";orbit?.Reset();}
+        public void StepScaleTransitions(bool bypassCooldown=false)
+        {
+            if(orbit==null) return;
+            double nowTime=Time.realtimeSinceStartupAsDouble;
+            if(!bypassCooldown&&nowTime<scaleTransitionLockUntil) return;
+            if(InSolarSystem)
+            {
+                if(orbit.Distance<=42f)
+                {
+                    SwitchToPlanetGlobe();
+                    orbit.SetView(Vector3.zero,155f,orbit.Yaw,orbit.Pitch);
+                    scaleTransitionLockUntil=nowTime+0.35;
+                }
+            }
+            else if(InPlanetGlobe)
+            {
+                if(orbit.Distance<=58f)
+                {
+                    if(planetGlobe.SelectedCity.PlayableTile!=0)
+                    {
+                        EnterFocusedCity();
+                        orbit.SetView(orbit.Target,240f,orbit.Yaw,60f);
+                    }
+                    else
+                    {
+                        notice=planetGlobe.SelectedCityName+" is macro-only; select New York, Tokyo, or London to enter.";
+                        orbit.SetView(Vector3.zero,62f,orbit.Yaw,orbit.Pitch);
+                    }
+                    scaleTransitionLockUntil=nowTime+0.35;
+                }
+                else if(orbit.Distance>=230f)
+                {
+                    SwitchToSolarSystem();
+                    orbit.SetView(Vector3.zero,115f,orbit.Yaw,35f);
+                    scaleTransitionLockUntil=nowTime+0.35;
+                }
+            }
+            else if(orbit.Distance>=520f)
+            {
+                SwitchToPlanetGlobe();
+                orbit.SetView(Vector3.zero,125f,orbit.Yaw,25f);
+                scaleTransitionLockUntil=nowTime+0.35;
+            }
+        }
+        void SetSpaceBackdrop(bool space)
+        {
+            if(sceneCamera==null) return;
+            if(space) { sceneCamera.clearFlags=CameraClearFlags.SolidColor; sceneCamera.backgroundColor=new Color(0.015f,0.022f,0.045f,1f); }
+            else { sceneCamera.clearFlags=CameraClearFlags.Skybox; }
+        }
+        public void EnterFocusedCity()
+        {
+            if(!InPlanetGlobe) return;
+            var city=planetGlobe.SelectedCity;
+            if(city.PlayableTile==0)
+            {
+                notice=city.NameText()+" is macro-only; select New York, Tokyo, or London to enter.";
+                return;
+            }
+            if(city.Id==1) ReturnToBayRidge();
+            else if(city.Id==2) SwitchToRegion("jp-tokyo-shibuya","Shibuya, Tokyo");
+            else if(city.Id==3) SwitchToRegion("gb-london-soho","Soho, London");
+        }
         public bool SwitchToRegion(string resourceName,string displayName)
         {
             if(host==null) return false;
             bool wasInSubMode=InGlobalRegion||InPlanetGlobe||InSolarSystem;
             planetGlobe?.Unload();
             solarSystem?.Unload();
+            SetSpaceBackdrop(false);
             regionRenderer??=new RegionRenderer();
             long start=NativeWorld.UtcToSim(StartYear,(uint)StartMonth,(uint)StartDay,(uint)StartHourUtc,(uint)StartMinuteUtc,(uint)StartSecondUtc);
             if(!regionRenderer.LoadCity(resourceName,displayName,unchecked((ulong)Seed),start)) return false;
@@ -460,6 +579,7 @@ namespace WorldSim.Rendering
             solarSystem?.Unload();
             planetGlobe?.Unload();
             regionRenderer?.Unload();
+            SetSpaceBackdrop(false);
             ClearInspection();
             if(staticRoot!=null) staticRoot.SetActive(true);
             if(groundRoot!=null) groundRoot.SetActive(true);
@@ -473,6 +593,7 @@ namespace WorldSim.Rendering
             bool wasInSubMode=InGlobalRegion||InPlanetGlobe||InSolarSystem;
             solarSystem?.Unload();
             regionRenderer?.Unload();
+            SetSpaceBackdrop(true);
             planetGlobe??=new PlanetGlobeView();
             long start=NativeWorld.UtcToSim(StartYear,(uint)StartMonth,(uint)StartDay,(uint)StartHourUtc,(uint)StartMinuteUtc,(uint)StartSecondUtc);
             planetGlobe.Load(unchecked((ulong)Seed),start);
@@ -512,6 +633,7 @@ namespace WorldSim.Rendering
             bool wasInSubMode=InGlobalRegion||InPlanetGlobe||InSolarSystem;
             regionRenderer?.Unload();
             planetGlobe?.Unload();
+            SetSpaceBackdrop(true);
             solarSystem??=new SolarSystemView();
             long start=NativeWorld.UtcToSim(StartYear,(uint)StartMonth,(uint)StartDay,(uint)StartHourUtc,(uint)StartMinuteUtc,(uint)StartSecondUtc);
             solarSystem.Load(unchecked((ulong)Seed),start);
@@ -676,12 +798,16 @@ namespace WorldSim.Rendering
             regionRenderer?.Dispose();regionRenderer=null;
             host?.Dispose();host=null;log?.Dispose();log=null;
             if(staticRoot!=null) DestroyImmediate(staticRoot);if(groundRoot!=null) DestroyImmediate(groundRoot);staticRoot=groundRoot=null;
-            foreach(var mesh in new[]{staticMesh,groundMesh,capsuleMesh,barMesh,globeMesh}) if(mesh!=null) DestroyImmediate(mesh);staticMesh=groundMesh=capsuleMesh=barMesh=globeMesh=null;
+            foreach(var mesh in new[]{staticMesh,groundMesh,capsuleMesh,barMesh,globeMesh,orbitRingMesh,saturnRingMesh}) if(mesh!=null) DestroyImmediate(mesh);staticMesh=groundMesh=capsuleMesh=barMesh=globeMesh=orbitRingMesh=saturnRingMesh=null;
             if(staticMaterials!=null) foreach(var material in staticMaterials) if(material!=null) DestroyImmediate(material);staticMaterials=null;
-            if(groundMaterial!=null) DestroyImmediate(groundMaterial);if(residentMaterial!=null) DestroyImmediate(residentMaterial);if(aggregateMaterial!=null) DestroyImmediate(aggregateMaterial);if(regionBuildingMaterial!=null) DestroyImmediate(regionBuildingMaterial);if(globeMaterial!=null) DestroyImmediate(globeMaterial);
-            groundMaterial=residentMaterial=aggregateMaterial=regionBuildingMaterial=globeMaterial=null;
-            if(facadeTexture!=null) DestroyImmediate(facadeTexture);if(groundTexture!=null) DestroyImmediate(groundTexture);
-            facadeTexture=groundTexture=null;
+            if(regionBuildingMaterials!=null) foreach(var material in regionBuildingMaterials) if(material!=null) DestroyImmediate(material);regionBuildingMaterials=null;
+            if(solarBodyMaterials!=null) foreach(var material in solarBodyMaterials) if(material!=null) DestroyImmediate(material);solarBodyMaterials=null;
+            if(groundMaterial!=null) DestroyImmediate(groundMaterial);if(residentMaterial!=null) DestroyImmediate(residentMaterial);if(aggregateMaterial!=null) DestroyImmediate(aggregateMaterial);if(regionBuildingMaterial!=null) DestroyImmediate(regionBuildingMaterial);if(regionGroundMaterial!=null) DestroyImmediate(regionGroundMaterial);if(globeMaterial!=null) DestroyImmediate(globeMaterial);
+            if(starMaterial!=null) DestroyImmediate(starMaterial);if(orbitMaterial!=null) DestroyImmediate(orbitMaterial);if(saturnRingMaterial!=null) DestroyImmediate(saturnRingMaterial);
+            if(planetPlayableMaterial!=null) DestroyImmediate(planetPlayableMaterial);if(planetNormalMaterial!=null) DestroyImmediate(planetNormalMaterial);if(planetCrisisMaterial!=null) DestroyImmediate(planetCrisisMaterial);if(planetCorridorMaterial!=null) DestroyImmediate(planetCorridorMaterial);
+            groundMaterial=residentMaterial=aggregateMaterial=regionBuildingMaterial=regionGroundMaterial=globeMaterial=starMaterial=orbitMaterial=saturnRingMaterial=planetPlayableMaterial=planetNormalMaterial=planetCrisisMaterial=planetCorridorMaterial=null;
+            if(facadeTexture!=null) DestroyImmediate(facadeTexture);if(groundTexture!=null) DestroyImmediate(groundTexture);if(earthTexture!=null) DestroyImmediate(earthTexture);if(jupiterTexture!=null) DestroyImmediate(jupiterTexture);
+            facadeTexture=groundTexture=earthTexture=jupiterTexture=null;
         }
     }
 }

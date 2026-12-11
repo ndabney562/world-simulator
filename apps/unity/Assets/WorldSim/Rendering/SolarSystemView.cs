@@ -6,8 +6,8 @@ using WorldSim.Bridge;
 namespace WorldSim.Rendering
 {
     /// <summary>
-    /// Streams and renders the 10-body Keplerian <see cref="NativeSolar"/> system using
-    /// logarithmic heliocentric distance scaling and fixed instanced buffers (zero GC per frame).
+    /// Streams and renders the 10-body Keplerian <see cref="NativeSolar"/> system with
+    /// starfield, orbital rings, distinct planet materials, Saturn's ring, and Moon offset (zero GC per frame).
     /// </summary>
     public sealed class SolarSystemView : IDisposable
     {
@@ -16,7 +16,13 @@ namespace WorldSim.Rendering
         NativeSolar solar;
         readonly CelestialBody[] bodies = new CelestialBody[MaxBodies];
         readonly SolarEvent[] events = new SolarEvent[16];
-        readonly Matrix4x4[] bodyMatrices = new Matrix4x4[MaxBodies];
+        readonly Matrix4x4[][] singleBodyMatrices =
+        {
+            new Matrix4x4[1], new Matrix4x4[1], new Matrix4x4[1], new Matrix4x4[1], new Matrix4x4[1],
+            new Matrix4x4[1], new Matrix4x4[1], new Matrix4x4[1], new Matrix4x4[1], new Matrix4x4[1],
+        };
+        readonly Matrix4x4[] orbitRingMatrices = new Matrix4x4[8];
+        readonly Matrix4x4[] saturnRingMatrix = new Matrix4x4[1];
         float dayAccumulator;
 
         public bool Active => solar != null;
@@ -94,7 +100,12 @@ namespace WorldSim.Rendering
             return seq;
         }
 
-        public void TickAndDraw(uint scale, float dt, Bounds drawBounds, Mesh sphereMesh, Material bodyMat)
+        public void TickAndDraw(
+            uint scale, float dt, Bounds drawBounds,
+            Mesh sphereMesh, Material[] bodyMats,
+            Mesh orbitRingMesh, Material orbitMat,
+            Mesh saturnRingMesh, Material saturnRingMat,
+            Mesh starMesh, Material starMat, Matrix4x4[] starMatrices)
         {
             if (solar == null) return;
             if (scale > 0)
@@ -108,10 +119,31 @@ namespace WorldSim.Rendering
                     RefreshBuffers();
                 }
             }
-            if (BodyCount > 0 && sphereMesh != null && bodyMat != null)
+            if (starMesh != null && starMat != null && starMatrices != null && starMatrices.Length > 0)
             {
-                var p = new RenderParams(bodyMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
-                Graphics.RenderMeshInstanced(p, sphereMesh, 0, bodyMatrices, BodyCount);
+                var sp = new RenderParams(starMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                Graphics.RenderMeshInstanced(sp, starMesh, 0, starMatrices, starMatrices.Length);
+            }
+            if (orbitRingMesh != null && orbitMat != null)
+            {
+                var op = new RenderParams(orbitMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                Graphics.RenderMeshInstanced(op, orbitRingMesh, 0, orbitRingMatrices, orbitRingMatrices.Length);
+            }
+            if (sphereMesh != null && bodyMats != null && bodyMats.Length > 0)
+            {
+                int count = Math.Min(BodyCount, singleBodyMatrices.Length);
+                for (int i = 0; i < count; i++)
+                {
+                    Material mat = bodyMats[Math.Min(i, bodyMats.Length - 1)];
+                    if (mat == null) continue;
+                    var p = new RenderParams(mat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                    Graphics.RenderMeshInstanced(p, sphereMesh, 0, singleBodyMatrices[i], 1);
+                }
+            }
+            if (saturnRingMesh != null && saturnRingMat != null && BodyCount > 7)
+            {
+                var rp = new RenderParams(saturnRingMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                Graphics.RenderMeshInstanced(rp, saturnRingMesh, 0, saturnRingMatrix, 1);
             }
         }
 
@@ -120,6 +152,7 @@ namespace WorldSim.Rendering
             LastSummary = solar.Summary();
             BodyCount = solar.FillBodies(bodies);
             EventCount = solar.FillEvents(0, events);
+
             CelestialBody earth = default;
             Vector3 earthPos = Vector3.zero;
             for (int i = 0; i < BodyCount; i++)
@@ -136,7 +169,8 @@ namespace WorldSim.Rendering
                     break;
                 }
             }
-            for (int i = 0; i < BodyCount; i++)
+            int ringIdx = 0;
+            for (int i = 0; i < BodyCount && i < singleBodyMatrices.Length; i++)
             {
                 var b = bodies[i];
                 Vector3 pos = Vector3.zero;
@@ -151,9 +185,17 @@ namespace WorldSim.Rendering
                     Vector3 dir = new Vector3((float)b.XAu, (float)b.ZAu, (float)b.YAu).normalized;
                     float scaledDist = 8f + 16f * Mathf.Log10(1f + distAu * 4f);
                     pos = dir * scaledDist;
+                    if (ringIdx < orbitRingMatrices.Length)
+                    {
+                        orbitRingMatrices[ringIdx++] = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scaledDist, 1f, scaledDist));
+                    }
                 }
                 float visualScale = b.Id == 0 ? 7f : b.Id == 4 ? 1.1f : Mathf.Clamp(Mathf.Log10((float)b.RadiusKm) * 0.9f, 1.4f, 4.5f);
-                bodyMatrices[i] = Matrix4x4.TRS(pos, Quaternion.identity, Vector3.one * visualScale);
+                singleBodyMatrices[i][0] = Matrix4x4.TRS(pos, Quaternion.identity, Vector3.one * visualScale);
+                if (b.Id == 7)
+                {
+                    saturnRingMatrix[0] = Matrix4x4.TRS(pos, Quaternion.Euler(24f, 0f, 14f), Vector3.one * (visualScale * 1.15f));
+                }
             }
         }
 

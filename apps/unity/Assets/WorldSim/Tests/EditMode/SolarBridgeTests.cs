@@ -73,5 +73,34 @@ namespace WorldSim.Tests.EditMode
             Assert.That(demo.InGlobalRegion, Is.False);
             yield return new ExitPlayMode();
         }
+
+        [UnityTest]
+        public IEnumerator ContinuousZoomTransitionsAcrossAllScales()
+        {
+            yield return new EnterPlayMode();
+            var loading = EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/WorldSim/Scenes/RealBlock.unity", new LoadSceneParameters(LoadSceneMode.Single));
+            while (!loading.isDone) yield return null;
+            var demo = Object.FindFirstObjectByType<SliceDemo>();
+            Assert.That(demo, Is.Not.Null);
+            for (int i = 0; i < 3; i++) yield return null;
+
+            demo.Orbit.SetView(demo.Orbit.Target, 560f, 25f, 60f);
+            demo.StepScaleTransitions(true);
+            Assert.That(demo.InPlanetGlobe, Is.True);
+
+            demo.Orbit.SetView(Vector3.zero, 240f, 25f, 25f);
+            demo.StepScaleTransitions(true);
+            Assert.That(demo.InSolarSystem, Is.True);
+
+            demo.Orbit.SetView(Vector3.zero, 38f, 25f, 35f);
+            demo.StepScaleTransitions(true);
+            Assert.That(demo.InPlanetGlobe, Is.True);
+
+            demo.Orbit.SetView(Vector3.zero, 52f, 25f, 25f);
+            demo.StepScaleTransitions(true);
+            Assert.That(demo.InPlanetGlobe, Is.False);
+            Assert.That(demo.InSolarSystem, Is.False);
+            yield return new ExitPlayMode();
+        }
     }
 }

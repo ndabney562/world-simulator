@@ -25,9 +25,9 @@ namespace WorldSim.UI
         PanelSettings settings;
         ThemeStyleSheet theme;
         VisualElement root,card,controls,faithPanel,faithFill,feedPanel,powerBar,schedule,cityRow;
-        Label calendar,notice,stats,cardTitle,cardBody,cardFaith,faithMeter,faithUnlocks,faithSentiment,feedEmpty,hint;
+        Label calendar,notice,stats,cardTitle,cardBody,cardFaith,faithMeter,faithUnlocks,faithSentiment,feedEmpty,hint,scaleLabel;
         readonly Label[] goalLabels=new Label[GoalRows];
-        Button curse,bless,inspire,dread,storm,gather,closeCard,follow,statsToggle,muteToggle,earthToggle,regionTarget;
+        Button curse,bless,inspire,dread,storm,gather,closeCard,follow,statsToggle,muteToggle,earthToggle,regionTarget,enterCity;
         readonly Dictionary<uint,Button> speeds=new Dictionary<uint,Button>();
         Reactions reactions;
         GodAudio audioCues;
@@ -163,12 +163,11 @@ namespace WorldSim.UI
             muteToggle=Action(view,"Sound",ToggleMute);
             earthToggle=Action(view,"Earth",ToggleEarth);
             cityRow=Row(controls);
-            Action(cityRow,"Bay Ridge",demo.ReturnToBayRidge);
-            Action(cityRow,"Tokyo",()=>demo.SwitchToRegion("jp-tokyo-shibuya","Shibuya, Tokyo"));
-            Action(cityRow,"London",()=>demo.SwitchToRegion("gb-london-soho","Soho, London"));
-            Action(cityRow,"Globe",demo.SwitchToPlanetGlobe);
-            Action(cityRow,"Solar",demo.SwitchToSolarSystem);
+            scaleLabel=Line(controls,"Scale: Bay Ridge, NYC",Accent,12);scaleLabel.style.marginTop=2;
+            Action(cityRow,"Zoom +",()=>demo.ZoomStep(0.68f));
+            Action(cityRow,"Zoom −",()=>demo.ZoomStep(1.45f));
             regionTarget=Action(cityRow,"Target",()=>{if(demo.InSolarSystem) demo.CycleSolarBody(); else if(demo.InPlanetGlobe) demo.CyclePlanetCity(); else demo.CycleRegionTarget();});
+            enterCity=Action(cityRow,"Enter City",demo.EnterFocusedCity);
             notice=Line(controls,"",Accent,12);notice.style.marginTop=3;
             stats=Line(controls,"",Dim,10);stats.style.display=DisplayStyle.None;
 
@@ -381,6 +380,8 @@ namespace WorldSim.UI
             StylePowerButton(dread,Power.Dread);
             StylePowerButton(gather,Power.Gather);
             gather.text=(demo.InPlanetGlobe||demo.InSolarSystem)?"Warp +30d":demo.InGlobalRegion?"Outage":"Gathering";
+            if(scaleLabel!=null) scaleLabel.text="Scale: "+demo.ScaleLabel;
+            if(enterCity!=null) enterCity.style.display=(demo.InPlanetGlobe&&demo.ActivePlanet!=null&&demo.ActivePlanet.SelectedCity.PlayableTile!=0)?DisplayStyle.Flex:DisplayStyle.None;
             if(regionTarget!=null)
             {
                 regionTarget.style.display=(demo.InGlobalRegion||demo.InPlanetGlobe||demo.InSolarSystem)?DisplayStyle.Flex:DisplayStyle.None;
