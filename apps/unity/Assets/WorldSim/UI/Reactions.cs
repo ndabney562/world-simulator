@@ -32,6 +32,12 @@ namespace WorldSim.UI
         readonly int[] iconCounts=new int[Icons];
         readonly Matrix4x4[] blessMatrices=new Matrix4x4[MaxEffects*(Sparks+1)],curseMatrices=new Matrix4x4[MaxEffects*(Sparks+1)],inspireMatrices=new Matrix4x4[MaxEffects*(Sparks+1)],dreadMatrices=new Matrix4x4[MaxEffects*(Sparks+1)],ringMatrices=new Matrix4x4[MaxEffects];
         readonly Matrix4x4[] devotedMatrices=new Matrix4x4[SliceFrame.MaxPopulation],fearfulMatrices=new Matrix4x4[SliceFrame.MaxPopulation];
+        readonly ulong[] buildingIds=new ulong[SliceFrame.BuildingCount];
+        readonly Vector3[] buildingRoofs=new Vector3[SliceFrame.BuildingCount];
+        readonly long[] buildingFaithSum=new long[SliceFrame.BuildingCount];
+        readonly int[] buildingFaithCount=new int[SliceFrame.BuildingCount];
+        readonly Matrix4x4[] devotedBuildingMatrices=new Matrix4x4[SliceFrame.BuildingCount],fearfulBuildingMatrices=new Matrix4x4[SliceFrame.BuildingCount];
+        int buildingIndexCount;
         readonly Matrix4x4[] cloudMatrices=new Matrix4x4[3],rainMatrices=new Matrix4x4[RainStreaks];
         readonly Vector3[] rainSpots=new Vector3[RainStreaks];
         readonly Dictionary<ulong,SliceBuilding> buildings=new Dictionary<ulong,SliceBuilding>();
@@ -49,6 +55,7 @@ namespace WorldSim.UI
         /// <summary>Icons submitted by the last draw, for tests.</summary>
         public int DrawnIcons {get;private set;}
         public int DrawnHalos {get;private set;}
+        public int DrawnBuildingAuras {get;private set;}
         public bool StormVisible {get;private set;}
 
         static Material Lit(string name,Color colour)
@@ -77,7 +84,7 @@ namespace WorldSim.UI
             for(int i=1;i<Icons;i++) if(iconMaterials[i]!=null) Destroy(iconMaterials[i]);
             foreach(var m in new[]{blessMaterial,curseMaterial,inspireMaterial,dreadMaterial,ringMaterial,cloudMaterial,rainMaterial,devotedHaloMaterial,fearfulHaloMaterial}) if(m!=null) Destroy(m);
             blessMaterial=curseMaterial=inspireMaterial=dreadMaterial=ringMaterial=cloudMaterial=rainMaterial=devotedHaloMaterial=fearfulHaloMaterial=null;
-            status.Clear();effectCount=0;following=0;indexed=null;buildings.Clear();
+            status.Clear();effectCount=0;following=0;indexed=null;buildings.Clear();buildingIndexCount=0;DrawnBuildingAuras=0;
         }
         void OnConsequence(InspectionEvent e,SliceConsequences c)
         {
@@ -134,8 +141,17 @@ namespace WorldSim.UI
         void Index()
         {
             var geometry=demo.Geometry;if(geometry==null||ReferenceEquals(geometry,indexed)) return;
-            indexed=geometry;buildings.Clear();
-            foreach(var row in geometry.Buildings) if(row.Featured) buildings[row.Id]=row;
+            indexed=geometry;buildings.Clear();buildingIndexCount=0;
+            foreach(var row in geometry.Buildings) if(row.Featured)
+            {
+                buildings[row.Id]=row;
+                if(buildingIndexCount<SliceFrame.BuildingCount)
+                {
+                    buildingIds[buildingIndexCount]=row.Id;
+                    buildingRoofs[buildingIndexCount]=new Vector3(row.Centroid.x,row.Height+0.18f,row.Centroid.y);
+                    buildingIndexCount++;
+                }
+            }
             drawBounds=geometry.Bounds;drawBounds.Expand(60);
             var b=geometry.Bounds;uint h=2166136261;
             for(int i=0;i<RainStreaks;i++)
@@ -206,23 +222,37 @@ namespace WorldSim.UI
             int drawn=0;
             for(int k=1;k<Icons;k++) {drawn+=iconCounts[k];Submit(iconMaterials[k],box,iconMatrices[k],iconCounts[k]);}
             DrawnIcons=drawn;
-            int devotedCount=0,fearfulCount=0;
+            int devotedCount=0,fearfulCount=0,devotedBuildings=0,fearfulBuildings=0;
             var god=hud!=null?hud.CurrentGod:null;
             if(god!=null)
             {
+                for(int k=0;k<buildingIndexCount;k++) {buildingFaithSum[k]=0;buildingFaithCount[k]=0;}
                 var haloScale=new Vector3(0.95f,0.25f,0.95f);
                 for(int i=0;i<frame.Population;i++)
                 {
                     var r=frame.Residents[i];
-                    if(r.Location!=1) continue;
                     int f=god.FaithOf(r.Id);
+                    for(int k=0;k<buildingIndexCount;k++) if(buildingIds[k]==r.Governing) {buildingFaithSum[k]+=f;buildingFaithCount[k]++;break;}
+                    if(r.Location!=1) continue;
                     if(f>=40) devotedMatrices[devotedCount++]=Matrix4x4.TRS(r.Foot+Vector3.up*0.06f,Quaternion.identity,haloScale);
                     else if(f<=-40) fearfulMatrices[fearfulCount++]=Matrix4x4.TRS(r.Foot+Vector3.up*0.06f,Quaternion.identity,haloScale);
+                }
+                float pulse=1f+0.08f*Mathf.Sin((float)(now*3.0));
+                var auraScale=new Vector3(3.2f*pulse,0.25f,3.2f*pulse);
+                for(int k=0;k<buildingIndexCount;k++)
+                {
+                    if(buildingFaithCount[k]<=0) continue;
+                    int mean=(int)(buildingFaithSum[k]/buildingFaithCount[k]);
+                    if(mean>=25) devotedBuildingMatrices[devotedBuildings++]=Matrix4x4.TRS(buildingRoofs[k],Quaternion.identity,auraScale);
+                    else if(mean<=-25) fearfulBuildingMatrices[fearfulBuildings++]=Matrix4x4.TRS(buildingRoofs[k],Quaternion.identity,auraScale);
                 }
             }
             Submit(devotedHaloMaterial,ring,devotedMatrices,devotedCount);
             Submit(fearfulHaloMaterial,ring,fearfulMatrices,fearfulCount);
+            Submit(devotedHaloMaterial,ring,devotedBuildingMatrices,devotedBuildings);
+            Submit(fearfulHaloMaterial,ring,fearfulBuildingMatrices,fearfulBuildings);
             DrawnHalos=devotedCount+fearfulCount;
+            DrawnBuildingAuras=devotedBuildings+fearfulBuildings;
             int live=0,bless=0,curse=0,inspire=0,dread=0,rings=0;
             for(int i=0;i<effectCount;i++)
             {

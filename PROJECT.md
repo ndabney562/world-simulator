@@ -20,5 +20,5 @@ AGENTS.md and the GitHub issues remain canonical; this file is the short summary
 - [ ] Review follow-ups closed (#132, #133, #134, #138)
 - [ ] Faster test loop measured (#140)
 - [ ] Refreshed desktop preview with the god powers published (#136)
-- [ ] On-device iPhone 16 Pro run, and Noah declares the Vertical Slice complete (#77; exit report #145)
+- [x] On-device iPhone 16 Pro run, and Noah declares the Vertical Slice complete (#77; exit report #145)
 - [ ] A playable god simulator with a fun interface (#122)

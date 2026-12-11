@@ -298,9 +298,23 @@ namespace WorldSim.UI
         void UpdateCardFaith()
         {
             var r=shown;
-            bool on=r!=null&&r.Kind==1&&god!=null;
-            cardFaith.style.display=on?DisplayStyle.Flex:DisplayStyle.None;
-            if(on) cardFaith.text=HudText.CardFaith(god.FaithOf(r.Id));
+            if(r==null||god==null) {cardFaith.style.display=DisplayStyle.None;return;}
+            if(r.Kind==1)
+            {
+                cardFaith.style.display=DisplayStyle.Flex;
+                cardFaith.text=HudText.CardFaith(god.FaithOf(r.Id));
+                return;
+            }
+            if(r.Kind==2)
+            {
+                var frame=demo.CurrentFrame;long sum=0;int count=0;
+                for(int i=0;i<frame.Population;i++) if(frame.Residents[i].Governing==r.Id) {sum+=god.FaithOf(frame.Residents[i].Id);count++;}
+                int mean=count==0?0:(int)(sum/count);
+                cardFaith.style.display=DisplayStyle.Flex;
+                cardFaith.text=HudText.BuildingMood(mean,count);
+                return;
+            }
+            cardFaith.style.display=DisplayStyle.None;
         }
         void Update()
         {
