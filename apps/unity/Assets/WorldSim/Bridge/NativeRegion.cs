@@ -45,6 +45,65 @@ namespace WorldSim.Bridge
         public uint ResidentialUnits;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RegionSocietyStats
+    {
+        public uint HouseholdCount;
+        public uint EmployedCount;
+        public uint StudentCount;
+        public uint RetiredOrHomeCount;
+        public long MedianSavingsCents;
+        public uint DistressedHouseholds;
+        public uint ActiveOutages;
+        public uint GoalsCompleted;
+        public uint GoalsTotal;
+        public ulong EventCount;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public unsafe struct RegionGoal
+    {
+        public uint Id;
+        public uint Kind;
+        public int Polarity;
+        public uint Completed;
+        public int Progress;
+        public int Target;
+        public fixed byte Title[48];
+        public fixed byte Description[80];
+
+        public string TitleText()
+        {
+            fixed (byte* p = Title) return NativeRegion.DecodeUtf8(p, 48);
+        }
+
+        public string DescriptionText()
+        {
+            fixed (byte* p = Description) return NativeRegion.DecodeUtf8(p, 80);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public unsafe struct RegionEvent
+    {
+        public ulong Seq;
+        public ulong Tick;
+        public ulong Subject;
+        public ulong CauseSeq;
+        public fixed byte Kind[32];
+        public fixed byte Detail[96];
+
+        public string KindText()
+        {
+            fixed (byte* p = Kind) return NativeRegion.DecodeUtf8(p, 32);
+        }
+
+        public string DetailText()
+        {
+            fixed (byte* p = Detail) return NativeRegion.DecodeUtf8(p, 96);
+        }
+    }
+
     internal static class NativeRegionMethods
     {
         [DllImport(NativeMethods.Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "ws_region_create")]
@@ -70,6 +129,15 @@ namespace WorldSim.Bridge
 
         [DllImport(NativeMethods.Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "ws_region_fill_buildings")]
         internal static extern uint FillBuildings(IntPtr handle, [Out] RegionBuilding[] buildings, uint capacity, out uint written);
+
+        [DllImport(NativeMethods.Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "ws_region_society_stats")]
+        internal static extern uint SocietyStats(IntPtr handle, out RegionSocietyStats stats);
+
+        [DllImport(NativeMethods.Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "ws_region_fill_goals")]
+        internal static extern uint FillGoals(IntPtr handle, [Out] RegionGoal[] goals, uint capacity, out uint written);
+
+        [DllImport(NativeMethods.Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "ws_region_fill_events")]
+        internal static extern uint FillEvents(IntPtr handle, ulong sinceSeq, [Out] RegionEvent[] events, uint capacity, out uint written);
     }
 
     /// <summary>Managed wrapper around a native multi-block <c>WsRegionHandle</c>.</summary>
@@ -138,6 +206,40 @@ namespace WorldSim.Bridge
             uint status = NativeRegionMethods.FillBuildings(handle, buffer, (uint)buffer.Length, out uint written);
             if (status != 0) throw new InvalidOperationException($"ws_region_fill_buildings failed with status {status}");
             return (int)written;
+        }
+
+        public RegionSocietyStats SocietyStats()
+        {
+            EnsureOpen();
+            uint status = NativeRegionMethods.SocietyStats(handle, out var stats);
+            if (status != 0) throw new InvalidOperationException($"ws_region_society_stats failed with status {status}");
+            return stats;
+        }
+
+        public int FillGoals(RegionGoal[] buffer)
+        {
+            EnsureOpen();
+            if (buffer == null || buffer.Length == 0) return 0;
+            uint status = NativeRegionMethods.FillGoals(handle, buffer, (uint)buffer.Length, out uint written);
+            if (status != 0) throw new InvalidOperationException($"ws_region_fill_goals failed with status {status}");
+            return (int)written;
+        }
+
+        public int FillEvents(ulong sinceSeq, RegionEvent[] buffer)
+        {
+            EnsureOpen();
+            if (buffer == null || buffer.Length == 0) return 0;
+            uint status = NativeRegionMethods.FillEvents(handle, sinceSeq, buffer, (uint)buffer.Length, out uint written);
+            if (status != 0) throw new InvalidOperationException($"ws_region_fill_events failed with status {status}");
+            return (int)written;
+        }
+
+        public static unsafe string DecodeUtf8(byte* ptr, int maxBytes)
+        {
+            if (ptr == null || maxBytes <= 0) return "";
+            int len = 0;
+            while (len < maxBytes && ptr[len] != 0) len++;
+            return len == 0 ? "" : Encoding.UTF8.GetString(ptr, len);
         }
 
         void EnsureOpen()

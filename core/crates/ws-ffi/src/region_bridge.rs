@@ -70,7 +70,7 @@ pub struct WsRegionAgent {
     pub stability: i32,
 }
 
-/// One building record streamed over FFI for rendering.
+/// BuildingUse enum index, residential units, and occupancy.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct WsRegionBuilding {
@@ -88,6 +88,113 @@ pub struct WsRegionBuilding {
     pub use_kind: u32,
     /// Residential units in building.
     pub residential_units: u32,
+}
+
+/// Aggregated demographic, economic, and goal metrics for a [`RegionSimulation`].
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WsRegionSocietyStats {
+    /// Total households in the region.
+    pub household_count: u32,
+    /// Total employed residents.
+    pub employed_count: u32,
+    /// Total student residents.
+    pub student_count: u32,
+    /// Total retired or preschool residents.
+    pub retired_or_home_count: u32,
+    /// Median household savings in cents.
+    pub median_savings_cents: i64,
+    /// Households with high stress or negative savings.
+    pub distressed_households: u32,
+    /// Active building power outages.
+    pub active_outages: u32,
+    /// Number of completed societal goals.
+    pub goals_completed: u32,
+    /// Total tracked societal goals.
+    pub goals_total: u32,
+    /// Total causal events recorded so far.
+    pub event_count: u64,
+}
+
+/// One societal order/disorder goal streamed over FFI.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct WsRegionGoal {
+    /// Stable 1-based goal ID.
+    pub id: u32,
+    /// Goal kind (`1=ReachOrder`, `2=TriggerDisorder`, `3=ContainOutbreak`, `4=WeatherTheStorm`).
+    pub kind: u32,
+    /// Polarity (`1`=Order, `-1`=Disorder, `0`=Resilience).
+    pub polarity: i32,
+    /// Nonzero when completed.
+    pub completed: u32,
+    /// Current progress value.
+    pub progress: i32,
+    /// Target value.
+    pub target: i32,
+    /// UTF-8 zero-padded goal title.
+    pub title: [u8; 48],
+    /// UTF-8 zero-padded goal description.
+    pub description: [u8; 80],
+}
+
+impl Default for WsRegionGoal {
+    fn default() -> Self {
+        Self {
+            id: 0,
+            kind: 0,
+            polarity: 0,
+            completed: 0,
+            progress: 0,
+            target: 0,
+            title: [0; 48],
+            description: [0; 80],
+        }
+    }
+}
+
+/// One causal history event streamed over FFI.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct WsRegionEvent {
+    /// Monotonic 1-based sequence number.
+    pub seq: u64,
+    /// Simulation tick when recorded.
+    pub tick: u64,
+    /// Subject building or resident raw ID.
+    pub subject: u64,
+    /// Root intervention sequence number (`0` if root event).
+    pub cause_seq: u64,
+    /// UTF-8 zero-padded event category label.
+    pub kind: [u8; 32],
+    /// UTF-8 zero-padded factual detail.
+    pub detail: [u8; 96],
+}
+
+impl Default for WsRegionEvent {
+    fn default() -> Self {
+        Self {
+            seq: 0,
+            tick: 0,
+            subject: 0,
+            cause_seq: 0,
+            kind: [0; 32],
+            detail: [0; 96],
+        }
+    }
+}
+
+fn copy_utf8_trunc(dst: &mut [u8], src: &str) {
+    dst.fill(0);
+    if dst.is_empty() {
+        return;
+    }
+    let bytes = src.as_bytes();
+    let mut len = bytes.len().min(dst.len());
+    while len > 0 && !src.is_char_boundary(len) {
+        len -= 1;
+    }
+    dst[..len].copy_from_slice(&bytes[..len]);
 }
 
 fn use_code(u: BuildingUse) -> u32 {
@@ -249,7 +356,7 @@ pub extern "C" fn ws_region_set_camera(
     })
 }
 
-/// Applies a grounded intervention (`kind`: 1=Storm, 2=Outbreak, 3=DeliverAid, 4=PowerOutage).
+/// Applies a grounded intervention (`kind`: 1=Storm, 2=Outbreak, 3=DeliverAid, 4=PowerOutage, 5=Calm, 6=Disrupt).
 ///
 /// # Safety
 /// `out_root_seq` may be null or writable.
@@ -272,6 +379,8 @@ pub unsafe extern "C" fn ws_region_apply(
             target_building,
             duration_ticks,
         },
+        5 => RegionIntervention::Calm { target_building },
+        6 => RegionIntervention::Disrupt { target_building },
         _ => {
             thread_error("unknown region intervention kind");
             return INVALID_ARGUMENT;
@@ -415,6 +524,134 @@ pub unsafe extern "C" fn ws_region_fill_buildings(
     })
 }
 
+/// Writes the current [`WsRegionSocietyStats`].
+///
+/// # Safety
+/// `out_stats` must be non-null and writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ws_region_society_stats(
+    handle: *mut WsRegionHandle,
+    out_stats: *mut WsRegionSocietyStats,
+) -> WsStatus {
+    if out_stats.is_null() {
+        thread_error("null out_stats");
+        return INVALID_ARGUMENT;
+    }
+    with_handle(handle, |h| {
+        let s = h.sim.society_stats();
+        let stats = WsRegionSocietyStats {
+            household_count: s.household_count,
+            employed_count: s.employed_count,
+            student_count: s.student_count,
+            retired_or_home_count: s.retired_or_home_count,
+            median_savings_cents: s.median_savings_cents,
+            distressed_households: s.distressed_households,
+            active_outages: s.active_outages,
+            goals_completed: s.goals_completed,
+            goals_total: s.goals_total,
+            event_count: s.event_count,
+        };
+        // SAFETY: `out_stats` was checked non-null.
+        unsafe { *out_stats = stats };
+        OK
+    })
+}
+
+/// Copies up to `capacity` societal goals into `out_goals`.
+///
+/// # Safety
+/// `out_goals` must point to `capacity` writable [`WsRegionGoal`] slots, and `out_written` must be writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ws_region_fill_goals(
+    handle: *mut WsRegionHandle,
+    out_goals: *mut WsRegionGoal,
+    capacity: u32,
+    out_written: *mut u32,
+) -> WsStatus {
+    if out_goals.is_null() || out_written.is_null() {
+        thread_error("null output pointer in ws_region_fill_goals");
+        return INVALID_ARGUMENT;
+    }
+    with_handle(handle, |h| {
+        let goals = h.sim.goals();
+        let count = goals.len().min(capacity as usize);
+        // SAFETY: Caller guarantees `capacity` writable slots at `out_goals`.
+        let slice = unsafe { std::slice::from_raw_parts_mut(out_goals, count) };
+        for (dst, src) in slice.iter_mut().zip(goals.iter().take(count)) {
+            let mut title = [0u8; 48];
+            let mut description = [0u8; 80];
+            copy_utf8_trunc(&mut title, src.title);
+            copy_utf8_trunc(&mut description, src.description);
+            *dst = WsRegionGoal {
+                id: src.id,
+                kind: src.kind,
+                polarity: i32::from(src.polarity),
+                completed: u32::from(src.completed),
+                progress: src.progress,
+                target: src.target,
+                title,
+                description,
+            };
+        }
+        // SAFETY: `out_written` checked non-null.
+        unsafe { *out_written = count as u32 };
+        OK
+    })
+}
+
+/// Copies up to `capacity` causal events into `out_events` in chronological order.
+/// When `since_seq == 0`, returns up to the latest `capacity` events; otherwise returns events with `seq > since_seq`.
+///
+/// # Safety
+/// `out_events` must point to `capacity` writable [`WsRegionEvent`] slots, and `out_written` must be writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ws_region_fill_events(
+    handle: *mut WsRegionHandle,
+    since_seq: u64,
+    out_events: *mut WsRegionEvent,
+    capacity: u32,
+    out_written: *mut u32,
+) -> WsStatus {
+    if out_events.is_null() || out_written.is_null() {
+        thread_error("null output pointer in ws_region_fill_events");
+        return INVALID_ARGUMENT;
+    }
+    with_handle(handle, |h| {
+        let events = h.sim.events();
+        let cap = capacity as usize;
+        let selected: Vec<_> = if since_seq == 0 {
+            let start = events.len().saturating_sub(cap);
+            events[start..].iter().collect()
+        } else {
+            events
+                .iter()
+                .filter(|e| e.seq > since_seq)
+                .take(cap)
+                .collect()
+        };
+        let count = selected.len();
+        // SAFETY: Caller guarantees `capacity` writable slots at `out_events`.
+        let slice = unsafe { std::slice::from_raw_parts_mut(out_events, count) };
+        for (dst, src) in slice.iter_mut().zip(selected) {
+            let mut kind = [0u8; 32];
+            let mut detail = [0u8; 96];
+            copy_utf8_trunc(&mut kind, src.kind);
+            copy_utf8_trunc(&mut detail, &src.detail);
+            *dst = WsRegionEvent {
+                seq: src.seq,
+                tick: src.tick,
+                subject: src.subject,
+                cause_seq: src.cause_seq.unwrap_or(0),
+                kind,
+                detail,
+            };
+        }
+        // SAFETY: `out_written` checked non-null.
+        unsafe { *out_written = count as u32 };
+        OK
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -470,6 +707,46 @@ mod tests {
             OK
         );
         assert_eq!(a_count, summary.total_residents);
+
+        let target_building = buildings[0].source_id;
+        // SAFETY: `seq` is writable.
+        assert_eq!(
+            unsafe { ws_region_apply(handle, 5, target_building, 0, &raw mut seq) },
+            OK
+        );
+        // SAFETY: `seq` is writable.
+        assert_eq!(
+            unsafe { ws_region_apply(handle, 6, target_building, 0, &raw mut seq) },
+            OK
+        );
+
+        let mut stats = WsRegionSocietyStats::default();
+        // SAFETY: `stats` is writable.
+        assert_eq!(
+            unsafe { ws_region_society_stats(handle, &raw mut stats) },
+            OK
+        );
+        assert!(stats.household_count > 0);
+        assert_eq!(stats.goals_total, 4);
+        assert!(stats.event_count >= 6);
+
+        let mut goals = vec![WsRegionGoal::default(); 8];
+        let mut g_count = 0u32;
+        // SAFETY: `goals` has 8 slots.
+        assert_eq!(
+            unsafe { ws_region_fill_goals(handle, goals.as_mut_ptr(), 8, &raw mut g_count) },
+            OK
+        );
+        assert_eq!(g_count, 4);
+
+        let mut events = vec![WsRegionEvent::default(); 16];
+        let mut e_count = 0u32;
+        // SAFETY: `events` has 16 slots.
+        assert_eq!(
+            unsafe { ws_region_fill_events(handle, 0, events.as_mut_ptr(), 16, &raw mut e_count) },
+            OK
+        );
+        assert!(e_count >= 6);
 
         // SAFETY: `handle` was created above.
         unsafe { ws_region_destroy(handle) };
