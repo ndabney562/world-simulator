@@ -365,6 +365,11 @@ namespace WorldSim.Tests.EditMode
                 frame.ResidentMatrices[0]=Matrix4x4.TRS(roof-Vector3.up*3,Quaternion.identity,Vector3.one*2);
                 Assert.That(picker.TryPick(nearRoof,frame,out hit),Is.True);Assert.That(hit.Resident,Is.False,"The enlarged capsule is fully hidden behind the roof.");
                 frame.RenderedResidents=0;Assert.That(picker.TryPick(ray,frame,out hit),Is.True);Assert.That(hit.Resident,Is.False);
+                // Expanded cohort (>30 rendered residents) must still pick both residents and buildings.
+                frame.RenderedResidents=50;
+                for(int i=0;i<50;i++) {frame.RenderedResidentIds[i]=(ulong)(200+i);frame.ResidentMatrices[i]=Matrix4x4.TRS(roof-Vector3.up*3,Quaternion.identity,Vector3.one);}
+                frame.ResidentMatrices[49]=Matrix4x4.TRS(roof+Vector3.up*100,Quaternion.identity,Vector3.one);
+                Assert.That(picker.TryPick(ray,frame,out hit),Is.True);Assert.That(hit.Resident,Is.True);Assert.That(hit.Id,Is.EqualTo(249));
                 Assert.That(picker.TryPick(new Ray(Vector3.zero,Vector3.zero),frame,out _),Is.False);
             }
             finally {Object.DestroyImmediate(mesh);}
