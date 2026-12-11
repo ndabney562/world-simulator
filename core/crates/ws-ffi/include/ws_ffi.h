@@ -75,6 +75,11 @@ typedef struct WsRegionHandle WsRegionHandle;
 typedef struct WsSliceHandle WsSliceHandle;
 
 /**
+ * Opaque native handle owning a [`SolarSystemSimulation`].
+ */
+typedef struct WsSolarHandle WsSolarHandle;
+
+/**
  * Real-slice creation,32 bytes aligned8. Population is the pinned synthetic cohort.
  */
 typedef struct {
@@ -774,6 +779,128 @@ typedef struct {
 } WsPlanetEvent;
 
 /**
+ * Summary metrics for a [`SolarSystemSimulation`].
+ */
+typedef struct {
+  /**
+   * Elapsed days since epoch.
+   */
+  uint64_t day;
+  /**
+   * Current simulation time in microseconds since J2000 epoch.
+   */
+  int64_t sim_time_us;
+  /**
+   * Number of celestial bodies (`10`).
+   */
+  uint32_t body_count;
+  /**
+   * Irradiance multiplier in ppm.
+   */
+  int32_t irradiance_ppm;
+  /**
+   * Induced Earth temperature delta in millidegrees C.
+   */
+  int32_t earth_temp_delta_mdeg_c;
+  /**
+   * Induced Earth societal order delta.
+   */
+  int32_t earth_order_delta;
+  /**
+   * Solar flux at 1 AU in W/m^2.
+   */
+  double solar_flux_wm2;
+  /**
+   * Nonzero while a geomagnetic storm is active.
+   */
+  uint32_t geomagnetic_storm_active;
+  /**
+   * Nonzero while an orbital threat alert is active.
+   */
+  uint32_t threat_alert_active;
+  /**
+   * Total causal events recorded.
+   */
+  uint64_t event_count;
+  /**
+   * Deterministic 64-bit FNV-1a state digest.
+   */
+  uint64_t state_hash;
+} WsSolarSummary;
+
+/**
+ * One celestial body record streamed over FFI.
+ */
+typedef struct {
+  /**
+   * Body index (`0..=9`).
+   */
+  uint32_t id;
+  /**
+   * Semi-major axis in AU.
+   */
+  double semi_major_au;
+  /**
+   * Heliocentric ecliptic X in AU.
+   */
+  double x_au;
+  /**
+   * Heliocentric ecliptic Y in AU.
+   */
+  double y_au;
+  /**
+   * Heliocentric ecliptic Z in AU.
+   */
+  double z_au;
+  /**
+   * Distance from Sun in AU.
+   */
+  double distance_sun_au;
+  /**
+   * Mean volumetric radius in km.
+   */
+  double radius_km;
+  /**
+   * Mean orbital speed in km/s.
+   */
+  double orbital_speed_kms;
+  /**
+   * UTF-8 zero-padded body name.
+   */
+  uint8_t name[32];
+} WsCelestialBody;
+
+/**
+ * One celestial causal event record streamed over FFI.
+ */
+typedef struct {
+  /**
+   * Monotonic 1-based sequence number.
+   */
+  uint64_t seq;
+  /**
+   * Simulation day when recorded.
+   */
+  uint64_t day;
+  /**
+   * Subject body ID.
+   */
+  uint64_t subject;
+  /**
+   * Root intervention sequence number (`0` if root event).
+   */
+  uint64_t cause_seq;
+  /**
+   * UTF-8 zero-padded event category label.
+   */
+  uint8_t kind[32];
+  /**
+   * UTF-8 zero-padded factual detail.
+   */
+  uint8_t detail[96];
+} WsSolarEvent;
+
+/**
  * Returns ABI version without creating a world.
  */
 uint32_t ws_abi_version(void);
@@ -1098,5 +1225,69 @@ WsStatus ws_planet_fill_events(WsPlanetHandle *handle,
                                WsPlanetEvent *out_events,
                                uint32_t capacity,
                                uint32_t *out_written);
+
+/**
+ * Creates a new [`WsSolarHandle`].
+ *
+ * # Safety
+ * `out_handle` must be non-null and writable.
+ */
+WsStatus ws_solar_create(uint64_t seed, int64_t start_time_us, WsSolarHandle **out_handle);
+
+/**
+ * Destroys a [`WsSolarHandle`] created by [`ws_solar_create`].
+ *
+ * # Safety
+ * `handle` must be null or a live pointer returned by [`ws_solar_create`].
+ */
+void ws_solar_destroy(WsSolarHandle *handle);
+
+/**
+ * Advances the Solar System simulation by `days` Earth days (capped at 36500 days per call).
+ */
+WsStatus ws_solar_step_days(WsSolarHandle *handle, uint32_t days);
+
+/**
+ * Applies a celestial intervention (`kind`: 1=SolarFlare, 2=AsteroidFlyby, 3=SolarDimming, 4=DeflectThreat).
+ *
+ * # Safety
+ * `out_root_seq` may be null or writable.
+ */
+WsStatus ws_solar_apply(WsSolarHandle *handle,
+                        uint32_t kind,
+                        uint32_t target_body,
+                        int32_t param,
+                        uint64_t *out_root_seq);
+
+/**
+ * Writes the current [`WsSolarSummary`].
+ *
+ * # Safety
+ * `out_summary` must be non-null and writable.
+ */
+WsStatus ws_solar_summary(WsSolarHandle *handle, WsSolarSummary *out_summary);
+
+/**
+ * Copies up to `capacity` celestial bodies into `out_bodies`.
+ *
+ * # Safety
+ * `out_bodies` must point to `capacity` writable [`WsCelestialBody`] slots, and `out_written` must be writable.
+ */
+WsStatus ws_solar_fill_bodies(WsSolarHandle *handle,
+                              WsCelestialBody *out_bodies,
+                              uint32_t capacity,
+                              uint32_t *out_written);
+
+/**
+ * Copies up to `capacity` causal solar events into `out_events` in chronological order.
+ *
+ * # Safety
+ * `out_events` must point to `capacity` writable [`WsSolarEvent`] slots, and `out_written` must be writable.
+ */
+WsStatus ws_solar_fill_events(WsSolarHandle *handle,
+                              uint64_t since_seq,
+                              WsSolarEvent *out_events,
+                              uint32_t capacity,
+                              uint32_t *out_written);
 
 #endif  /* WS_FFI_H */
