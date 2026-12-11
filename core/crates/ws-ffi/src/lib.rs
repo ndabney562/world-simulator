@@ -19,9 +19,16 @@ mod calendar;
 pub use calendar::{WsCalendarSky, WsUtcLabel, ws_utc_to_sim};
 mod region_bridge;
 pub use region_bridge::{
-    WsRegionAgent, WsRegionBuilding, WsRegionHandle, WsRegionSummary, ws_region_apply,
-    ws_region_create, ws_region_destroy, ws_region_fill_agents, ws_region_fill_buildings,
-    ws_region_set_camera, ws_region_step, ws_region_summary,
+    WsRegionAgent, WsRegionBuilding, WsRegionEvent, WsRegionGoal, WsRegionHandle,
+    WsRegionSocietyStats, WsRegionSummary, ws_region_apply, ws_region_create, ws_region_destroy,
+    ws_region_fill_agents, ws_region_fill_buildings, ws_region_fill_events, ws_region_fill_goals,
+    ws_region_set_camera, ws_region_society_stats, ws_region_step, ws_region_summary,
+};
+mod planet_bridge;
+pub use planet_bridge::{
+    WsPlanetCity, WsPlanetEvent, WsPlanetHandle, WsPlanetSummary, ws_planet_apply,
+    ws_planet_create, ws_planet_destroy, ws_planet_fill_cities, ws_planet_fill_events,
+    ws_planet_step_days, ws_planet_summary,
 };
 /// Fixed-width C status code; numeric values retain their ABI-v1 meanings.
 pub type WsStatus = u32;

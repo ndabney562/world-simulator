@@ -60,6 +60,11 @@
 #define SAVE_IN_PROGRESS 8
 
 /**
+ * Opaque native handle owning a [`PlanetSimulation`].
+ */
+typedef struct WsPlanetHandle WsPlanetHandle;
+
+/**
  * Opaque native handle owning a [`RegionSimulation`].
  */
 typedef struct WsRegionHandle WsRegionHandle;
@@ -627,6 +632,148 @@ typedef struct {
 } WsRegionEvent;
 
 /**
+ * Summary metrics for a [`PlanetSimulation`].
+ */
+typedef struct {
+  /**
+   * Elapsed days since start.
+   */
+  uint64_t day;
+  /**
+   * Current simulation time in microseconds since J2000 epoch.
+   */
+  int64_t sim_time_us;
+  /**
+   * Total conserved global population.
+   */
+  uint64_t total_population;
+  /**
+   * Population-weighted global order score (`-100..=100`).
+   */
+  int32_t global_order;
+  /**
+   * Population-weighted GDP per capita in USD.
+   */
+  uint32_t global_gdp_per_capita;
+  /**
+   * Global temperature anomaly in millidegrees C.
+   */
+  int32_t temp_anomaly_mdeg_c;
+  /**
+   * Active city pandemics.
+   */
+  uint32_t active_pandemics;
+  /**
+   * Total modeled cities.
+   */
+  uint32_t city_count;
+  /**
+   * Total corridors.
+   */
+  uint32_t corridor_count;
+  /**
+   * Completed planetary goals.
+   */
+  uint32_t goals_completed;
+  /**
+   * Total planetary goals.
+   */
+  uint32_t goals_total;
+  /**
+   * Total causal events recorded.
+   */
+  uint64_t event_count;
+  /**
+   * Deterministic 64-bit FNV-1a state digest.
+   */
+  uint64_t state_hash;
+} WsPlanetSummary;
+
+/**
+ * One planetary city record streamed over FFI.
+ */
+typedef struct {
+  /**
+   * 1-based city ID.
+   */
+  uint32_t id;
+  /**
+   * Macro climate zone index.
+   */
+  uint32_t climate;
+  /**
+   * WGS84 latitude in degrees.
+   */
+  double lat_deg;
+  /**
+   * WGS84 longitude in degrees.
+   */
+  double lon_deg;
+  /**
+   * Simulated urban population.
+   */
+  uint64_t population;
+  /**
+   * Nominal GDP per capita in USD.
+   */
+  uint32_t gdp_per_capita_usd;
+  /**
+   * Societal order score (`-100..=100`).
+   */
+  int32_t order_score;
+  /**
+   * Climate stress (`0..=100`).
+   */
+  uint32_t climate_stress;
+  /**
+   * Nonzero when pandemic is active in this city.
+   */
+  uint32_t pandemic_active;
+  /**
+   * Nonzero if a playable L0–L3 region tile is bundled.
+   */
+  uint32_t playable_tile;
+  /**
+   * UTF-8 zero-padded region ID.
+   */
+  uint8_t region_id[32];
+  /**
+   * UTF-8 zero-padded city name.
+   */
+  uint8_t name[32];
+} WsPlanetCity;
+
+/**
+ * One planetary causal event record streamed over FFI.
+ */
+typedef struct {
+  /**
+   * Monotonic 1-based sequence number.
+   */
+  uint64_t seq;
+  /**
+   * Simulation day when recorded.
+   */
+  uint64_t day;
+  /**
+   * Subject city or goal ID.
+   */
+  uint64_t subject;
+  /**
+   * Root intervention sequence number (`0` if root event).
+   */
+  uint64_t cause_seq;
+  /**
+   * UTF-8 zero-padded event category label.
+   */
+  uint8_t kind[32];
+  /**
+   * UTF-8 zero-padded factual detail.
+   */
+  uint8_t detail[96];
+} WsPlanetEvent;
+
+/**
  * Returns ABI version without creating a world.
  */
 uint32_t ws_abi_version(void);
@@ -885,6 +1032,70 @@ WsStatus ws_region_fill_goals(WsRegionHandle *handle,
 WsStatus ws_region_fill_events(WsRegionHandle *handle,
                                uint64_t since_seq,
                                WsRegionEvent *out_events,
+                               uint32_t capacity,
+                               uint32_t *out_written);
+
+/**
+ * Creates a new [`WsPlanetHandle`].
+ *
+ * # Safety
+ * `out_handle` must be non-null and writable.
+ */
+WsStatus ws_planet_create(uint64_t seed, int64_t start_time_us, WsPlanetHandle **out_handle);
+
+/**
+ * Destroys a [`WsPlanetHandle`] created by [`ws_planet_create`].
+ *
+ * # Safety
+ * `handle` must be null or a live pointer returned by [`ws_planet_create`].
+ */
+void ws_planet_destroy(WsPlanetHandle *handle);
+
+/**
+ * Advances the planetary simulation by `days` days (capped at 3650 days per call).
+ */
+WsStatus ws_planet_step_days(WsPlanetHandle *handle, uint32_t days);
+
+/**
+ * Applies a planetary intervention (`kind`: 1=Heatwave, 2=Pandemic, 3=GlobalAid, 4=EconomicShock, 5=ClimateAccord).
+ *
+ * # Safety
+ * `out_root_seq` may be null or writable.
+ */
+WsStatus ws_planet_apply(WsPlanetHandle *handle,
+                         uint32_t kind,
+                         uint32_t target_city,
+                         int32_t param,
+                         uint64_t *out_root_seq);
+
+/**
+ * Writes the current [`WsPlanetSummary`].
+ *
+ * # Safety
+ * `out_summary` must be non-null and writable.
+ */
+WsStatus ws_planet_summary(WsPlanetHandle *handle, WsPlanetSummary *out_summary);
+
+/**
+ * Copies up to `capacity` city records into `out_cities`.
+ *
+ * # Safety
+ * `out_cities` must point to `capacity` writable [`WsPlanetCity`] slots, and `out_written` must be writable.
+ */
+WsStatus ws_planet_fill_cities(WsPlanetHandle *handle,
+                               WsPlanetCity *out_cities,
+                               uint32_t capacity,
+                               uint32_t *out_written);
+
+/**
+ * Copies up to `capacity` causal planetary events into `out_events` in chronological order.
+ *
+ * # Safety
+ * `out_events` must point to `capacity` writable [`WsPlanetEvent`] slots, and `out_written` must be writable.
+ */
+WsStatus ws_planet_fill_events(WsPlanetHandle *handle,
+                               uint64_t since_seq,
+                               WsPlanetEvent *out_events,
                                uint32_t capacity,
                                uint32_t *out_written);
 

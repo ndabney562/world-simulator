@@ -59,21 +59,22 @@ namespace WorldSim.UI
         public bool IsMuted=>audioCues!=null&&audioCues.Muted;
         public void ToggleMute() {if(audioCues!=null) audioCues.Muted=!audioCues.Muted;}
         /// <summary>Select or deselect the power; the next resident tap casts it.</summary>
-        public void TogglePower() {if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(2,60);return;} Toggle(Power.Curse);}
+        public void TogglePower() {if(demo!=null&&demo.InPlanetGlobe) {demo.ApplyPlanetIntervention(2,30);return;} if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(2,60);return;} Toggle(Power.Curse);}
         /// <summary>Select or deselect bless; the next resident tap casts it.</summary>
-        public void ToggleBless() {if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(3,0);return;} Toggle(Power.Bless);}
+        public void ToggleBless() {if(demo!=null&&demo.InPlanetGlobe) {demo.ApplyPlanetIntervention(3,0);return;} if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(3,0);return;} Toggle(Power.Bless);}
         /// <summary>Select or deselect Inspire whisper; the next resident tap casts it.</summary>
-        public void ToggleInspire() {if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(5,0);return;} Toggle(Power.Inspire);}
+        public void ToggleInspire() {if(demo!=null&&demo.InPlanetGlobe) {demo.ApplyPlanetIntervention(5,0);return;} if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(5,0);return;} Toggle(Power.Inspire);}
         /// <summary>Select or deselect Dread whisper; the next resident tap casts it.</summary>
-        public void ToggleDread() {if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(6,0);return;} Toggle(Power.Dread);}
+        public void ToggleDread() {if(demo!=null&&demo.InPlanetGlobe) {demo.ApplyPlanetIntervention(4,0);return;} if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(6,0);return;} Toggle(Power.Dread);}
         /// <summary>Select or deselect gathering; the next featured-building tap casts it.</summary>
-        public void ToggleGather() {if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(4,60);return;} Toggle(Power.Gather);}
+        public void ToggleGather() {if(demo!=null&&demo.InPlanetGlobe) {demo.WarpPlanetDays(30);return;} if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(4,60);return;} Toggle(Power.Gather);}
         void Toggle(Power p) {armed=armed==p?Power.None:p;}
         void ToggleStats() {statsVisible=!statsVisible;}
         void ToggleEarth() {demo.EarthBackdrop?.ToggleBackdrop();}
         /// <summary>Storm needs no target: it casts at once for one hour.</summary>
         public void CastStorm()
         {
+            if(demo!=null&&demo.InPlanetGlobe) {demo.ApplyPlanetIntervention(1,350);armed=Power.None;return;}
             if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(1,60);armed=Power.None;return;}
             // A failed cast leaves any armed power armed.
             if(Cast(HudCasts.StormTag,0,()=>demo.Storm(StormUs))) armed=Power.None;
@@ -164,7 +165,8 @@ namespace WorldSim.UI
             Action(cityRow,"Bay Ridge",demo.ReturnToBayRidge);
             Action(cityRow,"Tokyo",()=>demo.SwitchToRegion("jp-tokyo-shibuya","Shibuya, Tokyo"));
             Action(cityRow,"London",()=>demo.SwitchToRegion("gb-london-soho","Soho, London"));
-            regionTarget=Action(cityRow,"Target",()=>demo.CycleRegionTarget());
+            Action(cityRow,"Globe",demo.SwitchToPlanetGlobe);
+            regionTarget=Action(cityRow,"Target",()=>{if(demo.InPlanetGlobe) demo.CyclePlanetCity(); else demo.CycleRegionTarget();});
             notice=Line(controls,"",Accent,12);notice.style.marginTop=3;
             stats=Line(controls,"",Dim,10);stats.style.display=DisplayStyle.None;
 
@@ -283,7 +285,7 @@ namespace WorldSim.UI
         /// adds a feed line when a goal turns done between two polls of the same day.</summary>
         void PollGod(double now)
         {
-            if(demo.InGlobalRegion) {nextGod=now+PollSeconds;return;}
+            if(demo.InGlobalRegion||demo.InPlanetGlobe) {nextGod=now+PollSeconds;return;}
             SliceGod g;
             try {g=demo.God();} catch(System.Exception e) {nextGod=now+PollSeconds;if(!godWarned) {godWarned=true;Debug.LogWarning("Faith poll failed: "+e.Message);}return;}
             nextGod=now+PollSeconds;
@@ -376,18 +378,33 @@ namespace WorldSim.UI
             StylePowerButton(inspire,Power.Inspire);
             StylePowerButton(dread,Power.Dread);
             StylePowerButton(gather,Power.Gather);
-            gather.text=demo.InGlobalRegion?"Outage":"Gathering";
+            gather.text=demo.InPlanetGlobe?"Warp +30d":demo.InGlobalRegion?"Outage":"Gathering";
             if(regionTarget!=null)
             {
-                regionTarget.style.display=demo.InGlobalRegion?DisplayStyle.Flex:DisplayStyle.None;
-                if(demo.InGlobalRegion&&demo.ActiveRegion!=null)
+                regionTarget.style.display=(demo.InGlobalRegion||demo.InPlanetGlobe)?DisplayStyle.Flex:DisplayStyle.None;
+                if(demo.InPlanetGlobe&&demo.ActivePlanet!=null)
+                {
+                    regionTarget.text="City: "+demo.ActivePlanet.SelectedCityName;
+                }
+                else if(demo.InGlobalRegion&&demo.ActiveRegion!=null)
                 {
                     ulong tid=demo.ActiveRegion.SelectedBuildingId!=0?demo.ActiveRegion.SelectedBuildingId:demo.ActiveRegion.PrimaryBuildingId;
                     regionTarget.text="Target #"+tid;
                 }
             }
 
-            if(demo.InGlobalRegion&&demo.ActiveRegion!=null)
+            if(demo.InPlanetGlobe&&demo.ActivePlanet!=null)
+            {
+                var p=demo.ActivePlanet;
+                var s=p.LastSummary;
+                faithMeter.text="Planet Order "+s.GlobalOrder+" · Day "+s.Day;
+                faithFill.style.width=Length.Percent(Mathf.Clamp((s.GlobalOrder+100)*0.5f,4f,100f));
+                faithFill.style.backgroundColor=s.GlobalOrder>=0?Accent:NegativeFaith;
+                faithUnlocks.text=s.CityCount+" cities · "+(s.TotalPopulation/1_000_000.0).ToString("F1",System.Globalization.CultureInfo.InvariantCulture)+"M pop · $"+s.GlobalGdpPerCapita+"/cap";
+                faithSentiment.text="Temp "+(s.TempAnomalyMdegC/1000.0).ToString("+0.00;-0.00;0.00",System.Globalization.CultureInfo.InvariantCulture)+"C · "+s.ActivePandemics+" pandemics · "+s.GoalsCompleted+"/"+s.GoalsTotal+" goals";
+                for(int i=0;i<GoalRows;i++) goalLabels[i].style.display=DisplayStyle.None;
+            }
+            else if(demo.InGlobalRegion&&demo.ActiveRegion!=null)
             {
                 var reg=demo.ActiveRegion;
                 var s=reg.LastSummary;
@@ -453,7 +470,23 @@ namespace WorldSim.UI
                 card.style.top=206;
                 card.style.width=narrow?220:290;
             }
-            if(demo.InGlobalRegion&&demo.ActiveRegion!=null)
+            if(demo.InPlanetGlobe&&demo.ActivePlanet!=null)
+            {
+                var p=demo.ActivePlanet;
+                int eCount=p.EventCount;
+                feedEmpty.style.display=eCount==0?DisplayStyle.Flex:DisplayStyle.None;
+                for(int i=0;i<feedLabels.Count;i++)
+                {
+                    if(i<eCount)
+                    {
+                        var e=p.GetEvent(eCount-1-i);
+                        string cause=e.CauseSeq!=0?" (cause #"+e.CauseSeq+")":"";
+                        feedLabels[i].text="#"+e.Seq+" [d="+e.Day+"] "+e.KindText()+": "+e.DetailText()+cause;
+                    }
+                    else feedLabels[i].text="";
+                }
+            }
+            else if(demo.InGlobalRegion&&demo.ActiveRegion!=null)
             {
                 var reg=demo.ActiveRegion;
                 int eCount=reg.EventCount;
