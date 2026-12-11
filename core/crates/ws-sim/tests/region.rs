@@ -1,0 +1,93 @@
+//! Integration tests for multi-city L0–L3 `RegionSimulation`.
+
+use std::path::PathBuf;
+use ws_sim::SimTime;
+use ws_sim::region::{RegionCamera, RegionIntervention, RegionSimulation};
+use ws_world::region::RegionTile;
+
+fn load_starter(file: &str) -> RegionTile {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../data/regions")
+        .join(file);
+    let raw = std::fs::read_to_string(path).unwrap();
+    RegionTile::from_json(&raw).unwrap()
+}
+
+#[test]
+fn all_starter_cities_simulate_24h_with_camera_lod_and_exact_conservation() {
+    for file in [
+        "us-nyc-bay-ridge.tile.json",
+        "jp-tokyo-shibuya.tile.json",
+        "gb-london-soho.tile.json",
+    ] {
+        let tile = load_starter(file);
+        let mut sim_a = RegionSimulation::new(tile.clone(), 71449, SimTime::EPOCH).unwrap();
+        let mut sim_b = RegionSimulation::new(tile, 71449, SimTime::EPOCH).unwrap();
+
+        sim_a.assert_conservation().unwrap();
+        for t in 0..1440 {
+            if t % 120 == 0 {
+                let cam = RegionCamera {
+                    east_m: ((t as f64) * 0.25) % 90.0 - 45.0,
+                    north_m: 15.0,
+                    l1_radius_m: 60.0,
+                };
+                sim_a.set_camera(cam);
+                sim_b.set_camera(cam);
+                sim_a.assert_conservation().unwrap();
+            }
+            sim_a.step();
+            sim_b.step();
+        }
+        sim_a.assert_conservation().unwrap();
+        assert_eq!(
+            sim_a.snapshot().state_hash,
+            sim_b.snapshot().state_hash,
+            "{file}"
+        );
+        assert_eq!(sim_a.snapshot().tick, 1440);
+    }
+}
+
+#[test]
+fn grounded_interventions_record_causal_consequences_and_shift_order() {
+    let tile = load_starter("jp-tokyo-shibuya.tile.json");
+    let target = tile
+        .buildings
+        .iter()
+        .find(|b| b.residential_units > 0)
+        .unwrap()
+        .source_id;
+    let mut sim = RegionSimulation::new(tile, 42, SimTime::EPOCH).unwrap();
+    assert_eq!(sim.snapshot().order_score, 0);
+
+    let outbreak_root = sim.apply(RegionIntervention::Outbreak {
+        target_building: target,
+        duration_ticks: 180,
+    });
+    assert!(sim.snapshot().sick_count > 0);
+    assert!(sim.snapshot().order_score < 0);
+    assert!(sim.consequences(outbreak_root).len() >= 2);
+
+    let outage_root = sim.apply(RegionIntervention::PowerOutage {
+        target_building: target,
+        duration_ticks: 30,
+    });
+    assert!(sim.consequences(outage_root).len() >= 2);
+
+    let storm_root = sim.apply(RegionIntervention::Storm { duration_ticks: 20 });
+    assert!(sim.snapshot().storm_active);
+    assert!(sim.consequences(storm_root).len() >= 2);
+
+    let aid_root = sim.apply(RegionIntervention::DeliverAid {
+        target_building: target,
+    });
+    assert!(sim.consequences(aid_root).len() >= 2);
+    assert_eq!(sim.snapshot().sick_count, 0);
+
+    for _ in 0..30 {
+        sim.step();
+    }
+    sim.assert_conservation().unwrap();
+    assert!(!sim.snapshot().storm_active);
+}

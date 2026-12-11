@@ -149,3 +149,30 @@ fn region_info_loads_global_starter_tiles_deterministically() {
         assert!(text.contains("residents="), "{text}");
     }
 }
+
+#[test]
+fn region_run_advances_global_tile_deterministically() {
+    let path = format!(
+        "{}/../../../data/regions/jp-tokyo-shibuya.tile.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let args = [
+        "region-run",
+        "--file",
+        &path,
+        "--seed",
+        "71449",
+        "--ticks",
+        "120",
+        "--hash-every",
+        "60",
+    ];
+    let a = cli(&args);
+    let b = cli(&args);
+    assert!(a.status.success(), "{}", String::from_utf8_lossy(&a.stderr));
+    assert_eq!(a.stdout, b.stdout);
+    let text = String::from_utf8(a.stdout).unwrap();
+    assert!(text.contains("tick=60"), "{text}");
+    assert!(text.contains("tick=120"), "{text}");
+    assert!(text.contains("complete tick=120"), "{text}");
+}

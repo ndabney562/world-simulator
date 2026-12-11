@@ -11,13 +11,13 @@ fn require(ok: bool, message: &str) -> Result<()> {
 pub fn main_entry(args: Vec<String>) -> Result<()> {
     if args.is_empty() || args[0] == "--help" {
         println!(
-            "ws-cli run --seed S --ticks N [--hash-every K] [--script FILE]\nws-cli save --seed S --ticks N --out FILE [run options]\nws-cli load --file FILE [--ticks N] [--hash-every K]\nws-cli region-info --file FILE [--seed S]"
+            "ws-cli run --seed S --ticks N [--hash-every K] [--script FILE]\nws-cli save --seed S --ticks N --out FILE [run options]\nws-cli load --file FILE [--ticks N] [--hash-every K]\nws-cli region-info --file FILE [--seed S]\nws-cli region-run --file FILE --seed S --ticks N [--hash-every K]"
         );
         return Ok(());
     }
     let mode = &args[0];
     require(
-        ["run", "save", "load", "region-info"].contains(&mode.as_str()),
+        ["run", "save", "load", "region-info", "region-run"].contains(&mode.as_str()),
         "unknown mode",
     )?;
     let mut opts = std::collections::BTreeMap::new();
@@ -39,6 +39,7 @@ pub fn main_entry(args: Vec<String>) -> Result<()> {
             }
             "load" => ["--file", "--ticks", "--hash-every"].contains(k),
             "region-info" => ["--file", "--seed"].contains(k),
+            "region-run" => ["--file", "--seed", "--ticks", "--hash-every"].contains(k),
             _ => false,
         }),
         "unknown option/mode",
@@ -48,6 +49,9 @@ pub fn main_entry(args: Vec<String>) -> Result<()> {
     }
     if mode == "region-info" {
         return region_info(&opts);
+    }
+    if mode == "region-run" {
+        return region_run(&opts);
     }
     let out = opts.get("--out").copied();
     require(
@@ -205,5 +209,45 @@ fn region_info(opts: &std::collections::BTreeMap<&str, &str>) -> Result<()> {
         a.total_residents,
         a.state_hash
     );
+    Ok(())
+}
+
+/// `region-run`: runs a headless multi-block `RegionSimulation` and prints deterministic snapshots.
+fn region_run(opts: &std::collections::BTreeMap<&str, &str>) -> Result<()> {
+    let path = std::path::Path::new(opts.get("--file").ok_or("region-run requires --file")?);
+    let seed: u64 = opts
+        .get("--seed")
+        .ok_or("region-run requires --seed")?
+        .parse()?;
+    let ticks: u64 = opts
+        .get("--ticks")
+        .ok_or("region-run requires --ticks")?
+        .parse()?;
+    let every: u64 = opts.get("--hash-every").unwrap_or(&"60").parse()?;
+    require(every > 0, "hash interval must be positive")?;
+
+    let raw = std::fs::read_to_string(path)?;
+    let tile = ws_world::region::RegionTile::from_json(&raw)?;
+    let mut sim = ws_sim::region::RegionSimulation::new(tile, seed, SimTime::EPOCH)?;
+    sim.assert_conservation()
+        .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
+    for _ in 0..ticks {
+        sim.step();
+        let snap = sim.snapshot();
+        if snap.tick.is_multiple_of(every) {
+            sim.assert_conservation()
+                .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
+            println!(
+                "tick={} residents={} l1={} l2={} order={} state={:016x}",
+                snap.tick,
+                snap.total_residents,
+                snap.l1_count,
+                snap.l2_count,
+                snap.order_score,
+                snap.state_hash
+            );
+        }
+    }
+    println!("complete tick={ticks}");
     Ok(())
 }
