@@ -80,6 +80,10 @@ pub struct EnuMeters {
 pub struct RegionAgentState {
     /// Procedural Tier-1 entity ID.
     pub id: EntityId,
+    /// Deterministic 1-based household ID.
+    pub household_id: u64,
+    /// Age in whole years.
+    pub age: u8,
     /// Home building `source_id`.
     pub home_building: u64,
     /// Assigned workplace/civic destination `source_id`.
@@ -101,6 +105,77 @@ pub struct RegionAgentState {
     /// Societal stability score `-100..=100`.
     pub stability: i16,
     role: Role,
+}
+
+/// Household economic & demographic unit inside a [`RegionSimulation`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RegionHousehold {
+    /// 1-based deterministic household ID.
+    pub id: u64,
+    /// Home building `source_id`.
+    pub home_building: u64,
+    /// Zero-based unit index within `home_building`.
+    pub unit: u32,
+    /// Number of resident members in this household.
+    pub member_count: u16,
+    /// Number of employed members in this household.
+    pub employed_count: u16,
+    /// Liquid household savings in cents.
+    pub savings_cents: i64,
+    /// Nominal daily income in cents.
+    pub daily_income_cents: i64,
+    /// Daily living expense in cents.
+    pub daily_expense_cents: i64,
+    /// Household stress score `0..=100`.
+    pub stress: u8,
+}
+
+/// Societal order, disorder, or resilience goal tracked by [`RegionSimulation`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RegionGoal {
+    /// Stable 1-based goal ID.
+    pub id: u32,
+    /// Goal kind (`1=ReachOrder`, `2=TriggerDisorder`, `3=ContainOutbreak`, `4=WeatherTheStorm`).
+    pub kind: u32,
+    /// Polarity (`1`=Order, `-1`=Disorder, `0`=Resilience).
+    pub polarity: i8,
+    /// Whether the goal has been completed.
+    pub completed: bool,
+    /// Tick when first completed, if completed.
+    pub completed_tick: Option<u64>,
+    /// Current progress value.
+    pub progress: i32,
+    /// Target value.
+    pub target: i32,
+    /// Short goal title.
+    pub title: &'static str,
+    /// Human-readable goal condition.
+    pub description: &'static str,
+}
+
+/// Aggregated demographic, economic, and goal metrics for a [`RegionSimulation`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RegionSocietyStats {
+    /// Total households in the region.
+    pub household_count: u32,
+    /// Total employed residents.
+    pub employed_count: u32,
+    /// Total student residents.
+    pub student_count: u32,
+    /// Total retired or home-based residents.
+    pub retired_or_home_count: u32,
+    /// Median household savings in cents.
+    pub median_savings_cents: i64,
+    /// Households with `stress >= 60` or `savings_cents < 0`.
+    pub distressed_households: u32,
+    /// Active building power outages.
+    pub active_outages: u32,
+    /// Number of completed societal goals.
+    pub goals_completed: u32,
+    /// Total tracked societal goals.
+    pub goals_total: u32,
+    /// Total causal events recorded so far.
+    pub event_count: u64,
 }
 
 /// Grounded real-world sandbox interventions on a [`RegionSimulation`].
@@ -129,6 +204,16 @@ pub enum RegionIntervention {
         target_building: u64,
         /// Outage duration in 1-minute ticks.
         duration_ticks: u32,
+    },
+    /// Civic calming / mediation intervention at `target_building`.
+    Calm {
+        /// Target building `source_id`.
+        target_building: u64,
+    },
+    /// Civic disruption / agitation intervention at `target_building`.
+    Disrupt {
+        /// Target building `source_id`.
+        target_building: u64,
     },
 }
 
@@ -184,6 +269,10 @@ pub struct RegionSimulation {
     tile: RegionTile,
     building_enu: BTreeMap<u64, EnuMeters>,
     agents: Vec<RegionAgentState>,
+    households: Vec<RegionHousehold>,
+    goals: Vec<RegionGoal>,
+    aid_deliveries: u32,
+    storms_weathered: u32,
     camera: RegionCamera,
     tick: u64,
     sim_time: SimTime,
@@ -247,12 +336,45 @@ impl RegionSimulation {
         }
         work_pool.sort_unstable();
 
+        let mut hh_map: BTreeMap<(u64, u32), (u64, u16, u16)> = BTreeMap::new();
+        for r in &pop.residents {
+            let next_id = (hh_map.len() as u64) + 1;
+            let entry = hh_map
+                .entry((r.home_source_id, r.unit))
+                .or_insert((next_id, 0, 0));
+            entry.1 = entry.1.saturating_add(1);
+            if r.role == Role::Employed {
+                entry.2 = entry.2.saturating_add(1);
+            }
+        }
+        let mut households = Vec::with_capacity(hh_map.len());
+        for (&(home_building, unit), &(id, member_count, employed_count)) in &hh_map {
+            let daily_income_cents = i64::from(employed_count) * 18_500;
+            let daily_expense_cents = 6_000 + i64::from(member_count) * 3_500;
+            let savings_cents =
+                200_000 + ((seed ^ id.wrapping_mul(0x9e37_79b9_7f4a_7c15)) % 600_001) as i64;
+            households.push(RegionHousehold {
+                id,
+                home_building,
+                unit,
+                member_count,
+                employed_count,
+                savings_cents,
+                daily_income_cents,
+                daily_expense_cents,
+                stress: 10,
+            });
+        }
+
         let mut agents = Vec::with_capacity(pop.residents.len());
         for (idx, r) in pop.residents.iter().enumerate() {
             let work_building = work_pool[idx % work_pool.len()];
             let home_pos = building_enu[&r.home_building_id()];
+            let household_id = hh_map[&(r.home_source_id, r.unit)].0;
             agents.push(RegionAgentState {
                 id: r.id,
+                household_id,
+                age: r.age,
                 home_building: r.home_source_id,
                 work_building,
                 current_building: Some(r.home_source_id),
@@ -267,10 +389,61 @@ impl RegionSimulation {
             });
         }
 
+        let goals = vec![
+            RegionGoal {
+                id: 1,
+                kind: 1,
+                polarity: 1,
+                completed: false,
+                completed_tick: None,
+                progress: 0,
+                target: 20,
+                title: "Civic Harmony",
+                description: "Raise city Order to +20 or higher",
+            },
+            RegionGoal {
+                id: 2,
+                kind: 2,
+                polarity: -1,
+                completed: false,
+                completed_tick: None,
+                progress: 0,
+                target: -15,
+                title: "Spark Unrest",
+                description: "Drive city Order to -15 or lower",
+            },
+            RegionGoal {
+                id: 3,
+                kind: 3,
+                polarity: 1,
+                completed: false,
+                completed_tick: None,
+                progress: 0,
+                target: 1,
+                title: "Rapid Relief",
+                description: "Deliver aid and clear all active illness",
+            },
+            RegionGoal {
+                id: 4,
+                kind: 4,
+                polarity: 0,
+                completed: false,
+                completed_tick: None,
+                progress: 0,
+                target: 1,
+                title: "Storm Resilience",
+                description: "Ride out a storm with <35% households distressed",
+            },
+        ];
+
         let mut sim = Self {
             tile,
             building_enu,
             agents,
+            households,
+            goals,
+            aid_deliveries: 0,
+            storms_weathered: 0,
             camera: RegionCamera::default(),
             tick: 0,
             sim_time: start_time,
@@ -301,6 +474,8 @@ impl RegionSimulation {
                 RegionIntervention::Outbreak { .. } => "outbreak_triggered",
                 RegionIntervention::DeliverAid { .. } => "aid_delivered",
                 RegionIntervention::PowerOutage { .. } => "power_outage",
+                RegionIntervention::Calm { .. } => "civic_calm",
+                RegionIntervention::Disrupt { .. } => "civic_disrupt",
             },
             match intervention {
                 RegionIntervention::Storm { .. } => 0,
@@ -310,7 +485,9 @@ impl RegionSimulation {
                 | RegionIntervention::DeliverAid { target_building }
                 | RegionIntervention::PowerOutage {
                     target_building, ..
-                } => target_building,
+                }
+                | RegionIntervention::Calm { target_building }
+                | RegionIntervention::Disrupt { target_building } => target_building,
             },
             None,
             format!("{intervention:?}"),
@@ -335,6 +512,9 @@ impl RegionSimulation {
                         sheltered += 1;
                     }
                     agent.stability = (agent.stability - 4).clamp(-100, 100);
+                }
+                for hh in &mut self.households {
+                    hh.stress = hh.stress.saturating_add(8).min(100);
                 }
                 self.push_event(
                     "storm_sheltered",
@@ -372,7 +552,9 @@ impl RegionSimulation {
                 }
             }
             RegionIntervention::DeliverAid { target_building } => {
+                self.aid_deliveries = self.aid_deliveries.saturating_add(1);
                 let mut aided = Vec::new();
+                let mut touched_hh = BTreeMap::new();
                 for agent in &mut self.agents {
                     if agent.home_building == target_building
                         || agent.current_building == Some(target_building)
@@ -381,6 +563,13 @@ impl RegionSimulation {
                         agent.health = 100;
                         agent.stability = (agent.stability + 18).clamp(-100, 100);
                         aided.push(agent.id.raw());
+                        touched_hh.insert(agent.household_id, ());
+                    }
+                }
+                for hh in &mut self.households {
+                    if hh.home_building == target_building || touched_hh.contains_key(&hh.id) {
+                        hh.savings_cents = hh.savings_cents.saturating_add(50_000);
+                        hh.stress = hh.stress.saturating_sub(25);
                     }
                 }
                 for rid in aided {
@@ -405,12 +594,19 @@ impl RegionSimulation {
                     *entry = (dur, root_seq);
                 }
                 let mut affected = 0usize;
+                let mut touched_hh = BTreeMap::new();
                 for agent in &mut self.agents {
                     if agent.home_building == target_building
                         || agent.current_building == Some(target_building)
                     {
                         agent.stability = (agent.stability - 12).clamp(-100, 100);
                         affected += 1;
+                        touched_hh.insert(agent.household_id, ());
+                    }
+                }
+                for hh in &mut self.households {
+                    if hh.home_building == target_building || touched_hh.contains_key(&hh.id) {
+                        hh.stress = hh.stress.saturating_add(15).min(100);
                     }
                 }
                 self.push_event(
@@ -420,8 +616,57 @@ impl RegionSimulation {
                     format!("{affected} residents impacted by power loss"),
                 );
             }
+            RegionIntervention::Calm { target_building } => {
+                let mut affected = 0usize;
+                let mut touched_hh = BTreeMap::new();
+                for agent in &mut self.agents {
+                    if agent.home_building == target_building
+                        || agent.current_building == Some(target_building)
+                    {
+                        agent.stability = (agent.stability + 15).clamp(-100, 100);
+                        affected += 1;
+                        touched_hh.insert(agent.household_id, ());
+                    }
+                }
+                for hh in &mut self.households {
+                    if hh.home_building == target_building || touched_hh.contains_key(&hh.id) {
+                        hh.stress = hh.stress.saturating_sub(15);
+                    }
+                }
+                self.push_event(
+                    "residents_calmed",
+                    target_building,
+                    Some(root_seq),
+                    format!("{affected} residents calmed at building {target_building}"),
+                );
+            }
+            RegionIntervention::Disrupt { target_building } => {
+                let mut affected = 0usize;
+                let mut touched_hh = BTreeMap::new();
+                for agent in &mut self.agents {
+                    if agent.home_building == target_building
+                        || agent.current_building == Some(target_building)
+                    {
+                        agent.stability = (agent.stability - 18).clamp(-100, 100);
+                        affected += 1;
+                        touched_hh.insert(agent.household_id, ());
+                    }
+                }
+                for hh in &mut self.households {
+                    if hh.home_building == target_building || touched_hh.contains_key(&hh.id) {
+                        hh.stress = hh.stress.saturating_add(20).min(100);
+                    }
+                }
+                self.push_event(
+                    "residents_disrupted",
+                    target_building,
+                    Some(root_seq),
+                    format!("{affected} residents agitated at building {target_building}"),
+                );
+            }
         }
         self.reclassify_lod();
+        self.evaluate_goals();
         root_seq
     }
 
@@ -434,6 +679,14 @@ impl RegionSimulation {
         if self.storm_remaining > 0 {
             self.storm_remaining -= 1;
             if self.storm_remaining == 0 {
+                let distressed = self
+                    .households
+                    .iter()
+                    .filter(|h| h.stress >= 60 || h.savings_cents < 0)
+                    .count();
+                if self.households.is_empty() || distressed * 100 < self.households.len() * 35 {
+                    self.storms_weathered = self.storms_weathered.saturating_add(1);
+                }
                 let root = self.storm_root.take();
                 self.push_event("storm_ended", 0, root, "weather cleared".to_owned());
             }
@@ -535,7 +788,11 @@ impl RegionSimulation {
                 }
             }
         }
+        if minute_of_day == 0 {
+            self.settle_daily_households();
+        }
         self.reclassify_lod();
+        self.evaluate_goals();
     }
 
     /// Returns a read-only snapshot with exact aggregates and deterministic state hash.
@@ -609,8 +866,25 @@ impl RegionSimulation {
                 u64::from(a.health),
                 u64::from(a.illness_remaining_ticks),
                 (a.stability as i64) as u64,
+                a.household_id,
             ];
             for w in words {
+                for byte in w.to_le_bytes() {
+                    hash ^= u64::from(byte);
+                    hash = hash.wrapping_mul(0x100000001b3);
+                }
+            }
+        }
+        for hh in &self.households {
+            for w in [hh.id, hh.savings_cents as u64, u64::from(hh.stress)] {
+                for byte in w.to_le_bytes() {
+                    hash ^= u64::from(byte);
+                    hash = hash.wrapping_mul(0x100000001b3);
+                }
+            }
+        }
+        for g in &self.goals {
+            for w in [u64::from(g.id), u64::from(g.completed), g.progress as u64] {
                 for byte in w.to_le_bytes() {
                     hash ^= u64::from(byte);
                     hash = hash.wrapping_mul(0x100000001b3);
@@ -654,6 +928,17 @@ impl RegionSimulation {
                 snap.in_transit, snap.total_residents
             ));
         }
+        let hh_members: usize = self
+            .households
+            .iter()
+            .map(|h| usize::from(h.member_count))
+            .sum();
+        if hh_members != self.agents.len() {
+            return Err(format!(
+                "household member sum ({hh_members}) != total ({})",
+                self.agents.len()
+            ));
+        }
         for a in &self.agents {
             if !self.building_enu.contains_key(&a.home_building) {
                 return Err(format!("missing home building {}", a.home_building));
@@ -687,6 +972,162 @@ impl RegionSimulation {
     #[must_use]
     pub fn building_position(&self, source_id: u64) -> Option<EnuMeters> {
         self.building_enu.get(&source_id).copied()
+    }
+
+    /// Returns all households in the region.
+    #[must_use]
+    pub fn households(&self) -> &[RegionHousehold] {
+        &self.households
+    }
+
+    /// Returns all societal order/disorder goals in the region.
+    #[must_use]
+    pub fn goals(&self) -> &[RegionGoal] {
+        &self.goals
+    }
+
+    /// Returns aggregated demographic, economic, and goal metrics.
+    #[must_use]
+    pub fn society_stats(&self) -> RegionSocietyStats {
+        let mut employed_count = 0u32;
+        let mut student_count = 0u32;
+        let mut retired_or_home_count = 0u32;
+        for a in &self.agents {
+            match a.role {
+                Role::Employed => employed_count += 1,
+                Role::Student => student_count += 1,
+                Role::Retired | Role::Preschool => retired_or_home_count += 1,
+            }
+        }
+        let mut savings: Vec<i64> = self.households.iter().map(|h| h.savings_cents).collect();
+        savings.sort_unstable();
+        let median_savings_cents = if savings.is_empty() {
+            0
+        } else {
+            savings[savings.len() / 2]
+        };
+        let distressed_households = self
+            .households
+            .iter()
+            .filter(|h| h.stress >= 60 || h.savings_cents < 0)
+            .count() as u32;
+        let goals_completed = self.goals.iter().filter(|g| g.completed).count() as u32;
+        RegionSocietyStats {
+            household_count: self.households.len() as u32,
+            employed_count,
+            student_count,
+            retired_or_home_count,
+            median_savings_cents,
+            distressed_households,
+            active_outages: self.outage_remaining.len() as u32,
+            goals_completed,
+            goals_total: self.goals.len() as u32,
+            event_count: self.events.len() as u64,
+        }
+    }
+
+    fn compute_order_score(&self) -> i32 {
+        if self.agents.is_empty() {
+            return 0;
+        }
+        let stability_sum: i64 = self.agents.iter().map(|a| i64::from(a.stability)).sum();
+        let mean = (stability_sum / (self.agents.len() as i64)).clamp(-100, 100) as i32;
+        if mean == 0 && stability_sum != 0 {
+            stability_sum.signum() as i32
+        } else {
+            mean
+        }
+    }
+
+    fn settle_daily_households(&mut self) {
+        let mut sick_employed_by_hh: BTreeMap<u64, u16> = BTreeMap::new();
+        for a in &self.agents {
+            if a.role == Role::Employed && a.illness_remaining_ticks > 0 {
+                *sick_employed_by_hh.entry(a.household_id).or_insert(0) += 1;
+            }
+        }
+        let mut distress_events: Vec<(u64, Option<u64>, u64)> = Vec::new();
+        let mut stress_by_hh: BTreeMap<u64, u8> = BTreeMap::new();
+        for hh in &mut self.households {
+            let sick_emp = sick_employed_by_hh.get(&hh.id).copied().unwrap_or(0);
+            let outage_root = self
+                .outage_remaining
+                .get(&hh.home_building)
+                .map(|&(_, r)| r);
+            let earned = if outage_root.is_some() {
+                i64::from(hh.employed_count) * 9_250
+            } else {
+                let healthy_emp = hh.employed_count.saturating_sub(sick_emp);
+                i64::from(healthy_emp) * 18_500 + i64::from(sick_emp) * 9_250
+            };
+            hh.savings_cents = hh
+                .savings_cents
+                .saturating_add(earned - hh.daily_expense_cents);
+            if hh.savings_cents < 0 {
+                hh.stress = hh.stress.saturating_add(12).min(100);
+                distress_events.push((hh.home_building, outage_root.or(self.storm_root), hh.id));
+            } else if hh.stress > 10 {
+                hh.stress = hh.stress.saturating_sub(4);
+            }
+            stress_by_hh.insert(hh.id, hh.stress);
+        }
+        for a in &mut self.agents {
+            let stress = stress_by_hh.get(&a.household_id).copied().unwrap_or(10);
+            if stress >= 60 {
+                a.stability = (a.stability - 4).clamp(-100, 100);
+            } else if stress <= 20 {
+                a.stability = (a.stability + 2).clamp(-100, 100);
+            }
+        }
+        for (building, cause, hh_id) in distress_events {
+            self.push_event(
+                "household_distress",
+                building,
+                cause,
+                format!("household #{hh_id} insolvent"),
+            );
+        }
+    }
+
+    fn evaluate_goals(&mut self) {
+        let order_score = self.compute_order_score();
+        let sick_count = self
+            .agents
+            .iter()
+            .filter(|a| a.illness_remaining_ticks > 0)
+            .count();
+        let mut completed_now: Vec<(u32, &'static str)> = Vec::new();
+        for g in &mut self.goals {
+            let met = match g.kind {
+                1 => {
+                    g.progress = order_score;
+                    order_score >= g.target
+                }
+                2 => {
+                    g.progress = order_score;
+                    order_score <= g.target
+                }
+                3 => {
+                    let done = self.aid_deliveries > 0 && sick_count == 0;
+                    g.progress = i32::from(done);
+                    done
+                }
+                4 => {
+                    let done = self.storms_weathered > 0;
+                    g.progress = i32::from(done);
+                    done
+                }
+                _ => false,
+            };
+            if met && !g.completed {
+                g.completed = true;
+                g.completed_tick = Some(self.tick);
+                completed_now.push((g.id, g.title));
+            }
+        }
+        for (gid, title) in completed_now {
+            self.push_event("goal_completed", u64::from(gid), None, title.to_owned());
+        }
     }
 
     fn reclassify_lod(&mut self) {

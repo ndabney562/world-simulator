@@ -117,3 +117,90 @@ fn grounded_interventions_record_causal_consequences_and_shift_order() {
         long_storm.snapshot().state_hash
     );
 }
+
+#[test]
+fn calm_disrupt_and_societal_goals_complete_deterministically() {
+    let tile = load_starter("gb-london-soho.tile.json");
+    let targets: Vec<u64> = tile
+        .buildings
+        .iter()
+        .filter(|b| b.residential_units > 0)
+        .map(|b| b.source_id)
+        .collect();
+    assert!(!targets.is_empty());
+
+    let mut order_sim = RegionSimulation::new(tile.clone(), 99, SimTime::EPOCH).unwrap();
+    let initial_stats = order_sim.society_stats();
+    assert!(initial_stats.household_count > 0);
+    assert_eq!(initial_stats.goals_total, 4);
+    assert_eq!(initial_stats.goals_completed, 0);
+
+    for _ in 0..3 {
+        for &bid in &targets {
+            let root = order_sim.apply(RegionIntervention::Calm {
+                target_building: bid,
+            });
+            assert!(
+                order_sim
+                    .consequences(root)
+                    .iter()
+                    .any(|e| e.kind == "residents_calmed")
+            );
+        }
+    }
+    assert!(order_sim.snapshot().order_score >= 20);
+    assert!(order_sim.goals()[0].completed);
+    assert!(
+        order_sim
+            .events()
+            .iter()
+            .any(|e| e.kind == "goal_completed" && e.subject == 1)
+    );
+
+    order_sim.apply(RegionIntervention::DeliverAid {
+        target_building: targets[0],
+    });
+    assert!(order_sim.goals()[2].completed);
+
+    order_sim.apply(RegionIntervention::Storm { duration_ticks: 5 });
+    for _ in 0..5 {
+        order_sim.step();
+    }
+    assert!(order_sim.goals()[3].completed);
+
+    let mut disorder_sim = RegionSimulation::new(tile, 99, SimTime::EPOCH).unwrap();
+    for _ in 0..3 {
+        for &bid in &targets {
+            let root = disorder_sim.apply(RegionIntervention::Disrupt {
+                target_building: bid,
+            });
+            assert!(
+                disorder_sim
+                    .consequences(root)
+                    .iter()
+                    .any(|e| e.kind == "residents_disrupted")
+            );
+        }
+    }
+    assert!(disorder_sim.snapshot().order_score <= -15);
+    assert!(disorder_sim.goals()[1].completed);
+    assert!(
+        disorder_sim
+            .events()
+            .iter()
+            .any(|e| e.kind == "goal_completed" && e.subject == 2)
+    );
+}
+
+#[test]
+fn daily_household_budget_settles_at_midnight() {
+    let tile = load_starter("us-nyc-bay-ridge.tile.json");
+    let mut sim = RegionSimulation::new(tile, 1234, SimTime::EPOCH).unwrap();
+    let before: Vec<i64> = sim.households().iter().map(|h| h.savings_cents).collect();
+    for _ in 0..1440 {
+        sim.step();
+    }
+    let after: Vec<i64> = sim.households().iter().map(|h| h.savings_cents).collect();
+    assert_ne!(before, after);
+    sim.assert_conservation().unwrap();
+}

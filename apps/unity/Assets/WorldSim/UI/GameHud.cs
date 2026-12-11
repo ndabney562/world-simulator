@@ -59,21 +59,22 @@ namespace WorldSim.UI
         public bool IsMuted=>audioCues!=null&&audioCues.Muted;
         public void ToggleMute() {if(audioCues!=null) audioCues.Muted=!audioCues.Muted;}
         /// <summary>Select or deselect the power; the next resident tap casts it.</summary>
-        public void TogglePower() {Toggle(Power.Curse);}
+        public void TogglePower() {if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(2,60);return;} Toggle(Power.Curse);}
         /// <summary>Select or deselect bless; the next resident tap casts it.</summary>
-        public void ToggleBless() {Toggle(Power.Bless);}
+        public void ToggleBless() {if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(3,0);return;} Toggle(Power.Bless);}
         /// <summary>Select or deselect Inspire whisper; the next resident tap casts it.</summary>
-        public void ToggleInspire() {Toggle(Power.Inspire);}
+        public void ToggleInspire() {if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(5,0);return;} Toggle(Power.Inspire);}
         /// <summary>Select or deselect Dread whisper; the next resident tap casts it.</summary>
-        public void ToggleDread() {Toggle(Power.Dread);}
+        public void ToggleDread() {if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(6,0);return;} Toggle(Power.Dread);}
         /// <summary>Select or deselect gathering; the next featured-building tap casts it.</summary>
-        public void ToggleGather() {Toggle(Power.Gather);}
+        public void ToggleGather() {if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(4,60);return;} Toggle(Power.Gather);}
         void Toggle(Power p) {armed=armed==p?Power.None:p;}
         void ToggleStats() {statsVisible=!statsVisible;}
         void ToggleEarth() {demo.EarthBackdrop?.ToggleBackdrop();}
         /// <summary>Storm needs no target: it casts at once for one hour.</summary>
         public void CastStorm()
         {
+            if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(1,60);armed=Power.None;return;}
             // A failed cast leaves any armed power armed.
             if(Cast(HudCasts.StormTag,0,()=>demo.Storm(StormUs))) armed=Power.None;
         }
@@ -281,6 +282,7 @@ namespace WorldSim.UI
         /// adds a feed line when a goal turns done between two polls of the same day.</summary>
         void PollGod(double now)
         {
+            if(demo.InGlobalRegion) {nextGod=now+PollSeconds;return;}
             SliceGod g;
             try {g=demo.God();} catch(System.Exception e) {nextGod=now+PollSeconds;if(!godWarned) {godWarned=true;Debug.LogWarning("Faith poll failed: "+e.Message);}return;}
             nextGod=now+PollSeconds;
@@ -373,8 +375,32 @@ namespace WorldSim.UI
             StylePowerButton(inspire,Power.Inspire);
             StylePowerButton(dread,Power.Dread);
             StylePowerButton(gather,Power.Gather);
-            var sliceOnly=demo.InGlobalRegion?DisplayStyle.None:DisplayStyle.Flex;
-            curse.style.display=bless.style.display=inspire.style.display=dread.style.display=gather.style.display=storm.style.display=sliceOnly;
+            gather.text=demo.InGlobalRegion?"Outage":"Gathering";
+
+            if(demo.InGlobalRegion&&demo.ActiveRegion!=null)
+            {
+                var reg=demo.ActiveRegion;
+                var s=reg.LastSummary;
+                var st=reg.LastSocietyStats;
+                faithMeter.text="Order "+s.OrderScore+" ("+reg.ActiveCityName+")";
+                faithFill.style.width=Length.Percent(Mathf.Clamp((s.OrderScore+100)*0.5f,4f,100f));
+                faithFill.style.backgroundColor=s.OrderScore>=0?Accent:NegativeFaith;
+                faithUnlocks.text=st.HouseholdCount+" households · $"+(st.MedianSavingsCents/100)+" median · "+st.DistressedHouseholds+" distressed";
+                faithSentiment.text=s.TotalResidents+" residents · "+s.SickCount+" sick · "+st.GoalsCompleted+"/"+st.GoalsTotal+" goals";
+                int gn=System.Math.Min(reg.GoalCount,GoalRows);
+                for(int i=0;i<GoalRows;i++)
+                {
+                    bool on=i<gn;
+                    goalLabels[i].style.display=on?DisplayStyle.Flex:DisplayStyle.None;
+                    if(on)
+                    {
+                        var g=reg.GetGoal(i);
+                        string tag=g.Polarity>0?"Order":g.Polarity<0?"Disorder":"Resilience";
+                        string mark=g.Completed!=0?"[✓] ":"[ ] ";
+                        goalLabels[i].text=mark+"["+tag+"] "+g.TitleText()+" ("+g.Progress+"/"+g.Target+")";
+                    }
+                }
+            }
 
             string hintText=Time.realtimeSinceStartupAsDouble<warningUntil?warning:armed==Power.Gather?"Tap a building to cast.":armed!=Power.None?"Tap a resident to cast.":"";
             hint.text=hintText;
@@ -417,8 +443,27 @@ namespace WorldSim.UI
                 card.style.top=206;
                 card.style.width=narrow?220:290;
             }
-            feedEmpty.style.display=feed.Count==0?DisplayStyle.Flex:DisplayStyle.None;
-            for(int i=0;i<feedLabels.Count;i++) feedLabels[i].text=i<feed.Count?feed[i]:"";
+            if(demo.InGlobalRegion&&demo.ActiveRegion!=null)
+            {
+                var reg=demo.ActiveRegion;
+                int eCount=reg.EventCount;
+                feedEmpty.style.display=eCount==0?DisplayStyle.Flex:DisplayStyle.None;
+                for(int i=0;i<feedLabels.Count;i++)
+                {
+                    if(i<eCount)
+                    {
+                        var e=reg.GetEvent(eCount-1-i);
+                        string cause=e.CauseSeq!=0?" (cause #"+e.CauseSeq+")":"";
+                        feedLabels[i].text="#"+e.Seq+" [t="+e.Tick+"] "+e.KindText()+": "+e.DetailText()+cause;
+                    }
+                    else feedLabels[i].text="";
+                }
+            }
+            else
+            {
+                feedEmpty.style.display=feed.Count==0?DisplayStyle.Flex:DisplayStyle.None;
+                for(int i=0;i<feedLabels.Count;i++) feedLabels[i].text=i<feed.Count?feed[i]:"";
+            }
         }
     }
 }

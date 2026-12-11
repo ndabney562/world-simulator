@@ -39,6 +39,7 @@ namespace WorldSim.Rendering
         public string StatusText=>status;
         public string InspectorText=>inspectionText;
         public int InspectionQueries {get;private set;}
+        public RegionRenderer ActiveRegion=>InGlobalRegion?regionRenderer:null;
         CalendarPresentation calendar;
         Camera sceneCamera;
         GameObject staticRoot,groundRoot;
@@ -418,6 +419,14 @@ namespace WorldSim.Rendering
             if(host!=null) earthBackdrop?.SetOrigin(host.Geometry.Latitude,host.Geometry.Longitude,host.Geometry.EllipsoidalHeight);
             notice="";
             orbit?.Reset();
+        }
+        public ulong ApplyRegionIntervention(uint kind,uint durationTicks=60)
+        {
+            if(!InGlobalRegion) return 0;
+            ulong seq=regionRenderer.ApplyIntervention(kind,0,durationTicks);
+            var s=regionRenderer.LastSummary;
+            notice=regionRenderer.ActiveCityName+" · "+s.TotalResidents+" residents (L1 "+s.L1Count+" / L2 "+s.L2Count+") · Order "+s.OrderScore;
+            return seq;
         }
         public string SavePath => Path.Combine(Application.persistentDataPath,"slice-demo.wssave");
         public void SaveSlice()

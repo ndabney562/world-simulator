@@ -479,7 +479,7 @@ typedef struct {
 } WsRegionAgent;
 
 /**
- * One building record streamed over FFI for rendering.
+ * BuildingUse enum index, residential units, and occupancy.
  */
 typedef struct {
   /**
@@ -511,6 +511,120 @@ typedef struct {
    */
   uint32_t residential_units;
 } WsRegionBuilding;
+
+/**
+ * Aggregated demographic, economic, and goal metrics for a [`RegionSimulation`].
+ */
+typedef struct {
+  /**
+   * Total households in the region.
+   */
+  uint32_t household_count;
+  /**
+   * Total employed residents.
+   */
+  uint32_t employed_count;
+  /**
+   * Total student residents.
+   */
+  uint32_t student_count;
+  /**
+   * Total retired or preschool residents.
+   */
+  uint32_t retired_or_home_count;
+  /**
+   * Median household savings in cents.
+   */
+  int64_t median_savings_cents;
+  /**
+   * Households with high stress or negative savings.
+   */
+  uint32_t distressed_households;
+  /**
+   * Active building power outages.
+   */
+  uint32_t active_outages;
+  /**
+   * Number of completed societal goals.
+   */
+  uint32_t goals_completed;
+  /**
+   * Total tracked societal goals.
+   */
+  uint32_t goals_total;
+  /**
+   * Total causal events recorded so far.
+   */
+  uint64_t event_count;
+} WsRegionSocietyStats;
+
+/**
+ * One societal order/disorder goal streamed over FFI.
+ */
+typedef struct {
+  /**
+   * Stable 1-based goal ID.
+   */
+  uint32_t id;
+  /**
+   * Goal kind (`1=ReachOrder`, `2=TriggerDisorder`, `3=ContainOutbreak`, `4=WeatherTheStorm`).
+   */
+  uint32_t kind;
+  /**
+   * Polarity (`1`=Order, `-1`=Disorder, `0`=Resilience).
+   */
+  int32_t polarity;
+  /**
+   * Nonzero when completed.
+   */
+  uint32_t completed;
+  /**
+   * Current progress value.
+   */
+  int32_t progress;
+  /**
+   * Target value.
+   */
+  int32_t target;
+  /**
+   * UTF-8 zero-padded goal title.
+   */
+  uint8_t title[48];
+  /**
+   * UTF-8 zero-padded goal description.
+   */
+  uint8_t description[80];
+} WsRegionGoal;
+
+/**
+ * One causal history event streamed over FFI.
+ */
+typedef struct {
+  /**
+   * Monotonic 1-based sequence number.
+   */
+  uint64_t seq;
+  /**
+   * Simulation tick when recorded.
+   */
+  uint64_t tick;
+  /**
+   * Subject building or resident raw ID.
+   */
+  uint64_t subject;
+  /**
+   * Root intervention sequence number (`0` if root event).
+   */
+  uint64_t cause_seq;
+  /**
+   * UTF-8 zero-padded event category label.
+   */
+  uint8_t kind[32];
+  /**
+   * UTF-8 zero-padded factual detail.
+   */
+  uint8_t detail[96];
+} WsRegionEvent;
 
 /**
  * Returns ABI version without creating a world.
@@ -701,7 +815,7 @@ WsStatus ws_region_set_camera(WsRegionHandle *handle,
                               double l1_radius_m);
 
 /**
- * Applies a grounded intervention (`kind`: 1=Storm, 2=Outbreak, 3=DeliverAid, 4=PowerOutage).
+ * Applies a grounded intervention (`kind`: 1=Storm, 2=Outbreak, 3=DeliverAid, 4=PowerOutage, 5=Calm, 6=Disrupt).
  *
  * # Safety
  * `out_root_seq` may be null or writable.
@@ -741,5 +855,37 @@ WsStatus ws_region_fill_buildings(WsRegionHandle *handle,
                                   WsRegionBuilding *out_buildings,
                                   uint32_t capacity,
                                   uint32_t *out_written);
+
+/**
+ * Writes the current [`WsRegionSocietyStats`].
+ *
+ * # Safety
+ * `out_stats` must be non-null and writable.
+ */
+WsStatus ws_region_society_stats(WsRegionHandle *handle, WsRegionSocietyStats *out_stats);
+
+/**
+ * Copies up to `capacity` societal goals into `out_goals`.
+ *
+ * # Safety
+ * `out_goals` must point to `capacity` writable [`WsRegionGoal`] slots, and `out_written` must be writable.
+ */
+WsStatus ws_region_fill_goals(WsRegionHandle *handle,
+                              WsRegionGoal *out_goals,
+                              uint32_t capacity,
+                              uint32_t *out_written);
+
+/**
+ * Copies up to `capacity` causal events into `out_events` in chronological order.
+ * When `since_seq == 0`, returns up to the latest `capacity` events; otherwise returns events with `seq > since_seq`.
+ *
+ * # Safety
+ * `out_events` must point to `capacity` writable [`WsRegionEvent`] slots, and `out_written` must be writable.
+ */
+WsStatus ws_region_fill_events(WsRegionHandle *handle,
+                               uint64_t since_seq,
+                               WsRegionEvent *out_events,
+                               uint32_t capacity,
+                               uint32_t *out_written);
 
 #endif  /* WS_FFI_H */

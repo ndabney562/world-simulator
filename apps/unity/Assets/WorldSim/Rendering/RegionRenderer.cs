@@ -18,6 +18,8 @@ namespace WorldSim.Rendering
         NativeRegion region;
         readonly RegionBuilding[] buildings = new RegionBuilding[MaxBuildings];
         readonly RegionAgent[] agents = new RegionAgent[MaxAgents];
+        readonly RegionGoal[] goals = new RegionGoal[8];
+        readonly RegionEvent[] events = new RegionEvent[16];
         readonly Matrix4x4[] buildingMatrices = new Matrix4x4[BatchSize];
         readonly Matrix4x4[] agentMatrices = new Matrix4x4[BatchSize];
         int buildingCount;
@@ -27,6 +29,13 @@ namespace WorldSim.Rendering
         public bool Active => region != null;
         public string ActiveCityName { get; private set; } = "";
         public RegionSummary LastSummary { get; private set; }
+        public RegionSocietyStats LastSocietyStats { get; private set; }
+        public int GoalCount { get; private set; }
+        public int EventCount { get; private set; }
+        public ulong PrimaryBuildingId { get; private set; }
+
+        public RegionGoal GetGoal(int index) => goals[index];
+        public RegionEvent GetEvent(int index) => events[index];
 
         public bool LoadCity(string resourceName, string displayName, ulong seed, long startTimeUs)
         {
@@ -52,6 +61,9 @@ namespace WorldSim.Rendering
             ActiveCityName = "";
             buildingCount = 0;
             agentCount = 0;
+            GoalCount = 0;
+            EventCount = 0;
+            PrimaryBuildingId = 0;
             stepAccumulator = 0f;
         }
 
@@ -62,10 +74,13 @@ namespace WorldSim.Rendering
             LastSummary = region.Summary();
         }
 
-        public ulong ApplyStorm(uint durationTicks)
+        public ulong ApplyStorm(uint durationTicks) => ApplyIntervention(1, 0, durationTicks);
+
+        public ulong ApplyIntervention(uint kind, ulong targetBuilding, uint durationTicks)
         {
             if (region == null) return 0;
-            ulong seq = region.Apply(1, 0, durationTicks);
+            ulong target = targetBuilding != 0 || kind == 1 ? targetBuilding : PrimaryBuildingId;
+            ulong seq = region.Apply(kind, target, durationTicks);
             RefreshBuffers();
             return seq;
         }
@@ -101,10 +116,23 @@ namespace WorldSim.Rendering
         void RefreshBuffers()
         {
             LastSummary = region.Summary();
+            LastSocietyStats = region.SocietyStats();
+            GoalCount = region.FillGoals(goals);
+            EventCount = region.FillEvents(0, events);
             buildingCount = region.FillBuildings(buildings);
             agentCount = region.FillAgents(agents);
 
+            PrimaryBuildingId = buildingCount > 0 ? buildings[0].SourceId : 0;
             int bLim = Math.Min(buildingCount, BatchSize);
+            for (int i = 0; i < bLim; i++)
+            {
+                var b = buildings[i];
+                if (b.ResidentialUnits > 0)
+                {
+                    PrimaryBuildingId = b.SourceId;
+                    break;
+                }
+            }
             for (int i = 0; i < bLim; i++)
             {
                 var b = buildings[i];

@@ -23,6 +23,10 @@ namespace WorldSim.Tests.EditMode
 
             Assert.That(demo.SwitchToRegion("jp-tokyo-shibuya", "Shibuya, Tokyo"), Is.True);
             Assert.That(demo.InGlobalRegion, Is.True);
+            Assert.That(demo.ApplyRegionIntervention(5, 0), Is.GreaterThan(0UL));
+            Assert.That(demo.ApplyRegionIntervention(1, 10), Is.GreaterThan(0UL));
+            Assert.That(demo.ActiveRegion, Is.Not.Null);
+            Assert.That(demo.ActiveRegion.EventCount, Is.GreaterThan(0));
             yield return null;
             demo.DrawInstances();
             Assert.That(demo.InspectScreenPoint(new Vector2(Screen.width * 0.5f, Screen.height * 0.5f)), Is.False);
@@ -62,6 +66,55 @@ namespace WorldSim.Tests.EditMode
                 var agents = new RegionAgent[1024];
                 int aCount = region.FillAgents(agents);
                 Assert.That(aCount, Is.EqualTo((int)s1.TotalResidents));
+
+                var stats = region.SocietyStats();
+                Assert.That(stats.HouseholdCount, Is.GreaterThan(0u));
+                Assert.That(stats.GoalsTotal, Is.EqualTo(4u));
+
+                var goals = new RegionGoal[8];
+                int gCount = region.FillGoals(goals);
+                Assert.That(gCount, Is.EqualTo(4));
+                Assert.That(goals[0].TitleText(), Is.Not.Empty);
+
+                var events = new RegionEvent[16];
+                int eCount = region.FillEvents(0, events);
+                Assert.That(eCount, Is.GreaterThanOrEqualTo(2));
+                Assert.That(events[0].KindText(), Is.Not.Empty);
+            }
+        }
+
+        [Test]
+        public void NativeRegionCompletesOrderAndDisorderGoalsAcrossFfi()
+        {
+            var asset = Resources.Load<TextAsset>("Regions/gb-london-soho");
+            Assert.That(asset, Is.Not.Null);
+
+            using (var orderRegion = NativeRegion.Create(asset.text, 99UL, 0L))
+            {
+                var buildings = new RegionBuilding[64];
+                int bCount = orderRegion.FillBuildings(buildings);
+                for (int r = 0; r < 3; r++)
+                    for (int i = 0; i < bCount; i++)
+                        if (buildings[i].ResidentialUnits > 0)
+                            orderRegion.Apply(5, buildings[i].SourceId, 0);
+
+                var goals = new RegionGoal[8];
+                orderRegion.FillGoals(goals);
+                Assert.That(goals[0].Completed, Is.EqualTo(1u));
+            }
+
+            using (var disorderRegion = NativeRegion.Create(asset.text, 99UL, 0L))
+            {
+                var buildings = new RegionBuilding[64];
+                int bCount = disorderRegion.FillBuildings(buildings);
+                for (int r = 0; r < 3; r++)
+                    for (int i = 0; i < bCount; i++)
+                        if (buildings[i].ResidentialUnits > 0)
+                            disorderRegion.Apply(6, buildings[i].SourceId, 0);
+
+                var goals = new RegionGoal[8];
+                disorderRegion.FillGoals(goals);
+                Assert.That(goals[1].Completed, Is.EqualTo(1u));
             }
         }
     }
