@@ -23,6 +23,12 @@ namespace WorldSim.Rendering
         };
         readonly Matrix4x4[] orbitRingMatrices = new Matrix4x4[8];
         readonly Matrix4x4[] saturnRingMatrix = new Matrix4x4[1];
+        readonly Vector3[] bodyPositions = new Vector3[MaxBodies];
+        readonly float[] bodyScales = new float[MaxBodies];
+        readonly Matrix4x4[] selectedRingMatrix = new Matrix4x4[1];
+        readonly Matrix4x4[] pulseRingMatrix = new Matrix4x4[1];
+        float pulseTimer;
+        Vector3 pulseOrigin;
         float dayAccumulator;
 
         public bool Active => solar != null;
@@ -70,7 +76,31 @@ namespace WorldSim.Rendering
             BodyCount = 0;
             EventCount = 0;
             SelectedBodyId = 3;
+            pulseTimer = 0f;
             dayAccumulator = 0f;
+        }
+
+        public bool TryPickBody(Ray ray, out CelestialBody picked)
+        {
+            picked = default;
+            if (solar == null || BodyCount <= 0) return false;
+            float bestDist = float.MaxValue;
+            int bestIdx = -1;
+            int count = Math.Min(BodyCount, singleBodyMatrices.Length);
+            for (int i = 0; i < count; i++)
+            {
+                float sz = Mathf.Max(bodyScales[i] * 1.4f, 4.5f);
+                var bounds = new Bounds(bodyPositions[i], Vector3.one * sz);
+                if (bounds.IntersectRay(ray, out float dist) && dist < bestDist)
+                {
+                    bestDist = dist;
+                    bestIdx = i;
+                }
+            }
+            if (bestIdx < 0) return false;
+            picked = bodies[bestIdx];
+            SelectedBodyId = picked.Id;
+            return true;
         }
 
         public uint CycleSelectedBody()
@@ -97,7 +127,17 @@ namespace WorldSim.Rendering
             if (solar == null) return 0;
             ulong seq = solar.Apply(kind, SelectedBodyId, param);
             RefreshBuffers();
+            pulseOrigin = GetSelectedPosition();
+            pulseTimer = 1.2f;
             return seq;
+        }
+
+        Vector3 GetSelectedPosition()
+        {
+            int count = Math.Min(BodyCount, singleBodyMatrices.Length);
+            for (int i = 0; i < count; i++)
+                if (bodies[i].Id == SelectedBodyId) return bodyPositions[i];
+            return Vector3.zero;
         }
 
         public void TickAndDraw(
@@ -105,7 +145,8 @@ namespace WorldSim.Rendering
             Mesh sphereMesh, Material[] bodyMats,
             Mesh orbitRingMesh, Material orbitMat,
             Mesh saturnRingMesh, Material saturnRingMat,
-            Mesh starMesh, Material starMat, Matrix4x4[] starMatrices)
+            Mesh starMesh, Material starMat, Matrix4x4[] starMatrices,
+            Material highlightMat = null)
         {
             if (solar == null) return;
             if (scale > 0)
@@ -144,6 +185,33 @@ namespace WorldSim.Rendering
             {
                 var rp = new RenderParams(saturnRingMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
                 Graphics.RenderMeshInstanced(rp, saturnRingMesh, 0, saturnRingMatrix, 1);
+            }
+            if (orbitRingMesh != null)
+            {
+                Material ringMat = highlightMat != null ? highlightMat : saturnRingMat;
+                if (ringMat != null)
+                {
+                    int count = Math.Min(BodyCount, singleBodyMatrices.Length);
+                    for (int i = 0; i < count; i++)
+                    {
+                        if (bodies[i].Id == SelectedBodyId)
+                        {
+                            float r = bodyScales[i] * 0.9f + 1.2f;
+                            selectedRingMatrix[0] = Matrix4x4.TRS(bodyPositions[i], Quaternion.identity, new Vector3(r, 1f, r));
+                            var srp = new RenderParams(ringMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                            Graphics.RenderMeshInstanced(srp, orbitRingMesh, 0, selectedRingMatrix, 1);
+                            break;
+                        }
+                    }
+                    if (pulseTimer > 0f)
+                    {
+                        pulseTimer = Mathf.Max(0f, pulseTimer - dt);
+                        float pr = (1.2f - pulseTimer) * 14f + 3f;
+                        pulseRingMatrix[0] = Matrix4x4.TRS(pulseOrigin, Quaternion.identity, new Vector3(pr, 1f, pr));
+                        var prp = new RenderParams(ringMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                        Graphics.RenderMeshInstanced(prp, orbitRingMesh, 0, pulseRingMatrix, 1);
+                    }
+                }
             }
         }
 
@@ -191,6 +259,8 @@ namespace WorldSim.Rendering
                     }
                 }
                 float visualScale = b.Id == 0 ? 7f : b.Id == 4 ? 1.1f : Mathf.Clamp(Mathf.Log10((float)b.RadiusKm) * 0.9f, 1.4f, 4.5f);
+                bodyPositions[i] = pos;
+                bodyScales[i] = visualScale;
                 singleBodyMatrices[i][0] = Matrix4x4.TRS(pos, Quaternion.identity, Vector3.one * visualScale);
                 if (b.Id == 7)
                 {
