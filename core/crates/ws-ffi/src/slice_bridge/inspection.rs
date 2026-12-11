@@ -509,7 +509,7 @@ pub unsafe extern "C" fn ws_slice_inspect(
 pub(super) fn header_subject(g: &ws_sim::slice::illness::Group) -> Result<u64, &'static str> {
     match (g.tag, g.subject) {
         (16, None) => Ok(0),
-        (13 | 14 | 20, Some(s)) => Ok(s.raw()),
+        (13 | 14 | 20 | 24, Some(s)) => Ok(s.raw()),
         _ => Err("consequence root subject incoherent"),
     }
 }

@@ -38,14 +38,15 @@ pub struct WsSliceOperation {
     /// Exactly64.
     pub struct_size: u32,
     /// 1steps,2scale,3host elapsed microseconds,4camera target/radius,5illness,
-    /// 6bless,7storm,8gathering (ADR0038).
+    /// 6bless,7storm,8gathering (ADR0038),9whisper.
     pub tag: u32,
     /// Zero.
     pub reserved: u32,
     /// Tags1–3: unsigned word0 and remaining words0. Tag4: four finite f64
     /// bit patterns (ENU target metres,radius metres), last two words0.
     /// Tag5: resident,severity(u32),duration_us. Tag6: resident. Tag7:
-    /// duration_us. Tag8: building,duration_us. Every unused word is zero.
+    /// duration_us. Tag8: building,duration_us. Tag9: resident,positive(0|1).
+    /// Every unused word is zero.
     pub words: [u64; 6],
 }
 /// Opaque serialized real-slice owner.
@@ -345,6 +346,17 @@ fn operation(
         return Ok(Operation::Gather {
             building,
             duration_us: c.words[1],
+        });
+    }
+    if c.tag == 9 {
+        if c.words[1] > 1 || c.words[2..].iter().any(|v| *v != 0) {
+            return Err((INVALID_COMMAND, "whisper framing invalid"));
+        }
+        let resident = ws_sim::EntityId::from_raw(c.words[0])
+            .map_err(|_| (INVALID_ARGUMENT, "invalid whisper target identity"))?;
+        return Ok(Operation::Whisper {
+            resident,
+            positive: c.words[1] != 0,
         });
     }
     if c.words[1..].iter().any(|v| *v != 0) {

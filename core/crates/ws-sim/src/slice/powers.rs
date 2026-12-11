@@ -455,12 +455,20 @@ impl SliceSimulation {
     pub(super) fn whisper(&mut self, resident: EntityId, positive: bool) -> Result<(), SliceError> {
         self.whisper_preflight(resident)?;
         let time = self.clock.now();
+        self.illness
+            .groups
+            .try_reserve(1)
+            .map_err(|_| SliceError::History(EventError::Resource))?;
+        let first = self.events.counters().map_err(SliceError::History)?.0;
+        let root = EventId(first);
         let sequence = self.operations.len() as u64;
         let payload = Payload::WhisperSent {
             resident,
             sequence,
             positive: u8::from(positive),
         };
+        let group =
+            Group::for_root(root, time, payload)?.ok_or(SliceError::History(EventError::Order))?;
         let mut c = Candidate::new(time, 10, sequence, payload, Origin::Command(sequence));
         c.actors
             .push(Actor {
@@ -482,6 +490,7 @@ impl SliceSimulation {
             .map_err(SliceError::History)?
             .commit();
         self.god = god;
+        self.illness.groups.push(group);
         Ok(())
     }
 }

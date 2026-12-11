@@ -149,6 +149,28 @@ namespace WorldSim.Tests.EditMode
             for(int i=0;i<3;i++) yield return null;
             Assert.That(reactions.Status.Get(patient,demo.CurrentFrame.SimTimeMicroseconds),Is.EqualTo(StatusIcon.Sick));
             Assert.That(reactions.DrawnIcons,Is.GreaterThanOrEqualTo(1));
+            // Whisper Inspire triggers effects cleanly with 0 GC allocations (while in StreetView).
+            reactions.Draw(Time.realtimeSinceStartupAsDouble+10);
+            Assert.That(reactions.ActiveEffects,Is.Zero);
+            hud.ToggleInspire();bool whispered=false;
+            var mesh2=ToyMeshes.Capsule();var picker2=new SlicePicker(demo.Geometry,mesh2);
+            for(int i=0;i<demo.CurrentFrame.RenderedResidents&&!whispered;i++)
+            {
+                Vector3 point=demo.SceneCamera.WorldToScreenPoint(demo.CurrentFrame.ResidentMatrices[i].MultiplyPoint3x4(Vector3.zero));
+                if(point.z<=0||!picker2.TryPick(demo.SceneCamera.ScreenPointToRay(point),demo.CurrentFrame,out var hit)||!hit.Resident) continue;
+                if(demo.InspectScreenPoint(point)) whispered=true;
+            }
+            Object.DestroyImmediate(mesh2);
+            Assert.That(whispered,Is.True);
+            double waitEffect=Time.realtimeSinceStartupAsDouble+1;
+            while(reactions.ActiveEffects==0&&Time.realtimeSinceStartupAsDouble<waitEffect) yield return null;
+            Assert.That(reactions.ActiveEffects,Is.EqualTo(1),"Whisper Inspire triggers a reaction effect.");
+            double t0=Time.realtimeSinceStartupAsDouble;
+            for(int i=0;i<5;i++) reactions.Draw(t0+i*0.01);
+            long alloc2=GC.GetAllocatedBytesForCurrentThread();
+            for(int i=5;i<15;i++) reactions.Draw(t0+i*0.01);
+            Assert.That(GC.GetAllocatedBytesForCurrentThread()-alloc2,Is.Zero,"Inspire reaction drawing allocates nothing.");
+            patient=demo.CurrentInspection.Id;
             // Follow, then Overview hands the camera back: no pull to the resident, the default fit holds.
             hud.ToggleFollow();Assert.That(reactions.Following,Is.EqualTo(patient));
             double until=Time.realtimeSinceStartupAsDouble+1;

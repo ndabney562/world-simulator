@@ -27,10 +27,10 @@ namespace WorldSim.UI
         readonly Effect[] effects=new Effect[MaxEffects];int effectCount;
         Mesh box,ring;
         readonly Material[] iconMaterials=new Material[Icons];
-        Material blessMaterial,curseMaterial,ringMaterial,cloudMaterial,rainMaterial;
+        Material blessMaterial,curseMaterial,inspireMaterial,dreadMaterial,ringMaterial,cloudMaterial,rainMaterial;
         readonly Matrix4x4[][] iconMatrices=new Matrix4x4[Icons][];
         readonly int[] iconCounts=new int[Icons];
-        readonly Matrix4x4[] blessMatrices=new Matrix4x4[MaxEffects*(Sparks+1)],curseMatrices=new Matrix4x4[MaxEffects*(Sparks+1)],ringMatrices=new Matrix4x4[MaxEffects];
+        readonly Matrix4x4[] blessMatrices=new Matrix4x4[MaxEffects*(Sparks+1)],curseMatrices=new Matrix4x4[MaxEffects*(Sparks+1)],inspireMatrices=new Matrix4x4[MaxEffects*(Sparks+1)],dreadMatrices=new Matrix4x4[MaxEffects*(Sparks+1)],ringMatrices=new Matrix4x4[MaxEffects];
         readonly Matrix4x4[] cloudMatrices=new Matrix4x4[3],rainMatrices=new Matrix4x4[RainStreaks];
         readonly Vector3[] rainSpots=new Vector3[RainStreaks];
         readonly Dictionary<ulong,SliceBuilding> buildings=new Dictionary<ulong,SliceBuilding>();
@@ -61,6 +61,7 @@ namespace WorldSim.UI
             box=ToyMeshes.Box();ring=ToyMeshes.Ring();
             for(int i=1;i<Icons;i++) {iconMaterials[i]=Lit("Status icon "+(StatusIcon)i,IconColours[i]);iconMatrices[i]=new Matrix4x4[SliceFrame.MaxPopulation];}
             blessMaterial=Lit("Bless glow",new Color(1,0.85f,0.35f));curseMaterial=Lit("Curse puff",new Color(0.35f,0.8f,0.25f));
+            inspireMaterial=Lit("Inspire spark",new Color(0.45f,0.92f,1f));dreadMaterial=Lit("Dread pulse",new Color(0.75f,0.12f,0.22f));
             ringMaterial=Lit("Gathering ring",new Color(1,0.75f,0.3f));cloudMaterial=Lit("Storm cloud",new Color(0.22f,0.24f,0.28f));rainMaterial=Lit("Rain",new Color(0.55f,0.7f,0.95f));
             if(hud!=null) {hud.ConsequenceSeen+=OnConsequence;hud.Casted+=OnCasted;}
             demo.WorldReplaced+=OnWorldReplaced;
@@ -71,11 +72,24 @@ namespace WorldSim.UI
             if(demo!=null) demo.WorldReplaced-=OnWorldReplaced;
             if(box!=null) Destroy(box);if(ring!=null) Destroy(ring);box=ring=null;
             for(int i=1;i<Icons;i++) if(iconMaterials[i]!=null) Destroy(iconMaterials[i]);
-            foreach(var m in new[]{blessMaterial,curseMaterial,ringMaterial,cloudMaterial,rainMaterial}) if(m!=null) Destroy(m);
-            blessMaterial=curseMaterial=ringMaterial=cloudMaterial=rainMaterial=null;
+            foreach(var m in new[]{blessMaterial,curseMaterial,inspireMaterial,dreadMaterial,ringMaterial,cloudMaterial,rainMaterial}) if(m!=null) Destroy(m);
+            blessMaterial=curseMaterial=inspireMaterial=dreadMaterial=ringMaterial=cloudMaterial=rainMaterial=null;
             status.Clear();effectCount=0;following=0;indexed=null;buildings.Clear();
         }
-        void OnConsequence(InspectionEvent e,SliceConsequences c) {status.Apply(e,c.RootTag,c.End);}
+        void OnConsequence(InspectionEvent e,SliceConsequences c)
+        {
+            status.Apply(e,c.RootTag,c.End);
+            if(e.Tag==24)
+            {
+                Index();
+                if(indexed!=null&&Locate(e.A,out var where)) AddEffect(e.C!=0?EffectKind.Inspire:EffectKind.Dread,where,Time.realtimeSinceStartupAsDouble);
+            }
+            else if(c.RootTag==14&&e.Tag==15&&e.A!=c.Subject)
+            {
+                Index();
+                if(indexed!=null&&Locate(e.A,out var rippleWhere)) AddEffect(EffectKind.Bless,rippleWhere,Time.realtimeSinceStartupAsDouble);
+            }
+        }
         void OnWorldReplaced() {status.Clear();effectCount=0;following=0;demo.Orbit?.CancelEase();}
         void OnCasted(ushort tag,ulong subject)
         {
@@ -91,6 +105,7 @@ namespace WorldSim.UI
                 return;
             }
             if(!Locate(subject,out var where)) return;
+            if(tag==HudCasts.WhisperTag) {Ease(new Vector3(where.x,0.85f,where.z),ResidentZoom,now);return;}
             AddEffect(tag==HudCasts.BlessTag?EffectKind.Bless:EffectKind.Curse,where,now);
             Ease(new Vector3(where.x,0.85f,where.z),ResidentZoom,now);
         }
@@ -188,7 +203,7 @@ namespace WorldSim.UI
             int drawn=0;
             for(int k=1;k<Icons;k++) {drawn+=iconCounts[k];Submit(iconMaterials[k],box,iconMatrices[k],iconCounts[k]);}
             DrawnIcons=drawn;
-            int live=0,bless=0,curse=0,rings=0;
+            int live=0,bless=0,curse=0,inspire=0,dread=0,rings=0;
             for(int i=0;i<effectCount;i++)
             {
                 var e=effects[i];double age=now-e.Start;if(!ReactionMath.Alive(e.Kind,age)) continue;
@@ -209,6 +224,26 @@ namespace WorldSim.UI
                         blessMatrices[bless++]=Matrix4x4.TRS(e.At+new Vector3(Mathf.Cos(angle)*0.8f,0.3f+(float)age*2,Mathf.Sin(angle)*0.8f),Quaternion.identity,Vector3.one*0.18f);
                     }
                 }
+                else if(e.Kind==EffectKind.Inspire)
+                {
+                    // A luminous cyan spire with rising sparks.
+                    inspireMatrices[inspire++]=Matrix4x4.TRS(e.At+Vector3.up*(1.5f*s),Quaternion.identity,new Vector3(0.65f*s,1.5f*s,0.65f*s));
+                    for(int j=0;j<Sparks;j++)
+                    {
+                        float angle=(j*60+(float)age*220)*Mathf.Deg2Rad;
+                        inspireMatrices[inspire++]=Matrix4x4.TRS(e.At+new Vector3(Mathf.Cos(angle)*0.65f,0.5f+(float)age*1.8f,Mathf.Sin(angle)*0.65f),Quaternion.identity,Vector3.one*0.15f);
+                    }
+                }
+                else if(e.Kind==EffectKind.Dread)
+                {
+                    // A pulsing crimson core with tightening shards.
+                    dreadMatrices[dread++]=Matrix4x4.TRS(e.At+Vector3.up*1.1f,Quaternion.Euler(0,(float)(age*-150),0),Vector3.one*(1.2f*s));
+                    for(int j=0;j<Sparks;j++)
+                    {
+                        float angle=j*60*Mathf.Deg2Rad,reach=Mathf.Max(0.25f,1.4f-(float)age*0.9f);
+                        dreadMatrices[dread++]=Matrix4x4.TRS(e.At+new Vector3(Mathf.Cos(angle)*reach,1.1f,Mathf.Sin(angle)*reach),Quaternion.identity,Vector3.one*(0.22f*Mathf.Max(0.2f,s)));
+                    }
+                }
                 else
                 {
                     // A green puff that swells and shrinks, shedding bits outward.
@@ -221,7 +256,7 @@ namespace WorldSim.UI
                 }
             }
             effectCount=live;
-            Submit(blessMaterial,box,blessMatrices,bless);Submit(curseMaterial,box,curseMatrices,curse);Submit(ringMaterial,ring,ringMatrices,rings);
+            Submit(blessMaterial,box,blessMatrices,bless);Submit(curseMaterial,box,curseMatrices,curse);Submit(inspireMaterial,box,inspireMatrices,inspire);Submit(dreadMaterial,box,dreadMatrices,dread);Submit(ringMaterial,ring,ringMatrices,rings);
             StormVisible=status.StormActive(sim);
             if(StormVisible)
             {

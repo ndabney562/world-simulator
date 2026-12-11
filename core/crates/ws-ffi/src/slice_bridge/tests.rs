@@ -1581,6 +1581,77 @@ fn last_root_tracks_accepted_interventions_only() {
 }
 
 #[test]
+fn whisper_operation_validates_updates_faith_and_exposes_root() {
+    // SAFETY: live exclusive handle, initialized stack structs, destroyed once.
+    unsafe {
+        let cfg = config();
+        let h = ws_slice_create(&cfg);
+        assert!(!h.is_null());
+        let resident = (*h).world.population().residents().ids()[0];
+        let building = (*h).world.population().world().buildings().ids()[0];
+        let read_last = |h: *mut WsSliceHandle| -> u64 {
+            let mut root = u64::MAX;
+            assert_eq!(ws_slice_last_root(h, &mut root), OK);
+            root
+        };
+        let faith_of = |h: *mut WsSliceHandle, id: ws_sim::EntityId| -> i32 {
+            let god = god_of(h);
+            god.residents[..god.resident_count as usize]
+                .iter()
+                .find(|r| r.id == id.raw())
+                .unwrap()
+                .faith
+        };
+
+        // Framing and target validation errors leave last_root unchanged.
+        assert_eq!(
+            ws_slice_apply(h, &slice_op(9, [resident.raw(), 2, 0, 0, 0, 0])),
+            INVALID_COMMAND
+        );
+        assert_eq!(
+            ws_slice_apply(h, &slice_op(9, [resident.raw(), 1, 1, 0, 0, 0])),
+            INVALID_COMMAND
+        );
+        assert_eq!(
+            ws_slice_apply(h, &slice_op(9, [0, 1, 0, 0, 0, 0])),
+            INVALID_ARGUMENT
+        );
+        assert_eq!(
+            ws_slice_apply(h, &slice_op(9, [building.raw(), 1, 0, 0, 0, 0])),
+            STEP_FAILED
+        );
+        assert_eq!(read_last(h), 0);
+
+        // Inspire (+25) advances last_root, exposes tag 24 consequences, and updates faith.
+        let before = faith_of(h, resident);
+        assert_eq!(
+            ws_slice_apply(h, &slice_op(9, [resident.raw(), 1, 0, 0, 0, 0])),
+            OK
+        );
+        let inspire_root = read_last(h);
+        assert!(inspire_root > 0);
+        let out = consequences_of(h, inspire_root);
+        assert_eq!(u64_from(&out, 48), resident.raw());
+        assert_eq!(row_tag(&out, 0), 24);
+        assert_eq!(faith_of(h, resident), (before + 25).clamp(-100, 100));
+
+        // Dread (-25) advances last_root and lowers faith.
+        assert_eq!(
+            ws_slice_apply(h, &slice_op(9, [resident.raw(), 0, 0, 0, 0, 0])),
+            OK
+        );
+        let dread_root = read_last(h);
+        assert!(dread_root > inspire_root);
+        let out = consequences_of(h, dread_root);
+        assert_eq!(u64_from(&out, 48), resident.raw());
+        assert_eq!(row_tag(&out, 0), 24);
+        assert_eq!(faith_of(h, resident), before.clamp(-100, 100));
+
+        ws_slice_destroy(h);
+    }
+}
+
+#[test]
 fn last_root_survives_save_and_load() {
     // SAFETY: live exclusive handles and a valid C path; each destroyed once.
     unsafe {

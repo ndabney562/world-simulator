@@ -241,6 +241,7 @@ namespace WorldSim.Rendering
         public ulong Bless(ulong resident) {if(host==null) throw new InvalidOperationException("No slice.");return host.Bless(resident);}
         public ulong Storm(ulong durationUs) {if(host==null) throw new InvalidOperationException("No slice.");return host.Storm(durationUs);}
         public ulong Gather(ulong building,ulong durationUs) {if(host==null) throw new InvalidOperationException("No slice.");return host.Gather(building,durationUs);}
+        public ulong Whisper(ulong resident,bool positive) {if(host==null) throw new InvalidOperationException("No slice.");return host.Whisper(resident,positive);}
         /// <summary>Display name for another resident; does not change the current selection.</summary>
         public string ResidentName(ulong id)
         {

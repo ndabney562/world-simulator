@@ -109,7 +109,7 @@ typedef struct {
   uint32_t struct_size;
   /**
    * 1steps,2scale,3host elapsed microseconds,4camera target/radius,5illness,
-   * 6bless,7storm,8gathering (ADR0038).
+   * 6bless,7storm,8gathering (ADR0038),9whisper.
    */
   uint32_t tag;
   /**
@@ -120,7 +120,8 @@ typedef struct {
    * Tags1–3: unsigned word0 and remaining words0. Tag4: four finite f64
    * bit patterns (ENU target metres,radius metres), last two words0.
    * Tag5: resident,severity(u32),duration_us. Tag6: resident. Tag7:
-   * duration_us. Tag8: building,duration_us. Every unused word is zero.
+   * duration_us. Tag8: building,duration_us. Tag9: resident,positive(0|1).
+   * Every unused word is zero.
    */
   uint64_t words[6];
 } WsSliceOperation;

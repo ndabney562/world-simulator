@@ -12,7 +12,7 @@ namespace WorldSim.UI
     /// </summary>
     public static class HudCasts
     {
-        public const ushort CurseTag=13,BlessTag=14,StormTag=16,GatherTag=20;
+        public const ushort CurseTag=13,BlessTag=14,StormTag=16,GatherTag=20,WhisperTag=24;
         public const string Busy="A storm or gathering is already under way.";
         public const string Rejected="That didn't work. Try another target.";
         /// <summary>A storm or a gathering this HUD cast and has not seen finish.</summary>
