@@ -11,7 +11,7 @@ fn require(ok: bool, message: &str) -> Result<()> {
 pub fn main_entry(args: Vec<String>) -> Result<()> {
     if args.is_empty() || args[0] == "--help" {
         println!(
-            "ws-cli run --seed S --ticks N [--hash-every K] [--script FILE]\nws-cli save --seed S --ticks N --out FILE [run options]\nws-cli load --file FILE [--ticks N] [--hash-every K]\nws-cli region-info --file FILE [--seed S]\nws-cli region-run --file FILE --seed S --ticks N [--hash-every K]\nws-cli planet-run [--days N] [--seed S]"
+            "ws-cli run --seed S --ticks N [--hash-every K] [--script FILE]\nws-cli save --seed S --ticks N --out FILE [run options]\nws-cli load --file FILE [--ticks N] [--hash-every K]\nws-cli region-info --file FILE [--seed S]\nws-cli region-run --file FILE --seed S --ticks N [--hash-every K]\nws-cli planet-run [--days N] [--seed S]\nws-cli solar-run [--days N] [--seed S]"
         );
         return Ok(());
     }
@@ -24,6 +24,7 @@ pub fn main_entry(args: Vec<String>) -> Result<()> {
             "region-info",
             "region-run",
             "planet-run",
+            "solar-run",
         ]
         .contains(&mode.as_str()),
         "unknown mode",
@@ -48,7 +49,7 @@ pub fn main_entry(args: Vec<String>) -> Result<()> {
             "load" => ["--file", "--ticks", "--hash-every"].contains(k),
             "region-info" => ["--file", "--seed"].contains(k),
             "region-run" => ["--file", "--seed", "--ticks", "--hash-every"].contains(k),
-            "planet-run" => ["--days", "--seed"].contains(k),
+            "planet-run" | "solar-run" => ["--days", "--seed"].contains(k),
             _ => false,
         }),
         "unknown option/mode",
@@ -64,6 +65,9 @@ pub fn main_entry(args: Vec<String>) -> Result<()> {
     }
     if mode == "planet-run" {
         return planet_run(&opts);
+    }
+    if mode == "solar-run" {
+        return solar_run(&opts);
     }
     let out = opts.get("--out").copied();
     require(
@@ -281,6 +285,20 @@ fn planet_run(opts: &std::collections::BTreeMap<&str, &str>) -> Result<()> {
         snap.global_order,
         snap.temp_anomaly_mdeg_c,
         snap.state_hash
+    );
+    Ok(())
+}
+
+/// `solar-run`: runs a headless Keplerian `SolarSystemSimulation` warp and prints deterministic summary.
+fn solar_run(opts: &std::collections::BTreeMap<&str, &str>) -> Result<()> {
+    let seed: u64 = opts.get("--seed").unwrap_or(&"71449").parse()?;
+    let days: u32 = opts.get("--days").unwrap_or(&"365").parse()?;
+    let mut sim = ws_sim::solar_system::SolarSystemSimulation::new(seed, SimTime::EPOCH);
+    sim.step_days(days);
+    let snap = sim.snapshot();
+    println!(
+        "day={} bodies={} flux={:.1} state={:016x}",
+        snap.day, snap.body_count, snap.solar_flux_wm2, snap.state_hash
     );
     Ok(())
 }

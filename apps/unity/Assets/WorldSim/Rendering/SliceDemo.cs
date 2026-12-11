@@ -20,6 +20,7 @@ namespace WorldSim.Rendering
         CesiumEarthBackdrop earthBackdrop;
         RegionRenderer regionRenderer;
         PlanetGlobeView planetGlobe;
+        SolarSystemView solarSystem;
         readonly SliceFrame frame=new SliceFrame();
         SliceCamera orbit;
         SlicePicker picker;
@@ -42,6 +43,7 @@ namespace WorldSim.Rendering
         public int InspectionQueries {get;private set;}
         public RegionRenderer ActiveRegion=>InGlobalRegion?regionRenderer:null;
         public PlanetGlobeView ActivePlanet=>InPlanetGlobe?planetGlobe:null;
+        public SolarSystemView ActiveSolar=>InSolarSystem?solarSystem:null;
         CalendarPresentation calendar;
         Camera sceneCamera;
         GameObject staticRoot,groundRoot;
@@ -67,7 +69,8 @@ namespace WorldSim.Rendering
         public CesiumEarthBackdrop EarthBackdrop => earthBackdrop;
         public bool InGlobalRegion => regionRenderer != null && regionRenderer.Active;
         public bool InPlanetGlobe => planetGlobe != null && planetGlobe.Active;
-        public uint ActiveScale => (InGlobalRegion || InPlanetGlobe) ? regionScale : frame.Scale;
+        public bool InSolarSystem => solarSystem != null && solarSystem.Active;
+        public uint ActiveScale => (InGlobalRegion || InPlanetGlobe || InSolarSystem) ? regionScale : frame.Scale;
         public SliceCamera Orbit => orbit;
         public Camera SceneCamera => sceneCamera;
         public string CsvPath => logPath;
@@ -236,6 +239,13 @@ namespace WorldSim.Rendering
         public bool InspectScreenPoint(Vector2 position)
         {
             if(host==null||OverHud(position)||!sceneCamera.pixelRect.Contains(position)) return false;
+            if(InSolarSystem)
+            {
+                ClearInspection();
+                var s=solarSystem.LastSummary;
+                notice="Solar System · Day "+s.Day+" · "+s.BodyCount+" bodies · Flux "+s.SolarFluxWm2.ToString("F0",CultureInfo.InvariantCulture)+" W/m2";
+                return false;
+            }
             if(InPlanetGlobe)
             {
                 ClearInspection();
@@ -304,7 +314,7 @@ namespace WorldSim.Rendering
         {
             if(host==null) return;if(host.Failure!=null) throw new InvalidOperationException("Real slice worker stopped.",host.Failure);
             UpdateLayout();ReadTap();orbit.Update(PointerOverHud());
-            if(InPlanetGlobe)
+            if(InSolarSystem||InPlanetGlobe)
             {
                 DrawInstances();
             }
@@ -357,6 +367,11 @@ namespace WorldSim.Rendering
         public void DrawInstances()
         {
             if(host==null||residentMaterial==null) return;
+            if(solarSystem!=null&&solarSystem.Active)
+            {
+                solarSystem.TickAndDraw(regionScale,Time.unscaledDeltaTime,new Bounds(Vector3.zero,Vector3.one*300f),globeMesh,residentMaterial);
+                return;
+            }
             if(planetGlobe!=null&&planetGlobe.Active)
             {
                 planetGlobe.TickAndDraw(regionScale,Time.unscaledDeltaTime,new Bounds(Vector3.zero,Vector3.one*200f),globeMesh,globeMaterial,barMesh,residentMaterial);
@@ -424,8 +439,9 @@ namespace WorldSim.Rendering
         public bool SwitchToRegion(string resourceName,string displayName)
         {
             if(host==null) return false;
-            bool wasInSubMode=InGlobalRegion||InPlanetGlobe;
+            bool wasInSubMode=InGlobalRegion||InPlanetGlobe||InSolarSystem;
             planetGlobe?.Unload();
+            solarSystem?.Unload();
             regionRenderer??=new RegionRenderer();
             long start=NativeWorld.UtcToSim(StartYear,(uint)StartMonth,(uint)StartDay,(uint)StartHourUtc,(uint)StartMinuteUtc,(uint)StartSecondUtc);
             if(!regionRenderer.LoadCity(resourceName,displayName,unchecked((ulong)Seed),start)) return false;
@@ -441,6 +457,7 @@ namespace WorldSim.Rendering
         }
         public void ReturnToBayRidge()
         {
+            solarSystem?.Unload();
             planetGlobe?.Unload();
             regionRenderer?.Unload();
             ClearInspection();
@@ -453,7 +470,8 @@ namespace WorldSim.Rendering
         public void SwitchToPlanetGlobe()
         {
             if(host==null) return;
-            bool wasInSubMode=InGlobalRegion||InPlanetGlobe;
+            bool wasInSubMode=InGlobalRegion||InPlanetGlobe||InSolarSystem;
+            solarSystem?.Unload();
             regionRenderer?.Unload();
             planetGlobe??=new PlanetGlobeView();
             long start=NativeWorld.UtcToSim(StartYear,(uint)StartMonth,(uint)StartDay,(uint)StartHourUtc,(uint)StartMinuteUtc,(uint)StartSecondUtc);
@@ -486,6 +504,45 @@ namespace WorldSim.Rendering
             ulong seq=planetGlobe.ApplyIntervention(kind,param);
             var s=planetGlobe.LastSummary;
             notice="Planet Earth · Day "+s.Day+" · Order "+s.GlobalOrder;
+            return seq;
+        }
+        public void SwitchToSolarSystem()
+        {
+            if(host==null) return;
+            bool wasInSubMode=InGlobalRegion||InPlanetGlobe||InSolarSystem;
+            regionRenderer?.Unload();
+            planetGlobe?.Unload();
+            solarSystem??=new SolarSystemView();
+            long start=NativeWorld.UtcToSim(StartYear,(uint)StartMonth,(uint)StartDay,(uint)StartHourUtc,(uint)StartMinuteUtc,(uint)StartSecondUtc);
+            solarSystem.Load(unchecked((ulong)Seed),start);
+            if(!wasInSubMode) regionScale=frame.Scale;
+            ClearInspection();
+            if(staticRoot!=null) staticRoot.SetActive(false);
+            if(groundRoot!=null) groundRoot.SetActive(false);
+            var s=solarSystem.LastSummary;
+            notice="Solar System · "+s.BodyCount+" bodies · Flux "+s.SolarFluxWm2.ToString("F0",CultureInfo.InvariantCulture)+" W/m2";
+            orbit?.SetView(Vector3.zero,120f,25f,35f);
+        }
+        public uint CycleSolarBody()
+        {
+            if(!InSolarSystem) return 0;
+            uint bid=solarSystem.CycleSelectedBody();
+            notice="Solar target · "+solarSystem.SelectedBodyName;
+            return bid;
+        }
+        public void WarpSolarDays(uint days)
+        {
+            if(!InSolarSystem) return;
+            solarSystem.StepDays(days);
+            var s=solarSystem.LastSummary;
+            notice="Solar System · Day "+s.Day+" · Flux "+s.SolarFluxWm2.ToString("F0",CultureInfo.InvariantCulture)+" W/m2";
+        }
+        public ulong ApplySolarIntervention(uint kind,int param=0)
+        {
+            if(!InSolarSystem) return 0;
+            ulong seq=solarSystem.ApplyIntervention(kind,param);
+            var s=solarSystem.LastSummary;
+            notice="Solar System · Day "+s.Day+" · Flux "+s.SolarFluxWm2.ToString("F0",CultureInfo.InvariantCulture)+" W/m2";
             return seq;
         }
         public ulong CycleRegionTarget()
@@ -614,6 +671,7 @@ namespace WorldSim.Rendering
         void Release()
         {
             ClearInspection();tap.Cancel();pointerUiCapture=false;picker=null;InspectionQueries=0;
+            solarSystem?.Dispose();solarSystem=null;
             planetGlobe?.Dispose();planetGlobe=null;
             regionRenderer?.Dispose();regionRenderer=null;
             host?.Dispose();host=null;log?.Dispose();log=null;

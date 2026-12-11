@@ -25,4 +25,4 @@ AGENTS.md and the GitHub issues remain canonical; this file is the short summary
 - [x] Phase 2: Global open-data region pipeline (any city on Earth, multi-block L0–L3)
 - [x] Phase 3: Deep living society, causal history & societal order/disorder goals
 - [x] Phase 4: City & Planet scale (L4–L6 continuous globe simulation)
-- [ ] Phase 5: Solar System & polished iPhone 16 Pro + desktop release
+- [x] Phase 5: Solar System & polished iPhone 16 Pro + desktop release

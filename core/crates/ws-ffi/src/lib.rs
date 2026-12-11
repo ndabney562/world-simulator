@@ -30,6 +30,12 @@ pub use planet_bridge::{
     ws_planet_create, ws_planet_destroy, ws_planet_fill_cities, ws_planet_fill_events,
     ws_planet_step_days, ws_planet_summary,
 };
+mod solar_bridge;
+pub use solar_bridge::{
+    WsCelestialBody, WsSolarEvent, WsSolarHandle, WsSolarSummary, ws_solar_apply, ws_solar_create,
+    ws_solar_destroy, ws_solar_fill_bodies, ws_solar_fill_events, ws_solar_step_days,
+    ws_solar_summary,
+};
 /// Fixed-width C status code; numeric values retain their ABI-v1 meanings.
 pub type WsStatus = u32;
 /// Successful operation.

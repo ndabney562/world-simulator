@@ -59,21 +59,22 @@ namespace WorldSim.UI
         public bool IsMuted=>audioCues!=null&&audioCues.Muted;
         public void ToggleMute() {if(audioCues!=null) audioCues.Muted=!audioCues.Muted;}
         /// <summary>Select or deselect the power; the next resident tap casts it.</summary>
-        public void TogglePower() {if(demo!=null&&demo.InPlanetGlobe) {demo.ApplyPlanetIntervention(2,30);return;} if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(2,60);return;} Toggle(Power.Curse);}
+        public void TogglePower() {if(demo!=null&&demo.InSolarSystem) {demo.ApplySolarIntervention(2,42000);return;} if(demo!=null&&demo.InPlanetGlobe) {demo.ApplyPlanetIntervention(2,30);return;} if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(2,60);return;} Toggle(Power.Curse);}
         /// <summary>Select or deselect bless; the next resident tap casts it.</summary>
-        public void ToggleBless() {if(demo!=null&&demo.InPlanetGlobe) {demo.ApplyPlanetIntervention(3,0);return;} if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(3,0);return;} Toggle(Power.Bless);}
+        public void ToggleBless() {if(demo!=null&&demo.InSolarSystem) {demo.ApplySolarIntervention(4,0);return;} if(demo!=null&&demo.InPlanetGlobe) {demo.ApplyPlanetIntervention(3,0);return;} if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(3,0);return;} Toggle(Power.Bless);}
         /// <summary>Select or deselect Inspire whisper; the next resident tap casts it.</summary>
-        public void ToggleInspire() {if(demo!=null&&demo.InPlanetGlobe) {demo.ApplyPlanetIntervention(5,0);return;} if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(5,0);return;} Toggle(Power.Inspire);}
+        public void ToggleInspire() {if(demo!=null&&demo.InSolarSystem) {demo.ApplySolarIntervention(3,-2000);return;} if(demo!=null&&demo.InPlanetGlobe) {demo.ApplyPlanetIntervention(5,0);return;} if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(5,0);return;} Toggle(Power.Inspire);}
         /// <summary>Select or deselect Dread whisper; the next resident tap casts it.</summary>
-        public void ToggleDread() {if(demo!=null&&demo.InPlanetGlobe) {demo.ApplyPlanetIntervention(4,0);return;} if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(6,0);return;} Toggle(Power.Dread);}
+        public void ToggleDread() {if(demo!=null&&demo.InSolarSystem) {demo.ApplySolarIntervention(3,2000);return;} if(demo!=null&&demo.InPlanetGlobe) {demo.ApplyPlanetIntervention(4,0);return;} if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(6,0);return;} Toggle(Power.Dread);}
         /// <summary>Select or deselect gathering; the next featured-building tap casts it.</summary>
-        public void ToggleGather() {if(demo!=null&&demo.InPlanetGlobe) {demo.WarpPlanetDays(30);return;} if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(4,60);return;} Toggle(Power.Gather);}
+        public void ToggleGather() {if(demo!=null&&demo.InSolarSystem) {demo.WarpSolarDays(30);return;} if(demo!=null&&demo.InPlanetGlobe) {demo.WarpPlanetDays(30);return;} if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(4,60);return;} Toggle(Power.Gather);}
         void Toggle(Power p) {armed=armed==p?Power.None:p;}
         void ToggleStats() {statsVisible=!statsVisible;}
         void ToggleEarth() {demo.EarthBackdrop?.ToggleBackdrop();}
         /// <summary>Storm needs no target: it casts at once for one hour.</summary>
         public void CastStorm()
         {
+            if(demo!=null&&demo.InSolarSystem) {demo.ApplySolarIntervention(1,6);armed=Power.None;return;}
             if(demo!=null&&demo.InPlanetGlobe) {demo.ApplyPlanetIntervention(1,350);armed=Power.None;return;}
             if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(1,60);armed=Power.None;return;}
             // A failed cast leaves any armed power armed.
@@ -166,7 +167,8 @@ namespace WorldSim.UI
             Action(cityRow,"Tokyo",()=>demo.SwitchToRegion("jp-tokyo-shibuya","Shibuya, Tokyo"));
             Action(cityRow,"London",()=>demo.SwitchToRegion("gb-london-soho","Soho, London"));
             Action(cityRow,"Globe",demo.SwitchToPlanetGlobe);
-            regionTarget=Action(cityRow,"Target",()=>{if(demo.InPlanetGlobe) demo.CyclePlanetCity(); else demo.CycleRegionTarget();});
+            Action(cityRow,"Solar",demo.SwitchToSolarSystem);
+            regionTarget=Action(cityRow,"Target",()=>{if(demo.InSolarSystem) demo.CycleSolarBody(); else if(demo.InPlanetGlobe) demo.CyclePlanetCity(); else demo.CycleRegionTarget();});
             notice=Line(controls,"",Accent,12);notice.style.marginTop=3;
             stats=Line(controls,"",Dim,10);stats.style.display=DisplayStyle.None;
 
@@ -285,7 +287,7 @@ namespace WorldSim.UI
         /// adds a feed line when a goal turns done between two polls of the same day.</summary>
         void PollGod(double now)
         {
-            if(demo.InGlobalRegion||demo.InPlanetGlobe) {nextGod=now+PollSeconds;return;}
+            if(demo.InGlobalRegion||demo.InPlanetGlobe||demo.InSolarSystem) {nextGod=now+PollSeconds;return;}
             SliceGod g;
             try {g=demo.God();} catch(System.Exception e) {nextGod=now+PollSeconds;if(!godWarned) {godWarned=true;Debug.LogWarning("Faith poll failed: "+e.Message);}return;}
             nextGod=now+PollSeconds;
@@ -378,11 +380,15 @@ namespace WorldSim.UI
             StylePowerButton(inspire,Power.Inspire);
             StylePowerButton(dread,Power.Dread);
             StylePowerButton(gather,Power.Gather);
-            gather.text=demo.InPlanetGlobe?"Warp +30d":demo.InGlobalRegion?"Outage":"Gathering";
+            gather.text=(demo.InPlanetGlobe||demo.InSolarSystem)?"Warp +30d":demo.InGlobalRegion?"Outage":"Gathering";
             if(regionTarget!=null)
             {
-                regionTarget.style.display=(demo.InGlobalRegion||demo.InPlanetGlobe)?DisplayStyle.Flex:DisplayStyle.None;
-                if(demo.InPlanetGlobe&&demo.ActivePlanet!=null)
+                regionTarget.style.display=(demo.InGlobalRegion||demo.InPlanetGlobe||demo.InSolarSystem)?DisplayStyle.Flex:DisplayStyle.None;
+                if(demo.InSolarSystem&&demo.ActiveSolar!=null)
+                {
+                    regionTarget.text="Body: "+demo.ActiveSolar.SelectedBodyName;
+                }
+                else if(demo.InPlanetGlobe&&demo.ActivePlanet!=null)
                 {
                     regionTarget.text="City: "+demo.ActivePlanet.SelectedCityName;
                 }
@@ -393,7 +399,19 @@ namespace WorldSim.UI
                 }
             }
 
-            if(demo.InPlanetGlobe&&demo.ActivePlanet!=null)
+            if(demo.InSolarSystem&&demo.ActiveSolar!=null)
+            {
+                var sol=demo.ActiveSolar;
+                var s=sol.LastSummary;
+                var body=sol.SelectedBody;
+                faithMeter.text="Solar System · Day "+s.Day+" (Flux "+s.SolarFluxWm2.ToString("F0",System.Globalization.CultureInfo.InvariantCulture)+" W/m2)";
+                faithFill.style.width=Length.Percent(Mathf.Clamp((s.EarthOrderDelta+100)*0.5f,4f,100f));
+                faithFill.style.backgroundColor=s.EarthOrderDelta>=0?Accent:NegativeFaith;
+                faithUnlocks.text=body.NameText()+": "+body.DistanceSunAu.ToString("F2",System.Globalization.CultureInfo.InvariantCulture)+" AU · "+body.OrbitalSpeedKms.ToString("F1",System.Globalization.CultureInfo.InvariantCulture)+" km/s";
+                faithSentiment.text="Earth Order "+s.EarthOrderDelta+" · Temp "+(s.EarthTempDeltaMdegC/1000.0).ToString("+0.00;-0.00;0.00",System.Globalization.CultureInfo.InvariantCulture)+"C · Storm "+(s.GeomagneticStormActive!=0?"ON":"off");
+                for(int i=0;i<GoalRows;i++) goalLabels[i].style.display=DisplayStyle.None;
+            }
+            else if(demo.InPlanetGlobe&&demo.ActivePlanet!=null)
             {
                 var p=demo.ActivePlanet;
                 var s=p.LastSummary;
@@ -470,7 +488,23 @@ namespace WorldSim.UI
                 card.style.top=206;
                 card.style.width=narrow?220:290;
             }
-            if(demo.InPlanetGlobe&&demo.ActivePlanet!=null)
+            if(demo.InSolarSystem&&demo.ActiveSolar!=null)
+            {
+                var sol=demo.ActiveSolar;
+                int eCount=sol.EventCount;
+                feedEmpty.style.display=eCount==0?DisplayStyle.Flex:DisplayStyle.None;
+                for(int i=0;i<feedLabels.Count;i++)
+                {
+                    if(i<eCount)
+                    {
+                        var e=sol.GetEvent(eCount-1-i);
+                        string cause=e.CauseSeq!=0?" (cause #"+e.CauseSeq+")":"";
+                        feedLabels[i].text="#"+e.Seq+" [d="+e.Day+"] "+e.KindText()+": "+e.DetailText()+cause;
+                    }
+                    else feedLabels[i].text="";
+                }
+            }
+            else if(demo.InPlanetGlobe&&demo.ActivePlanet!=null)
             {
                 var p=demo.ActivePlanet;
                 int eCount=p.EventCount;
