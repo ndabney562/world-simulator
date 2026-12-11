@@ -24,7 +24,7 @@ namespace WorldSim.UI
         UIDocument document;
         PanelSettings settings;
         ThemeStyleSheet theme;
-        VisualElement root,card,controls,faithPanel,faithFill,feedPanel,powerBar,schedule;
+        VisualElement root,card,controls,faithPanel,faithFill,feedPanel,powerBar,schedule,cityRow;
         Label calendar,notice,stats,cardTitle,cardBody,cardFaith,faithMeter,faithUnlocks,faithSentiment,feedEmpty,hint;
         readonly Label[] goalLabels=new Label[GoalRows];
         Button curse,bless,inspire,dread,storm,gather,closeCard,follow,statsToggle,muteToggle,earthToggle;
@@ -159,6 +159,10 @@ namespace WorldSim.UI
             statsToggle=Action(view,"Stats",ToggleStats);
             muteToggle=Action(view,"Sound",ToggleMute);
             earthToggle=Action(view,"Earth",ToggleEarth);
+            cityRow=Row(controls);
+            Action(cityRow,"Bay Ridge",()=>demo.EarthBackdrop?.SetOrigin(40.622079256973,-74.030160593242,0));
+            Action(cityRow,"Tokyo",()=>demo.EarthBackdrop?.SetOrigin(35.6595,139.7004,0));
+            Action(cityRow,"London",()=>demo.EarthBackdrop?.SetOrigin(51.5136,-0.1365,0));
             notice=Line(controls,"",Accent,12);notice.style.marginTop=3;
             stats=Line(controls,"",Dim,10);stats.style.display=DisplayStyle.None;
 
@@ -356,6 +360,7 @@ namespace WorldSim.UI
             {
                 bool supported=demo.EarthBackdrop!=null&&demo.EarthBackdrop.IsSupported;
                 earthToggle.style.display=supported?DisplayStyle.Flex:DisplayStyle.None;
+                if(cityRow!=null) cityRow.style.display=supported?DisplayStyle.Flex:DisplayStyle.None;
                 bool earthOn=supported&&demo.EarthBackdrop.BackdropEnabled;
                 earthToggle.style.backgroundColor=earthOn?ActiveSpeed:IdleButton;
             }

@@ -129,3 +129,23 @@ fn removed_toy_modes_and_options_are_refused() {
         assert!(!out.status.success(), "{args:?}");
     }
 }
+
+#[test]
+fn region_info_loads_global_starter_tiles_deterministically() {
+    for (file, expected_region) in [
+        ("jp-tokyo-shibuya.tile.json", "region=jp-tokyo-shibuya"),
+        ("gb-london-soho.tile.json", "region=gb-london-soho"),
+    ] {
+        let path = format!(
+            "{}/../../../data/regions/{file}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let a = cli(&["region-info", "--file", &path, "--seed", "71449"]);
+        let b = cli(&["region-info", "--file", &path, "--seed", "71449"]);
+        assert!(a.status.success(), "{}", String::from_utf8_lossy(&a.stderr));
+        assert_eq!(a.stdout, b.stdout);
+        let text = String::from_utf8(a.stdout).unwrap();
+        assert!(text.contains(expected_region), "{text}");
+        assert!(text.contains("residents="), "{text}");
+    }
+}

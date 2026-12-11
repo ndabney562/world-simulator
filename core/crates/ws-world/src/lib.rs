@@ -12,6 +12,7 @@
 
 pub mod environment;
 pub mod ids;
+pub mod region;
 pub mod slice;
 pub mod slice_render;
 
