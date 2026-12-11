@@ -1,6 +1,8 @@
 using System;
 using System.IO;
+#if !UNITY_WEBGL || UNITY_EDITOR
 using CesiumForUnity;
+#endif
 using UnityEngine;
 
 namespace WorldSim.Providers
@@ -18,16 +20,26 @@ namespace WorldSim.Providers
         public const long OsmBuildingsIonAssetId = 96188;
 
         GameObject root;
+#if !UNITY_WEBGL || UNITY_EDITOR
         CesiumGeoreference georeference;
         Cesium3DTileset terrainTileset;
         Cesium3DTileset buildingsTileset;
+#endif
 
+        public bool IsSupported =>
+#if !UNITY_WEBGL || UNITY_EDITOR
+            true;
+#else
+            false;
+#endif
         public bool BackdropEnabled { get; private set; }
         public bool HasToken { get; private set; }
         public double OriginLatitude { get; private set; }
         public double OriginLongitude { get; private set; }
         public double OriginHeight { get; private set; }
+#if !UNITY_WEBGL || UNITY_EDITOR
         public CesiumGeoreference Georeference => georeference;
+#endif
 
         public static string ResolveIonToken()
         {
@@ -58,6 +70,14 @@ namespace WorldSim.Providers
 
         public void Configure(double latitude, double longitude, double ellipsoidalHeight, bool enableStreaming = true)
         {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            OriginLatitude = latitude;
+            OriginLongitude = longitude;
+            OriginHeight = ellipsoidalHeight;
+            HasToken = false;
+            BackdropEnabled = false;
+            return;
+#else
             EnsureRoot();
             SetOrigin(latitude, longitude, ellipsoidalHeight);
 
@@ -67,24 +87,31 @@ namespace WorldSim.Providers
 
             if (stream) EnsureTilesets(token);
             SetBackdropEnabled(stream);
+#endif
         }
 
         public void SetOrigin(double latitude, double longitude, double ellipsoidalHeight)
         {
-            EnsureRoot();
             OriginLatitude = latitude;
             OriginLongitude = longitude;
             OriginHeight = ellipsoidalHeight;
+#if !UNITY_WEBGL || UNITY_EDITOR
+            EnsureRoot();
             georeference.latitude = latitude;
             georeference.longitude = longitude;
             georeference.height = ellipsoidalHeight;
+#endif
         }
 
         public void SetBackdropEnabled(bool enabled)
         {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            BackdropEnabled = false;
+#else
             BackdropEnabled = enabled;
             if (terrainTileset != null) terrainTileset.gameObject.SetActive(enabled);
             if (buildingsTileset != null) buildingsTileset.gameObject.SetActive(enabled);
+#endif
         }
 
         public bool ToggleBackdrop()
@@ -93,6 +120,7 @@ namespace WorldSim.Providers
             return BackdropEnabled;
         }
 
+#if !UNITY_WEBGL || UNITY_EDITOR
         void EnsureRoot()
         {
             if (root != null && georeference != null) return;
@@ -151,5 +179,6 @@ namespace WorldSim.Providers
             if (eventSystem != null) DestroyImmediate(eventSystem);
 #endif
         }
+#endif
     }
 }

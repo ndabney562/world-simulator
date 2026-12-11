@@ -354,7 +354,9 @@ namespace WorldSim.UI
             }
             if(earthToggle!=null)
             {
-                bool earthOn=demo.EarthBackdrop!=null&&demo.EarthBackdrop.BackdropEnabled;
+                bool supported=demo.EarthBackdrop!=null&&demo.EarthBackdrop.IsSupported;
+                earthToggle.style.display=supported?DisplayStyle.Flex:DisplayStyle.None;
+                bool earthOn=supported&&demo.EarthBackdrop.BackdropEnabled;
                 earthToggle.style.backgroundColor=earthOn?ActiveSpeed:IdleButton;
             }
 
