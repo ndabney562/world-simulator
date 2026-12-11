@@ -21,4 +21,8 @@ AGENTS.md and the GitHub issues remain canonical; this file is the short summary
 - [x] Faster test loop measured (#140)
 - [x] Refreshed desktop preview with the god powers published (#136)
 - [x] On-device iPhone 16 Pro run, and Noah declares the Vertical Slice complete (#77; exit report #145)
-- [ ] A playable god simulator with a fun interface (#122)
+- [ ] Phase 1: Secular reset & Cesium for Unity 3D Earth foundation (ADR 0041)
+- [ ] Phase 2: Global open-data region pipeline (any city on Earth, multi-block L0–L3)
+- [ ] Phase 3: Deep living society, causal history & societal order/disorder goals
+- [ ] Phase 4: City & Planet scale (L4–L6 continuous globe simulation)
+- [ ] Phase 5: Solar System & polished iPhone 16 Pro + desktop release
