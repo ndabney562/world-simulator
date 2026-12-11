@@ -90,4 +90,30 @@ fn grounded_interventions_record_causal_consequences_and_shift_order() {
     }
     sim.assert_conservation().unwrap();
     assert!(!sim.snapshot().storm_active);
+    assert!(
+        sim.consequences(storm_root)
+            .iter()
+            .any(|e| e.kind == "storm_ended"),
+        "storm completion must stay causally linked to storm_root"
+    );
+    assert!(
+        sim.consequences(outage_root)
+            .iter()
+            .any(|e| e.kind == "power_restored"),
+        "power restoration must stay causally linked to outage_root"
+    );
+
+    let mut short_storm = RegionSimulation::new(
+        load_starter("jp-tokyo-shibuya.tile.json"),
+        42,
+        SimTime::EPOCH,
+    )
+    .unwrap();
+    let mut long_storm = short_storm.clone();
+    short_storm.apply(RegionIntervention::Storm { duration_ticks: 10 });
+    long_storm.apply(RegionIntervention::Storm { duration_ticks: 30 });
+    assert_ne!(
+        short_storm.snapshot().state_hash,
+        long_storm.snapshot().state_hash
+    );
 }

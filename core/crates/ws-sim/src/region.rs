@@ -188,7 +188,8 @@ pub struct RegionSimulation {
     tick: u64,
     sim_time: SimTime,
     storm_remaining: u32,
-    outage_remaining: BTreeMap<u64, u32>,
+    storm_root: Option<u64>,
+    outage_remaining: BTreeMap<u64, (u32, u64)>,
     events: Vec<RegionEvent>,
     next_seq: u64,
 }
@@ -274,6 +275,7 @@ impl RegionSimulation {
             tick: 0,
             sim_time: start_time,
             storm_remaining: 0,
+            storm_root: None,
             outage_remaining: BTreeMap::new(),
             events: Vec::new(),
             next_seq: 1,
@@ -316,7 +318,11 @@ impl RegionSimulation {
 
         match intervention {
             RegionIntervention::Storm { duration_ticks } => {
-                self.storm_remaining = self.storm_remaining.max(duration_ticks.max(1));
+                let dur = duration_ticks.max(1);
+                if dur >= self.storm_remaining {
+                    self.storm_remaining = dur;
+                    self.storm_root = Some(root_seq);
+                }
                 let mut sheltered = 0usize;
                 for agent in &mut self.agents {
                     if agent.current_building.is_none() {
@@ -391,8 +397,13 @@ impl RegionSimulation {
                 duration_ticks,
             } => {
                 let dur = duration_ticks.max(1);
-                let entry = self.outage_remaining.entry(target_building).or_insert(0);
-                *entry = (*entry).max(dur);
+                let entry = self
+                    .outage_remaining
+                    .entry(target_building)
+                    .or_insert((0, root_seq));
+                if dur >= entry.0 {
+                    *entry = (dur, root_seq);
+                }
                 let mut affected = 0usize;
                 for agent in &mut self.agents {
                     if agent.home_building == target_building
@@ -423,21 +434,27 @@ impl RegionSimulation {
         if self.storm_remaining > 0 {
             self.storm_remaining -= 1;
             if self.storm_remaining == 0 {
-                self.push_event("storm_ended", 0, None, "weather cleared".to_owned());
+                let root = self.storm_root.take();
+                self.push_event("storm_ended", 0, root, "weather cleared".to_owned());
             }
         }
         let mut cleared_outages = Vec::new();
-        for (&bid, rem) in &mut self.outage_remaining {
+        for (&bid, (rem, root)) in &mut self.outage_remaining {
             if *rem > 0 {
                 *rem -= 1;
                 if *rem == 0 {
-                    cleared_outages.push(bid);
+                    cleared_outages.push((bid, *root));
                 }
             }
         }
-        for bid in cleared_outages {
+        for (bid, root) in cleared_outages {
             self.outage_remaining.remove(&bid);
-            self.push_event("power_restored", bid, None, "power restored".to_owned());
+            self.push_event(
+                "power_restored",
+                bid,
+                Some(root),
+                "power restored".to_owned(),
+            );
         }
 
         let minute_of_day =
@@ -487,11 +504,9 @@ impl RegionSimulation {
                     // Morning commute: 07:00-08:00
                     agent.current_building = None;
                     agent.activity = AgentActivity::Commuting;
-                    if agent.lod == AgentLod::L1Active {
-                        let t = f64::from(minute_of_day - 420) / 60.0;
-                        agent.east_m = home_pos.east + (work_pos.east - home_pos.east) * t;
-                        agent.north_m = home_pos.north + (work_pos.north - home_pos.north) * t;
-                    }
+                    let t = f64::from(minute_of_day - 420) / 60.0;
+                    agent.east_m = home_pos.east + (work_pos.east - home_pos.east) * t;
+                    agent.north_m = home_pos.north + (work_pos.north - home_pos.north) * t;
                 }
                 480..=1019 => {
                     // Day shift / school: 08:00-17:00
@@ -508,11 +523,9 @@ impl RegionSimulation {
                     // Evening commute: 17:00-18:00
                     agent.current_building = None;
                     agent.activity = AgentActivity::Commuting;
-                    if agent.lod == AgentLod::L1Active {
-                        let t = f64::from(minute_of_day - 1020) / 60.0;
-                        agent.east_m = work_pos.east + (home_pos.east - work_pos.east) * t;
-                        agent.north_m = work_pos.north + (home_pos.north - work_pos.north) * t;
-                    }
+                    let t = f64::from(minute_of_day - 1020) / 60.0;
+                    agent.east_m = work_pos.east + (home_pos.east - work_pos.east) * t;
+                    agent.north_m = work_pos.north + (home_pos.north - work_pos.north) * t;
                 }
                 _ => {
                     agent.current_building = Some(agent.home_building);
@@ -564,15 +577,37 @@ impl RegionSimulation {
             }
         };
 
-        let mut hash: u64 =
-            0xcbf29ce484222325 ^ self.tick ^ (self.sim_time.as_micros_since_epoch() as u64);
+        let mut hash: u64 = 0xcbf29ce484222325
+            ^ self.tick
+            ^ (self.sim_time.as_micros_since_epoch() as u64)
+            ^ u64::from(self.storm_remaining);
+        for w in [
+            self.camera.east_m.to_bits(),
+            self.camera.north_m.to_bits(),
+            self.camera.l1_radius_m.to_bits(),
+        ] {
+            for byte in w.to_le_bytes() {
+                hash ^= u64::from(byte);
+                hash = hash.wrapping_mul(0x100000001b3);
+            }
+        }
+        for (&bid, &(rem, _)) in &self.outage_remaining {
+            for w in [bid, u64::from(rem)] {
+                for byte in w.to_le_bytes() {
+                    hash ^= u64::from(byte);
+                    hash = hash.wrapping_mul(0x100000001b3);
+                }
+            }
+        }
         for a in &self.agents {
             let words = [
                 a.id.raw(),
+                a.work_building,
                 a.current_building.unwrap_or(0),
                 a.activity as u64,
                 a.lod as u64,
                 u64::from(a.health),
+                u64::from(a.illness_remaining_ticks),
                 (a.stability as i64) as u64,
             ];
             for w in words {
