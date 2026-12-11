@@ -43,8 +43,8 @@ namespace WorldSim.Rendering
         Material[] staticMaterials;
         Material groundMaterial,residentMaterial,aggregateMaterial;
         Texture2D facadeTexture,groundTexture;
-        readonly Matrix4x4[] aggregateMatrices=new Matrix4x4[4];
-        readonly SliceBuilding[] featured=new SliceBuilding[4];
+        readonly Matrix4x4[] aggregateMatrices=new Matrix4x4[SliceFrame.BuildingCount];
+        readonly SliceBuilding[] featured=new SliceBuilding[SliceFrame.BuildingCount];
         Bounds drawBounds;
         bool streetRequested,pointerUiCapture,saving;
         string notice="",status="",logPath="";
@@ -156,7 +156,7 @@ namespace WorldSim.Rendering
             foreach(var row in geometry.Buildings)
             {
                 int group=0;
-                if(row.Featured) for(int i=0;i<4;i++) if(geometry.FeaturedIds[i]==row.Id) {group=i+1;featured[i]=row;break;}
+                if(row.Featured) for(int i=0;i<SliceFrame.BuildingCount;i++) if(geometry.FeaturedIds[i]==row.Id) {group=(i%FeaturedColours.Length)+1;featured[i]=row;break;}
                 for(int i=row.FirstIndex;i<row.FirstIndex+row.IndexCount;i++) groups[group].Add(geometry.Indices[i]);
             }
             var uvs=new Vector2[geometry.Vertices.Length];
@@ -311,7 +311,7 @@ namespace WorldSim.Rendering
                 Graphics.RenderMeshInstanced(parameters,capsuleMesh,0,frame.ResidentMatrices,frame.RenderedResidents);
             }
             int count=0;
-            for(int i=0;i<4;i++)
+            for(int i=0;i<SliceFrame.BuildingCount;i++)
             {
                 var row=frame.Buildings[i];if(row.Mode==1||row.Occupancy==0) continue;
                 var source=featured[i];float height=Mathf.Max(0.25f,row.Occupancy*0.25f);
@@ -339,7 +339,7 @@ namespace WorldSim.Rendering
                 var r=frame.Residents[i];if(r.Location!=1||r.Activity!=1) continue;
                 Vector3 p=r.Foot;
                 if(p.x>=bounds.min.x-1&&p.x<=bounds.max.x+1&&p.z>=bounds.min.z-1&&p.z<=bounds.max.z+1) continue;
-                SliceBuilding node=default;for(int j=0;j<4;j++) if(featured[j].Id==r.Governing) {node=featured[j];break;}
+                SliceBuilding node=default;for(int j=0;j<SliceFrame.BuildingCount;j++) if(featured[j].Id==r.Governing) {node=featured[j];break;}
                 Vector3 toNode=new Vector3(node.Centroid.x-p.x,0,node.Centroid.y-p.z);float distance=toNode.magnitude;
                 if(distance<0.001f||distance>30) continue;
                 Vector3 direction=toNode/distance;

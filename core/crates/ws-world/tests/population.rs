@@ -79,8 +79,8 @@ fn check(seed: u64) {
     assert_eq!(world, PopulatedSlice::new(seed).unwrap());
     assert_eq!(world.baseline().structural.dataset_version, DATASET_VERSION);
     assert_eq!(world.baseline().generator_version, 1);
-    assert_eq!(world.households().len(), 10);
-    assert!((10..=30).contains(&world.residents().len()));
+    assert_eq!(world.households().len(), 36);
+    assert!((36..=108).contains(&world.residents().len()));
     let mut all = BTreeSet::new();
     for id in world
         .world()

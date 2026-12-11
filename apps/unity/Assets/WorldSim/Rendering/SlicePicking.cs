@@ -66,7 +66,7 @@ namespace WorldSim.Rendering
         }
         public bool TryPick(Ray ray,SliceFrame frame,out SliceHit hit)
         {
-            hit=default;if(frame==null||!Finite(ray.origin)||!Finite(ray.direction)||ray.direction.sqrMagnitude<1e-12f||frame.RenderedResidents<0||frame.RenderedResidents>30) return false;
+            hit=default;if(frame==null||!Finite(ray.origin)||!Finite(ray.direction)||ray.direction.sqrMagnitude<1e-12f||frame.RenderedResidents<0||frame.RenderedResidents>SliceFrame.MaxPopulation) return false;
             ray.direction=ray.direction.normalized;bool found=false;
             foreach(var building in geometry.Buildings)
                 for(int i=building.FirstIndex;i<building.FirstIndex+building.IndexCount;i+=3)

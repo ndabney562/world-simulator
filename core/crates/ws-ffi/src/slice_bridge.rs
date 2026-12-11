@@ -1,4 +1,4 @@
-//! ADR0031 separate real-slice ownership and bounded coarse ABI11 transport.
+//! ADR0031 separate real-slice ownership and bounded coarse ABI12 transport.
 use super::*;
 mod inspection;
 pub use inspection::{ws_slice_consequences, ws_slice_inspect};
@@ -10,19 +10,19 @@ use ws_sim::{
 const GEOMETRY_HEADER: usize = 96;
 const SNAPSHOT_HEADER: usize = 128;
 const ROW: usize = 48;
-const MAX_POPULATION: usize = 30;
-const SUMMARY_COUNT: usize = 4;
+const MAX_POPULATION: usize = 120;
+const SUMMARY_COUNT: usize = 16;
 const MAX_DYNAMIC: usize = SNAPSHOT_HEADER + (MAX_POPULATION + SUMMARY_COUNT) * ROW;
 
 /// Real-slice creation,32 bytes aligned8. Population is the pinned synthetic cohort.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct WsSliceConfig {
-    /// Exact current native ABI11.
+    /// Exact current native ABI12.
     pub abi_version: u32,
     /// Exactly32.
     pub struct_size: u32,
-    /// Procedural seed, retaining the existing seed-generated10–30 residents.
+    /// Procedural seed, retaining the existing seed-generated 36–108 residents.
     pub seed: u64,
     /// Configured100-ms-grid SimTime; creation must be in UTC2000–2099.
     pub start_us: i64,
@@ -33,7 +33,7 @@ pub struct WsSliceConfig {
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct WsSliceOperation {
-    /// Exact current ABI11.
+    /// Exact current ABI12.
     pub abi_version: u32,
     /// Exactly64.
     pub struct_size: u32,
@@ -775,11 +775,11 @@ pub struct WsSliceFaith {
     /// Zero.
     pub reserved: u32,
 }
-/// Resident faith and the day's goals, 560 bytes aligned 8 (ADR 0039 section 5).
+/// Resident faith and the day's goals, 2000 bytes aligned 8 (ADR 0039 section 5).
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct WsSliceGod {
-    /// Exactly 560; the caller sets it before the call.
+    /// Exactly 2000; the caller sets it before the call.
     pub struct_size: u32,
     /// Zero.
     pub reserved: u32,
@@ -791,20 +791,20 @@ pub struct WsSliceGod {
     pub goal_count: u32,
     /// Goal rows; rows beyond `goal_count` are zero.
     pub goals: [WsSliceGoal; 3],
-    /// Faith rows in use, 0 to 30.
+    /// Faith rows in use, 0 to 120.
     pub resident_count: u32,
     /// Zero.
     pub reserved2: u32,
     /// Faith rows in ascending resident ID; rows beyond `resident_count` are zero.
-    pub residents: [WsSliceFaith; 30],
+    pub residents: [WsSliceFaith; 120],
 }
-const _: () = assert!(size_of::<WsSliceGod>() == 560 && align_of::<WsSliceGod>() == 8);
+const _: () = assert!(size_of::<WsSliceGod>() == 2000 && align_of::<WsSliceGod>() == 8);
 /// Pure read of resident faith, block faith and the day's goals (ADR 0039).
 /// Never steps, flushes or publishes. The whole struct is written only on
 /// success, with unused rows and reserved fields zero.
 /// # Safety
-/// Handle is live/exclusive; output is aligned writable 560-byte storage
-/// disjoint from the handle, with `struct_size` set to 560.
+/// Handle is live/exclusive; output is aligned writable 2000-byte storage
+/// disjoint from the handle, with `struct_size` set to 2000.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ws_slice_god(
     handle: *mut WsSliceHandle,
@@ -817,12 +817,12 @@ pub unsafe extern "C" fn ws_slice_god(
             if output.is_null() || !output.is_aligned() {
                 return Err((INVALID_ARGUMENT, "god output is null or unaligned"));
             }
-            if std::ptr::addr_of!((*output).struct_size).read() != 560 {
-                return Err((VERSION_MISMATCH, "god struct size must be 560"));
+            if std::ptr::addr_of!((*output).struct_size).read() != 2000 {
+                return Err((VERSION_MISMATCH, "god struct size must be 2000"));
             }
             let god = h.world.god();
             let mut value: WsSliceGod = std::mem::zeroed();
-            value.struct_size = 560;
+            value.struct_size = 2000;
             value.day = god.goals().day;
             value.block_faith = god.block_faith();
             let goals = god.goals().goals();

@@ -40,7 +40,7 @@ namespace WorldSim.Bridge
             Vector3 minimum=UnityVector(bytes,72), maximum=UnityVector(bytes,84);
             if (!Finite(minimum)||!Finite(maximum)||minimum.x>maximum.x||minimum.y>maximum.y||minimum.z>maximum.z ||
                 minimum.magnitude>1000000 || maximum.magnitude>1000000) throw new ArgumentException("Invalid slice bounds.");
-            var rows=new SliceBuilding[(int)buildings]; var featured=new ulong[4]; int featuredCount=0;
+            var rows=new SliceBuilding[(int)buildings]; var featured=new ulong[SliceFrame.BuildingCount]; int featuredCount=0;
             uint vertexEnd=0,indexEnd=0; ulong lastBin=0;
             int vertexAt=checked(96+(int)buildings*48),indexAt=checked(vertexAt+(int)vertices*24);
             for (int i=0;i<rows.Length;i++)
@@ -53,7 +53,7 @@ namespace WorldSim.Bridge
                     !Finite(sourceHeight)||sourceHeight<=0||!Finite(east)||!Finite(north)) throw new ArgumentException("Invalid slice building row.");
                 if (id!=0)
                 {
-                    if (featuredCount==4) throw new ArgumentException("Too many featured buildings.");
+                    if (featuredCount==SliceFrame.BuildingCount) throw new ArgumentException("Too many featured buildings.");
                     for (int j=0;j<featuredCount;j++) if(featured[j]==id) throw new ArgumentException("Duplicate featured identity.");
                     featured[featuredCount++]=id;
                 }
@@ -65,7 +65,7 @@ namespace WorldSim.Bridge
                 rows[i]=new SliceBuilding { Bin=bin,Id=id,FirstVertex=(int)firstVertex,VertexCount=(int)vertexCount,FirstIndex=(int)firstIndex,IndexCount=(int)indexCount,Height=sourceHeight,Centroid=new Vector2(east,north) };
                 vertexEnd+=vertexCount;indexEnd+=indexCount;lastBin=bin;
             }
-            if(featuredCount!=4 || vertexEnd!=vertices || indexEnd!=indices) throw new ArgumentException("Incomplete slice geometry partition.");
+            if(featuredCount!=SliceFrame.BuildingCount || vertexEnd!=vertices || indexEnd!=indices) throw new ArgumentException("Incomplete slice geometry partition.");
             Array.Sort(featured);
             var positions=new Vector3[(int)vertices];var normals=new Vector3[(int)vertices];var triangles=new int[(int)indices];
             for(int i=0;i<positions.Length;i++)
@@ -99,7 +99,7 @@ namespace WorldSim.Bridge
             if(geometry==null||frame==null) throw new ArgumentException("Missing slice destination/geometry.");
             uint population=U32(bytes,48),count=U32(bytes,52),buildings=U32(bytes,56),scale=U32(bytes,44);
             if(U32(bytes,4)!=128 || U64(bytes,32)!=SliceGeometry.DatasetVersion || U32(bytes,40)!=1 || !ValidScale(scale) ||
-                population==0||population>30||count!=population||buildings!=4||U32(bytes,60)!=48||U32(bytes,64)!=48||U32(bytes,68)!=0 ||
+                population==0||population>SliceFrame.MaxPopulation||count!=population||buildings!=SliceFrame.BuildingCount||U32(bytes,60)!=48||U32(bytes,64)!=48||U32(bytes,68)!=0 ||
                 128UL+(count+buildings)*48UL!=(ulong)length) throw new ArgumentException("Invalid slice snapshot layout/count.");
             for(int at=92;at<128;at+=4) if(U32(bytes,at)!=0) throw new ArgumentException("Invalid slice reserved header.");
             uint stationary=U32(bytes,72),transit=U32(bytes,76),offmap=U32(bytes,80),l1=U32(bytes,84),l2=U32(bytes,88);
@@ -117,7 +117,7 @@ namespace WorldSim.Bridge
             }
             if(actualL1!=l1) throw new ArgumentException("Invalid slice level count.");
             int summaryAt=128+(int)count*48;ulong occupancyTotal=0,governedTotal=0;
-            for(int i=0;i<4;i++)
+            for(int i=0;i<SliceFrame.BuildingCount;i++)
             {
                 int at=summaryAt+i*48;var s=Summary(bytes,at);
                 ulong activities=(ulong)s.Sleep+s.Commute+s.Work+s.School+s.Errands+s.Home;
@@ -140,7 +140,7 @@ namespace WorldSim.Bridge
                     frame.RenderedResidentIds[visible++]=r.Id;
                 }
             }
-            for(int i=0;i<4;i++) frame.Buildings[i]=Summary(bytes,summaryAt+i*48);
+            for(int i=0;i<SliceFrame.BuildingCount;i++) frame.Buildings[i]=Summary(bytes,summaryAt+i*48);
             frame.Population=(int)population;frame.RenderedResidents=rendered;frame.Tick=U64(bytes,8);frame.SimTimeMicroseconds=unchecked((long)U64(bytes,16));frame.StateHash=U64(bytes,24);
             frame.Scale=scale;frame.LocalStationary=stationary;frame.InTransit=transit;frame.OffMapStationary=offmap;frame.L1=l1;frame.L2=l2;
             return frame.Tick;

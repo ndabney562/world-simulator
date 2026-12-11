@@ -22,7 +22,7 @@ namespace WorldSim.Tests.EditMode
         static void U64(byte[] bytes,int at,ulong value) {Array.Copy(BitConverter.GetBytes(value),0,bytes,at,8);}
         static SliceGeometry Geometry()
         {
-            using(var bytes=new NativeArray<byte>(Fixture("slice-geometry-v11"),Allocator.Temp)) return SliceDecoder.DecodeGeometry(bytes,bytes.Length);
+            using(var bytes=new NativeArray<byte>(Fixture("slice-geometry-v12"),Allocator.Temp)) return SliceDecoder.DecodeGeometry(bytes,bytes.Length);
         }
         [Test]
         public void SliceConfigAndOperationMatchEveryNativeOffsetAndRefuseOldClients()
@@ -45,13 +45,13 @@ namespace WorldSim.Tests.EditMode
         public void SharedRealSliceFixturesMatchNativeGeometryIdentitiesPositionsCountsAndSky()
         {
             var expectedGeometry=Geometry();var expected=new SliceFrame();
-            using(var fixture=new NativeArray<byte>(Fixture("slice-snapshot-v11"),Allocator.Temp)) SliceDecoder.DecodeSnapshot(fixture,fixture.Length,expectedGeometry,expected);
-            Assert.That(expectedGeometry.Buildings.Length,Is.EqualTo(58));Assert.That(expectedGeometry.FeaturedIds.Length,Is.EqualTo(4));
+            using(var fixture=new NativeArray<byte>(Fixture("slice-snapshot-v12"),Allocator.Temp)) SliceDecoder.DecodeSnapshot(fixture,fixture.Length,expectedGeometry,expected);
+            Assert.That(expectedGeometry.Buildings.Length,Is.EqualTo(58));Assert.That(expectedGeometry.FeaturedIds.Length,Is.EqualTo(SliceFrame.BuildingCount));
             Assert.That(expectedGeometry.Vertices.Length,Is.EqualTo(2245));Assert.That(expectedGeometry.Indices.Length,Is.EqualTo(3693));
-            Assert.That(expected.Population,Is.EqualTo(30));Assert.That(expected.Tick,Is.EqualTo(20));Assert.That(expected.StateHash,Is.Zero);
+            Assert.That(expected.Population,Is.EqualTo(77));Assert.That(expected.Tick,Is.EqualTo(20));Assert.That(expected.StateHash,Is.Zero);
             using(var world=new NativeSlice(71449,Start))
             {
-                Assert.That(world.Population,Is.EqualTo(30));
+                Assert.That(world.Population,Is.EqualTo(77));
                 for(int i=0;i<expectedGeometry.Buildings.Length;i++)
                 {
                     Assert.That(world.Geometry.Buildings[i].Id,Is.EqualTo(expectedGeometry.Buildings[i].Id));
@@ -61,13 +61,13 @@ namespace WorldSim.Tests.EditMode
                 CollectionAssert.AreEqual(world.Geometry.Indices,expectedGeometry.Indices);
                 world.SetCamera(Vector3.zero,500);world.Steps(20);var frame=new SliceFrame();world.Fill(frame,out _);
                 Assert.That(frame.Tick,Is.EqualTo(expected.Tick));Assert.That(frame.SimTimeMicroseconds,Is.EqualTo(expected.SimTimeMicroseconds));Assert.That(frame.L1,Is.EqualTo(expected.L1));
-                for(int i=0;i<30;i++)
+                for(int i=0;i<77;i++)
                 {
                     Assert.That(frame.Residents[i].Id,Is.EqualTo(expected.Residents[i].Id));Assert.That(frame.Residents[i].Governing,Is.EqualTo(expected.Residents[i].Governing));
                     Assert.That(frame.Residents[i].Location,Is.EqualTo(expected.Residents[i].Location));Assert.That(Vector3.Distance(frame.Residents[i].Foot,expected.Residents[i].Foot),Is.LessThan(0.0002f));
                 }
                 Assert.That(frame.RenderedResidents,Is.GreaterThan(0));Assert.That(frame.StateHash,Is.EqualTo(frame.Sky.StateHash));Assert.That(frame.Tick,Is.EqualTo(frame.Sky.Tick));
-                byte[] skyBytes=Fixture("slice-sky-v11");var pinned=GCHandle.Alloc(skyBytes,GCHandleType.Pinned);
+                byte[] skyBytes=Fixture("slice-sky-v12");var pinned=GCHandle.Alloc(skyBytes,GCHandleType.Pinned);
                 try
                 {
                     var sky=Marshal.PtrToStructure<CalendarSky>(pinned.AddrOfPinnedObject());sky.Validate();Assert.That(sky.StateHash,Is.Zero);
@@ -79,7 +79,7 @@ namespace WorldSim.Tests.EditMode
         [Test]
         public void InvalidGeometryIsRejectedBeforeAnyPartialCacheIsPublished()
         {
-            byte[] original=Fixture("slice-geometry-v11");
+            byte[] original=Fixture("slice-geometry-v12");
             foreach(Action<byte[]> damage in new Action<byte[]>[] {
                 b=>U32(b,0,4),b=>U32(b,20,uint.MaxValue),b=>U32(b,24,uint.MaxValue),b=>U32(b,36,25),b=>U32(b,44,1),
                 b=>U64(b,96+48,BitConverter.ToUInt64(b,96)),b=>U32(b,96+36,2),b=>U32(b,96+16,1),
@@ -93,13 +93,13 @@ namespace WorldSim.Tests.EditMode
         [Test]
         public void InvalidDynamicRowsLeaveTheCompletePreviousFrameUntouched()
         {
-            var geometry=Geometry();byte[] original=Fixture("slice-snapshot-v11");var frame=new SliceFrame();
+            var geometry=Geometry();byte[] original=Fixture("slice-snapshot-v12");var frame=new SliceFrame();
             using(var bytes=new NativeArray<byte>(original,Allocator.Temp)) SliceDecoder.DecodeSnapshot(bytes,bytes.Length,geometry,frame);
             ulong tick=frame.Tick,first=frame.Residents[0].Id;Matrix4x4 matrix=frame.ResidentMatrices[0];
             foreach(Action<byte[]> damage in new Action<byte[]>[] {
                 b=>U32(b,0,4),b=>U32(b,48,uint.MaxValue),b=>U32(b,60,49),b=>U32(b,92,1),b=>U64(b,128+48,first),
                 b=>U64(b,128+8,0),b=>U64(b,128,geometry.FeaturedIds[0]),b=>U32(b,128+32,3),b=>U32(b,128+36,6),b=>U32(b,128+40,4),b=>U32(b,128+28,0x7fc00000),
-                b=>U32(b,128+30*48+16,31),b=>U32(b,128+30*48+44,1) })
+                b=>U32(b,128+77*48+16,SliceFrame.MaxPopulation+1),b=>U32(b,128+77*48+44,1) })
             {
                 byte[] data=(byte[])original.Clone();damage(data);
                 using(var bytes=new NativeArray<byte>(data,Allocator.Temp)) Assert.Catch<Exception>(()=>SliceDecoder.DecodeSnapshot(bytes,bytes.Length,geometry,frame));
@@ -111,14 +111,14 @@ namespace WorldSim.Tests.EditMode
         {
             using(var world=new NativeSlice(71449,Start))
             {
-                var frame=new SliceFrame();world.Fill(frame,out _);ulong before=frame.StateHash;var ids=new ulong[30];for(int i=0;i<30;i++) ids[i]=frame.Residents[i].Id;
+                var frame=new SliceFrame();world.Fill(frame,out _);ulong before=frame.StateHash;var ids=new ulong[77];for(int i=0;i<77;i++) ids[i]=frame.Residents[i].Id;
                 for(int i=0;i<5;i++) {world.Fill(frame,out _);Assert.That(frame.StateHash,Is.EqualTo(before));Assert.That(frame.Tick,Is.Zero);}
                 world.SetCamera(Vector3.zero,500);world.Steps(20);world.Fill(frame,out _);Assert.That(frame.RenderedResidents,Is.GreaterThan(0));
                 world.SetScale(0);world.HostElapsed(1000000);world.Fill(frame,out _);Assert.That(frame.Tick,Is.EqualTo(20));Assert.That(frame.Scale,Is.Zero);
                 world.SetScale(100);world.HostElapsed(16667);world.Fill(frame,out var stats);Assert.That(frame.Tick,Is.EqualTo(36));Assert.That(frame.L1,Is.Zero);Assert.That(frame.RenderedResidents,Is.Zero);Assert.That(stats.CommittedTicks,Is.EqualTo(16));
                 world.SetScale(1);world.SetCamera(Vector3.zero,0);world.Steps(20);world.Fill(frame,out _);
-                Assert.That(frame.Population,Is.EqualTo(30));Assert.That(frame.L2,Is.EqualTo(30));
-                for(int i=0;i<30;i++) {Assert.That(frame.Residents[i].Id,Is.EqualTo(ids[i]));Assert.That(frame.Residents[i].Location,Is.Zero);Assert.That(frame.Residents[i].Foot,Is.EqualTo(Vector3.zero));}
+                Assert.That(frame.Population,Is.EqualTo(77));Assert.That(frame.L2,Is.EqualTo(77));
+                for(int i=0;i<77;i++) {Assert.That(frame.Residents[i].Id,Is.EqualTo(ids[i]));Assert.That(frame.Residents[i].Location,Is.Zero);Assert.That(frame.Residents[i].Foot,Is.EqualTo(Vector3.zero));}
                 world.Dispose();Assert.Throws<ObjectDisposedException>(()=>world.Fill(frame,out _));
             }
         }
@@ -280,7 +280,7 @@ namespace WorldSim.Tests.EditMode
                         var frame=new SliceFrame();
                         loaded.Fill(frame,out _);
                         Assert.That(frame.Tick,Is.EqualTo(25));
-                        Assert.That(loaded.Population,Is.EqualTo(30));
+                        Assert.That(loaded.Population,Is.EqualTo(77));
                     }
                 }
             }
@@ -296,10 +296,10 @@ namespace WorldSim.Tests.EditMode
         }
         static uint[] Tags(SliceConsequences c) {var tags=new uint[c.Events.Length];for(int i=0;i<tags.Length;i++) tags[i]=c.Events[i].Tag;return tags;}
         static int Count(SliceConsequences c,uint tag) {int n=0;foreach(var e in c.Events) if(e.Tag==tag) n++;return n;}
-        // ADR0039 §5: crafted 560-byte WsSliceGod with two goals and three residents (mean 0).
+        // ADR0039 §5: crafted 2000-byte WsSliceGod with two goals and three residents (mean 0).
         static byte[] GodBytes()
         {
-            var b=new byte[560];U32(b,0,560);U64(b,8,5);U32(b,16,0);U32(b,20,2);
+            var b=new byte[2000];U32(b,0,2000);U64(b,8,5);U32(b,16,0);U32(b,20,2);
             U32(b,24,1);U32(b,28,2);U32(b,32,1);U32(b,36,0);      // bless 2 different, 1/2
             U32(b,40,3);U32(b,44,1);U32(b,48,4);U32(b,52,1);      // done goal
             U32(b,72,3);
@@ -318,7 +318,7 @@ namespace WorldSim.Tests.EditMode
             {
                 var b=GodBytes();corrupt(b);Assert.Throws<InvalidOperationException>(()=>DecodeGod(b),why);
             }
-            Rejects("size",b=>U32(b,0,559));
+            Rejects("size",b=>U32(b,0,1999));
             Rejects("reserved",b=>U32(b,4,1));
             Rejects("goal_count",b=>U32(b,20,4));
             Rejects("kind 0",b=>U32(b,24,0));
@@ -327,7 +327,7 @@ namespace WorldSim.Tests.EditMode
             Rejects("done flag",b=>U32(b,36,2));
             Rejects("done below target",b=>U32(b,48,0));
             Rejects("unused goal row",b=>U32(b,56,1));
-            Rejects("resident_count",b=>U32(b,72,31));
+            Rejects("resident_count",b=>U32(b,72,SliceFrame.MaxPopulation+1));
             Rejects("reserved2",b=>U32(b,76,1));
             Rejects("unsorted ids",b=>{U64(b,96,5);});
             Rejects("duplicate ids",b=>{U64(b,96,10);});
@@ -356,7 +356,7 @@ namespace WorldSim.Tests.EditMode
                 int done=0;foreach(var g in god.Goals) if(g.Done) done++;
                 Assert.That(done,Is.GreaterThanOrEqualTo(1),"Seed 71449 completes a goal on the second bless.");
                 Assert.That(god.FaithOf(a),Is.EqualTo(15+10*done));Assert.That(god.FaithOf(b),Is.EqualTo(15+10*done));
-                Assert.That(god.BlockFaith,Is.EqualTo(1+10*done),"30 faith over 30 residents truncates to 1, plus 10 per completed goal.");
+                Assert.That(god.BlockFaith,Is.EqualTo(30/frame.Population+10*done),"30 faith over population truncates toward zero, plus 10 per completed goal.");
                 Assert.That(god.FaithOf(0xDEADBEEFUL),Is.Zero);
                 for(int i=1;i<god.Faith.Length;i++) Assert.That(god.Faith[i].Id,Is.GreaterThan(god.Faith[i-1].Id));
             }
@@ -365,7 +365,7 @@ namespace WorldSim.Tests.EditMode
         public void BlessThenConsequencesDecode()
         {
             // ADR0038 §2: native bytes for a bless curing the shared sample illness.
-            var fixture=DecodeFixture("consequences-bless-v11",Geometry());
+            var fixture=DecodeFixture("consequences-bless-v12",Geometry());
             Assert.That(fixture.RootTag,Is.EqualTo(14));Assert.That(Tags(fixture),Is.EqualTo(new uint[]{14,12}));
             Assert.That(fixture.Severity,Is.Zero);Assert.That(fixture.End,Is.EqualTo(fixture.Applied));
             Assert.That(fixture.Causes[1].Length,Is.EqualTo(2));Assert.That(fixture.Causes[1][0].Parent,Is.EqualTo(fixture.Root));
@@ -394,7 +394,7 @@ namespace WorldSim.Tests.EditMode
         [Test]
         public void StormRootOnlyConsequencesHaveZeroSubject()
         {
-            var fixture=DecodeFixture("consequences-storm-v11",Geometry());
+            var fixture=DecodeFixture("consequences-storm-v12",Geometry());
             Assert.That(fixture.RootTag,Is.EqualTo(16));Assert.That(fixture.Subject,Is.Zero);Assert.That(Tags(fixture),Is.EqualTo(new uint[]{16,18,19}));
             Assert.That(fixture.End-fixture.Applied,Is.EqualTo(60000000));
             using(var world=new NativeSlice(71449,Start))
@@ -415,7 +415,7 @@ namespace WorldSim.Tests.EditMode
         [Test]
         public void GatheringConsequencesAllowRepeats()
         {
-            var fixture=DecodeFixture("consequences-gathering-v11",Geometry());
+            var fixture=DecodeFixture("consequences-gathering-v12",Geometry());
             Assert.That(fixture.RootTag,Is.EqualTo(20));Assert.That(Tags(fixture),Is.EqualTo(new uint[]{20}));
             Assert.That(fixture.Subject,Is.EqualTo(fixture.Events[0].A));Assert.That(fixture.End-fixture.Applied,Is.EqualTo(600000000));
             // Monday 21:00 in New York, when most residents are home; a 1 km camera keeps everyone at L1.

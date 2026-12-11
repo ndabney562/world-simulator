@@ -1,6 +1,6 @@
 # ws-ffi
 
-The only Rust library Unity links. Current ABI: **11** (`ABI_VERSION` in `src/lib.rs`), under accepted [ADR 0040](../../../docs/adr/0040-delete-toy-world-and-old-formats.md), extending ADR0018/0030/0031/0034/0038/0039. Owns the opaque slice handle (`WsSliceHandle`) and bounded diagnostics. Owns no independent history: typed operations enter ws-sim, which publishes outcomes and events at fixed boundaries.
+The only Rust library Unity links. Current ABI: **12** (`ABI_VERSION` in `src/lib.rs`), under accepted [ADR 0040](../../../docs/adr/0040-delete-toy-world-and-old-formats.md), extending ADR0018/0030/0031/0034/0038/0039. Owns the opaque slice handle (`WsSliceHandle`) and bounded diagnostics. Owns no independent history: typed operations enter ws-sim, which publishes outcomes and events at fixed boundaries.
 
 ## Contract
 

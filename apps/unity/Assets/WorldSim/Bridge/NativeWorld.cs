@@ -23,7 +23,7 @@ namespace WorldSim.Bridge
     /// <summary>ABI version check and pure UTC conversion shared by every native caller.</summary>
     public static class NativeWorld
     {
-        public const uint AbiVersion = 11;
+        public const uint AbiVersion = 12;
 
         internal static void RequireVersion(uint actual)
         {

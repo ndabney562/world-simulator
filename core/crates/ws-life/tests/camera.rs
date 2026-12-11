@@ -53,7 +53,7 @@ fn independent_counts(
     us: i64,
 ) -> Summary {
     let got = c.summary(b, t(us)).unwrap();
-    let mut rows = [(0u32, [0u32; 6], 0u32); 4];
+    let mut rows = [(0u32, [0u32; 6], 0u32); ws_life::lod::NODE_COUNT];
     let mut transit = 0;
     let mut off = 0;
     for (id, r) in p.residents().iter() {
@@ -141,20 +141,20 @@ fn inputs_are_bounded_and_queries_idempotence_and_prepared_drop_preserve_state()
     {
         let mut bp = b.prepare(t(1_000_000)).unwrap();
         let cp = c.prepare(&mut bp, 1).unwrap();
-        assert_eq!(cp.changes().count(), 4);
+        assert_eq!(cp.changes().count(), 16);
         drop(cp);
         drop(bp);
     }
     assert_eq!(c.state_hash(), ch);
     assert_eq!(b.state_hash(), bh);
-    assert_eq!(advance(&mut b, &mut c, 1_000_000, 1), 4);
+    assert_eq!(advance(&mut b, &mut c, 1_000_000, 1), 16);
     assert_eq!(c.summary(&b, t(1_000_000)).unwrap().l2, 0);
     c.set_camera(wide()).unwrap();
     assert!(c.nodes().iter().all(|n| n.changed_at == t(1_000_000)));
     c.set_camera(overview()).unwrap();
     advance(&mut b, &mut c, 1_100_000, 1);
     assert!(c.nodes().iter().all(|n| n.mode == Mode::L1));
-    assert_eq!(advance(&mut b, &mut c, 1_200_000, 1), 4);
+    assert_eq!(advance(&mut b, &mut c, 1_200_000, 1), 16);
     assert!(c.nodes().iter().all(|n| n.mode == Mode::L3));
     let view = c.view(&b, t(1_200_000)).unwrap();
     assert!(
@@ -345,7 +345,7 @@ fn extreme_separated_epochs_and_coordinate_limits_use_wide_integer_policy_arithm
 #[test]
 fn maximum_thirty_resident_cohort_retains_complete_membership_through_a_thousand_cycles() {
     let (p, s, mut b, mut c) = setup(71_449, 0, 0);
-    assert_eq!(p.residents().len(), 30);
+    assert_eq!(p.residents().len(), 77);
     let mut us = 0;
     for cycle in 0..1000 {
         c.set_camera(if cycle % 2 == 0 { overview() } else { wide() })
@@ -354,10 +354,10 @@ fn maximum_thirty_resident_cohort_retains_complete_membership_through_a_thousand
             us += STEP;
             advance(&mut b, &mut c, us, 1);
             let summary = independent_counts(&p, &s, &b, &c, us);
-            assert_eq!(summary.l1 + summary.l2, 30);
+            assert_eq!(summary.l1 + summary.l2, 77);
         }
         let view = c.view(&b, t(us)).unwrap();
-        assert_eq!(view.residents.len(), 30);
+        assert_eq!(view.residents.len(), 77);
         assert!(
             view.residents
                 .iter()

@@ -77,7 +77,7 @@ def build():
             elif p[6]==1: p[-1]=school
         out.append(f"world {seed:016x} {version:016x} 1 1")
         out.extend([f"exit 0 {west} {lat}",f"exit 1 {east} {lat}"])
-        for id,kind,cap,home,exit in sorted([(local,0,capacity,shop_home,255),(job,0,30,0,0),(school,1,30,0,1)]): out.append(f"workplace {id:016x} {kind} {cap} {home:016x} {exit}")
+        for id,kind,cap,home,exit in sorted([(local,0,capacity,shop_home,255),(job,0,120,0,0),(school,1,120,0,1)]): out.append(f"workplace {id:016x} {kind} {cap} {home:016x} {exit}")
         for id,home,bin_id,unit,members in sorted(homes): out.append(f"household {id:016x} {home:016x} {bin_id} {unit} "+",".join(f"{m:016x}" for m in members))
         for id,hh,home,bin_id,flat,age,role,given,family,work in sorted(people): out.append(f"resident {id:016x} {hh:016x} {home:016x} {bin_id} {flat} {age} {role} {given} {family} {work:016x}")
     return "\n".join(out)+"\n"

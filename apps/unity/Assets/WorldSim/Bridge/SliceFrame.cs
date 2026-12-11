@@ -16,7 +16,7 @@ namespace WorldSim.Bridge
     public sealed class SliceGeometry
     {
         public const uint RenderVersion = 1;
-        public const ulong DatasetVersion = 0x85183751d4f793b9UL;
+        public const ulong DatasetVersion = 0x864d79acc31cf816UL;
         public readonly SliceBuilding[] Buildings;
         public readonly Vector3[] Vertices, Normals;
         public readonly int[] Indices;
@@ -64,7 +64,7 @@ namespace WorldSim.Bridge
     /// <summary>Reused bounded real-slice frame. A failed decode leaves the previous frame intact.</summary>
     public sealed class SliceFrame
     {
-        public const int MaxPopulation = 30, BuildingCount = 4;
+        public const int MaxPopulation = 120, BuildingCount = 16;
         public readonly SliceResident[] Residents = new SliceResident[MaxPopulation];
         public readonly SliceBuildingSummary[] Buildings = new SliceBuildingSummary[BuildingCount];
         public readonly Matrix4x4[] ResidentMatrices = new Matrix4x4[MaxPopulation];

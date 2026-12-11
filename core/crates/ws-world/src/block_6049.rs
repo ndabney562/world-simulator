@@ -2,9 +2,9 @@
 // Source: data/vertical-slice/bay-ridge-block-6049/buildings.geojson
 use super::{Footprint, GeoPoint, Polygon, Ring, SourceBuilding};
 /// SHA-256 of the exact reviewed GeoJSON bytes.
-pub const EXTRACT_SHA256: &str = "85183751d4f793b9794c7cc119bbb6aa3fd77ee29d3364199a03589f54dc0a75";
+pub const EXTRACT_SHA256: &str = "864d79acc31cf8163f1b3a337f9cb214c6a8f859e9932227b301148115cff618";
 /// First 64 bits of the extract SHA-256, interpreted big-endian.
-pub const DATASET_VERSION: u64 = 0x85183751d4f793b9;
+pub const DATASET_VERSION: u64 = 0x864d79acc31cf816;
 /// All 58 source footprints, in ascending BIN order.
 #[rustfmt::skip]
 pub static BLOCK_BUILDINGS: &[SourceBuilding] = &[
@@ -38,7 +38,7 @@ pub static BLOCK_BUILDINGS: &[SourceBuilding] = &[
     SourceBuilding {
         bin: 3153702, bbl: 3060490004, lot: 4,
         address: "8715 3 AVENUE", building_class: "S2",
-        feature_code: 2100, featured: None,
+        feature_code: 2100, featured: Some("corner shop with two apartments"),
         height_mm: 7400, ground_navd88_mm: 22250,
         floors_milli: 2000, residential_units: 2,
         centroid: GeoPoint { lon_pdeg: -74031293000000, lat_pdeg: 40622261000000 },
@@ -56,7 +56,7 @@ pub static BLOCK_BUILDINGS: &[SourceBuilding] = &[
     SourceBuilding {
         bin: 3153704, bbl: 3060490006, lot: 6,
         address: "8709 3 AVENUE", building_class: "S2",
-        feature_code: 2100, featured: None,
+        feature_code: 2100, featured: Some("shop with two apartments"),
         height_mm: 7340, ground_navd88_mm: 21950,
         floors_milli: 2000, residential_units: 2,
         centroid: GeoPoint { lon_pdeg: -74031228000000, lat_pdeg: 40622419000000 },
@@ -101,7 +101,7 @@ pub static BLOCK_BUILDINGS: &[SourceBuilding] = &[
     SourceBuilding {
         bin: 3153709, bbl: 3060490011, lot: 11,
         address: "318 87 STREET", building_class: "A5",
-        feature_code: 2100, featured: None,
+        feature_code: 2100, featured: Some("rowhouse"),
         height_mm: 7540, ground_navd88_mm: 22250,
         floors_milli: 2000, residential_units: 1,
         centroid: GeoPoint { lon_pdeg: -74030805000000, lat_pdeg: 40622429000000 },
@@ -119,7 +119,7 @@ pub static BLOCK_BUILDINGS: &[SourceBuilding] = &[
     SourceBuilding {
         bin: 3153711, bbl: 3060490014, lot: 14,
         address: "324 87 STREET", building_class: "C0",
-        feature_code: 2100, featured: None,
+        feature_code: 2100, featured: Some("three-family walk-up"),
         height_mm: 9210, ground_navd88_mm: 22250,
         floors_milli: 2000, residential_units: 3,
         centroid: GeoPoint { lon_pdeg: -74030649000000, lat_pdeg: 40622363000000 },
@@ -146,7 +146,7 @@ pub static BLOCK_BUILDINGS: &[SourceBuilding] = &[
     SourceBuilding {
         bin: 3153714, bbl: 3060490017, lot: 17,
         address: "330 87 STREET", building_class: "A5",
-        feature_code: 2100, featured: None,
+        feature_code: 2100, featured: Some("rowhouse"),
         height_mm: 8310, ground_navd88_mm: 22860,
         floors_milli: 2000, residential_units: 1,
         centroid: GeoPoint { lon_pdeg: -74030442000000, lat_pdeg: 40622317000000 },
@@ -173,7 +173,7 @@ pub static BLOCK_BUILDINGS: &[SourceBuilding] = &[
     SourceBuilding {
         bin: 3153717, bbl: 3060490020, lot: 20,
         address: "338 87 STREET", building_class: "C3",
-        feature_code: 2100, featured: None,
+        feature_code: 2100, featured: Some("four-family walk-up"),
         height_mm: 7460, ground_navd88_mm: 22860,
         floors_milli: 2000, residential_units: 4,
         centroid: GeoPoint { lon_pdeg: -74030241000000, lat_pdeg: 40622260000000 },
@@ -200,7 +200,7 @@ pub static BLOCK_BUILDINGS: &[SourceBuilding] = &[
     SourceBuilding {
         bin: 3153720, bbl: 3060490023, lot: 23,
         address: "350 87 STREET", building_class: "A1",
-        feature_code: 2100, featured: None,
+        feature_code: 2100, featured: Some("detached house"),
         height_mm: 9820, ground_navd88_mm: 23160,
         floors_milli: 2750, residential_units: 1,
         centroid: GeoPoint { lon_pdeg: -74029963000000, lat_pdeg: 40622216000000 },
@@ -227,7 +227,7 @@ pub static BLOCK_BUILDINGS: &[SourceBuilding] = &[
     SourceBuilding {
         bin: 3153723, bbl: 3060490028, lot: 28,
         address: "358 87 STREET", building_class: "C0",
-        feature_code: 2100, featured: None,
+        feature_code: 2100, featured: Some("three-family walk-up"),
         height_mm: 9240, ground_navd88_mm: 22560,
         floors_milli: 3000, residential_units: 3,
         centroid: GeoPoint { lon_pdeg: -74029693000000, lat_pdeg: 40622118000000 },
@@ -272,7 +272,7 @@ pub static BLOCK_BUILDINGS: &[SourceBuilding] = &[
     SourceBuilding {
         bin: 3153728, bbl: 3060490048, lot: 48,
         address: "365 88 STREET", building_class: "B2",
-        feature_code: 2100, featured: None,
+        feature_code: 2100, featured: Some("two-family house"),
         height_mm: 8080, ground_navd88_mm: 23160,
         floors_milli: 2000, residential_units: 2,
         centroid: GeoPoint { lon_pdeg: -74029418000000, lat_pdeg: 40621683000000 },
@@ -308,7 +308,7 @@ pub static BLOCK_BUILDINGS: &[SourceBuilding] = &[
     SourceBuilding {
         bin: 3153732, bbl: 3060490052, lot: 52,
         address: "357 88 STREET", building_class: "C0",
-        feature_code: 2100, featured: None,
+        feature_code: 2100, featured: Some("three-family walk-up"),
         height_mm: 8090, ground_navd88_mm: 22860,
         floors_milli: 3000, residential_units: 3,
         centroid: GeoPoint { lon_pdeg: -74029751000000, lat_pdeg: 40621808000000 },
@@ -353,7 +353,7 @@ pub static BLOCK_BUILDINGS: &[SourceBuilding] = &[
     SourceBuilding {
         bin: 3153737, bbl: 3060490058, lot: 58,
         address: "341 88 STREET", building_class: "B2",
-        feature_code: 2100, featured: None,
+        feature_code: 2100, featured: Some("two-family house"),
         height_mm: 8450, ground_navd88_mm: 22860,
         floors_milli: 2000, residential_units: 2,
         centroid: GeoPoint { lon_pdeg: -74030279000000, lat_pdeg: 40621913000000 },
@@ -389,7 +389,7 @@ pub static BLOCK_BUILDINGS: &[SourceBuilding] = &[
     SourceBuilding {
         bin: 3153741, bbl: 3060490063, lot: 63,
         address: "325 88 STREET", building_class: "B1",
-        feature_code: 2100, featured: None,
+        feature_code: 2100, featured: Some("two-family brick house"),
         height_mm: 5190, ground_navd88_mm: 23160,
         floors_milli: 1000, residential_units: 2,
         centroid: GeoPoint { lon_pdeg: -74030714000000, lat_pdeg: 40622027000000 },

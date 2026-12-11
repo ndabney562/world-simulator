@@ -52,12 +52,26 @@ FEATURE_TYPES = {
     "5100": "building under construction", "5110": "garage",
 }
 
-# The 3 to 5 representative buildings named in ADR 0023, keyed by BIN.
+# The 16 representative buildings in Bay Ridge block 6049, keyed by BIN.
 FEATURED = {
-    "3153708": "rowhouse",
-    "3153715": "two-family house",
-    "3153734": "small apartment building",
-    "3153706": "shop with apartment above",
+    # Original 4 (10 units)
+    "3153706": "shop with apartment above",     # S1, 1 unit, 8703 3 AVENUE (sole S1 local shop)
+    "3153708": "rowhouse",                      # A5, 1 unit, 314 87 STREET
+    "3153715": "two-family house",              # B2, 2 units, 334 87 STREET
+    "3153734": "small apartment building",      # C2, 6 units, 351 88 STREET
+    # Expanded 12 (26 units -> 36 total households, 36..=108 residents)
+    "3153702": "corner shop with two apartments", # S2, 2 units, 8715 3 AVENUE
+    "3153704": "shop with two apartments",      # S2, 2 units, 8709 3 AVENUE
+    "3153709": "rowhouse",                      # A5, 1 unit, 318 87 STREET
+    "3153711": "three-family walk-up",          # C0, 3 units, 324 87 STREET
+    "3153714": "rowhouse",                      # A5, 1 unit, 330 87 STREET
+    "3153717": "four-family walk-up",           # C3, 4 units, 338 87 STREET
+    "3153720": "detached house",                # A1, 1 unit, 350 87 STREET
+    "3153723": "three-family walk-up",          # C0, 3 units, 358 87 STREET
+    "3153728": "two-family house",              # B2, 2 units, 365 88 STREET
+    "3153732": "three-family walk-up",          # C0, 3 units, 357 88 STREET
+    "3153737": "two-family house",              # B2, 2 units, 341 88 STREET
+    "3153741": "two-family brick house",        # B1, 2 units, 325 88 STREET
 }
 
 LOT_COLUMNS = [

@@ -121,7 +121,7 @@ mod tests {
         );
         assert_eq!(BLOCK_BUILDINGS.len(), 58);
         assert_eq!((SOLAR_VERSION, NY_POLICY_VERSION), (1, 1));
-        assert_eq!(SITE_DATASET_VERSION, 0x85183751d4f793b9);
+        assert_eq!(SITE_DATASET_VERSION, 0x864d79acc31cf816);
     }
     #[test]
     fn outside_range_is_exact_utc_and_explicit_unavailable_sky() {

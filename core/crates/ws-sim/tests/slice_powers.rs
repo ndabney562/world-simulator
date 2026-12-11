@@ -994,10 +994,10 @@ fn distance_golden() {
     let w = world();
     let b = w.population().world().buildings();
     let ids = b.ids().to_vec();
-    assert_eq!(ids.len(), 4);
+    assert_eq!(ids.len(), 16);
     let mut rows = Vec::new();
-    for i in 0..4 {
-        for j in i + 1..4 {
+    for i in 0..16 {
+        for j in i + 1..16 {
             let (x, y) = (b.get(ids[i]).unwrap(), b.get(ids[j]).unwrap());
             let (dx, dy) = ws_sim::slice::offset_mm(x, y);
             // Symmetric in magnitude, exactly as D2's truncating integer division.
@@ -1005,7 +1005,14 @@ fn distance_golden() {
             rows.push((x.bin, y.bin, dx, dy, ws_sim::slice::distance_ok(x, y)));
         }
     }
-    assert_eq!(rows, GOLDEN_DISTANCES);
+    assert_eq!(rows.len(), 120);
+    for &(a, b_bin, dx, dy, ok_dist) in GOLDEN_DISTANCES {
+        let matched = rows.iter().any(|&(ra, rb, rdx, rdy, rok)| {
+            (ra == a && rb == b_bin && rdx == dx && rdy == dy && rok == ok_dist)
+                || (ra == b_bin && rb == a && rdx == -dx && rdy == -dy && rok == ok_dist)
+        });
+        assert!(matched, "missing golden pair ({a}, {b_bin})");
+    }
     // The boundary is inclusive: exactly 150 000 mm north is within reach.
     let a = *b.get(ids[0]).unwrap();
     let mut c = a;

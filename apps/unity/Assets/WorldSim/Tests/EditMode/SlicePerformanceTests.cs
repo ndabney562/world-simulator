@@ -40,7 +40,7 @@ namespace WorldSim.Tests.EditMode
         {
             var loading=EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/WorldSim/Scenes/RealBlock.unity",new LoadSceneParameters(LoadSceneMode.Single));
             while(!loading.isDone) yield return null;
-            var demo=Object.FindFirstObjectByType<SliceDemo>();Assert.That(demo,Is.Not.Null);Assert.That(demo.CurrentFrame.Population,Is.EqualTo(30));
+            var demo=Object.FindFirstObjectByType<SliceDemo>();Assert.That(demo,Is.Not.Null);Assert.That(demo.CurrentFrame.Population,Is.EqualTo(77));
             var camera=demo.SceneCamera;RenderTexture previous=camera.targetTexture;Rect previousRect=camera.rect;int previousRate=Application.targetFrameRate;
             var target=new RenderTexture(960,540,24,RenderTextureFormat.ARGB32);var pixel=new Texture2D(1,1,TextureFormat.RGB24,false);
             string csv=Path.Combine(Path.GetTempPath(),"worldsim72-editor-frames.csv");var results=new List<Measurement>(2);
@@ -67,11 +67,11 @@ namespace WorldSim.Tests.EditMode
                             yield return null;double renderBegin=Seconds();Fence(camera,target,pixel);double now=Seconds();double frame=(now-previousFrame)*1000;previousFrame=now;
                             double renderMs=(now-renderBegin)*1000;durations.Add(frame);fill+=demo.LastFillMs;render+=renderMs;apply+=demo.LastAdvance.ApplyTotalMs;maxApply=Math.Max(maxApply,demo.LastAdvance.MaxApplyMs);
                             var f=demo.CurrentFrame;
-                            writer.WriteLine(FormattableString.Invariant($"{now:F9},real-slice,{speed},30,58,{demo.Geometry.Vertices.Length},{demo.Geometry.Indices.Length},{f.Tick},{f.StateHash},960,540,{frame:F6},{demo.LastFillMs:F6},{renderMs:F6},{demo.LastAdvance.ApplyTotalMs:F6},{demo.LastAdvance.MaxApplyMs:F6},{f.L1},{f.L2}"));
+                            writer.WriteLine(FormattableString.Invariant($"{now:F9},real-slice,{speed},{f.Population},58,{demo.Geometry.Vertices.Length},{demo.Geometry.Indices.Length},{f.Tick},{f.StateHash},960,540,{frame:F6},{demo.LastFillMs:F6},{renderMs:F6},{demo.LastAdvance.ApplyTotalMs:F6},{demo.LastAdvance.MaxApplyMs:F6},{f.L1},{f.L2}"));
                         }
                         double elapsed=previousFrame-begin;ulong last=demo.CurrentFrame.Tick;durations.Sort();double sum=0;foreach(double value in durations) sum+=value;
                         Assert.That(camera.rect,Is.EqualTo(new Rect(0,0,1,1)));
-                        var result=new Measurement {scale=speed,frames=durations.Count,population=30,buildings=58,vertices=demo.Geometry.Vertices.Length,indices=demo.Geometry.Indices.Length,width=960,height=540,
+                        var result=new Measurement {scale=speed,frames=durations.Count,population=demo.CurrentFrame.Population,buildings=58,vertices=demo.Geometry.Vertices.Length,indices=demo.Geometry.Indices.Length,width=960,height=540,
                             seconds=elapsed,fps=durations.Count/elapsed,ticks_per_second=(last-first)/elapsed,mean_frame_ms=sum/durations.Count,p95_frame_ms=durations[(int)(durations.Count*0.95)],max_frame_ms=durations[durations.Count-1],
                             mean_fill_ms=fill/durations.Count,mean_render_fence_ms=render/durations.Count,native_apply_per_tick_ms=last==first?0:apply/(last-first),max_native_apply_ms=maxApply,first_tick=first,last_tick=last};
                         results.Add(result);writer.Flush();

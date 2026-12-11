@@ -130,9 +130,11 @@ namespace WorldSim.Bridge
                 status=NativeSliceMethods.Fill(handle,IntPtr.Zero,UIntPtr.Zero,out required);
                 if(status!=3) Check(status);
                 length=required.ToUInt64();
-                if(length<128+4*48 || length>1760 || (length-128-4*48)%48!=0) throw new InvalidOperationException("Invalid native dynamic capacity.");
-                Population=(int)((length-128-4*48)/48);
-                if(Population<10 || Population>30) throw new InvalidOperationException("Invalid native cohort.");
+                ulong headerAndBuildings=128UL+(ulong)SliceFrame.BuildingCount*48UL;
+                ulong maxDynamic=headerAndBuildings+(ulong)SliceFrame.MaxPopulation*48UL;
+                if(length<headerAndBuildings || length>maxDynamic || (length-headerAndBuildings)%48!=0) throw new InvalidOperationException("Invalid native dynamic capacity.");
+                Population=(int)((length-headerAndBuildings)/48);
+                if(Population<36 || Population>SliceFrame.MaxPopulation) throw new InvalidOperationException("Invalid native cohort.");
                 bytes=new NativeArray<byte>((int)length,Allocator.Persistent);
                 residentIds=new ulong[Population];
                 inspectionBytes=new NativeArray<byte>(8192,Allocator.Persistent);

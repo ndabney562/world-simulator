@@ -354,6 +354,9 @@ fn override_homeward_leg_is_not_deferred() {
             let Place::Building(h) = w[1].destination else {
                 return None;
             };
+            if Place::Building(h) == w[0].destination {
+                return None;
+            }
             Some((p.resident, w[0].destination, h, w[0]))
         })
         .expect("an on-block worker");
@@ -371,10 +374,11 @@ fn override_homeward_leg_is_not_deferred() {
     let leg = r.homeward.unwrap();
     assert_eq!(leg.from, work);
     p.commit();
-    let all = run(&mut b, at + MINUTE, at + MINUTE, MINUTE);
+    let check_at = at + 1_000_000;
+    let all = run(&mut b, check_at, check_at, 1_000_000);
     assert!(mine(&all, id).is_empty());
     assert!(matches!(
-        logical(&b, id, at + MINUTE).location,
+        logical(&b, id, check_at).location,
         Location::InTransit { from, .. } if from == work
     ));
     assert!(
@@ -478,14 +482,14 @@ fn no_storm_hash_unchanged() {
     assert_eq!(
         out,
         [
-            0x6948d1d09abfa361,
-            0xb1a3f4496aac6116,
-            0x64d9dfbb557ffc3c,
-            0x050a367bbfaffcdf,
-            0xb59d79919543362f,
-            0xf915737925785f95,
-            0xd042afe71fca97bc,
-            0x8686864e1231eecc,
+            15343066090386909382,
+            10312737941497257145,
+            17607425056828097579,
+            5388794800425360440,
+            12498186841726596319,
+            4917953013935615632,
+            5735027956260541099,
+            17420762588154228500,
         ]
     );
     // A night storm defers nothing; once ended and cleared it leaves no hash trace.

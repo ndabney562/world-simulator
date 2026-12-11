@@ -12,7 +12,7 @@
 /**
  * Exact native/managed contract version.
  */
-#define ABI_VERSION 11
+#define ABI_VERSION 12
 
 /**
  * Successful operation.
@@ -69,7 +69,7 @@ typedef struct WsSliceHandle WsSliceHandle;
  */
 typedef struct {
   /**
-   * Exact current native ABI11.
+   * Exact current native ABI12.
    */
   uint32_t abi_version;
   /**
@@ -77,7 +77,7 @@ typedef struct {
    */
   uint32_t struct_size;
   /**
-   * Procedural seed, retaining the existing seed-generated10–30 residents.
+   * Procedural seed, retaining the existing seed-generated 36–108 residents.
    */
   uint64_t seed;
   /**
@@ -100,7 +100,7 @@ typedef uint32_t WsStatus;
  */
 typedef struct {
   /**
-   * Exact current ABI11.
+   * Exact current ABI12.
    */
   uint32_t abi_version;
   /**
@@ -298,11 +298,11 @@ typedef struct {
 } WsSliceFaith;
 
 /**
- * Resident faith and the day's goals, 560 bytes aligned 8 (ADR 0039 section 5).
+ * Resident faith and the day's goals, 2000 bytes aligned 8 (ADR 0039 section 5).
  */
 typedef struct {
   /**
-   * Exactly 560; the caller sets it before the call.
+   * Exactly 2000; the caller sets it before the call.
    */
   uint32_t struct_size;
   /**
@@ -326,7 +326,7 @@ typedef struct {
    */
   WsSliceGoal goals[3];
   /**
-   * Faith rows in use, 0 to 30.
+   * Faith rows in use, 0 to 120.
    */
   uint32_t resident_count;
   /**
@@ -336,7 +336,7 @@ typedef struct {
   /**
    * Faith rows in ascending resident ID; rows beyond `resident_count` are zero.
    */
-  WsSliceFaith residents[30];
+  WsSliceFaith residents[120];
 } WsSliceGod;
 
 /**
@@ -493,8 +493,8 @@ WsStatus ws_slice_last_root(WsSliceHandle *handle, uint64_t *root);
  * Never steps, flushes or publishes. The whole struct is written only on
  * success, with unused rows and reserved fields zero.
  * # Safety
- * Handle is live/exclusive; output is aligned writable 560-byte storage
- * disjoint from the handle, with `struct_size` set to 560.
+ * Handle is live/exclusive; output is aligned writable 2000-byte storage
+ * disjoint from the handle, with `struct_size` set to 2000.
  */
 WsStatus ws_slice_god(WsSliceHandle *handle, WsSliceGod *output);
 
