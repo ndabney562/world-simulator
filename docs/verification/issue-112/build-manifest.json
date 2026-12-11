@@ -1,25 +1,25 @@
 {
-  "total_payload_bytes": 15079958,
+  "total_payload_bytes": 15100270,
   "files": [
     {
       "path": "Build/DesktopWeb.data.unityweb",
-      "bytes": 2595510,
-      "sha256": "c7e22a378a1ba82f2855f3b98b0e0053d17b490db6d4f745b8ec84e00151bf86"
+      "bytes": 2602100,
+      "sha256": "801d3c866ad41c9f5c78cd54fbf409fe07b79b8e1bf0a42db7f0c945681dfa57"
     },
     {
       "path": "Build/DesktopWeb.framework.js.unityweb",
-      "bytes": 89073,
-      "sha256": "1957915c095e51422d2ac57c31a09cdec3301e16f118e4776a2bb123cc885fd7"
+      "bytes": 89047,
+      "sha256": "3c9f1bab04aeb36e66b413bf5df459ba1483355c7ddb856bdd62fa11308ef230"
     },
     {
       "path": "Build/DesktopWeb.loader.js",
-      "bytes": 40317,
-      "sha256": "cb601d6be11fb873fa3c763715e61e6173faca69acf82f3917253e9d4b26f8b1"
+      "bytes": 40310,
+      "sha256": "18f9df6ff66a77affda10e1bbde32dea9fdd23d9b9bc675279f2f64693e4b142"
     },
     {
       "path": "Build/DesktopWeb.wasm.unityweb",
-      "bytes": 11098144,
-      "sha256": "ad531838d33b56bf356169717109afaf960714879de62f73b9d4fcea31a40e8b"
+      "bytes": 11111899,
+      "sha256": "587a63861a880710f8bab31dbe43c9828e1a9183b02dd7a9c35b1d663d28e768"
     },
     {
       "path": "RUST_LIBRARY_COPYRIGHT.html",

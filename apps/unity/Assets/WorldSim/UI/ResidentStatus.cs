@@ -14,6 +14,8 @@ namespace WorldSim.UI
     public sealed class ResidentStatus
     {
         public const long RecoveringUs=3600000000;
+        const uint CurseTag=13,IllnessTag=5,RecoveredTag=12,VisitTag=11,StormTag=16,StayedInsideTag=17,StormEndedTag=19,JoinedGatheringTag=21,ReturnedHomeTag=6;
+        const ushort GatherTag=20;
         const int Kinds=6;
         sealed class Entry {public readonly long[] Until=new long[Kinds];public readonly ulong[] Building=new ulong[Kinds];}
         readonly SortedDictionary<ulong,Entry> entries=new SortedDictionary<ulong,Entry>();
@@ -42,18 +44,18 @@ namespace WorldSim.UI
         {
             switch(e.Tag)
             {
-                case 13:if(e.E!=0) Set(e.A,StatusIcon.Sick,Open(end));break;
-                case 5:Set(e.A,StatusIcon.Sick,Open(end));break;
-                case 12:Set(e.A,StatusIcon.Sick,0);Set(e.A,StatusIcon.Recovering,e.Time+RecoveringUs);break;
-                case 11:Set(e.A,StatusIcon.Visiting,e.Time+(long)e.D,e.C);break;
-                case 16:StormUntil=Open(end);break;
-                case 17:Set(e.A,StatusIcon.Sheltering,Open(end),e.B);break;
-                case 19:
+                case CurseTag:if(e.E!=0) Set(e.A,StatusIcon.Sick,Open(end));break;
+                case IllnessTag:Set(e.A,StatusIcon.Sick,Open(end));break;
+                case RecoveredTag:Set(e.A,StatusIcon.Sick,0);Set(e.A,StatusIcon.Recovering,e.Time+RecoveringUs);break;
+                case VisitTag:Set(e.A,StatusIcon.Visiting,e.Time+(long)e.D,e.C);break;
+                case StormTag:StormUntil=Open(end);break;
+                case StayedInsideTag:Set(e.A,StatusIcon.Sheltering,Open(end),e.B);break;
+                case StormEndedTag:
                     StormUntil=0;
                     foreach(var entry in entries.Values) entry.Until[(int)StatusIcon.Sheltering]=0;
                     break;
-                case 21:Set(e.A,StatusIcon.Socialising,end>0?end+HudText.GatheringGraceUs:long.MaxValue,e.B);break;
-                case 6:if(rootTag==20) Set(e.A,StatusIcon.Socialising,0);break;
+                case JoinedGatheringTag:Set(e.A,StatusIcon.Socialising,end>0?end+HudText.GatheringGraceUs:long.MaxValue,e.B);break;
+                case ReturnedHomeTag:if(rootTag==GatherTag) Set(e.A,StatusIcon.Socialising,0);break;
             }
         }
         /// <summary>The highest-priority status active at <paramref name="now"/>, and the building it names (0 if none).</summary>
