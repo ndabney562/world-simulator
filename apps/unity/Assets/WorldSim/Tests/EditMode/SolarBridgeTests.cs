@@ -65,7 +65,8 @@ namespace WorldSim.Tests.EditMode
             Assert.That(demo.ActiveSolar.EventCount, Is.GreaterThan(0));
             yield return null;
             demo.DrawInstances();
-            Assert.That(demo.InspectScreenPoint(new Vector2(Screen.width * 0.5f, Screen.height * 0.5f)), Is.False);
+            Assert.That(demo.InspectScreenPoint(new Vector2(Screen.width * 0.5f, Screen.height * 0.5f)), Is.True);
+            Assert.That(demo.ActiveSolar.SelectedBodyId, Is.EqualTo(0u));
 
             demo.ReturnToBayRidge();
             Assert.That(demo.InSolarSystem, Is.False);
@@ -150,6 +151,38 @@ namespace WorldSim.Tests.EditMode
             Assert.That(demo.InPlanetGlobe, Is.False);
             Assert.That(demo.InSolarSystem, Is.False);
             yield return new ExitPlayMode();
+        }
+
+        [Test]
+        public void SolarSystemTryPickBodySelectsSunAndRejectsEmptySpace()
+        {
+            using var view = new SolarSystemView();
+            view.Load(42UL, 0L);
+            Assert.That(view.BodyCount, Is.EqualTo(10));
+
+            // Sun is at origin; aim directly at origin from z = -50
+            Assert.That(view.TryPickBody(new Ray(new Vector3(0f, 0f, -50f), Vector3.forward), out var sun), Is.True);
+            Assert.That(sun.Id, Is.EqualTo(0u));
+            Assert.That(view.SelectedBodyId, Is.EqualTo(0u));
+
+            // Empty space far off-plane
+            Assert.That(view.TryPickBody(new Ray(new Vector3(0f, 500f, 0f), Vector3.up), out _), Is.False);
+
+            // Pulse and draw with highlight material do not throw
+            var mat = ProceduralSpaceVisuals.CreateUnlitMaterial("TestHighlight", Color.yellow, true);
+            var ring = ProceduralSpaceVisuals.CreateRingMesh(0.95f, 1.05f, 32);
+            var sphere = ProceduralSpaceVisuals.CreateUvSphereMesh(12, 8, 0.5f);
+            try
+            {
+                Assert.That(view.ApplyIntervention(1u, 6), Is.GreaterThan(0UL));
+                view.TickAndDraw(1u, 0.016f, new Bounds(Vector3.zero, Vector3.one * 2400f), sphere, new[] { mat }, ring, mat, ring, mat, sphere, mat, null, mat);
+            }
+            finally
+            {
+                Object.DestroyImmediate(mat);
+                Object.DestroyImmediate(ring);
+                Object.DestroyImmediate(sphere);
+            }
         }
     }
 }

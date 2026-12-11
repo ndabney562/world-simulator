@@ -19,6 +19,12 @@ namespace WorldSim.Rendering
         readonly PlanetCity[] cities = new PlanetCity[MaxCities];
         readonly PlanetEvent[] events = new PlanetEvent[16];
         readonly Vector3[] cityPositions = new Vector3[MaxCities];
+        readonly Vector3[] cityNormals = new Vector3[MaxCities];
+        readonly Matrix4x4[] selectedRingMatrix = new Matrix4x4[1];
+        readonly Matrix4x4[] pulseRingMatrix = new Matrix4x4[1];
+        float pulseTimer;
+        Vector3 pulseCenter;
+        Quaternion pulseRot;
         readonly Matrix4x4[] playableMatrices = new Matrix4x4[MaxCities];
         readonly Matrix4x4[] normalMatrices = new Matrix4x4[MaxCities];
         readonly Matrix4x4[] crisisMatrices = new Matrix4x4[MaxCities];
@@ -61,6 +67,7 @@ namespace WorldSim.Rendering
             planet?.Dispose();
             planet = NativePlanet.Create(seed, startTimeUs);
             SelectedCityId = 1;
+            pulseTimer = 0f;
             dayAccumulator = 0f;
             globeMatrix[0] = Matrix4x4.TRS(Vector3.zero, Quaternion.Euler(0f, -90f, 0f), Vector3.one * (GlobeRadius * 2f));
             RefreshBuffers();
@@ -74,6 +81,7 @@ namespace WorldSim.Rendering
             EventCount = 0;
             playableCount = normalCount = crisisCount = corridorCount = 0;
             SelectedCityId = 1;
+            pulseTimer = 0f;
             dayAccumulator = 0f;
         }
 
@@ -140,6 +148,17 @@ namespace WorldSim.Rendering
             if (planet == null) return 0;
             ulong seq = planet.Apply(kind, SelectedCityId, param);
             RefreshBuffers();
+            for (int i = 0; i < CityCount; i++)
+            {
+                if (cities[i].Id == SelectedCityId)
+                {
+                    Vector3 n = cityNormals[i];
+                    pulseCenter = n * (GlobeRadius + 0.5f);
+                    pulseRot = Quaternion.FromToRotation(Vector3.up, n);
+                    pulseTimer = 1.2f;
+                    break;
+                }
+            }
             return seq;
         }
 
@@ -147,7 +166,8 @@ namespace WorldSim.Rendering
             uint scale, float dt, Bounds drawBounds,
             Mesh globeMesh, Material globeMat,
             Mesh markerMesh, Material playableMat, Material normalMat, Material crisisMat,
-            Material corridorMat, Material starMat, Matrix4x4[] starMatrices)
+            Material corridorMat, Material starMat, Matrix4x4[] starMatrices,
+            Mesh ringMesh = null, Material highlightMat = null)
         {
             if (planet == null) return;
             if (scale > 0)
@@ -194,6 +214,29 @@ namespace WorldSim.Rendering
                     Graphics.RenderMeshInstanced(p, markerMesh, 0, crisisMatrices, crisisCount);
                 }
             }
+            if (ringMesh != null && highlightMat != null)
+            {
+                for (int i = 0; i < CityCount; i++)
+                {
+                    if (cities[i].Id == SelectedCityId)
+                    {
+                        Vector3 n = cityNormals[i];
+                        Quaternion rot = Quaternion.FromToRotation(Vector3.up, n);
+                        selectedRingMatrix[0] = Matrix4x4.TRS(n * (GlobeRadius + 0.5f), rot, Vector3.one * 3.2f);
+                        var srp = new RenderParams(highlightMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                        Graphics.RenderMeshInstanced(srp, ringMesh, 0, selectedRingMatrix, 1);
+                        break;
+                    }
+                }
+                if (pulseTimer > 0f)
+                {
+                    pulseTimer = Mathf.Max(0f, pulseTimer - dt);
+                    float pr = (1.2f - pulseTimer) * 10f + 2.5f;
+                    pulseRingMatrix[0] = Matrix4x4.TRS(pulseCenter, pulseRot, Vector3.one * pr);
+                    var prp = new RenderParams(highlightMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                    Graphics.RenderMeshInstanced(prp, ringMesh, 0, pulseRingMatrix, 1);
+                }
+            }
         }
 
         static Vector3 LatLonNormal(double latDeg, double lonDeg)
@@ -215,6 +258,7 @@ namespace WorldSim.Rendering
             {
                 var c = cities[i];
                 Vector3 normal = LatLonNormal(c.LatDeg, c.LonDeg);
+                cityNormals[i] = normal;
                 float scale = (c.PlayableTile != 0 ? 2.4f : 1.5f) + Mathf.Clamp((float)c.Population / 10_000_000f, 0.2f, 2.0f);
                 Quaternion rot = Quaternion.FromToRotation(Vector3.up, normal);
                 Vector3 center = normal * (GlobeRadius + scale * 0.5f);
@@ -243,8 +287,9 @@ namespace WorldSim.Rendering
                 Vector3 b = LatLonNormal(cities[next].LatDeg, cities[next].LonDeg);
                 for (int s = 1; s <= 7; s++)
                 {
-                    Vector3 arc = Vector3.Slerp(a, b, s / 8f).normalized * (GlobeRadius + 0.45f);
-                    corridorMatrices[corridorCount++] = Matrix4x4.TRS(arc, Quaternion.identity, Vector3.one * 0.42f);
+                    float t = s / 8f;
+                    Vector3 arc = Vector3.Slerp(a, b, t).normalized * (GlobeRadius + 0.6f + Mathf.Sin(t * Mathf.PI) * 2.4f);
+                    corridorMatrices[corridorCount++] = Matrix4x4.TRS(arc, Quaternion.identity, Vector3.one * 0.55f);
                 }
             }
         }

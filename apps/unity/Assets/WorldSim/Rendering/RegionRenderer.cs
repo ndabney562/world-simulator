@@ -29,7 +29,8 @@ namespace WorldSim.Rendering
             new Matrix4x4[MaxBuildings],
         };
         readonly int[] bucketCounts = new int[BucketCount];
-        readonly Matrix4x4[] groundMatrix = { Matrix4x4.TRS(new Vector3(0f, -0.25f, 0f), Quaternion.identity, new Vector3(440f, 0.5f, 440f)) };
+        readonly Matrix4x4[] groundMatrix = { Matrix4x4.TRS(new Vector3(0f, -0.25f, 0f), Quaternion.identity, new Vector3(2800f, 0.5f, 2800f)) };
+        readonly Matrix4x4[] selectedRingMatrix = new Matrix4x4[1];
         readonly Matrix4x4[] agentMatrices = new Matrix4x4[BatchSize];
         int buildingCount;
         int agentCount;
@@ -135,7 +136,7 @@ namespace WorldSim.Rendering
             return seq;
         }
 
-        public void TickAndDraw(uint scale, float dt, Bounds drawBounds, Mesh buildingMesh, Material[] buildingMats, Material groundMat, Mesh personMesh, Material personMat)
+        public void TickAndDraw(uint scale, float dt, Bounds drawBounds, Mesh buildingMesh, Material[] buildingMats, Material groundMat, Mesh personMesh, Material personMat, Mesh ringMesh = null, Material highlightMat = null)
         {
             if (region == null) return;
             if (scale > 0)
@@ -171,6 +172,22 @@ namespace WorldSim.Rendering
                 int n = Math.Min(agentCount, BatchSize);
                 var p = new RenderParams(personMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.On, receiveShadows = false };
                 Graphics.RenderMeshInstanced(p, personMesh, 0, agentMatrices, n);
+            }
+            if (SelectedBuildingId != 0 && ringMesh != null && highlightMat != null)
+            {
+                int bLim = Math.Min(buildingCount, BatchSize);
+                for (int i = 0; i < bLim; i++)
+                {
+                    if (buildings[i].SourceId == SelectedBuildingId)
+                    {
+                        BuildingFootprint(buildings[i], out float w, out float d);
+                        float r = Mathf.Max(w, d) * 0.72f + 1.5f;
+                        selectedRingMatrix[0] = Matrix4x4.TRS(new Vector3(buildings[i].EastM, 0.25f, buildings[i].NorthM), Quaternion.identity, new Vector3(r, 1f, r));
+                        var srp = new RenderParams(highlightMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                        Graphics.RenderMeshInstanced(srp, ringMesh, 0, selectedRingMatrix, 1);
+                        break;
+                    }
+                }
             }
         }
 
