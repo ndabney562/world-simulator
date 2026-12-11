@@ -1,7 +1,7 @@
 {
-  "runtime_commit": "5c8d584bd3ed09b33bb2f27cbcef45992e3deb33",
-  "runtime_tree": "cf2130a03049717e1f5ca3070b4a8768d34eb43f",
-  "manifest_sha256": "0c5e728219445c29187618377c1265198ba7abed9ec982255c3b61873caa08a2",
-  "payload_bytes": 15141826,
+  "runtime_commit": "1c6f4d1c7822398676c75cb7f0820cb6c4b909e6",
+  "runtime_tree": "258c6acf1a60893133d2b4c2d066d08b75c7e9f7",
+  "manifest_sha256": "616d9f9942f32a79598eaafded13ad8f02b0ef422989ac73e14eb5d03b8759af",
+  "payload_bytes": 15144195,
   "artifact_role": "verified local publication candidate"
 }
