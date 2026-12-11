@@ -18,8 +18,8 @@ namespace WorldSim.Tests.EditMode
         [Test]
         public void FeedTextCoversEveryConsequenceTag()
         {
-            Assert.That(Feed(13,e:1),Is.EqualTo("You cursed Maria Lopez with illness."));
-            Assert.That(Feed(13,e:0),Is.EqualTo("Maria Lopez is already unwell; the curse had no effect."));
+            Assert.That(Feed(13,e:1),Is.EqualTo("Outbreak triggered on Maria Lopez."));
+            Assert.That(Feed(13,e:0),Is.EqualTo("Maria Lopez is already unwell; the outbreak had no effect."));
             Assert.That(Feed(5),Is.EqualTo("Maria Lopez fell sick."));
             Assert.That(Feed(10,b:7,c:2),Is.EqualTo("Maria Lopez is sick and missed work."));
             Assert.That(Feed(10,b:7,c:3),Is.EqualTo("Maria Lopez is sick and missed school."));
@@ -30,7 +30,7 @@ namespace WorldSim.Tests.EditMode
         [Test]
         public void FeedLinesForNewTags()
         {
-            Assert.That(Feed(14),Is.EqualTo("Maria Lopez was blessed"));
+            Assert.That(Feed(14),Is.EqualTo("Maria Lopez received aid"));
             Assert.That(Feed(15),Is.EqualTo("Maria Lopez feels refreshed"));
             Assert.That(Feed(16),Is.EqualTo("A storm rolls in"));
             Assert.That(Feed(17,b:3),Is.EqualTo("Maria Lopez stayed inside"));
@@ -41,8 +41,8 @@ namespace WorldSim.Tests.EditMode
             Assert.That(Feed(20,a:3),Is.EqualTo("A gathering was called"));
             Assert.That(Feed(21,b:3),Is.EqualTo("Maria Lopez joined the gathering"));
             Assert.That(Feed(22,a:3,b:5),Is.EqualTo("The gathering ended (5 came)"));
-            Assert.That(Feed(24,c:1),Is.EqualTo("You inspired Maria Lopez with a whisper"));
-            Assert.That(Feed(24,c:0),Is.EqualTo("You filled Maria Lopez with dread"));
+            Assert.That(Feed(24,c:1),Is.EqualTo("You calmed Maria Lopez"));
+            Assert.That(Feed(24,c:0),Is.EqualTo("You disrupted Maria Lopez"));
             // A ReturnedHome in a gathering group is a walk home, not going home to rest.
             var home=new InspectionEvent {Tag=6,A=1,B=9};
             Assert.That(HudText.Feed(home,Name,20),Is.EqualTo("Maria Lopez headed home"));
@@ -160,32 +160,32 @@ namespace WorldSim.Tests.EditMode
         [Test]
         public void GoalAndFaithTextIsExact()
         {
-            Assert.That(HudText.Faith(12),Is.EqualTo("Faith +12"));Assert.That(HudText.Faith(0),Is.EqualTo("Faith 0"));Assert.That(HudText.Faith(-7),Is.EqualTo("Faith -7"));
+            Assert.That(HudText.Faith(12),Is.EqualTo("Order +12"));Assert.That(HudText.Faith(0),Is.EqualTo("Order 0"));Assert.That(HudText.Faith(-7),Is.EqualTo("Order -7"));
             Assert.That(HudText.Goal(G(1,3)),Is.EqualTo("Bring 3 people to a gathering"));
-            Assert.That(HudText.Goal(G(2,2)),Is.EqualTo("Bless 2 different people"));
-            Assert.That(HudText.Goal(G(3,1)),Is.EqualTo("Cure someone with a blessing"));
+            Assert.That(HudText.Goal(G(2,2)),Is.EqualTo("Aid 2 different people"));
+            Assert.That(HudText.Goal(G(3,1)),Is.EqualTo("Treat someone who is sick"));
             Assert.That(HudText.Goal(G(4,4)),Is.EqualTo("Keep 4 people inside during a storm"));
             Assert.That(HudText.Goal(G(1,1)),Is.EqualTo("Bring 1 person to a gathering"));
-            Assert.That(HudText.Goal(G(2,1)),Is.EqualTo("Bless 1 person"));
+            Assert.That(HudText.Goal(G(2,1)),Is.EqualTo("Aid 1 person"));
             Assert.That(HudText.Goal(G(4,1)),Is.EqualTo("Keep 1 person inside during a storm"));
-            Assert.That(HudText.GoalLine(G(2,2,1)),Is.EqualTo("Bless 2 different people \u2014 1/2"));
-            Assert.That(HudText.GoalLine(G(2,2,2,true)),Is.EqualTo("Done: Bless 2 different people"));
-            Assert.That(HudText.GoalComplete(G(3,1,1,true)),Is.EqualTo("Goal complete: Cure someone with a blessing"));
-            Assert.That(HudText.Unlocks(-10),Is.EqualTo("Next unlock: Miracle Ripple at Faith +25"));
-            Assert.That(HudText.Unlocks(0),Is.EqualTo("Next unlock: Miracle Ripple at Faith +25"));
-            Assert.That(HudText.Unlocks(24),Is.EqualTo("Next unlock: Miracle Ripple at Faith +25"));
-            Assert.That(HudText.Unlocks(25),Is.EqualTo("Unlocked: Miracle Ripple · Next at +50"));
-            Assert.That(HudText.Unlocks(49),Is.EqualTo("Unlocked: Miracle Ripple · Next at +50"));
-            Assert.That(HudText.Unlocks(50),Is.EqualTo("Unlocked: Miracle Ripple · 2× Gathering Reach"));
+            Assert.That(HudText.GoalLine(G(2,2,1)),Is.EqualTo("Aid 2 different people \u2014 1/2"));
+            Assert.That(HudText.GoalLine(G(2,2,2,true)),Is.EqualTo("Done: Aid 2 different people"));
+            Assert.That(HudText.GoalComplete(G(3,1,1,true)),Is.EqualTo("Goal complete: Treat someone who is sick"));
+            Assert.That(HudText.Unlocks(-10),Is.EqualTo("Next unlock: Stability Ripple at Order +25"));
+            Assert.That(HudText.Unlocks(0),Is.EqualTo("Next unlock: Stability Ripple at Order +25"));
+            Assert.That(HudText.Unlocks(24),Is.EqualTo("Next unlock: Stability Ripple at Order +25"));
+            Assert.That(HudText.Unlocks(25),Is.EqualTo("Unlocked: Stability Ripple · Next at +50"));
+            Assert.That(HudText.Unlocks(49),Is.EqualTo("Unlocked: Stability Ripple · Next at +50"));
+            Assert.That(HudText.Unlocks(50),Is.EqualTo("Unlocked: Stability Ripple · 2× Gathering Reach"));
         }
         [Test]
         public void SentimentSummarizesFactions()
         {
-            Assert.That(HudText.Sentiment(null),Is.EqualTo("Block mood: unsure"));
-            Assert.That(HudText.Sentiment(new SliceGod()),Is.EqualTo("Block mood: unsure"));
-            Assert.That(HudText.Sentiment(new SliceGod {Faith=new[]{(1UL,0),(2UL,9),(3UL,-9)}}),Is.EqualTo("Block mood: unsure"));
-            Assert.That(HudText.Sentiment(new SliceGod {Faith=new[]{(1UL,40),(2UL,55),(3UL,-40),(4UL,5)}}),Is.EqualTo("Block mood: 2 devoted · 1 fearful"));
-            Assert.That(HudText.Sentiment(new SliceGod {Faith=new[]{(1UL,15),(2UL,-20)}}),Is.EqualTo("Block mood: 1 trusting · 1 wary"));
+            Assert.That(HudText.Sentiment(null),Is.EqualTo("Block state: neutral"));
+            Assert.That(HudText.Sentiment(new SliceGod()),Is.EqualTo("Block state: neutral"));
+            Assert.That(HudText.Sentiment(new SliceGod {Faith=new[]{(1UL,0),(2UL,9),(3UL,-9)}}),Is.EqualTo("Block state: neutral"));
+            Assert.That(HudText.Sentiment(new SliceGod {Faith=new[]{(1UL,40),(2UL,55),(3UL,-40),(4UL,5)}}),Is.EqualTo("Block state: 2 stable · 1 unsettled"));
+            Assert.That(HudText.Sentiment(new SliceGod {Faith=new[]{(1UL,15),(2UL,-20)}}),Is.EqualTo("Block state: 1 calm · 1 tense"));
         }
         static SliceGod Day(long day,params SliceGoal[] goals)=>new SliceGod {Day=day,Goals=goals};
         [Test]
@@ -211,11 +211,11 @@ namespace WorldSim.Tests.EditMode
         [Test]
         public void FaithWordBoundaries()
         {
-            Assert.That(HudText.FaithWord(40),Is.EqualTo("devoted"));Assert.That(HudText.FaithWord(39),Is.EqualTo("trusting"));
-            Assert.That(HudText.FaithWord(10),Is.EqualTo("trusting"));Assert.That(HudText.FaithWord(9),Is.EqualTo("unsure"));
-            Assert.That(HudText.FaithWord(-9),Is.EqualTo("unsure"));Assert.That(HudText.FaithWord(-10),Is.EqualTo("wary"));
-            Assert.That(HudText.FaithWord(-39),Is.EqualTo("wary"));Assert.That(HudText.FaithWord(-40),Is.EqualTo("fearful"));
-            Assert.That(HudText.CardFaith(15),Is.EqualTo("Faith: trusting"));
+            Assert.That(HudText.FaithWord(40),Is.EqualTo("stable"));Assert.That(HudText.FaithWord(39),Is.EqualTo("calm"));
+            Assert.That(HudText.FaithWord(10),Is.EqualTo("calm"));Assert.That(HudText.FaithWord(9),Is.EqualTo("neutral"));
+            Assert.That(HudText.FaithWord(-9),Is.EqualTo("neutral"));Assert.That(HudText.FaithWord(-10),Is.EqualTo("tense"));
+            Assert.That(HudText.FaithWord(-39),Is.EqualTo("tense"));Assert.That(HudText.FaithWord(-40),Is.EqualTo("unsettled"));
+            Assert.That(HudText.CardFaith(15),Is.EqualTo("Stability: calm"));
         }
         [UnityTest]
         public IEnumerator BlessUpdatesMeterAndCard()
@@ -240,8 +240,8 @@ namespace WorldSim.Tests.EditMode
             Object.DestroyImmediate(mesh);
             Assert.That(cast,Is.True,"A visible resident must be tappable.");
             double until=Time.realtimeSinceStartupAsDouble+2;
-            while(Time.realtimeSinceStartupAsDouble<until&&hud.CardFaithText!="Faith: trusting") yield return null;
-            Assert.That(hud.CardFaithText,Is.EqualTo("Faith: trusting"));
+            while(Time.realtimeSinceStartupAsDouble<until&&hud.CardFaithText!="Stability: calm") yield return null;
+            Assert.That(hud.CardFaithText,Is.EqualTo("Stability: calm"));
             Assert.That(hud.MeterText,Is.EqualTo(HudText.Faith(demo.God().BlockFaith)));
             yield return new ExitPlayMode();
         }
@@ -291,7 +291,7 @@ namespace WorldSim.Tests.EditMode
             Assert.That(demo.CurrentInspection.Health,Is.EqualTo(55));
             for(int i=0;i<3;i++) yield return null;
             string name=HudText.Name(demo.CurrentInspection);
-            Assert.That(hud.Feed,Has.Member(name+" fell sick."));Assert.That(hud.Feed,Has.Member("You cursed "+name+" with illness."));
+            Assert.That(hud.Feed,Has.Member(name+" fell sick."));Assert.That(hud.Feed,Has.Member("Outbreak triggered on "+name+"."));
             yield return new ExitPlayMode();
         }
         [UnityTest]
@@ -318,19 +318,19 @@ namespace WorldSim.Tests.EditMode
             Assert.That(cast,Is.True,"A visible resident must be tappable.");
             Assert.That(hud.PowerArmed,Is.False);
             double until=Time.realtimeSinceStartupAsDouble+2;
-            while(Time.realtimeSinceStartupAsDouble<until&&hud.CardFaithText!="Faith: trusting") yield return null;
-            Assert.That(hud.CardFaithText,Is.EqualTo("Faith: trusting"));
+            while(Time.realtimeSinceStartupAsDouble<until&&hud.CardFaithText!="Stability: calm") yield return null;
+            Assert.That(hud.CardFaithText,Is.EqualTo("Stability: calm"));
             string name=HudText.Name(demo.CurrentInspection);
-            Assert.That(hud.Feed,Has.Member("You inspired "+name+" with a whisper"));
+            Assert.That(hud.Feed,Has.Member("You calmed "+name));
             yield return new ExitPlayMode();
         }
         [Test]
         public void BuildingMoodFormatsEmptyPositiveZeroAndNegative()
         {
-            Assert.That(HudText.BuildingMood(0,0),Is.EqualTo("Building mood: empty"));
-            Assert.That(HudText.BuildingMood(42,3),Is.EqualTo("Building mood: devoted (+42)"));
-            Assert.That(HudText.BuildingMood(0,2),Is.EqualTo("Building mood: unsure (0)"));
-            Assert.That(HudText.BuildingMood(-45,4),Is.EqualTo("Building mood: fearful (-45)"));
+            Assert.That(HudText.BuildingMood(0,0),Is.EqualTo("Building state: empty"));
+            Assert.That(HudText.BuildingMood(42,3),Is.EqualTo("Building state: stable (+42)"));
+            Assert.That(HudText.BuildingMood(0,2),Is.EqualTo("Building state: neutral (0)"));
+            Assert.That(HudText.BuildingMood(-45,4),Is.EqualTo("Building state: unsettled (-45)"));
         }
     }
 }

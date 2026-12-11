@@ -163,7 +163,7 @@ namespace WorldSim.UI
             // Top-right floating Faith & Goals panel.
             faithPanel=GlassBox(root);
             var fs=faithPanel.style;fs.position=Position.Absolute;fs.right=12;fs.top=12;fs.width=270;
-            faithMeter=Line(faithPanel,"Faith 0",Accent,14);
+            faithMeter=Line(faithPanel,"Order 0",Accent,14);
             var track=new VisualElement();var ts=track.style;
             ts.height=6;ts.marginTop=5;ts.marginBottom=6;ts.backgroundColor=new Color(1f,1f,1f,0.12f);
             ts.borderTopLeftRadius=ts.borderTopRightRadius=ts.borderBottomLeftRadius=ts.borderBottomRightRadius=3;
@@ -192,7 +192,7 @@ namespace WorldSim.UI
             feedPanel=GlassBox(root);
             var fps=feedPanel.style;fps.position=Position.Absolute;fps.left=12;fps.bottom=84;fps.width=320;fps.maxHeight=210;fps.overflow=Overflow.Hidden;
             Line(feedPanel,"What's happening",Accent,13);
-            feedEmpty=Line(feedPanel,"Choose a power below, then tap a target.",Dim,12);feedEmpty.style.marginTop=3;
+            feedEmpty=Line(feedPanel,"Choose an intervention below, then tap a target.",Dim,12);feedEmpty.style.marginTop=3;
             for(int i=0;i<FeedLines;i++) {var l=Line(feedPanel,"",Text,12);l.style.marginTop=2;feedLabels.Add(l);}
 
             // Bottom-center floating Power Dock.
@@ -201,10 +201,10 @@ namespace WorldSim.UI
             var hs=hint.style;hs.backgroundColor=new Color(0.06f,0.08f,0.12f,0.88f);hs.paddingLeft=hs.paddingRight=10;hs.paddingTop=hs.paddingBottom=3;
             hs.borderTopLeftRadius=hs.borderTopRightRadius=hs.borderBottomLeftRadius=hs.borderBottomRightRadius=6;hs.marginBottom=5;hs.display=DisplayStyle.None;
             var bar=GlassBox(powerBar);bar.style.flexDirection=FlexDirection.Row;bar.style.flexWrap=Wrap.Wrap;bar.style.justifyContent=Justify.Center;bar.style.paddingTop=6;bar.style.paddingBottom=7;
-            bless=Action(bar,"Bless",ToggleBless);bless.style.fontSize=14;bless.style.marginTop=0;
-            inspire=Action(bar,"Inspire",ToggleInspire);inspire.style.fontSize=14;inspire.style.marginTop=0;
-            dread=Action(bar,"Dread",ToggleDread);dread.style.fontSize=14;dread.style.marginTop=0;
-            curse=Action(bar,"Curse",TogglePower);curse.style.fontSize=14;curse.style.marginTop=0;
+            bless=Action(bar,"Aid",ToggleBless);bless.style.fontSize=14;bless.style.marginTop=0;
+            inspire=Action(bar,"Calm",ToggleInspire);inspire.style.fontSize=14;inspire.style.marginTop=0;
+            dread=Action(bar,"Disrupt",ToggleDread);dread.style.fontSize=14;dread.style.marginTop=0;
+            curse=Action(bar,"Infect",TogglePower);curse.style.fontSize=14;curse.style.marginTop=0;
             storm=Action(bar,"Storm",CastStorm);storm.style.fontSize=14;storm.style.marginTop=0;
             gather=Action(bar,"Gathering",ToggleGather);gather.style.fontSize=14;gather.style.marginTop=0;gather.style.marginRight=0;
             built=true;
@@ -220,7 +220,7 @@ namespace WorldSim.UI
                 if(Cast(HudCasts.GatherTag,r.Id,()=>demo.Gather(r.Id,GatherUs))) armed=Power.None;
                 return;
             }
-            if(r.Kind!=1) {Warn(armed==Power.Bless?"Bless needs a person: tap a resident.":(armed==Power.Inspire||armed==Power.Dread)?"Whispers need a person: tap a resident.":"Curses need a person: tap a resident.");return;}
+            if(r.Kind!=1) {Warn(armed==Power.Bless?"Aid needs a person: tap a resident.":(armed==Power.Inspire||armed==Power.Dread)?"Calm and Disrupt need a person: tap a resident.":"Outbreaks need a person: tap a resident.");return;}
             if(armed==Power.Bless)
             {
                 if(Cast(HudCasts.BlessTag,r.Id,()=>demo.Bless(r.Id))) armed=Power.None;

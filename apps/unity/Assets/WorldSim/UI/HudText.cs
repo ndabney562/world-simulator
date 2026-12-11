@@ -20,13 +20,13 @@ namespace WorldSim.UI
         {
             switch(e.Tag)
             {
-                case 13:return e.E==0?name(e.A)+" is already unwell; the curse had no effect.":"You cursed "+name(e.A)+" with illness.";
+                case 13:return e.E==0?name(e.A)+" is already unwell; the outbreak had no effect.":"Outbreak triggered on "+name(e.A)+".";
                 case 5:return name(e.A)+" fell sick.";
                 case 10:return name(e.A)+" is sick and missed "+(e.C==2?"work.":"school.");
                 case 11:return name(e.A)+" checked on their neighbour "+name(e.B)+".";
                 case 6:return rootTag==20?name(e.A)+" headed home":name(e.A)+" went home to rest.";
                 case 12:return name(e.A)+" recovered.";
-                case 14:return name(e.A)+" was blessed";
+                case 14:return name(e.A)+" received aid";
                 case 15:return name(e.A)+" feels refreshed";
                 case 16:return "A storm rolls in";
                 case 17:return name(e.A)+" stayed inside";
@@ -35,7 +35,7 @@ namespace WorldSim.UI
                 case 20:return "A gathering was called";
                 case 21:return name(e.A)+" joined the gathering";
                 case 22:return "The gathering ended ("+e.B.ToString(CultureInfo.InvariantCulture)+" came)";
-                case 24:return e.C!=0?"You inspired "+name(e.A)+" with a whisper":"You filled "+name(e.A)+" with dread";
+                case 24:return e.C!=0?"You calmed "+name(e.A):"You disrupted "+name(e.A);
                 default:return null;
             }
         }
@@ -60,14 +60,14 @@ namespace WorldSim.UI
             if(c.RootTag==20) return ended&&(home.IsSupersetOf(joined)||(decimal)c.Time>=(decimal)c.End+GatheringGraceUs);
             return (c.RootTag==13||c.RootTag==0)&&c.End!=0&&c.Time>=c.End;
         }
-        /// <summary>Faith meter text: "Faith +12", "Faith 0", "Faith -7" (ASCII minus).</summary>
-        public static string Faith(int blockFaith)=>blockFaith==0?"Faith 0":"Faith "+(blockFaith>0?"+":"")+blockFaith.ToString(CultureInfo.InvariantCulture);
-        /// <summary>Faith unlock progress line for the HUD faith panel.</summary>
-        public static string Unlocks(int blockFaith)=>blockFaith>=50?"Unlocked: Miracle Ripple · 2× Gathering Reach":blockFaith>=25?"Unlocked: Miracle Ripple · Next at +50":"Next unlock: Miracle Ripple at Faith +25";
-        /// <summary>Neighborhood sentiment summary across resident faith factions.</summary>
+        /// <summary>Order meter text: "Order +12", "Order 0", "Order -7" (ASCII minus).</summary>
+        public static string Faith(int blockFaith)=>blockFaith==0?"Order 0":"Order "+(blockFaith>0?"+":"")+blockFaith.ToString(CultureInfo.InvariantCulture);
+        /// <summary>Order threshold progress line for the HUD order panel.</summary>
+        public static string Unlocks(int blockFaith)=>blockFaith>=50?"Unlocked: Stability Ripple · 2× Gathering Reach":blockFaith>=25?"Unlocked: Stability Ripple · Next at +50":"Next unlock: Stability Ripple at Order +25";
+        /// <summary>Neighborhood state summary across resident stability levels.</summary>
         public static string Sentiment(SliceGod g)
         {
-            if(g==null||g.Faith==null||g.Faith.Length==0) return "Block mood: unsure";
+            if(g==null||g.Faith==null||g.Faith.Length==0) return "Block state: neutral";
             int devoted=0,trusting=0,wary=0,fearful=0;
             foreach(var entry in g.Faith)
             {
@@ -77,23 +77,23 @@ namespace WorldSim.UI
                 else if(f<=-40) fearful++;
                 else if(f<=-10) wary++;
             }
-            if(devoted==0&&trusting==0&&wary==0&&fearful==0) return "Block mood: unsure";
+            if(devoted==0&&trusting==0&&wary==0&&fearful==0) return "Block state: neutral";
             var parts=new List<string>(4);
-            if(devoted>0) parts.Add(devoted.ToString(CultureInfo.InvariantCulture)+" devoted");
-            if(trusting>0) parts.Add(trusting.ToString(CultureInfo.InvariantCulture)+" trusting");
-            if(wary>0) parts.Add(wary.ToString(CultureInfo.InvariantCulture)+" wary");
-            if(fearful>0) parts.Add(fearful.ToString(CultureInfo.InvariantCulture)+" fearful");
-            return "Block mood: "+string.Join(" · ",parts);
+            if(devoted>0) parts.Add(devoted.ToString(CultureInfo.InvariantCulture)+" stable");
+            if(trusting>0) parts.Add(trusting.ToString(CultureInfo.InvariantCulture)+" calm");
+            if(wary>0) parts.Add(wary.ToString(CultureInfo.InvariantCulture)+" tense");
+            if(fearful>0) parts.Add(fearful.ToString(CultureInfo.InvariantCulture)+" unsettled");
+            return "Block state: "+string.Join(" · ",parts);
         }
-        /// <summary>The goal in plain words, singular for a target of 1 (kinds 1-4: gathering, bless, cure, storm).</summary>
+        /// <summary>The goal in plain words, singular for a target of 1 (kinds 1-4: gathering, aid, treat, storm).</summary>
         public static string Goal(SliceGoal g)
         {
             string n=g.Target.ToString(CultureInfo.InvariantCulture);bool one=g.Target==1;
             switch(g.Kind)
             {
                 case 1:return one?"Bring 1 person to a gathering":"Bring "+n+" people to a gathering";
-                case 2:return one?"Bless 1 person":"Bless "+n+" different people";
-                case 3:return "Cure someone with a blessing";
+                case 2:return one?"Aid 1 person":"Aid "+n+" different people";
+                case 3:return "Treat someone who is sick";
                 case 4:return one?"Keep 1 person inside during a storm":"Keep "+n+" people inside during a storm";
                 default:return "Goal";
             }
@@ -101,15 +101,15 @@ namespace WorldSim.UI
         /// <summary>Goal-list row: "{goal} \u2014 {p}/{N}", or "Done: {goal}".</summary>
         public static string GoalLine(SliceGoal g)=>g.Done?"Done: "+Goal(g):Goal(g)+" \u2014 "+g.Progress.ToString(CultureInfo.InvariantCulture)+"/"+g.Target.ToString(CultureInfo.InvariantCulture);
         public static string GoalComplete(SliceGoal g)=>"Goal complete: "+Goal(g);
-        /// <summary>How a resident feels about the player: devoted (&gt;= 40), trusting (&gt;= 10), unsure (&gt; -10), wary (&gt; -40), fearful.</summary>
-        public static string FaithWord(int faith)=>faith>=40?"devoted":faith>=10?"trusting":faith>-10?"unsure":faith>-40?"wary":"fearful";
-        public static string CardFaith(int faith)=>"Faith: "+FaithWord(faith);
-        /// <summary>Building-level mood line for the inspector card, e.g. "Building mood: devoted (+42)".</summary>
+        /// <summary>How a resident feels: stable (&gt;= 40), calm (&gt;= 10), neutral (&gt; -10), tense (&gt; -40), unsettled.</summary>
+        public static string FaithWord(int faith)=>faith>=40?"stable":faith>=10?"calm":faith>-10?"neutral":faith>-40?"tense":"unsettled";
+        public static string CardFaith(int faith)=>"Stability: "+FaithWord(faith);
+        /// <summary>Building-level stability line for the inspector card, e.g. "Building state: stable (+42)".</summary>
         public static string BuildingMood(int meanFaith,int residents)
         {
-            if(residents<=0) return "Building mood: empty";
+            if(residents<=0) return "Building state: empty";
             string sign=meanFaith>0?"+":"";
-            return "Building mood: "+FaithWord(meanFaith)+" ("+sign+meanFaith.ToString(CultureInfo.InvariantCulture)+")";
+            return "Building state: "+FaithWord(meanFaith)+" ("+sign+meanFaith.ToString(CultureInfo.InvariantCulture)+")";
         }
         public static string Resident(SliceInspection r)
         {
