@@ -17,7 +17,7 @@ namespace WorldSim.UI
         public const ulong StormUs=3600000000,GatherUs=1800000000;
         const int FeedLines=8;
         const double PollSeconds=1;
-        const int GoalRows=GoalWatch.MaxGoals;
+        const int GoalRows=4;
         static readonly Color Panel=new Color(0.06f,0.08f,0.12f,0.84f),Border=new Color(1f,1f,1f,0.14f),Accent=new Color(0.95f,0.72f,0.28f),Text=new Color(0.93f,0.93f,0.91f),Dim=new Color(0.65f,0.68f,0.73f);
         static readonly Color IdleButton=new Color(0.16f,0.19f,0.25f,0.92f),ActiveSpeed=new Color(0.55f,0.40f,0.12f,0.96f),ArmedButton=new Color(0.58f,0.14f,0.22f,0.96f),NegativeFaith=new Color(0.85f,0.28f,0.28f);
         SliceDemo demo;
@@ -27,7 +27,7 @@ namespace WorldSim.UI
         VisualElement root,card,controls,faithPanel,faithFill,feedPanel,powerBar,schedule,cityRow;
         Label calendar,notice,stats,cardTitle,cardBody,cardFaith,faithMeter,faithUnlocks,faithSentiment,feedEmpty,hint;
         readonly Label[] goalLabels=new Label[GoalRows];
-        Button curse,bless,inspire,dread,storm,gather,closeCard,follow,statsToggle,muteToggle,earthToggle;
+        Button curse,bless,inspire,dread,storm,gather,closeCard,follow,statsToggle,muteToggle,earthToggle,regionTarget;
         readonly Dictionary<uint,Button> speeds=new Dictionary<uint,Button>();
         Reactions reactions;
         GodAudio audioCues;
@@ -164,6 +164,7 @@ namespace WorldSim.UI
             Action(cityRow,"Bay Ridge",demo.ReturnToBayRidge);
             Action(cityRow,"Tokyo",()=>demo.SwitchToRegion("jp-tokyo-shibuya","Shibuya, Tokyo"));
             Action(cityRow,"London",()=>demo.SwitchToRegion("gb-london-soho","Soho, London"));
+            regionTarget=Action(cityRow,"Target",()=>demo.CycleRegionTarget());
             notice=Line(controls,"",Accent,12);notice.style.marginTop=3;
             stats=Line(controls,"",Dim,10);stats.style.display=DisplayStyle.None;
 
@@ -376,6 +377,15 @@ namespace WorldSim.UI
             StylePowerButton(dread,Power.Dread);
             StylePowerButton(gather,Power.Gather);
             gather.text=demo.InGlobalRegion?"Outage":"Gathering";
+            if(regionTarget!=null)
+            {
+                regionTarget.style.display=demo.InGlobalRegion?DisplayStyle.Flex:DisplayStyle.None;
+                if(demo.InGlobalRegion&&demo.ActiveRegion!=null)
+                {
+                    ulong tid=demo.ActiveRegion.SelectedBuildingId!=0?demo.ActiveRegion.SelectedBuildingId:demo.ActiveRegion.PrimaryBuildingId;
+                    regionTarget.text="Target #"+tid;
+                }
+            }
 
             if(demo.InGlobalRegion&&demo.ActiveRegion!=null)
             {

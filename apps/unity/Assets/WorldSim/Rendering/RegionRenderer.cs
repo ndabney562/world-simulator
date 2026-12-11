@@ -33,9 +33,45 @@ namespace WorldSim.Rendering
         public int GoalCount { get; private set; }
         public int EventCount { get; private set; }
         public ulong PrimaryBuildingId { get; private set; }
+        public ulong SelectedBuildingId { get; set; }
 
         public RegionGoal GetGoal(int index) => goals[index];
         public RegionEvent GetEvent(int index) => events[index];
+
+        public bool TryPickBuilding(Ray ray, out ulong sourceId)
+        {
+            sourceId = 0;
+            if (region == null || buildingCount <= 0) return false;
+            float bestDist = float.MaxValue;
+            int bLim = Math.Min(buildingCount, BatchSize);
+            for (int i = 0; i < bLim; i++)
+            {
+                var b = buildings[i];
+                float h = Mathf.Max(3f, b.HeightM);
+                var bounds = new Bounds(new Vector3(b.EastM, h * 0.5f, b.NorthM), new Vector3(16f, h, 14f));
+                if (bounds.IntersectRay(ray, out float dist) && dist < bestDist)
+                {
+                    bestDist = dist;
+                    sourceId = b.SourceId;
+                }
+            }
+            return sourceId != 0;
+        }
+
+        public ulong CycleTargetBuilding()
+        {
+            if (region == null || buildingCount <= 0) return 0;
+            int bLim = Math.Min(buildingCount, BatchSize);
+            int currentIdx = -1;
+            ulong current = SelectedBuildingId != 0 ? SelectedBuildingId : PrimaryBuildingId;
+            for (int i = 0; i < bLim; i++)
+            {
+                if (buildings[i].SourceId == current) { currentIdx = i; break; }
+            }
+            int nextIdx = (currentIdx + 1) % bLim;
+            SelectedBuildingId = buildings[nextIdx].SourceId;
+            return SelectedBuildingId;
+        }
 
         public bool LoadCity(string resourceName, string displayName, ulong seed, long startTimeUs)
         {
@@ -64,6 +100,7 @@ namespace WorldSim.Rendering
             GoalCount = 0;
             EventCount = 0;
             PrimaryBuildingId = 0;
+            SelectedBuildingId = 0;
             stepAccumulator = 0f;
         }
 
@@ -79,7 +116,8 @@ namespace WorldSim.Rendering
         public ulong ApplyIntervention(uint kind, ulong targetBuilding, uint durationTicks)
         {
             if (region == null) return 0;
-            ulong target = targetBuilding != 0 || kind == 1 ? targetBuilding : PrimaryBuildingId;
+            ulong fallback = SelectedBuildingId != 0 ? SelectedBuildingId : PrimaryBuildingId;
+            ulong target = targetBuilding != 0 || kind == 1 ? targetBuilding : fallback;
             ulong seq = region.Apply(kind, target, durationTicks);
             RefreshBuffers();
             return seq;

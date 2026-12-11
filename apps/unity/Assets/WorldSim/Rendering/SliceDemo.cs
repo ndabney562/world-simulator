@@ -233,6 +233,12 @@ namespace WorldSim.Rendering
             if(InGlobalRegion)
             {
                 ClearInspection();
+                if(regionRenderer.TryPickBuilding(sceneCamera.ScreenPointToRay(position),out ulong bid))
+                {
+                    regionRenderer.SelectedBuildingId=bid;
+                    notice=regionRenderer.ActiveCityName+" · Target building #"+bid;
+                    return true;
+                }
                 var s=regionRenderer.LastSummary;
                 notice=regionRenderer.ActiveCityName+" · "+s.TotalResidents+" residents · Order "+s.OrderScore;
                 return false;
@@ -419,6 +425,13 @@ namespace WorldSim.Rendering
             if(host!=null) earthBackdrop?.SetOrigin(host.Geometry.Latitude,host.Geometry.Longitude,host.Geometry.EllipsoidalHeight);
             notice="";
             orbit?.Reset();
+        }
+        public ulong CycleRegionTarget()
+        {
+            if(!InGlobalRegion) return 0;
+            ulong bid=regionRenderer.CycleTargetBuilding();
+            notice=regionRenderer.ActiveCityName+" · Target building #"+bid;
+            return bid;
         }
         public ulong ApplyRegionIntervention(uint kind,uint durationTicks=60)
         {

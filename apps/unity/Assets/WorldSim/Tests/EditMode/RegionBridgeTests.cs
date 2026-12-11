@@ -23,13 +23,17 @@ namespace WorldSim.Tests.EditMode
 
             Assert.That(demo.SwitchToRegion("jp-tokyo-shibuya", "Shibuya, Tokyo"), Is.True);
             Assert.That(demo.InGlobalRegion, Is.True);
+            ulong firstTarget = demo.ActiveRegion.PrimaryBuildingId;
+            ulong nextTarget = demo.CycleRegionTarget();
+            Assert.That(nextTarget, Is.Not.EqualTo(0UL));
+            Assert.That(nextTarget, Is.Not.EqualTo(firstTarget));
             Assert.That(demo.ApplyRegionIntervention(5, 0), Is.GreaterThan(0UL));
             Assert.That(demo.ApplyRegionIntervention(1, 10), Is.GreaterThan(0UL));
             Assert.That(demo.ActiveRegion, Is.Not.Null);
             Assert.That(demo.ActiveRegion.EventCount, Is.GreaterThan(0));
             yield return null;
             demo.DrawInstances();
-            Assert.That(demo.InspectScreenPoint(new Vector2(Screen.width * 0.5f, Screen.height * 0.5f)), Is.False);
+            demo.InspectScreenPoint(new Vector2(Screen.width * 0.5f, Screen.height * 0.5f));
 
             demo.ReturnToBayRidge();
             Assert.That(demo.InGlobalRegion, Is.False);
