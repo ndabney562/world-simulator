@@ -16,6 +16,7 @@
 
 mod clock;
 mod environment;
+pub mod region;
 pub mod slice;
 pub use ws_events;
 

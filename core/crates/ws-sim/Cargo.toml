@@ -10,6 +10,7 @@ publish.workspace = true
 ws-life = { path = "../ws-life" }
 ws-events = { path = "../ws-events" }
 ws-ecs = { path = "../ws-ecs" }
+ws-math = { path = "../ws-math" }
 ws-rng = { path = "../ws-rng" }
 ws-time = { path = "../ws-time" }
 ws-world = { path = "../ws-world" }
