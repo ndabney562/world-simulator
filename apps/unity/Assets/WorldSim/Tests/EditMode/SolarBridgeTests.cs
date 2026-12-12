@@ -358,6 +358,10 @@ namespace WorldSim.Tests.EditMode
             yield return null;
             Assert.That(demo.InSolarSystem, Is.True);
             Assert.That(demo.ScaleLogMeters, Is.EqualTo(11.0f).Within(0.05f));
+            demo.ZoomStep(1.15f);
+            demo.StepScaleTransitions(true);
+            Assert.That(demo.InSolarSystem, Is.True);
+            Assert.That(demo.ScaleLogMeters, Is.GreaterThan(11.0f));
 
             demo.SetScaleLogMeters(15.0f);
             Assert.That(demo.InSolarSystem, Is.True);
