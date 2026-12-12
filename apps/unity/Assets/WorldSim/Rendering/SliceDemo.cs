@@ -59,7 +59,7 @@ namespace WorldSim.Rendering
         readonly float[] weatherOffsetsZ=new float[WeatherParticleCount];
         double weatherStormUntil;
         bool planetAngleEasing;
-        public bool IsWeatherStormActive=>Time.realtimeSinceStartupAsDouble<weatherStormUntil;
+        public bool IsWeatherStormActive=>Time.realtimeSinceStartupAsDouble<weatherStormUntil||(InGlobalRegion&&regionRenderer!=null&&regionRenderer.LastSummary.StormActive!=0);
         readonly Matrix4x4[] sidewalkMatrix=new Matrix4x4[1];
         Matrix4x4[] treeTrunkMatrices,treeCanopyMatrices,roadMatrices,roadMarkingMatrices,rooftopMatrices,vehicleBodyMatrices,vehicleCabMatrices;
         const int VehicleCount=12;
@@ -544,8 +544,9 @@ namespace WorldSim.Rendering
         public ulong Storm(ulong durationUs)
         {
             if(host==null) throw new InvalidOperationException("No slice.");
+            ulong root=host.Storm(durationUs);
             weatherStormUntil=Time.realtimeSinceStartupAsDouble+Math.Max(5.0,Math.Min(18.0,durationUs/1_000_000.0*0.25));
-            return host.Storm(durationUs);
+            return root;
         }
         public ulong Gather(ulong building,ulong durationUs) {if(host==null) throw new InvalidOperationException("No slice.");return host.Gather(building,durationUs);}
         public ulong Whisper(ulong resident,bool positive) {if(host==null) throw new InvalidOperationException("No slice.");return host.Whisper(resident,positive);}
