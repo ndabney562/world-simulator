@@ -15,11 +15,17 @@ namespace WorldSim.Rendering
         const int MaxCities = 16;
         const int MaxCorridorDots = 128;
 
+        static readonly int HazardCountId = Shader.PropertyToID("_HazardCount");
+        static readonly int HazardPointsId = Shader.PropertyToID("_HazardPoints");
+        static readonly int TimeSecId = Shader.PropertyToID("_TimeSec");
+
         NativePlanet planet;
         readonly PlanetCity[] cities = new PlanetCity[MaxCities];
         readonly PlanetEvent[] events = new PlanetEvent[16];
         readonly Vector3[] cityPositions = new Vector3[MaxCities];
         readonly Vector3[] cityNormals = new Vector3[MaxCities];
+        readonly Vector4[] hazardPoints = new Vector4[MaxCities];
+        int hazardUniformCount;
         readonly Matrix4x4[] selectedRingMatrix = new Matrix4x4[1];
         readonly Matrix4x4[] pulseRingMatrix = new Matrix4x4[1];
         float pulseTimer;
@@ -109,7 +115,7 @@ namespace WorldSim.Rendering
             planet = null;
             CityCount = 0;
             EventCount = 0;
-            playableCount = normalCount = crisisCount = corridorCount = normalFlightCount = crisisFlightCount = hazardZoneCount = 0;
+            playableCount = normalCount = crisisCount = corridorCount = normalFlightCount = crisisFlightCount = hazardZoneCount = hazardUniformCount = 0;
             SelectedCityId = 1;
             pulseTimer = 0f;
             dayAccumulator = 0f;
@@ -227,6 +233,9 @@ namespace WorldSim.Rendering
             }
             if (globeMesh != null && globeMat != null)
             {
+                if (globeMat.HasProperty(HazardCountId)) globeMat.SetInt(HazardCountId, hazardUniformCount);
+                if (globeMat.HasProperty(TimeSecId)) globeMat.SetFloat(TimeSecId, hazardPulsePhase);
+                if (hazardUniformCount > 0 && globeMat.HasProperty(HazardPointsId)) globeMat.SetVectorArray(HazardPointsId, hazardPoints);
                 var p = new RenderParams(globeMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
                 Graphics.RenderMeshInstanced(p, globeMesh, 0, globeMatrix, 1);
             }
@@ -237,6 +246,7 @@ namespace WorldSim.Rendering
             }
             if (globeMesh != null && cloudMat != null)
             {
+                if (cloudMat.HasProperty(TimeSecId)) cloudMat.SetFloat(TimeSecId, hazardPulsePhase);
                 var clp = new RenderParams(cloudMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
                 Graphics.RenderMeshInstanced(clp, globeMesh, 0, cloudMatrix, 1);
             }
@@ -264,22 +274,23 @@ namespace WorldSim.Rendering
                     Graphics.RenderMeshInstanced(hzp, ringMesh, 0, hazardZoneMatrices, hazardZoneCount);
                 }
             }
-            if (markerMesh != null)
+            Mesh beaconMesh = globeMesh != null ? globeMesh : markerMesh;
+            if (beaconMesh != null)
             {
                 if (playableCount > 0 && playableMat != null)
                 {
                     var p = new RenderParams(playableMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
-                    Graphics.RenderMeshInstanced(p, markerMesh, 0, playableMatrices, playableCount);
+                    Graphics.RenderMeshInstanced(p, beaconMesh, 0, playableMatrices, playableCount);
                 }
                 if (normalCount > 0 && normalMat != null)
                 {
                     var p = new RenderParams(normalMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
-                    Graphics.RenderMeshInstanced(p, markerMesh, 0, normalMatrices, normalCount);
+                    Graphics.RenderMeshInstanced(p, beaconMesh, 0, normalMatrices, normalCount);
                 }
                 if (crisisCount > 0 && crisisMat != null)
                 {
                     var p = new RenderParams(crisisMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
-                    Graphics.RenderMeshInstanced(p, markerMesh, 0, crisisMatrices, crisisCount);
+                    Graphics.RenderMeshInstanced(p, beaconMesh, 0, crisisMatrices, crisisCount);
                 }
             }
             if (ringMesh != null && highlightMat != null)
@@ -320,7 +331,7 @@ namespace WorldSim.Rendering
             LastSummary = planet.Summary();
             CityCount = planet.FillCities(cities);
             EventCount = planet.FillEvents(0, events);
-            playableCount = normalCount = crisisCount = corridorCount = 0;
+            playableCount = normalCount = crisisCount = corridorCount = hazardUniformCount = 0;
             InfectedCityCount = 0;
             CrisisCityCount = 0;
 
@@ -331,11 +342,17 @@ namespace WorldSim.Rendering
                 if (c.PandemicActive != 0 || c.OrderScore <= -20) CrisisCityCount++;
                 Vector3 normal = LatLonNormal(c.LatDeg, c.LonDeg);
                 cityNormals[i] = normal;
-                float scale = (c.PlayableTile != 0 ? 2.4f : 1.5f) + Mathf.Clamp((float)c.Population / 10_000_000f, 0.2f, 2.0f);
+                float beaconSize = (c.PlayableTile != 0 ? 1.15f : 0.78f) + Mathf.Clamp((float)c.Population / 40_000_000f, 0.0f, 0.35f);
                 Quaternion rot = Quaternion.FromToRotation(Vector3.up, normal);
-                Vector3 center = normal * (GlobeRadius + scale * 0.5f);
+                Vector3 center = normal * (GlobeRadius + 0.42f);
                 cityPositions[i] = center;
-                Matrix4x4 m = Matrix4x4.TRS(center, rot, new Vector3(c.PlayableTile != 0 ? 1.35f : 1.0f, scale, c.PlayableTile != 0 ? 1.35f : 1.0f));
+                Matrix4x4 m = Matrix4x4.TRS(center, rot, Vector3.one * beaconSize);
+
+                if ((c.PandemicActive != 0 || c.OrderScore <= -15) && hazardUniformCount < MaxCities)
+                {
+                    float sev = c.PandemicActive != 0 ? 1.0f : Mathf.Clamp01((-c.OrderScore - 15f) / 45f + 0.35f);
+                    hazardPoints[hazardUniformCount++] = new Vector4(normal.x, normal.y, normal.z, sev);
+                }
 
                 if (c.PandemicActive != 0 || c.OrderScore <= -20)
                 {
