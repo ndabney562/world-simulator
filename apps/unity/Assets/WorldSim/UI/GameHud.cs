@@ -198,9 +198,9 @@ namespace WorldSim.UI
             earthToggle=Action(view,"Earth",ToggleEarth);
             Action(view,"Report",OpenEraReport);
             var scaleRow=Row(controls);
-            scaleBlockBtn=Action(scaleRow,"Block",demo.ReturnToBayRidge);
-            scaleGlobeBtn=Action(scaleRow,"Globe",demo.SwitchToPlanetGlobe);
-            scaleSolarBtn=Action(scaleRow,"Solar",demo.SwitchToSolarSystem);
+            scaleBlockBtn=Action(scaleRow,"Block",()=>{if(demo.InGlobalRegion||demo.InPlanetGlobe||demo.InSolarSystem) demo.ReturnToBayRidge();});
+            scaleGlobeBtn=Action(scaleRow,"Globe",()=>{if(!demo.InPlanetGlobe) demo.SwitchToPlanetGlobe();});
+            scaleSolarBtn=Action(scaleRow,"Solar",()=>{if(!demo.InSolarSystem) demo.SwitchToSolarSystem();});
             cityRow=Row(controls);
             scaleLabel=Line(controls,"Scale: Bay Ridge, NYC",Accent,12);scaleLabel.style.marginTop=2;
             Action(cityRow,"Zoom +",demo.StepScaleIn);
@@ -678,11 +678,13 @@ namespace WorldSim.UI
             if(eraTitle!=null) eraTitle.text="Era Report · "+demo.ScenarioLabel;
             if(eraBody!=null)
             {
-                string orderText=demo.InGlobalRegion&&demo.ActiveRegion!=null
+                string orderText=demo.InSolarSystem&&demo.ActiveSolar!=null
+                    ?"Day "+demo.ActiveSolar.LastSummary.Day+(demo.ActiveSolar.LastSummary.GeomagneticStormActive!=0?" · Solar storm":" · Quiet sun")
+                    :demo.InGlobalRegion&&demo.ActiveRegion!=null
                     ?"Order "+demo.ActiveRegion.LastSummary.OrderScore
                     :demo.InPlanetGlobe&&demo.ActivePlanet!=null
                     ?"Global Order "+demo.ActivePlanet.LastSummary.GlobalOrder
-                    :god!=null?"Order "+god.BlockFaith:"Order 0";
+                    :god!=null?"Faith "+god.BlockFaith:"Faith 0";
                 string crisisText=demo.CrisisEscalated?"Crisis chain active":"Stable";
                 eraBody.text="Scale: "+demo.ScaleLabel+"\n"+orderText+" · "+crisisText;
             }
