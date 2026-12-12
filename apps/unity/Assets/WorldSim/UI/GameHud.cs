@@ -25,11 +25,11 @@ namespace WorldSim.UI
         PanelSettings settings;
         ThemeStyleSheet theme;
         VisualElement root,card,controls,faithPanel,faithFill,feedPanel,powerBar,schedule,cityRow,milestoneToast,onboardingBanner,eraOverlay;
-        Label calendar,notice,stats,cardTitle,cardBody,cardFaith,faithMeter,faithUnlocks,faithSentiment,feedEmpty,hint,scaleLabel,milestoneLabel,eraTitle,eraBody;
+        Label calendar,notice,stats,cardTitle,cardBody,cardFaith,faithMeter,faithUnlocks,faithSentiment,feedEmpty,hint,scaleLabel,milestoneLabel,eraTitle,eraBody,crisisAlert;
         readonly Label[] goalLabels=new Label[GoalRows];
         readonly Label[] worldLabels=new Label[WorldLabelPool];
         readonly Vector2[] placedLabels=new Vector2[WorldLabelPool];
-        Button curse,bless,inspire,dread,storm,gather,closeCard,follow,statsToggle,muteToggle,earthToggle,regionTarget,enterCity,scenarioBtn;
+        Button curse,bless,inspire,dread,storm,gather,closeCard,follow,statsToggle,muteToggle,earthToggle,regionTarget,enterCity,scenarioBtn,scaleBlockBtn,scaleGlobeBtn,scaleSolarBtn;
         Button[] powerButtons;
         readonly Dictionary<uint,Button> speeds=new Dictionary<uint,Button>();
         Reactions reactions;
@@ -40,10 +40,10 @@ namespace WorldSim.UI
         readonly List<string> feed=new List<string>();
         readonly List<Label> feedLabels=new List<Label>();
         SliceInspection shown;
-        Power armed;bool built,statsVisible,onboardingDismissed,eraDismissed;
+        Power armed;bool built,statsVisible,onboardingDismissed,eraDismissed,eraRequested;
         double nextPoll,warningUntil,milestoneUntil;
         string warning="";
-        int lastOrderTier,lastEraTier;
+        int lastOrderTier,lastEraTier,lastScaleIdx=-2;
         WorldScenario lastShownScenario=(WorldScenario)(-1);
         // Faith and goals: polled at most once a real second; strings are built on the poll only.
         SliceGod god;double nextGod;bool godWarned;
@@ -111,7 +111,7 @@ namespace WorldSim.UI
             if(document!=null) Destroy(document);document=null;root=null;built=false;
             if(settings!=null) Destroy(settings);if(theme!=null) Destroy(theme);settings=null;theme=null;
             watches.Clear();seen.Clear();names.Clear();god=null;godWarned=false;goalWatch.Reset();nextGod=0;feed.Clear();feedLabels.Clear();speeds.Clear();shown=null;armed=Power.None;
-            milestoneToast=null;milestoneLabel=null;onboardingBanner=null;eraOverlay=null;eraTitle=null;eraBody=null;scenarioBtn=null;milestoneUntil=0;lastOrderTier=0;lastEraTier=0;lastShownScenario=(WorldScenario)(-1);
+            milestoneToast=null;milestoneLabel=null;onboardingBanner=null;eraOverlay=null;eraTitle=null;eraBody=null;crisisAlert=null;scenarioBtn=null;scaleBlockBtn=scaleGlobeBtn=scaleSolarBtn=null;milestoneUntil=0;lastOrderTier=0;lastEraTier=0;lastScaleIdx=-2;eraRequested=false;lastShownScenario=(WorldScenario)(-1);
         }
         bool OverHud(Vector2 screen)
         {
@@ -171,9 +171,9 @@ namespace WorldSim.UI
             milestoneToast=GlassBox(toastHost);milestoneToast.pickingMode=PickingMode.Ignore;milestoneToast.style.display=DisplayStyle.None;
             milestoneLabel=Line(milestoneToast,"",Accent,13);
 
-            // Top-center dismissible 3-step onboarding banner (desktop/tablet).
-            var onboardHost=new VisualElement();var ohs=onboardHost.style;ohs.position=Position.Absolute;ohs.left=ohs.right=0;ohs.top=58;ohs.alignItems=Align.Center;onboardHost.pickingMode=PickingMode.Ignore;root.Add(onboardHost);
-            onboardingBanner=GlassBox(onboardHost);onboardingBanner.style.maxWidth=540;onboardingBanner.style.flexDirection=FlexDirection.Row;onboardingBanner.style.alignItems=Align.Center;
+            // Bottom-center dismissible 3-step onboarding banner (desktop/tablet, above power dock).
+            var onboardHost=new VisualElement();var ohs=onboardHost.style;ohs.position=Position.Absolute;ohs.left=ohs.right=0;ohs.bottom=76;ohs.alignItems=Align.Center;onboardHost.pickingMode=PickingMode.Ignore;root.Add(onboardHost);
+            onboardingBanner=GlassBox(onboardHost);onboardingBanner.style.maxWidth=480;onboardingBanner.style.flexDirection=FlexDirection.Row;onboardingBanner.style.alignItems=Align.Center;
             var onboardText=Line(onboardingBanner,"1. Drag/scroll to orbit  2. Tap person/building to inspect  3. Cast powers or tap Earth",Text,12);
             onboardText.style.marginRight=10;onboardText.style.flexShrink=1;
             var dismissBtn=Action(onboardingBanner,"Got it",()=>{onboardingDismissed=true;if(onboardingBanner!=null) onboardingBanner.style.display=DisplayStyle.None;});
@@ -196,6 +196,11 @@ namespace WorldSim.UI
             statsToggle=Action(view,"Stats",ToggleStats);
             muteToggle=Action(view,"Sound",ToggleMute);
             earthToggle=Action(view,"Earth",ToggleEarth);
+            Action(view,"Report",OpenEraReport);
+            var scaleRow=Row(controls);
+            scaleBlockBtn=Action(scaleRow,"Block",demo.ReturnToBayRidge);
+            scaleGlobeBtn=Action(scaleRow,"Globe",demo.SwitchToPlanetGlobe);
+            scaleSolarBtn=Action(scaleRow,"Solar",demo.SwitchToSolarSystem);
             cityRow=Row(controls);
             scaleLabel=Line(controls,"Scale: Bay Ridge, NYC",Accent,12);scaleLabel.style.marginTop=2;
             Action(cityRow,"Zoom +",demo.StepScaleIn);
@@ -220,6 +225,7 @@ namespace WorldSim.UI
             track.Add(faithFill);
             faithUnlocks=Line(faithPanel,HudText.Unlocks(0),Dim,11);faithUnlocks.style.marginBottom=2;
             faithSentiment=Line(faithPanel,HudText.Sentiment(null),Dim,11);faithSentiment.style.marginBottom=3;
+            crisisAlert=Line(faithPanel,"CRISIS ESCALATED — stabilize order!",NegativeFaith,11);crisisAlert.style.display=DisplayStyle.None;crisisAlert.style.marginBottom=3;
             for(int i=0;i<GoalRows;i++) {goalLabels[i]=Line(faithPanel,"",Text,11);goalLabels[i].style.display=DisplayStyle.None;goalLabels[i].style.marginTop=2;}
 
             // Right-side floating Inspector Card (below Faith & Goals).
@@ -266,9 +272,9 @@ namespace WorldSim.UI
             eraTitle=Line(eraCard,"Era Milestone",Accent,16);
             eraBody=Line(eraCard,"",Text,13);eraBody.style.marginTop=6;eraBody.style.marginBottom=8;
             var eraActions=Row(eraCard);
-            var contBtn=Action(eraActions,"Continue",()=>{eraDismissed=true;if(eraOverlay!=null) eraOverlay.style.display=DisplayStyle.None;});
+            var contBtn=Action(eraActions,"Continue",()=>{eraDismissed=true;eraRequested=false;if(eraOverlay!=null) eraOverlay.style.display=DisplayStyle.None;});
             contBtn.style.marginTop=0;
-            var nextScenBtn=Action(eraActions,"Next Scenario",()=>{demo.CycleScenario();RefreshScenarioButton();eraDismissed=true;if(eraOverlay!=null) eraOverlay.style.display=DisplayStyle.None;});
+            var nextScenBtn=Action(eraActions,"Next Scenario",()=>{demo.CycleScenario();RefreshScenarioButton();eraDismissed=true;eraRequested=false;if(eraOverlay!=null) eraOverlay.style.display=DisplayStyle.None;});
             nextScenBtn.style.marginTop=0;nextScenBtn.style.marginRight=0;
             built=true;
         }
@@ -450,6 +456,15 @@ namespace WorldSim.UI
             StylePowerButton(gather,Power.Gather);
             gather.text=(demo.InPlanetGlobe||demo.InSolarSystem)?"Warp +30d":demo.InGlobalRegion?"Outage":"Gathering";
             if(scaleLabel!=null) scaleLabel.text="Scale: "+demo.ScaleLabel;
+            int scaleIdx=demo.InSolarSystem?2:demo.InPlanetGlobe?1:demo.InGlobalRegion?-1:0;
+            if(scaleIdx!=lastScaleIdx)
+            {
+                lastScaleIdx=scaleIdx;
+                if(scaleBlockBtn!=null) scaleBlockBtn.style.backgroundColor=scaleIdx==0?ActiveSpeed:IdleButton;
+                if(scaleGlobeBtn!=null) scaleGlobeBtn.style.backgroundColor=scaleIdx==1?ActiveSpeed:IdleButton;
+                if(scaleSolarBtn!=null) scaleSolarBtn.style.backgroundColor=scaleIdx==2?ActiveSpeed:IdleButton;
+            }
+            if(crisisAlert!=null) crisisAlert.style.display=demo.CrisisEscalated?DisplayStyle.Flex:DisplayStyle.None;
             if(enterCity!=null) enterCity.style.display=(demo.InPlanetGlobe&&demo.ActivePlanet!=null&&demo.ActivePlanet.SelectedCity.PlayableTile!=0)?DisplayStyle.Flex:DisplayStyle.None;
             if(regionTarget!=null)
             {
@@ -631,7 +646,7 @@ namespace WorldSim.UI
             }
             if(milestoneToast!=null) milestoneToast.style.display=Time.realtimeSinceStartupAsDouble<milestoneUntil?DisplayStyle.Flex:DisplayStyle.None;
             if(onboardingBanner!=null) onboardingBanner.style.display=(!onboardingDismissed&&Screen.width>=520)?DisplayStyle.Flex:DisplayStyle.None;
-            if(eraOverlay!=null) eraOverlay.style.display=(!eraDismissed&&lastEraTier!=0)?DisplayStyle.Flex:DisplayStyle.None;
+            if(eraOverlay!=null) eraOverlay.style.display=(!eraDismissed&&(lastEraTier!=0||eraRequested))?DisplayStyle.Flex:DisplayStyle.None;
             if(demo.ActiveScenario!=lastShownScenario) RefreshScenarioButton();
             if(demo.InGlobalRegion&&demo.ActiveRegion!=null)
             {
@@ -656,6 +671,22 @@ namespace WorldSim.UI
         {
             lastShownScenario=demo.ActiveScenario;
             if(scenarioBtn!=null) scenarioBtn.text="Scenario: "+demo.ScenarioLabel;
+        }
+        void OpenEraReport()
+        {
+            eraRequested=true;eraDismissed=false;
+            if(eraTitle!=null) eraTitle.text="Era Report · "+demo.ScenarioLabel;
+            if(eraBody!=null)
+            {
+                string orderText=demo.InGlobalRegion&&demo.ActiveRegion!=null
+                    ?"Order "+demo.ActiveRegion.LastSummary.OrderScore
+                    :demo.InPlanetGlobe&&demo.ActivePlanet!=null
+                    ?"Global Order "+demo.ActivePlanet.LastSummary.GlobalOrder
+                    :god!=null?"Order "+god.BlockFaith:"Order 0";
+                string crisisText=demo.CrisisEscalated?"Crisis chain active":"Stable";
+                eraBody.text="Scale: "+demo.ScaleLabel+"\n"+orderText+" · "+crisisText;
+            }
+            eraOverlay?.BringToFront();
         }
         void UpdateWorldLabels()
         {
