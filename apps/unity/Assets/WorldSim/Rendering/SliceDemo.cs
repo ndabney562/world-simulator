@@ -1223,6 +1223,21 @@ namespace WorldSim.Rendering
             if(orbit==null) return;
             double nowTime=Time.realtimeSinceStartupAsDouble;
             if(!bypassCooldown&&nowTime<scaleTransitionLockUntil) return;
+            bool nativeOptical=Math.Abs(tierOpticalScale-1.0)<1e-4;
+            if(!nativeOptical)
+            {
+                float logM=ScaleLogMeters;
+                if(InCosmicScale)
+                {
+                    if(cosmicView.Tier==CosmicTier.MicroPathogen) { if(logM>=0.6f) SetScaleLogMeters(logM); }
+                    else if(cosmicView.Tier==CosmicTier.ObservableUniverse) { if(logM<22.5f) SetScaleLogMeters(logM); }
+                    else { if(logM<16.0f||logM>=22.5f) SetScaleLogMeters(logM); }
+                }
+                else if(InSolarSystem) { if(logM<9.5f||logM>=16.0f) SetScaleLogMeters(logM); }
+                else if(InPlanetGlobe) { if(logM<4.8f||logM>=9.5f) SetScaleLogMeters(logM); }
+                else { if(logM<0.6f||logM>=4.8f) SetScaleLogMeters(logM); }
+                return;
+            }
             if(InCosmicScale)
             {
                 if(cosmicView.Tier==CosmicTier.MicroPathogen)

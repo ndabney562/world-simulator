@@ -363,6 +363,12 @@ namespace WorldSim.Tests.EditMode
             Assert.That(demo.InSolarSystem, Is.True);
             Assert.That(demo.ScaleLogMeters, Is.GreaterThan(11.0f));
 
+            demo.SetScaleLogMeters(11.0f);
+            demo.ZoomStep(0.85f);
+            demo.StepScaleTransitions(true);
+            Assert.That(demo.InSolarSystem, Is.True);
+            Assert.That(demo.ScaleLogMeters, Is.EqualTo(10.93f).Within(0.05f));
+
             demo.SetScaleLogMeters(15.0f);
             Assert.That(demo.InSolarSystem, Is.True);
             Assert.That(demo.ScaleLogMeters, Is.EqualTo(15.0f).Within(0.05f));
