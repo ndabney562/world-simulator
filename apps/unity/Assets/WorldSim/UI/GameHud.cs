@@ -25,7 +25,7 @@ namespace WorldSim.UI
         PanelSettings settings;
         ThemeStyleSheet theme;
         VisualElement root,card,controls,faithPanel,faithFill,feedPanel,powerBar,schedule,cityRow,milestoneToast,eraOverlay,settingsDrawer,newsBar,scaleDock,scaleFadeOverlay;
-        Label calendar,notice,stats,cardTitle,cardBody,cardFaith,faithMeter,faithUnlocks,faithSentiment,feedEmpty,hint,scaleLabel,milestoneLabel,eraTitle,eraBody,crisisAlert,newsHeadline;
+        Label calendar,notice,stats,cardTitle,cardBody,cardFaith,faithMeter,faithUnlocks,faithSentiment,feedEmpty,hint,scaleLabel,scaleBenchmark,milestoneLabel,eraTitle,eraBody,crisisAlert,newsHeadline;
         Slider scaleSlider;
         readonly Label[] goalLabels=new Label[GoalRows];
         readonly Label[] worldLabels=new Label[WorldLabelPool];
@@ -44,7 +44,7 @@ namespace WorldSim.UI
         Power armed;bool built,statsVisible,menuOpen,feedVisible,eraDismissed,eraRequested,syncingSlider;
         double nextPoll,warningUntil,milestoneUntil,noticeHeadlineUntil;
         string warning="",lastNewsText="",lastDemoNotice="",lastScaleReadout="",lastScalePlace="";
-        int lastOrderTier,lastEraTier,lastScaleIdx=-2,lastQuantizedLog=-1;
+        int lastOrderTier,lastEraTier,lastScaleIdx=-2,lastQuantizedLog=-1,lastBenchmarkBand=-1;
         WorldScenario lastShownScenario=(WorldScenario)(-1);
         // Faith and goals: polled at most once a real second; strings are built on the poll only.
         SliceGod god;double nextGod;bool godWarned;
@@ -112,7 +112,7 @@ namespace WorldSim.UI
             if(document!=null) Destroy(document);document=null;root=null;built=false;
             if(settings!=null) Destroy(settings);if(theme!=null) Destroy(theme);settings=null;theme=null;
             watches.Clear();seen.Clear();names.Clear();god=null;godWarned=false;goalWatch.Reset();nextGod=0;feed.Clear();feedLabels.Clear();speeds.Clear();shown=null;armed=Power.None;
-            milestoneToast=null;milestoneLabel=null;eraOverlay=null;eraTitle=null;eraBody=null;crisisAlert=null;scenarioBtn=null;scaleBlockBtn=scaleGlobeBtn=scaleSolarBtn=menuToggle=logToggle=null;settingsDrawer=newsBar=scaleDock=scaleFadeOverlay=null;newsHeadline=null;scaleSlider=null;powerButtons=scaleTickButtons=null;milestoneUntil=noticeHeadlineUntil=0;lastOrderTier=0;lastEraTier=0;lastScaleIdx=-2;lastQuantizedLog=-1;eraRequested=menuOpen=feedVisible=syncingSlider=false;lastNewsText=lastDemoNotice=lastScaleReadout=lastScalePlace="";lastShownScenario=(WorldScenario)(-1);
+            milestoneToast=null;milestoneLabel=null;eraOverlay=null;eraTitle=null;eraBody=null;crisisAlert=null;scenarioBtn=null;scaleBlockBtn=scaleGlobeBtn=scaleSolarBtn=menuToggle=logToggle=null;settingsDrawer=newsBar=scaleDock=scaleFadeOverlay=null;newsHeadline=scaleBenchmark=null;scaleSlider=null;powerButtons=scaleTickButtons=null;milestoneUntil=noticeHeadlineUntil=0;lastOrderTier=0;lastEraTier=0;lastScaleIdx=-2;lastQuantizedLog=-1;lastBenchmarkBand=-1;eraRequested=menuOpen=feedVisible=syncingSlider=false;lastNewsText=lastDemoNotice=lastScaleReadout=lastScalePlace="";lastShownScenario=(WorldScenario)(-1);
         }
         bool OverHud(Vector2 screen)
         {
@@ -260,6 +260,7 @@ namespace WorldSim.UI
             regionTarget.style.marginTop=0;regionTarget.style.fontSize=11;regionTarget.style.paddingTop=2;regionTarget.style.paddingBottom=2;
             enterCity=Action(cityRow,"Enter City",demo.EnterFocusedCity);
             enterCity.style.marginTop=0;enterCity.style.marginRight=0;enterCity.style.fontSize=11;enterCity.style.paddingTop=2;enterCity.style.paddingBottom=2;
+            scaleBenchmark=Line(scaleDock,SliceDemo.FormatScaleBenchmark(3),Dim,10);scaleBenchmark.style.marginTop=1;
 
             scaleSlider=new Slider(SliceDemo.MinScaleLogM,SliceDemo.MaxScaleLogM) {value=2.2f};
             scaleSlider.style.marginTop=2;scaleSlider.style.marginBottom=2;
@@ -513,6 +514,12 @@ namespace WorldSim.UI
                 lastQuantizedLog=qLog;lastScalePlace=place;
                 lastScaleReadout=SliceDemo.FormatScaleReadout(logM,place);
                 if(scaleLabel!=null) scaleLabel.text=lastScaleReadout;
+            }
+            int benchBand=SliceDemo.GetScaleBenchmarkBand(logM);
+            if(benchBand!=lastBenchmarkBand)
+            {
+                lastBenchmarkBand=benchBand;
+                if(scaleBenchmark!=null) scaleBenchmark.text=SliceDemo.FormatScaleBenchmark(benchBand);
             }
             if(scaleSlider!=null)
             {

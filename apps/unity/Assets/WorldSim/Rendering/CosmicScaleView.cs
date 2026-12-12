@@ -53,7 +53,10 @@ namespace WorldSim.Rendering
         readonly float[] cellScale = new float[CellCount];
         readonly Matrix4x4[] cellMatrices = new Matrix4x4[CellCount];
 
+        static readonly int TimeSecId = Shader.PropertyToID("_TimeSec");
+
         float rotAngle;
+        float animTime;
 
         public CosmicTier Tier { get; private set; }
         public bool Active => Tier != CosmicTier.None;
@@ -217,9 +220,14 @@ namespace WorldSim.Rendering
             if (Tier == CosmicTier.None) return;
             if (dt > 0f)
             {
+                animTime += dt;
                 rotAngle = Mathf.Repeat(rotAngle + dt * (scale > 0 ? 4.0f : 0.8f), 360f);
                 UpdateRotatedMatrices();
             }
+            if (coreMat != null && coreMat.HasProperty(TimeSecId)) coreMat.SetFloat(TimeSecId, animTime);
+            if (armMat != null && armMat.HasProperty(TimeSecId)) armMat.SetFloat(TimeSecId, animTime);
+            if (webNodeMat != null && webNodeMat.HasProperty(TimeSecId)) webNodeMat.SetFloat(TimeSecId, animTime);
+            if (webFilamentMat != null && webFilamentMat.HasProperty(TimeSecId)) webFilamentMat.SetFloat(TimeSecId, animTime);
             if (Tier != CosmicTier.MicroPathogen && barMesh != null && starMat != null && starMatrices != null && starMatrices.Length > 0)
             {
                 var sp = new RenderParams(starMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
