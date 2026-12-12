@@ -144,7 +144,53 @@ namespace WorldSim.Rendering
         public SliceAdvanceStats LastAdvance { get; private set; }
         public string CalendarText => calendar?.Text??"";
         public bool WaitingForStreet => streetRequested;
+        public const float MinScaleLogM=0.8f;
+        public const float MaxScaleLogM=13.0f;
+        float scaleCrossfade;
+        public float ScaleCrossfadeAlpha=>scaleCrossfade;
         public string ScaleLabel => InSolarSystem ? "Solar System" : InPlanetGlobe ? "Planet Earth" : InGlobalRegion ? regionRenderer.ActiveCityName : "Bay Ridge, NYC";
+        public float ScaleLogMeters
+        {
+            get
+            {
+                if(orbit==null) return 2.2f;
+                if(InSolarSystem) return Mathf.Lerp(9.5f,MaxScaleLogM,Mathf.InverseLerp(48f,235f,orbit.Distance));
+                if(InPlanetGlobe) return Mathf.Lerp(4.8f,9.5f,Mathf.InverseLerp(64f,220f,orbit.Distance));
+                return Mathf.Lerp(MinScaleLogM,4.8f,Mathf.InverseLerp(12f,480f,orbit.Distance));
+            }
+        }
+        public void SetScaleLogMeters(float logMeters)
+        {
+            if(orbit==null) return;
+            float clamped=Mathf.Clamp(logMeters,MinScaleLogM,MaxScaleLogM);
+            scaleTransitionLockUntil=Time.realtimeSinceStartupAsDouble+0.25;
+            if(clamped<4.8f)
+            {
+                if(InPlanetGlobe||InSolarSystem)
+                {
+                    if(InPlanetGlobe&&planetGlobe!=null&&planetGlobe.SelectedCity.PlayableTile!=0) EnterFocusedCity();
+                    else ReturnToBayRidge();
+                }
+                float dist=Mathf.Lerp(12f,480f,Mathf.InverseLerp(MinScaleLogM,4.8f,clamped));
+                orbit.SetView(orbit.Target,dist,orbit.Yaw,Mathf.Clamp(orbit.Pitch,18f,65f));
+            }
+            else if(clamped<9.5f)
+            {
+                if(!InPlanetGlobe) SwitchToPlanetGlobe();
+                float dist=Mathf.Lerp(64f,220f,Mathf.InverseLerp(4.8f,9.5f,clamped));
+                orbit.SetView(Vector3.zero,dist,orbit.Yaw,orbit.Pitch);
+            }
+            else
+            {
+                if(!InSolarSystem) SwitchToSolarSystem();
+                float dist=Mathf.Lerp(48f,235f,Mathf.InverseLerp(9.5f,MaxScaleLogM,clamped));
+                orbit.SetView(Vector3.zero,dist,orbit.Yaw,orbit.Pitch);
+            }
+        }
+        public static string FormatScaleReadout(float logMeters,string placeLabel)
+        {
+            return "10^"+logMeters.ToString("F1",CultureInfo.InvariantCulture)+" m · "+placeLabel;
+        }
         public void ZoomStep(float factor) { orbit?.Zoom(factor); }
         public void StepScaleOut()
         {
@@ -657,6 +703,7 @@ namespace WorldSim.Rendering
         {
             if(host==null) return;if(host.Failure!=null) throw new InvalidOperationException("Real slice worker stopped.",host.Failure);
             UpdateLayout();ReadTap();
+            if(scaleCrossfade>0f) scaleCrossfade=Mathf.Max(0f,scaleCrossfade-Time.unscaledDeltaTime*3.8f);
             if(planetAngleEasing)
             {
                 if(orbit.Easing) orbit.StepEase(Time.realtimeSinceStartupAsDouble,t=>{float u=Mathf.Clamp01((float)(t/0.45));return u*u*(3f-2f*u);},0.45);
@@ -972,6 +1019,7 @@ namespace WorldSim.Rendering
             var s=regionRenderer.LastSummary;
             earthBackdrop?.SetOrigin(s.OriginLatDeg,s.OriginLonDeg,0);
             planetAngleEasing=false;
+            scaleCrossfade=0.55f;
             notice=displayName+" · "+s.TotalResidents+" residents (L1 "+s.L1Count+" / L2 "+s.L2Count+") · Order "+s.OrderScore;
             orbit?.Reset();
             return true;
@@ -986,6 +1034,7 @@ namespace WorldSim.Rendering
             if(staticRoot!=null) staticRoot.SetActive(true);
             if(groundRoot!=null) groundRoot.SetActive(true);
             planetAngleEasing=false;
+            scaleCrossfade=0.55f;
             if(host!=null) earthBackdrop?.SetOrigin(host.Geometry.Latitude,host.Geometry.Longitude,host.Geometry.EllipsoidalHeight);
             notice="";
             orbit?.Reset();
@@ -1005,6 +1054,7 @@ namespace WorldSim.Rendering
             if(staticRoot!=null) staticRoot.SetActive(false);
             if(groundRoot!=null) groundRoot.SetActive(false);
             var s=planetGlobe.LastSummary;
+            scaleCrossfade=0.55f;
             notice="Planet Earth · "+s.CityCount+" cities · "+(s.TotalPopulation/1_000_000.0).ToString("F1",CultureInfo.InvariantCulture)+"M pop · Order "+s.GlobalOrder;
             if(planetGlobe.TryGetSelectedCityAngles(out float yaw,out float pitch))
                 orbit?.SetView(Vector3.zero,110f,yaw,pitch);
@@ -1053,6 +1103,7 @@ namespace WorldSim.Rendering
             if(staticRoot!=null) staticRoot.SetActive(false);
             if(groundRoot!=null) groundRoot.SetActive(false);
             var s=solarSystem.LastSummary;
+            scaleCrossfade=0.55f;
             notice="Solar System · "+s.BodyCount+" bodies · Flux "+s.SolarFluxWm2.ToString("F0",CultureInfo.InvariantCulture)+" W/m2";
             orbit?.SetView(Vector3.zero,120f,25f,35f);
         }
