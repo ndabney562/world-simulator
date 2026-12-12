@@ -28,6 +28,9 @@ namespace WorldSim.Providers
         Cesium3DTileset terrainTileset;
         Cesium3DTileset buildingsTileset;
         Cesium3DTileset googlePhotorealisticTileset;
+        string activeToken;
+        bool fallbackActivated;
+        bool failureSubscribed;
 #endif
 
         public bool IsSupported =>
@@ -113,9 +116,10 @@ namespace WorldSim.Providers
             BackdropEnabled = false;
 #else
             BackdropEnabled = enabled;
-            if (terrainTileset != null) terrainTileset.gameObject.SetActive(enabled);
-            if (buildingsTileset != null) buildingsTileset.gameObject.SetActive(enabled);
-            if (googlePhotorealisticTileset != null) googlePhotorealisticTileset.gameObject.SetActive(enabled);
+            bool useGoogle = UseGooglePhotorealistic3DTiles && !fallbackActivated;
+            if (googlePhotorealisticTileset != null) googlePhotorealisticTileset.gameObject.SetActive(enabled && useGoogle);
+            if (terrainTileset != null) terrainTileset.gameObject.SetActive(enabled && !useGoogle);
+            if (buildingsTileset != null) buildingsTileset.gameObject.SetActive(enabled && !useGoogle);
 #endif
         }
 
@@ -136,8 +140,14 @@ namespace WorldSim.Providers
 
         void EnsureTilesets(string token)
         {
-            if (UseGooglePhotorealistic3DTiles)
+            activeToken = token;
+            if (UseGooglePhotorealistic3DTiles && !fallbackActivated)
             {
+                if (!failureSubscribed)
+                {
+                    Cesium3DTileset.OnCesium3DTilesetLoadFailure += HandleTilesetLoadFailure;
+                    failureSubscribed = true;
+                }
                 if (googlePhotorealisticTileset == null)
                 {
                     var googleGo = new GameObject("GooglePhotorealistic3DTiles");
@@ -150,6 +160,12 @@ namespace WorldSim.Providers
                 return;
             }
 
+            EnsureLegacyTilesets(token);
+        }
+
+        void EnsureLegacyTilesets(string token)
+        {
+            if (string.IsNullOrEmpty(token)) return;
             if (terrainTileset == null)
             {
                 var terrainGo = new GameObject("CesiumWorldTerrain");
@@ -175,8 +191,30 @@ namespace WorldSim.Providers
             }
         }
 
+        void HandleTilesetLoadFailure(Cesium3DTilesetLoadFailureDetails details)
+        {
+            if (fallbackActivated || googlePhotorealisticTileset == null || details.tileset != googlePhotorealisticTileset)
+                return;
+
+            fallbackActivated = true;
+            UseGooglePhotorealistic3DTiles = false;
+            googlePhotorealisticTileset.gameObject.SetActive(false);
+            Debug.LogWarning($"Google Photorealistic 3D Tiles unavailable (HTTP {details.httpStatusCode}); falling back to World Terrain + OSM Buildings.");
+            EnsureLegacyTilesets(activeToken);
+            if (BackdropEnabled)
+            {
+                if (terrainTileset != null) terrainTileset.gameObject.SetActive(true);
+                if (buildingsTileset != null) buildingsTileset.gameObject.SetActive(true);
+            }
+        }
+
         void OnDestroy()
         {
+            if (failureSubscribed)
+            {
+                Cesium3DTileset.OnCesium3DTilesetLoadFailure -= HandleTilesetLoadFailure;
+                failureSubscribed = false;
+            }
             if (root != null)
             {
                 if (Application.isPlaying) Destroy(root);
