@@ -214,6 +214,34 @@ namespace WorldSim.Rendering
                 orbit.SetView(Vector3.zero,dist,orbit.Yaw,orbit.Pitch);
             }
         }
+        static readonly string[] ScaleBenchmarks =
+        {
+            "Ref: ~100 nm SARS-CoV-2 capsid · 10x smaller than a bacterium",
+            "Ref: ~10 um human red blood cell · 100x larger than a virus",
+            "Ref: ~1.7 m human scale · street-level pedestrian view",
+            "Ref: ~15 m 4-story Brooklyn brownstone · ~180 m city block",
+            "Ref: ~1.5 km urban district · ~320 m Empire State silhouette",
+            "Ref: ~12,742 km Earth diameter · ~384,400 km to the Moon",
+            "Ref: ~150M km (1 AU) Earth-Sun · ~30 AU to Neptune",
+            "Ref: ~105,700 light-years Milky Way · Sun at ~26,000 ly",
+            "Ref: ~93 billion light-years Observable Universe · ~2T galaxies",
+        };
+        public static int GetScaleBenchmarkBand(float logMeters)
+        {
+            if(logMeters<-5.5f) return 0;
+            if(logMeters<0.0f) return 1;
+            if(logMeters<1.4f) return 2;
+            if(logMeters<3.0f) return 3;
+            if(logMeters<4.8f) return 4;
+            if(logMeters<9.5f) return 5;
+            if(logMeters<16.0f) return 6;
+            if(logMeters<22.5f) return 7;
+            return 8;
+        }
+        public static string FormatScaleBenchmark(int band)
+        {
+            return ScaleBenchmarks[Mathf.Clamp(band,0,ScaleBenchmarks.Length-1)];
+        }
         public static string FormatScaleReadout(float logMeters,string placeLabel)
         {
             return "10^"+logMeters.ToString("F1",CultureInfo.InvariantCulture)+" m · "+placeLabel;
@@ -374,14 +402,16 @@ namespace WorldSim.Rendering
                 planetCloudMaterial=ProceduralSpaceVisuals.CreateTransparentUnlitMaterial("Planet clouds",new Color(0.92f,0.96f,1.0f,0.14f),true);
             }
             planetHazardMaterial=ProceduralSpaceVisuals.CreateTransparentUnlitMaterial("Planet hazard zone",new Color(0.96f,0.20f,0.18f,0.55f),true);
-            galaxyCoreMaterial=ProceduralSpaceVisuals.CreateUnlitMaterial("Galaxy core",new Color(1.00f,0.88f,0.58f),true);
-            galaxyArmMaterial=ProceduralSpaceVisuals.CreateUnlitMaterial("Galaxy arms",new Color(0.56f,0.78f,1.00f),true);
-            cosmicWebNodeMaterial=ProceduralSpaceVisuals.CreateUnlitMaterial("Cosmic web nodes",new Color(0.84f,0.72f,1.00f),true);
-            cosmicWebFilamentMaterial=ProceduralSpaceVisuals.CreateTransparentUnlitMaterial("Cosmic web filaments",new Color(0.48f,0.58f,0.94f,0.45f),true);
+            Shader glowShader=Resources.Load<Shader>("WorldSimShaders/VolumetricGlow")??Shader.Find("WorldSim/VolumetricGlow");
+            Shader microShader=Resources.Load<Shader>("WorldSimShaders/MicroOrganic")??Shader.Find("WorldSim/MicroOrganic");
+            galaxyCoreMaterial=MakeGlowMaterial(glowShader,"Galaxy core",new Color(1.00f,0.94f,0.72f),new Color(0.95f,0.62f,0.28f),2.6f,1.15f);
+            galaxyArmMaterial=MakeGlowMaterial(glowShader,"Galaxy arms",new Color(0.72f,0.88f,1.00f),new Color(0.35f,0.48f,0.98f),2.0f,0.95f);
+            cosmicWebNodeMaterial=MakeGlowMaterial(glowShader,"Cosmic web nodes",new Color(1.00f,0.86f,0.98f),new Color(0.62f,0.36f,0.98f),2.1f,1.10f);
+            cosmicWebFilamentMaterial=MakeGlowMaterial(glowShader,"Cosmic web filaments",new Color(0.54f,0.64f,0.98f),new Color(0.32f,0.38f,0.88f),1.4f,0.55f);
             skylineMaterial=Material("City skyline horizon",new Color(0.24f,0.26f,0.32f),true);
-            virusCapsidMaterial=ProceduralSpaceVisuals.CreateUnlitMaterial("Virus capsid",new Color(0.24f,0.92f,0.52f),true);
-            hostCellMaterial=Material("Host blood cell",new Color(0.78f,0.18f,0.22f),true);
-            sunHaloMaterial=ProceduralSpaceVisuals.CreateTransparentUnlitMaterial("Sun corona",new Color(1.0f,0.78f,0.28f,0.20f),true);
+            virusCapsidMaterial=MakeMicroMaterial(microShader,"Virus capsid",new Color(0.04f,0.22f,0.12f),new Color(0.30f,1.00f,0.58f),1.8f);
+            hostCellMaterial=MakeMicroMaterial(microShader,"Host blood cell",new Color(0.28f,0.03f,0.05f),new Color(1.00f,0.32f,0.36f),1.9f);
+            sunHaloMaterial=MakeGlowMaterial(glowShader,"Sun corona",new Color(1.00f,0.88f,0.45f),new Color(1.00f,0.42f,0.12f),2.2f,1.35f);
             starMaterial=ProceduralSpaceVisuals.CreateUnlitMaterial("Space stars",new Color(0.92f,0.95f,1f),true);
             orbitMaterial=ProceduralSpaceVisuals.CreateUnlitMaterial("Orbit rings",new Color(0.35f,0.52f,0.78f),true);
             saturnRingMaterial=ProceduralSpaceVisuals.CreateUnlitMaterial("Saturn ring",new Color(0.82f,0.75f,0.60f),true);
@@ -415,6 +445,27 @@ namespace WorldSim.Rendering
             logPath=Path.Combine(Application.persistentDataPath,"vs008-real-"+Seed+"-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss",CultureInfo.InvariantCulture)+".csv");
             log=new StreamWriter(logPath);log.WriteLine("elapsed_s,backend,seed,population,buildings,vertices,indices,tick,scale,fps,frame_mean_ms,frame_max_ms,fill_mean_ms,native_apply_per_tick_ms,native_apply_max_ms,l1,l2,local_stationary,in_transit,off_map,managed_mb,unity_mb,process_mb,thermal");log.Flush();
             calendar.Apply(frame.Sky);RefreshStatus();
+        }
+        static Material MakeGlowMaterial(Shader glowShader,string name,Color core,Color rim,float power,float intensity)
+        {
+            if(glowShader!=null&&glowShader.isSupported)
+            {
+                var m=new Material(glowShader) {name=name,enableInstancing=true};
+                m.SetColor("_Color",core);m.SetColor("_RimColor",rim);
+                m.SetFloat("_Power",power);m.SetFloat("_Intensity",intensity);
+                return m;
+            }
+            return ProceduralSpaceVisuals.CreateTransparentUnlitMaterial(name,new Color(core.r,core.g,core.b,0.55f),true);
+        }
+        static Material MakeMicroMaterial(Shader microShader,string name,Color core,Color rim,float rimPower)
+        {
+            if(microShader!=null&&microShader.isSupported)
+            {
+                var m=new Material(microShader) {name=name,enableInstancing=true};
+                m.SetColor("_CoreColor",core);m.SetColor("_RimColor",rim);m.SetFloat("_RimPower",rimPower);
+                return m;
+            }
+            return ProceduralSpaceVisuals.CreateUnlitMaterial(name,rim,true);
         }
         Material MaterialWithTexture(string name,Color color,Texture2D tex,bool lit=false)
         {

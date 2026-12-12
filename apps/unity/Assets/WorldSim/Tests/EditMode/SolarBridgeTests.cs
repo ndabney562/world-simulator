@@ -467,5 +467,51 @@ namespace WorldSim.Tests.EditMode
                 Object.DestroyImmediate(cloudMat);
             }
         }
+
+        [Test]
+        public void VolumetricGlowAndMicroOrganicShadersAndScaleBenchmarksWorkZeroGc()
+        {
+            var glow = Resources.Load<Shader>("WorldSimShaders/VolumetricGlow");
+            var micro = Resources.Load<Shader>("WorldSimShaders/MicroOrganic");
+            Assert.That(glow, Is.Not.Null);
+            Assert.That(micro, Is.Not.Null);
+            Assert.That(glow.isSupported, Is.True);
+            Assert.That(micro.isSupported, Is.True);
+
+            int bMicro = SliceDemo.GetScaleBenchmarkBand(-6.5f);
+            int bBlock = SliceDemo.GetScaleBenchmarkBand(2.2f);
+            int bEarth = SliceDemo.GetScaleBenchmarkBand(7.1f);
+            int bGalaxy = SliceDemo.GetScaleBenchmarkBand(21.0f);
+            int bUniv = SliceDemo.GetScaleBenchmarkBand(26.0f);
+            Assert.That(bMicro, Is.Not.EqualTo(bBlock));
+            Assert.That(bBlock, Is.Not.EqualTo(bEarth));
+            Assert.That(bGalaxy, Is.Not.EqualTo(bUniv));
+            Assert.That(SliceDemo.FormatScaleBenchmark(bMicro), Does.Contain("100 nm"));
+            Assert.That(SliceDemo.FormatScaleBenchmark(bUniv), Does.Contain("93 billion"));
+
+            using var cosmic = new CosmicScaleView();
+            var sphere = Resources.GetBuiltinResource<Mesh>("Sphere.fbx");
+            var bar = Mesh.Instantiate(Resources.GetBuiltinResource<Mesh>("Cube.fbx"));
+            if (sphere != null && bar != null)
+            {
+                var glowMat = new Material(glow) { enableInstancing = true };
+                var microMat = new Material(micro) { enableInstancing = true };
+                var stars = new[] { Matrix4x4.identity };
+                foreach (var tier in new[] { CosmicTier.MicroPathogen, CosmicTier.MilkyWay, CosmicTier.ObservableUniverse })
+                {
+                    cosmic.Load(tier);
+                    Material cMat = tier == CosmicTier.MicroPathogen ? microMat : glowMat;
+                    cosmic.TickAndDraw(1u, 0.016f, new Bounds(Vector3.zero, Vector3.one * 500f),
+                        sphere, bar, cMat, cMat, glowMat, glowMat, glowMat, glowMat, stars);
+                    long before = System.GC.GetAllocatedBytesForCurrentThread();
+                    cosmic.TickAndDraw(1u, 0.016f, new Bounds(Vector3.zero, Vector3.one * 500f),
+                        sphere, bar, cMat, cMat, glowMat, glowMat, glowMat, glowMat, stars);
+                    Assert.That(System.GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+                }
+                Object.DestroyImmediate(glowMat);
+                Object.DestroyImmediate(microMat);
+                Object.DestroyImmediate(bar);
+            }
+        }
     }
 }
