@@ -42,8 +42,8 @@ namespace WorldSim.UI
         readonly List<Label> feedLabels=new List<Label>();
         SliceInspection shown;
         Power armed;bool built,statsVisible,menuOpen,feedVisible,eraDismissed,eraRequested,syncingSlider;
-        double nextPoll,warningUntil,milestoneUntil;
-        string warning="",lastNewsText="",lastScaleReadout="",lastScalePlace="";
+        double nextPoll,warningUntil,milestoneUntil,noticeHeadlineUntil;
+        string warning="",lastNewsText="",lastDemoNotice="",lastScaleReadout="",lastScalePlace="";
         int lastOrderTier,lastEraTier,lastScaleIdx=-2,lastQuantizedLog=-1;
         WorldScenario lastShownScenario=(WorldScenario)(-1);
         // Faith and goals: polled at most once a real second; strings are built on the poll only.
@@ -112,7 +112,7 @@ namespace WorldSim.UI
             if(document!=null) Destroy(document);document=null;root=null;built=false;
             if(settings!=null) Destroy(settings);if(theme!=null) Destroy(theme);settings=null;theme=null;
             watches.Clear();seen.Clear();names.Clear();god=null;godWarned=false;goalWatch.Reset();nextGod=0;feed.Clear();feedLabels.Clear();speeds.Clear();shown=null;armed=Power.None;
-            milestoneToast=null;milestoneLabel=null;eraOverlay=null;eraTitle=null;eraBody=null;crisisAlert=null;scenarioBtn=null;scaleBlockBtn=scaleGlobeBtn=scaleSolarBtn=menuToggle=logToggle=null;settingsDrawer=newsBar=scaleDock=scaleFadeOverlay=null;newsHeadline=null;scaleSlider=null;milestoneUntil=0;lastOrderTier=0;lastEraTier=0;lastScaleIdx=-2;lastQuantizedLog=-1;eraRequested=menuOpen=feedVisible=syncingSlider=false;lastNewsText=lastScaleReadout=lastScalePlace="";lastShownScenario=(WorldScenario)(-1);
+            milestoneToast=null;milestoneLabel=null;eraOverlay=null;eraTitle=null;eraBody=null;crisisAlert=null;scenarioBtn=null;scaleBlockBtn=scaleGlobeBtn=scaleSolarBtn=menuToggle=logToggle=null;settingsDrawer=newsBar=scaleDock=scaleFadeOverlay=null;newsHeadline=null;scaleSlider=null;milestoneUntil=noticeHeadlineUntil=0;lastOrderTier=0;lastEraTier=0;lastScaleIdx=-2;lastQuantizedLog=-1;eraRequested=menuOpen=feedVisible=syncingSlider=false;lastNewsText=lastDemoNotice=lastScaleReadout=lastScalePlace="";lastShownScenario=(WorldScenario)(-1);
         }
         bool OverHud(Vector2 screen)
         {
@@ -719,12 +719,19 @@ namespace WorldSim.UI
             if(milestoneToast!=null) milestoneToast.style.display=Time.realtimeSinceStartupAsDouble<milestoneUntil?DisplayStyle.Flex:DisplayStyle.None;
             if(newsHeadline!=null)
             {
-                string headline=!string.IsNullOrEmpty(demo.Notice)?demo.Notice:feed.Count>0?feed[0]:"World simulation active — zoom or cast to shape history.";
-                if(string.IsNullOrEmpty(demo.Notice)&&demo.InPlanetGlobe&&demo.ActivePlanet!=null&&demo.ActivePlanet.EventCount>0)
+                double nowTime=Time.realtimeSinceStartupAsDouble;
+                if(demo.Notice!=lastDemoNotice)
                 {
-                    var pe=demo.ActivePlanet.GetEvent(demo.ActivePlanet.EventCount-1);
-                    headline=pe.KindText()+": "+pe.DetailText();
+                    lastDemoNotice=demo.Notice;
+                    if(!string.IsNullOrEmpty(lastDemoNotice)) noticeHeadlineUntil=nowTime+4.5;
                 }
+                string headline=!string.IsNullOrEmpty(demo.Notice)&&nowTime<noticeHeadlineUntil
+                    ?demo.Notice
+                    :demo.InPlanetGlobe&&demo.ActivePlanet!=null&&demo.ActivePlanet.EventCount>0
+                    ?demo.ActivePlanet.GetEvent(demo.ActivePlanet.EventCount-1).KindText()+": "+demo.ActivePlanet.GetEvent(demo.ActivePlanet.EventCount-1).DetailText()
+                    :!string.IsNullOrEmpty(demo.Notice)
+                    ?demo.Notice
+                    :feed.Count>0?feed[0]:"World simulation active — zoom or cast to shape history.";
                 if(headline!=lastNewsText) {lastNewsText=headline;newsHeadline.text=headline;}
             }
             if(eraOverlay!=null) eraOverlay.style.display=(!eraDismissed&&(lastEraTier!=0||eraRequested))?DisplayStyle.Flex:DisplayStyle.None;

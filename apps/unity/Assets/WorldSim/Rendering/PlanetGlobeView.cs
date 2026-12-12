@@ -181,10 +181,6 @@ namespace WorldSim.Rendering
             if (planet == null) return 0;
             ulong seq = planet.Apply(kind, SelectedCityId, param);
             RefreshBuffers();
-            if ((kind == 3 || kind == 5) && InfectedCityCount > 0)
-                CureProgressPct = Mathf.Min(100f, CureProgressPct + (kind == 3 ? 8f : 4f));
-            else if (kind == 2 || kind == 4)
-                CureProgressPct = Mathf.Max(0f, CureProgressPct - 3f);
             for (int i = 0; i < CityCount; i++)
             {
                 if (cities[i].Id == SelectedCityId)
@@ -218,8 +214,6 @@ namespace WorldSim.Rendering
                     planet.StepDays(Math.Min(days, 365u));
                     RefreshBuffers();
                 }
-                if (InfectedCityCount > 0)
-                    CureProgressPct = Mathf.Min(100f, CureProgressPct + dt * Mathf.Min(scale, 10f) * 0.35f);
             }
             cloudYaw = Mathf.Repeat(cloudYaw + dt * 1.4f, 360f);
             cloudMatrix[0] = Matrix4x4.TRS(Vector3.zero, Quaternion.Euler(0f, cloudYaw, 0f), Vector3.one * (GlobeRadius * 2.04f));
@@ -371,6 +365,24 @@ namespace WorldSim.Rendering
                 }
             }
             UpdateDynamicOverlayMatrices();
+            if (CityCount > 0)
+            {
+                if (InfectedCityCount == 0)
+                {
+                    CureProgressPct = LastSummary.GoalsCompleted > 0 ? 100f : 0f;
+                }
+                else
+                {
+                    float healthyFrac = (CityCount - InfectedCityCount) / (float)CityCount;
+                    float goalFrac = LastSummary.GoalsTotal > 0 ? LastSummary.GoalsCompleted / (float)LastSummary.GoalsTotal : 0f;
+                    float orderBoost = Mathf.Clamp01((LastSummary.GlobalOrder + 50f) / 100f) * 0.25f;
+                    CureProgressPct = Mathf.Clamp((healthyFrac * 0.5f + goalFrac * 0.35f + orderBoost) * 100f, 1f, 99f);
+                }
+            }
+            else
+            {
+                CureProgressPct = 0f;
+            }
         }
 
         void UpdateDynamicOverlayMatrices()

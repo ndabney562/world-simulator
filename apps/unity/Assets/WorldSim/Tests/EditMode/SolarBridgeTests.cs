@@ -359,6 +359,7 @@ namespace WorldSim.Tests.EditMode
             Assert.That(globe.CureProgressPct, Is.Zero);
             globe.ApplyIntervention(2, 45);
             Assert.That(globe.InfectedCityCount, Is.GreaterThanOrEqualTo(1));
+            Assert.That(globe.CureProgressPct, Is.InRange(1f, 99f));
 
             var sphere = Resources.GetBuiltinResource<Mesh>("Sphere.fbx");
             var shader = Shader.Find("Universal Render Pipeline/Unlit");
@@ -368,7 +369,7 @@ namespace WorldSim.Tests.EditMode
                 var stars = new[] { Matrix4x4.identity };
                 globe.TickAndDraw(1u, 1.0f, new Bounds(Vector3.zero, Vector3.one * 500f),
                     sphere, mat, sphere, mat, mat, mat, mat, mat, stars, sphere, mat, mat, mat, mat);
-                Assert.That(globe.CureProgressPct, Is.GreaterThan(0f));
+                Assert.That(globe.CureProgressPct, Is.InRange(1f, 99f));
 
                 long before = System.GC.GetAllocatedBytesForCurrentThread();
                 globe.TickAndDraw(0u, 0.016f, new Bounds(Vector3.zero, Vector3.one * 500f),
