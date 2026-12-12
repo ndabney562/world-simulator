@@ -625,7 +625,7 @@ namespace WorldSim.Rendering
             }
             if(regionRenderer!=null&&regionRenderer.Active)
             {
-                regionRenderer.TickAndDraw(regionScale,Time.unscaledDeltaTime,SpaceDrawBounds,barMesh,regionBuildingMaterials,regionGroundMaterial,capsuleMesh,residentMaterial,orbitRingMesh,selectionHighlightMaterial);
+                regionRenderer.TickAndDraw(regionScale,Time.unscaledDeltaTime,SpaceDrawBounds,barMesh,regionBuildingMaterials,regionGroundMaterial,capsuleMesh,residentMaterial,orbitRingMesh,selectionHighlightMaterial,globeMesh,roadMaterial,roadMarkingMaterial,treeTrunkMaterial,treeCanopyMaterial,rooftopMaterial,vehicleBodyMaterial,vehicleCabMaterial);
                 return;
             }
             if(roadMaterial!=null&&roadMarkingMaterial!=null&&barMesh!=null&&roadMatrices!=null&&roadMarkingMatrices!=null)

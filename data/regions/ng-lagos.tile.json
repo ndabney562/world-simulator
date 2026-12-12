@@ -1,0 +1,1493 @@
+{
+  "format_version": 1,
+  "metadata": {
+    "id": "ng-lagos",
+    "name": "Victoria Island, Lagos",
+    "origin": [
+      3379000000000,
+      6524000000000
+    ],
+    "bbox_pdeg": [
+      6523550844000,
+      3378186250000,
+      6524449156000,
+      3379813750000
+    ],
+    "source": "osm-overture-starter-v1",
+    "dataset_sha256": "3295b0b2a3a8ffd23310eabad10ecc5834829308c67853f8bf64d75c320a83ee",
+    "population_density_per_km2": 24000
+  },
+  "buildings": [
+    {
+      "source_id": 200100,
+      "address": "10 Ahmadu Bello Way",
+      "use": "commercial",
+      "height_mm": 20400,
+      "floors": 6,
+      "residential_units": 14,
+      "centroid": [
+        3378276667000,
+        6523622709000
+      ],
+      "footprint_ring": [
+        [
+          3378186250000,
+          6523550844000
+        ],
+        [
+          3378367084000,
+          6523550844000
+        ],
+        [
+          3378367084000,
+          6523694574000
+        ],
+        [
+          3378186250000,
+          6523694574000
+        ],
+        [
+          3378186250000,
+          6523550844000
+        ]
+      ]
+    },
+    {
+      "source_id": 200101,
+      "address": "12 Ahmadu Bello Way",
+      "use": "mixed_use",
+      "height_mm": 17000,
+      "floors": 5,
+      "residential_units": 10,
+      "centroid": [
+        3378566000000,
+        6523622709000
+      ],
+      "footprint_ring": [
+        [
+          3378475584000,
+          6523550844000
+        ],
+        [
+          3378656417000,
+          6523550844000
+        ],
+        [
+          3378656417000,
+          6523694574000
+        ],
+        [
+          3378475584000,
+          6523694574000
+        ],
+        [
+          3378475584000,
+          6523550844000
+        ]
+      ]
+    },
+    {
+      "source_id": 200102,
+      "address": "14 Ahmadu Bello Way",
+      "use": "residential",
+      "height_mm": 30600,
+      "floors": 9,
+      "residential_units": 16,
+      "centroid": [
+        3378855333000,
+        6523622709000
+      ],
+      "footprint_ring": [
+        [
+          3378764917000,
+          6523550844000
+        ],
+        [
+          3378945750000,
+          6523550844000
+        ],
+        [
+          3378945750000,
+          6523694574000
+        ],
+        [
+          3378764917000,
+          6523694574000
+        ],
+        [
+          3378764917000,
+          6523550844000
+        ]
+      ]
+    },
+    {
+      "source_id": 200103,
+      "address": "16 Ahmadu Bello Way",
+      "use": "commercial",
+      "height_mm": 23800,
+      "floors": 7,
+      "residential_units": 0,
+      "centroid": [
+        3379144667000,
+        6523622709000
+      ],
+      "footprint_ring": [
+        [
+          3379054250000,
+          6523550844000
+        ],
+        [
+          3379235083000,
+          6523550844000
+        ],
+        [
+          3379235083000,
+          6523694574000
+        ],
+        [
+          3379054250000,
+          6523694574000
+        ],
+        [
+          3379054250000,
+          6523550844000
+        ]
+      ]
+    },
+    {
+      "source_id": 200104,
+      "address": "18 Ahmadu Bello Way",
+      "use": "mixed_use",
+      "height_mm": 23800,
+      "floors": 7,
+      "residential_units": 12,
+      "centroid": [
+        3379434000000,
+        6523622709000
+      ],
+      "footprint_ring": [
+        [
+          3379343583000,
+          6523550844000
+        ],
+        [
+          3379524416000,
+          6523550844000
+        ],
+        [
+          3379524416000,
+          6523694574000
+        ],
+        [
+          3379343583000,
+          6523694574000
+        ],
+        [
+          3379343583000,
+          6523550844000
+        ]
+      ]
+    },
+    {
+      "source_id": 200105,
+      "address": "20 Ahmadu Bello Way",
+      "use": "residential",
+      "height_mm": 17000,
+      "floors": 5,
+      "residential_units": 10,
+      "centroid": [
+        3379723333000,
+        6523622709000
+      ],
+      "footprint_ring": [
+        [
+          3379632916000,
+          6523550844000
+        ],
+        [
+          3379813750000,
+          6523550844000
+        ],
+        [
+          3379813750000,
+          6523694574000
+        ],
+        [
+          3379632916000,
+          6523694574000
+        ],
+        [
+          3379632916000,
+          6523550844000
+        ]
+      ]
+    },
+    {
+      "source_id": 200106,
+      "address": "22 Ahmadu Bello Way",
+      "use": "commercial",
+      "height_mm": 20400,
+      "floors": 6,
+      "residential_units": 14,
+      "centroid": [
+        3378276667000,
+        6523874236000
+      ],
+      "footprint_ring": [
+        [
+          3378186250000,
+          6523802372000
+        ],
+        [
+          3378367084000,
+          6523802372000
+        ],
+        [
+          3378367084000,
+          6523946101000
+        ],
+        [
+          3378186250000,
+          6523946101000
+        ],
+        [
+          3378186250000,
+          6523802372000
+        ]
+      ]
+    },
+    {
+      "source_id": 200107,
+      "address": "24 Ahmadu Bello Way",
+      "use": "mixed_use",
+      "height_mm": 17000,
+      "floors": 5,
+      "residential_units": 10,
+      "centroid": [
+        3378566000000,
+        6523874236000
+      ],
+      "footprint_ring": [
+        [
+          3378475584000,
+          6523802372000
+        ],
+        [
+          3378656417000,
+          6523802372000
+        ],
+        [
+          3378656417000,
+          6523946101000
+        ],
+        [
+          3378475584000,
+          6523946101000
+        ],
+        [
+          3378475584000,
+          6523802372000
+        ]
+      ]
+    },
+    {
+      "source_id": 200108,
+      "address": "26 Ahmadu Bello Way",
+      "use": "residential",
+      "height_mm": 30600,
+      "floors": 9,
+      "residential_units": 16,
+      "centroid": [
+        3378855333000,
+        6523874236000
+      ],
+      "footprint_ring": [
+        [
+          3378764917000,
+          6523802372000
+        ],
+        [
+          3378945750000,
+          6523802372000
+        ],
+        [
+          3378945750000,
+          6523946101000
+        ],
+        [
+          3378764917000,
+          6523946101000
+        ],
+        [
+          3378764917000,
+          6523802372000
+        ]
+      ]
+    },
+    {
+      "source_id": 200109,
+      "address": "28 Ahmadu Bello Way",
+      "use": "commercial",
+      "height_mm": 23800,
+      "floors": 7,
+      "residential_units": 0,
+      "centroid": [
+        3379144667000,
+        6523874236000
+      ],
+      "footprint_ring": [
+        [
+          3379054250000,
+          6523802372000
+        ],
+        [
+          3379235083000,
+          6523802372000
+        ],
+        [
+          3379235083000,
+          6523946101000
+        ],
+        [
+          3379054250000,
+          6523946101000
+        ],
+        [
+          3379054250000,
+          6523802372000
+        ]
+      ]
+    },
+    {
+      "source_id": 200110,
+      "address": "30 Ahmadu Bello Way",
+      "use": "mixed_use",
+      "height_mm": 23800,
+      "floors": 7,
+      "residential_units": 12,
+      "centroid": [
+        3379434000000,
+        6523874236000
+      ],
+      "footprint_ring": [
+        [
+          3379343583000,
+          6523802372000
+        ],
+        [
+          3379524416000,
+          6523802372000
+        ],
+        [
+          3379524416000,
+          6523946101000
+        ],
+        [
+          3379343583000,
+          6523946101000
+        ],
+        [
+          3379343583000,
+          6523802372000
+        ]
+      ]
+    },
+    {
+      "source_id": 200111,
+      "address": "32 Ahmadu Bello Way",
+      "use": "residential",
+      "height_mm": 17000,
+      "floors": 5,
+      "residential_units": 10,
+      "centroid": [
+        3379723333000,
+        6523874236000
+      ],
+      "footprint_ring": [
+        [
+          3379632916000,
+          6523802372000
+        ],
+        [
+          3379813750000,
+          6523802372000
+        ],
+        [
+          3379813750000,
+          6523946101000
+        ],
+        [
+          3379632916000,
+          6523946101000
+        ],
+        [
+          3379632916000,
+          6523802372000
+        ]
+      ]
+    },
+    {
+      "source_id": 200112,
+      "address": "34 Ahmadu Bello Way",
+      "use": "commercial",
+      "height_mm": 20400,
+      "floors": 6,
+      "residential_units": 14,
+      "centroid": [
+        3378276667000,
+        6524125764000
+      ],
+      "footprint_ring": [
+        [
+          3378186250000,
+          6524053899000
+        ],
+        [
+          3378367084000,
+          6524053899000
+        ],
+        [
+          3378367084000,
+          6524197628000
+        ],
+        [
+          3378186250000,
+          6524197628000
+        ],
+        [
+          3378186250000,
+          6524053899000
+        ]
+      ]
+    },
+    {
+      "source_id": 200113,
+      "address": "36 Ahmadu Bello Way",
+      "use": "mixed_use",
+      "height_mm": 17000,
+      "floors": 5,
+      "residential_units": 10,
+      "centroid": [
+        3378566000000,
+        6524125764000
+      ],
+      "footprint_ring": [
+        [
+          3378475584000,
+          6524053899000
+        ],
+        [
+          3378656417000,
+          6524053899000
+        ],
+        [
+          3378656417000,
+          6524197628000
+        ],
+        [
+          3378475584000,
+          6524197628000
+        ],
+        [
+          3378475584000,
+          6524053899000
+        ]
+      ]
+    },
+    {
+      "source_id": 200114,
+      "address": "38 Ahmadu Bello Way",
+      "use": "residential",
+      "height_mm": 30600,
+      "floors": 9,
+      "residential_units": 16,
+      "centroid": [
+        3378855333000,
+        6524125764000
+      ],
+      "footprint_ring": [
+        [
+          3378764917000,
+          6524053899000
+        ],
+        [
+          3378945750000,
+          6524053899000
+        ],
+        [
+          3378945750000,
+          6524197628000
+        ],
+        [
+          3378764917000,
+          6524197628000
+        ],
+        [
+          3378764917000,
+          6524053899000
+        ]
+      ]
+    },
+    {
+      "source_id": 200115,
+      "address": "40 Ahmadu Bello Way",
+      "use": "commercial",
+      "height_mm": 23800,
+      "floors": 7,
+      "residential_units": 0,
+      "centroid": [
+        3379144667000,
+        6524125764000
+      ],
+      "footprint_ring": [
+        [
+          3379054250000,
+          6524053899000
+        ],
+        [
+          3379235083000,
+          6524053899000
+        ],
+        [
+          3379235083000,
+          6524197628000
+        ],
+        [
+          3379054250000,
+          6524197628000
+        ],
+        [
+          3379054250000,
+          6524053899000
+        ]
+      ]
+    },
+    {
+      "source_id": 200116,
+      "address": "42 Ahmadu Bello Way",
+      "use": "mixed_use",
+      "height_mm": 23800,
+      "floors": 7,
+      "residential_units": 12,
+      "centroid": [
+        3379434000000,
+        6524125764000
+      ],
+      "footprint_ring": [
+        [
+          3379343583000,
+          6524053899000
+        ],
+        [
+          3379524416000,
+          6524053899000
+        ],
+        [
+          3379524416000,
+          6524197628000
+        ],
+        [
+          3379343583000,
+          6524197628000
+        ],
+        [
+          3379343583000,
+          6524053899000
+        ]
+      ]
+    },
+    {
+      "source_id": 200117,
+      "address": "44 Ahmadu Bello Way",
+      "use": "residential",
+      "height_mm": 17000,
+      "floors": 5,
+      "residential_units": 10,
+      "centroid": [
+        3379723333000,
+        6524125764000
+      ],
+      "footprint_ring": [
+        [
+          3379632916000,
+          6524053899000
+        ],
+        [
+          3379813750000,
+          6524053899000
+        ],
+        [
+          3379813750000,
+          6524197628000
+        ],
+        [
+          3379632916000,
+          6524197628000
+        ],
+        [
+          3379632916000,
+          6524053899000
+        ]
+      ]
+    },
+    {
+      "source_id": 200118,
+      "address": "46 Ahmadu Bello Way",
+      "use": "commercial",
+      "height_mm": 20400,
+      "floors": 6,
+      "residential_units": 14,
+      "centroid": [
+        3378276667000,
+        6524377291000
+      ],
+      "footprint_ring": [
+        [
+          3378186250000,
+          6524305426000
+        ],
+        [
+          3378367084000,
+          6524305426000
+        ],
+        [
+          3378367084000,
+          6524449156000
+        ],
+        [
+          3378186250000,
+          6524449156000
+        ],
+        [
+          3378186250000,
+          6524305426000
+        ]
+      ]
+    },
+    {
+      "source_id": 200119,
+      "address": "48 Ahmadu Bello Way",
+      "use": "mixed_use",
+      "height_mm": 17000,
+      "floors": 5,
+      "residential_units": 10,
+      "centroid": [
+        3378566000000,
+        6524377291000
+      ],
+      "footprint_ring": [
+        [
+          3378475584000,
+          6524305426000
+        ],
+        [
+          3378656417000,
+          6524305426000
+        ],
+        [
+          3378656417000,
+          6524449156000
+        ],
+        [
+          3378475584000,
+          6524449156000
+        ],
+        [
+          3378475584000,
+          6524305426000
+        ]
+      ]
+    },
+    {
+      "source_id": 200120,
+      "address": "50 Ahmadu Bello Way",
+      "use": "residential",
+      "height_mm": 30600,
+      "floors": 9,
+      "residential_units": 16,
+      "centroid": [
+        3378855333000,
+        6524377291000
+      ],
+      "footprint_ring": [
+        [
+          3378764917000,
+          6524305426000
+        ],
+        [
+          3378945750000,
+          6524305426000
+        ],
+        [
+          3378945750000,
+          6524449156000
+        ],
+        [
+          3378764917000,
+          6524449156000
+        ],
+        [
+          3378764917000,
+          6524305426000
+        ]
+      ]
+    },
+    {
+      "source_id": 200121,
+      "address": "52 Ahmadu Bello Way",
+      "use": "commercial",
+      "height_mm": 23800,
+      "floors": 7,
+      "residential_units": 0,
+      "centroid": [
+        3379144667000,
+        6524377291000
+      ],
+      "footprint_ring": [
+        [
+          3379054250000,
+          6524305426000
+        ],
+        [
+          3379235083000,
+          6524305426000
+        ],
+        [
+          3379235083000,
+          6524449156000
+        ],
+        [
+          3379054250000,
+          6524449156000
+        ],
+        [
+          3379054250000,
+          6524305426000
+        ]
+      ]
+    },
+    {
+      "source_id": 200122,
+      "address": "54 Ahmadu Bello Way",
+      "use": "mixed_use",
+      "height_mm": 23800,
+      "floors": 7,
+      "residential_units": 12,
+      "centroid": [
+        3379434000000,
+        6524377291000
+      ],
+      "footprint_ring": [
+        [
+          3379343583000,
+          6524305426000
+        ],
+        [
+          3379524416000,
+          6524305426000
+        ],
+        [
+          3379524416000,
+          6524449156000
+        ],
+        [
+          3379343583000,
+          6524449156000
+        ],
+        [
+          3379343583000,
+          6524305426000
+        ]
+      ]
+    },
+    {
+      "source_id": 200123,
+      "address": "56 Ahmadu Bello Way",
+      "use": "residential",
+      "height_mm": 17000,
+      "floors": 5,
+      "residential_units": 10,
+      "centroid": [
+        3379723333000,
+        6524377291000
+      ],
+      "footprint_ring": [
+        [
+          3379632916000,
+          6524305426000
+        ],
+        [
+          3379813750000,
+          6524305426000
+        ],
+        [
+          3379813750000,
+          6524449156000
+        ],
+        [
+          3379632916000,
+          6524449156000
+        ],
+        [
+          3379632916000,
+          6524305426000
+        ]
+      ]
+    }
+  ],
+  "road_nodes": [
+    {
+      "id": 1,
+      "point": [
+        3378132000411,
+        6523496945742
+      ]
+    },
+    {
+      "id": 2,
+      "point": [
+        3378421333607,
+        6523496945742
+      ]
+    },
+    {
+      "id": 3,
+      "point": [
+        3378710666804,
+        6523496945742
+      ]
+    },
+    {
+      "id": 4,
+      "point": [
+        3379000000000,
+        6523496945742
+      ]
+    },
+    {
+      "id": 5,
+      "point": [
+        3379289333196,
+        6523496945742
+      ]
+    },
+    {
+      "id": 6,
+      "point": [
+        3379578666393,
+        6523496945742
+      ]
+    },
+    {
+      "id": 7,
+      "point": [
+        3379867999589,
+        6523496945742
+      ]
+    },
+    {
+      "id": 8,
+      "point": [
+        3378132000411,
+        6523748472871
+      ]
+    },
+    {
+      "id": 9,
+      "point": [
+        3378421333607,
+        6523748472871
+      ]
+    },
+    {
+      "id": 10,
+      "point": [
+        3378710666804,
+        6523748472871
+      ]
+    },
+    {
+      "id": 11,
+      "point": [
+        3379000000000,
+        6523748472871
+      ]
+    },
+    {
+      "id": 12,
+      "point": [
+        3379289333196,
+        6523748472871
+      ]
+    },
+    {
+      "id": 13,
+      "point": [
+        3379578666393,
+        6523748472871
+      ]
+    },
+    {
+      "id": 14,
+      "point": [
+        3379867999589,
+        6523748472871
+      ]
+    },
+    {
+      "id": 15,
+      "point": [
+        3378132000411,
+        6524000000000
+      ]
+    },
+    {
+      "id": 16,
+      "point": [
+        3378421333607,
+        6524000000000
+      ]
+    },
+    {
+      "id": 17,
+      "point": [
+        3378710666804,
+        6524000000000
+      ]
+    },
+    {
+      "id": 18,
+      "point": [
+        3379000000000,
+        6524000000000
+      ]
+    },
+    {
+      "id": 19,
+      "point": [
+        3379289333196,
+        6524000000000
+      ]
+    },
+    {
+      "id": 20,
+      "point": [
+        3379578666393,
+        6524000000000
+      ]
+    },
+    {
+      "id": 21,
+      "point": [
+        3379867999589,
+        6524000000000
+      ]
+    },
+    {
+      "id": 22,
+      "point": [
+        3378132000411,
+        6524251527129
+      ]
+    },
+    {
+      "id": 23,
+      "point": [
+        3378421333607,
+        6524251527129
+      ]
+    },
+    {
+      "id": 24,
+      "point": [
+        3378710666804,
+        6524251527129
+      ]
+    },
+    {
+      "id": 25,
+      "point": [
+        3379000000000,
+        6524251527129
+      ]
+    },
+    {
+      "id": 26,
+      "point": [
+        3379289333196,
+        6524251527129
+      ]
+    },
+    {
+      "id": 27,
+      "point": [
+        3379578666393,
+        6524251527129
+      ]
+    },
+    {
+      "id": 28,
+      "point": [
+        3379867999589,
+        6524251527129
+      ]
+    },
+    {
+      "id": 29,
+      "point": [
+        3378132000411,
+        6524503054258
+      ]
+    },
+    {
+      "id": 30,
+      "point": [
+        3378421333607,
+        6524503054258
+      ]
+    },
+    {
+      "id": 31,
+      "point": [
+        3378710666804,
+        6524503054258
+      ]
+    },
+    {
+      "id": 32,
+      "point": [
+        3379000000000,
+        6524503054258
+      ]
+    },
+    {
+      "id": 33,
+      "point": [
+        3379289333196,
+        6524503054258
+      ]
+    },
+    {
+      "id": 34,
+      "point": [
+        3379578666393,
+        6524503054258
+      ]
+    },
+    {
+      "id": 35,
+      "point": [
+        3379867999589,
+        6524503054258
+      ]
+    }
+  ],
+  "road_edges": [
+    {
+      "from": 1,
+      "to": 2,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 2,
+      "to": 3,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 3,
+      "to": 4,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 4,
+      "to": 5,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 5,
+      "to": 6,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 6,
+      "to": 7,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 1,
+      "to": 8,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 8,
+      "to": 9,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 2,
+      "to": 9,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 9,
+      "to": 10,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 3,
+      "to": 10,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 10,
+      "to": 11,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 4,
+      "to": 11,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 11,
+      "to": 12,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 5,
+      "to": 12,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 12,
+      "to": 13,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 6,
+      "to": 13,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 13,
+      "to": 14,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 7,
+      "to": 14,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 8,
+      "to": 15,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 15,
+      "to": 16,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 9,
+      "to": 16,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 16,
+      "to": 17,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 10,
+      "to": 17,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 17,
+      "to": 18,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 11,
+      "to": 18,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 18,
+      "to": 19,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 12,
+      "to": 19,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 19,
+      "to": 20,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 13,
+      "to": 20,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 20,
+      "to": 21,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 14,
+      "to": 21,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 15,
+      "to": 22,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 22,
+      "to": 23,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 16,
+      "to": 23,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 23,
+      "to": 24,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 17,
+      "to": 24,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 24,
+      "to": 25,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 18,
+      "to": 25,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 25,
+      "to": 26,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 19,
+      "to": 26,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 26,
+      "to": 27,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 20,
+      "to": 27,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 27,
+      "to": 28,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 21,
+      "to": 28,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 22,
+      "to": 29,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 29,
+      "to": 30,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 23,
+      "to": 30,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 30,
+      "to": 31,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 24,
+      "to": 31,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 31,
+      "to": 32,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 25,
+      "to": 32,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 32,
+      "to": 33,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 26,
+      "to": 33,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 33,
+      "to": 34,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 27,
+      "to": 34,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 34,
+      "to": 35,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 28,
+      "to": 35,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    }
+  ]
+}
