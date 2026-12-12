@@ -30,6 +30,7 @@ namespace WorldSim.Rendering
         readonly Matrix4x4[] crisisMatrices = new Matrix4x4[MaxCities];
         readonly Matrix4x4[] corridorMatrices = new Matrix4x4[MaxCorridorDots];
         readonly Matrix4x4[] globeMatrix = new Matrix4x4[1];
+        readonly Matrix4x4[] atmosphereMatrix = new Matrix4x4[1];
         int playableCount, normalCount, crisisCount, corridorCount;
         float dayAccumulator;
 
@@ -70,7 +71,20 @@ namespace WorldSim.Rendering
             pulseTimer = 0f;
             dayAccumulator = 0f;
             globeMatrix[0] = Matrix4x4.TRS(Vector3.zero, Quaternion.Euler(0f, -90f, 0f), Vector3.one * (GlobeRadius * 2f));
+            atmosphereMatrix[0] = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, Vector3.one * (GlobeRadius * 2.09f));
             RefreshBuffers();
+        }
+
+        public bool TryGetSelectedCityAngles(out float yaw, out float pitch)
+        {
+            yaw = 25f;
+            pitch = 25f;
+            if (planet == null || CityCount <= 0) return false;
+            var city = SelectedCity;
+            Vector3 n = LatLonNormal(city.LatDeg, city.LonDeg);
+            yaw = Mathf.Repeat(Mathf.Atan2(-n.x, -n.z) * Mathf.Rad2Deg, 360f);
+            pitch = Mathf.Clamp(Mathf.Asin(Mathf.Clamp(n.y, -0.95f, 0.95f)) * Mathf.Rad2Deg, 8f, 75f);
+            return true;
         }
 
         public void Unload()
@@ -167,7 +181,7 @@ namespace WorldSim.Rendering
             Mesh globeMesh, Material globeMat,
             Mesh markerMesh, Material playableMat, Material normalMat, Material crisisMat,
             Material corridorMat, Material starMat, Matrix4x4[] starMatrices,
-            Mesh ringMesh = null, Material highlightMat = null)
+            Mesh ringMesh = null, Material highlightMat = null, Material atmosphereMat = null)
         {
             if (planet == null) return;
             if (scale > 0)
@@ -190,6 +204,11 @@ namespace WorldSim.Rendering
             {
                 var p = new RenderParams(globeMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
                 Graphics.RenderMeshInstanced(p, globeMesh, 0, globeMatrix, 1);
+            }
+            if (globeMesh != null && atmosphereMat != null)
+            {
+                var ap = new RenderParams(atmosphereMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                Graphics.RenderMeshInstanced(ap, globeMesh, 0, atmosphereMatrix, 1);
             }
             if (corridorCount > 0 && globeMesh != null && corridorMat != null)
             {

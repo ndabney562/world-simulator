@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace WorldSim.Rendering
 {
@@ -262,6 +263,19 @@ namespace WorldSim.Rendering
             if (shader == null) shader = Shader.Find("Universal Render Pipeline/Lit");
             if (shader == null) throw new InvalidOperationException("Missing URP shader for " + name);
             return new Material(shader) { name = name, color = color, enableInstancing = instanced };
+        }
+
+        public static Material CreateTransparentUnlitMaterial(string name, Color color, bool instanced = true)
+        {
+            var mat = CreateUnlitMaterial(name, color, instanced);
+            mat.SetFloat("_Surface", 1f);
+            mat.SetFloat("_Blend", 0f);
+            mat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+            mat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+            mat.SetInt("_ZWrite", 0);
+            mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            mat.renderQueue = (int)RenderQueue.Transparent;
+            return mat;
         }
     }
 }

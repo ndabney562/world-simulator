@@ -184,5 +184,34 @@ namespace WorldSim.Tests.EditMode
                 Object.DestroyImmediate(sphere);
             }
         }
+
+        [Test]
+        public void PlanetGlobeAutoFocusesSelectedCitiesAndCreatesTransparentAtmosphere()
+        {
+            using var globe = new PlanetGlobeView();
+            globe.Load(7UL, 0L);
+            // City 1 (New York), City 2 (Tokyo), City 3 (London) are mid-latitude northern hemisphere cities.
+            for (int c = 0; c < 3; c++)
+            {
+                Assert.That(globe.TryGetSelectedCityAngles(out float yaw, out float pitch), Is.True);
+                var city = globe.SelectedCity;
+                float lat = (float)(city.LatDeg * System.Math.PI / 180.0);
+                float lon = (float)(city.LonDeg * System.Math.PI / 180.0);
+                Vector3 expectedNormal = new Vector3(Mathf.Cos(lat) * Mathf.Sin(lon), Mathf.Sin(lat), Mathf.Cos(lat) * Mathf.Cos(lon));
+                Vector3 camDir = Quaternion.Euler(pitch, yaw, 0f) * Vector3.back;
+                Assert.That(Vector3.Dot(camDir.normalized, expectedNormal.normalized), Is.GreaterThan(0.85f));
+                globe.CycleSelectedCity();
+            }
+
+            var atmo = ProceduralSpaceVisuals.CreateTransparentUnlitMaterial("TestAtmo", new Color(0.3f, 0.6f, 1f, 0.16f), true);
+            try
+            {
+                Assert.That(atmo.renderQueue, Is.EqualTo((int)UnityEngine.Rendering.RenderQueue.Transparent));
+            }
+            finally
+            {
+                Object.DestroyImmediate(atmo);
+            }
+        }
     }
 }

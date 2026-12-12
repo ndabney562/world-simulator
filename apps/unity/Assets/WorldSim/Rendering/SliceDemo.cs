@@ -51,6 +51,9 @@ namespace WorldSim.Rendering
         Material[] staticMaterials,regionBuildingMaterials,solarBodyMaterials;
         Material groundMaterial,residentMaterial,aggregateMaterial,regionBuildingMaterial,regionGroundMaterial,globeMaterial;
         Material starMaterial,orbitMaterial,saturnRingMaterial,planetPlayableMaterial,planetNormalMaterial,planetCrisisMaterial,planetCorridorMaterial,selectionHighlightMaterial;
+        Material sidewalkMaterial,treeTrunkMaterial,treeCanopyMaterial,atmosphereMaterial,sunHaloMaterial;
+        readonly Matrix4x4[] sidewalkMatrix=new Matrix4x4[1];
+        Matrix4x4[] treeTrunkMatrices,treeCanopyMatrices;
         Texture2D facadeTexture,groundTexture,earthTexture,jupiterTexture;
         Matrix4x4[] starMatrices;
         double scaleTransitionLockUntil;
@@ -156,8 +159,13 @@ namespace WorldSim.Rendering
             if(facadeTexture!=null) foreach(var m in regionBuildingMaterials) { m.mainTexture=facadeTexture; m.mainTextureScale=new Vector2(2f,2f); }
             earthTexture=ProceduralSpaceVisuals.CreateEarthTexture();
             jupiterTexture=ProceduralSpaceVisuals.CreateJupiterTexture();
-            globeMaterial=ProceduralSpaceVisuals.CreateUnlitMaterial("Planet globe",Color.white,true);
-            globeMaterial.mainTexture=earthTexture;
+            sidewalkMaterial=Material("Bay Ridge sidewalk",new Color(0.56f,0.56f,0.54f),true);
+            treeTrunkMaterial=Material("Street tree trunks",new Color(0.36f,0.25f,0.16f),true);
+            treeCanopyMaterial=Material("Street tree canopy",new Color(0.24f,0.46f,0.22f),true);
+            globeMaterial=Material("Planet globe",Color.white,true);
+            globeMaterial.mainTexture=earthTexture;globeMaterial.SetFloat("_Smoothness",0.25f);
+            atmosphereMaterial=ProceduralSpaceVisuals.CreateTransparentUnlitMaterial("Earth atmosphere",new Color(0.32f,0.64f,1.0f,0.16f),true);
+            sunHaloMaterial=ProceduralSpaceVisuals.CreateTransparentUnlitMaterial("Sun corona",new Color(1.0f,0.78f,0.28f,0.20f),true);
             starMaterial=ProceduralSpaceVisuals.CreateUnlitMaterial("Space stars",new Color(0.92f,0.95f,1f),true);
             orbitMaterial=ProceduralSpaceVisuals.CreateUnlitMaterial("Orbit rings",new Color(0.35f,0.52f,0.78f),true);
             saturnRingMaterial=ProceduralSpaceVisuals.CreateUnlitMaterial("Saturn ring",new Color(0.82f,0.75f,0.60f),true);
@@ -166,21 +174,21 @@ namespace WorldSim.Rendering
             planetCrisisMaterial=ProceduralSpaceVisuals.CreateUnlitMaterial("Crisis city",new Color(0.95f,0.24f,0.24f),true);
             planetCorridorMaterial=ProceduralSpaceVisuals.CreateUnlitMaterial("Corridor arc",new Color(0.45f,0.82f,0.98f),true);
             selectionHighlightMaterial=ProceduralSpaceVisuals.CreateUnlitMaterial("Selection ring",new Color(0.98f,0.82f,0.28f),true);
-            var earthMiniMat=ProceduralSpaceVisuals.CreateUnlitMaterial("Solar Earth",Color.white,true);
-            earthMiniMat.mainTexture=earthTexture;
-            var jupMat=ProceduralSpaceVisuals.CreateUnlitMaterial("Solar Jupiter",Color.white,true);
-            jupMat.mainTexture=jupiterTexture;
+            var earthMiniMat=Material("Solar Earth",Color.white,true);
+            earthMiniMat.mainTexture=earthTexture;earthMiniMat.SetFloat("_Smoothness",0.2f);
+            var jupMat=Material("Solar Jupiter",Color.white,true);
+            jupMat.mainTexture=jupiterTexture;jupMat.SetFloat("_Smoothness",0.15f);
             solarBodyMaterials=new[] {
                 ProceduralSpaceVisuals.CreateUnlitMaterial("Sun",new Color(1.00f,0.86f,0.32f),true),
-                ProceduralSpaceVisuals.CreateUnlitMaterial("Mercury",new Color(0.62f,0.60f,0.58f),true),
-                ProceduralSpaceVisuals.CreateUnlitMaterial("Venus",new Color(0.92f,0.82f,0.58f),true),
+                Material("Mercury",new Color(0.62f,0.60f,0.58f),true),
+                Material("Venus",new Color(0.92f,0.82f,0.58f),true),
                 earthMiniMat,
-                ProceduralSpaceVisuals.CreateUnlitMaterial("Moon",new Color(0.80f,0.82f,0.85f),true),
-                ProceduralSpaceVisuals.CreateUnlitMaterial("Mars",new Color(0.84f,0.40f,0.25f),true),
+                Material("Moon",new Color(0.80f,0.82f,0.85f),true),
+                Material("Mars",new Color(0.84f,0.40f,0.25f),true),
                 jupMat,
-                ProceduralSpaceVisuals.CreateUnlitMaterial("Saturn",new Color(0.90f,0.79f,0.54f),true),
-                ProceduralSpaceVisuals.CreateUnlitMaterial("Uranus",new Color(0.55f,0.86f,0.90f),true),
-                ProceduralSpaceVisuals.CreateUnlitMaterial("Neptune",new Color(0.28f,0.48f,0.92f),true),
+                Material("Saturn",new Color(0.90f,0.79f,0.54f),true),
+                Material("Uranus",new Color(0.55f,0.86f,0.90f),true),
+                Material("Neptune",new Color(0.28f,0.48f,0.92f),true),
             };
             drawBounds=host.Geometry.Bounds;drawBounds.Expand(30);Application.targetFrameRate=60;
             runStart=Time.realtimeSinceStartupAsDouble;nextLog=runStart+1;nextStatus=runStart+0.5;tickStart=frame.Tick;
@@ -260,6 +268,38 @@ namespace WorldSim.Rendering
             groundMesh=new Mesh {name="Presentation ground plane",vertices=new[]{new Vector3(min.x,up,min.z),new Vector3(min.x,up,max.z),new Vector3(max.x,up,max.z),new Vector3(max.x,up,min.z)},normals=new[]{Vector3.up,Vector3.up,Vector3.up,Vector3.up},uv=new[]{new Vector2(0,0),new Vector2(0,tileV),new Vector2(tileU,tileV),new Vector2(tileU,0)},triangles=new[]{0,1,2,0,2,3}};
             groundMaterial=Material("Flat presentation ground",Color.white);groundMaterial.mainTexture=groundTexture;groundRoot=new GameObject("Presentation ground plane");
             groundRoot.AddComponent<MeshFilter>().sharedMesh=groundMesh;var groundRenderer=groundRoot.AddComponent<MeshRenderer>();groundRenderer.sharedMaterial=groundMaterial;groundRenderer.shadowCastingMode=ShadowCastingMode.Off;groundRenderer.receiveShadows=true;
+            sidewalkMatrix[0]=Matrix4x4.TRS(new Vector3(center.x,geometry.Bounds.min.y-0.02f,center.z),Quaternion.identity,new Vector3(geometry.Bounds.size.x+12f,0.18f,geometry.Bounds.size.z+12f));
+            BuildPerimeterTrees(geometry.Bounds);
+        }
+        void BuildPerimeterTrees(Bounds b)
+        {
+            const int perLong=12,perShort=6,total=(perLong+perShort)*2;
+            treeTrunkMatrices=new Matrix4x4[total];
+            treeCanopyMatrices=new Matrix4x4[total];
+            var rng=new System.Random(4096);
+            int idx=0;
+            float baseY=b.min.y;
+            float x0=b.min.x-4.5f,x1=b.max.x+4.5f,z0=b.min.z-4.5f,z1=b.max.z+4.5f;
+            for(int i=0;i<perLong;i++)
+            {
+                float t=(i+0.5f)/perLong;
+                AddTree(ref idx,Mathf.Lerp(x0,x1,t),baseY,z0,rng);
+                AddTree(ref idx,Mathf.Lerp(x0,x1,t),baseY,z1,rng);
+            }
+            for(int i=0;i<perShort;i++)
+            {
+                float t=(i+0.5f)/perShort;
+                AddTree(ref idx,x0,baseY,Mathf.Lerp(z0+4f,z1-4f,t),rng);
+                AddTree(ref idx,x1,baseY,Mathf.Lerp(z0+4f,z1-4f,t),rng);
+            }
+        }
+        void AddTree(ref int idx,float x,float baseY,float z,System.Random rng)
+        {
+            float h=2.4f+(float)rng.NextDouble()*1.4f;
+            float crown=2.6f+(float)rng.NextDouble()*1.1f;
+            treeTrunkMatrices[idx]=Matrix4x4.TRS(new Vector3(x,baseY+h*0.5f,z),Quaternion.identity,new Vector3(0.38f,h,0.38f));
+            treeCanopyMatrices[idx]=Matrix4x4.TRS(new Vector3(x,baseY+h+crown*0.32f,z),Quaternion.identity,Vector3.one*crown);
+            idx++;
         }
         static float HudScale()=>Mathf.Max(1,Screen.width/1100f);
         void UpdateLayout()
@@ -456,18 +496,30 @@ namespace WorldSim.Rendering
             if(host==null||residentMaterial==null) return;
             if(solarSystem!=null&&solarSystem.Active)
             {
-                solarSystem.TickAndDraw(regionScale,Time.unscaledDeltaTime,SpaceDrawBounds,globeMesh,solarBodyMaterials,orbitRingMesh,orbitMaterial,saturnRingMesh,saturnRingMaterial,barMesh,starMaterial,starMatrices,selectionHighlightMaterial);
+                solarSystem.TickAndDraw(regionScale,Time.unscaledDeltaTime,SpaceDrawBounds,globeMesh,solarBodyMaterials,orbitRingMesh,orbitMaterial,saturnRingMesh,saturnRingMaterial,barMesh,starMaterial,starMatrices,selectionHighlightMaterial,sunHaloMaterial);
                 return;
             }
             if(planetGlobe!=null&&planetGlobe.Active)
             {
-                planetGlobe.TickAndDraw(regionScale,Time.unscaledDeltaTime,SpaceDrawBounds,globeMesh,globeMaterial,barMesh,planetPlayableMaterial,planetNormalMaterial,planetCrisisMaterial,planetCorridorMaterial,starMaterial,starMatrices,orbitRingMesh,selectionHighlightMaterial);
+                planetGlobe.TickAndDraw(regionScale,Time.unscaledDeltaTime,SpaceDrawBounds,globeMesh,globeMaterial,barMesh,planetPlayableMaterial,planetNormalMaterial,planetCrisisMaterial,planetCorridorMaterial,starMaterial,starMatrices,orbitRingMesh,selectionHighlightMaterial,atmosphereMaterial);
                 return;
             }
             if(regionRenderer!=null&&regionRenderer.Active)
             {
                 regionRenderer.TickAndDraw(regionScale,Time.unscaledDeltaTime,SpaceDrawBounds,barMesh,regionBuildingMaterials,regionGroundMaterial,capsuleMesh,residentMaterial,orbitRingMesh,selectionHighlightMaterial);
                 return;
+            }
+            if(sidewalkMaterial!=null&&barMesh!=null)
+            {
+                var sp=new RenderParams(sidewalkMaterial) {worldBounds=drawBounds,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=true};
+                Graphics.RenderMeshInstanced(sp,barMesh,0,sidewalkMatrix,1);
+            }
+            if(treeTrunkMaterial!=null&&treeCanopyMaterial!=null&&treeTrunkMatrices!=null&&treeCanopyMatrices!=null)
+            {
+                var tp=new RenderParams(treeTrunkMaterial) {worldBounds=drawBounds,shadowCastingMode=ShadowCastingMode.On,receiveShadows=true};
+                Graphics.RenderMeshInstanced(tp,barMesh,0,treeTrunkMatrices,treeTrunkMatrices.Length);
+                var cp=new RenderParams(treeCanopyMaterial) {worldBounds=drawBounds,shadowCastingMode=ShadowCastingMode.On,receiveShadows=true};
+                Graphics.RenderMeshInstanced(cp,globeMesh,0,treeCanopyMatrices,treeCanopyMatrices.Length);
             }
             if(frame.RenderedResidents>0)
             {
@@ -574,6 +626,15 @@ namespace WorldSim.Rendering
         void SetSpaceBackdrop(bool space)
         {
             RenderSettings.fog=!space;
+            if(space)
+            {
+                Light sun=RenderSettings.sun;
+                if(sun!=null) { sun.enabled=true; sun.transform.rotation=Quaternion.Euler(22f,-35f,0f); sun.intensity=1.25f; sun.color=Color.white; }
+                RenderSettings.ambientMode=AmbientMode.Trilight;
+                RenderSettings.ambientSkyColor=new Color(0.24f,0.28f,0.36f);
+                RenderSettings.ambientEquatorColor=new Color(0.18f,0.22f,0.30f);
+                RenderSettings.ambientGroundColor=new Color(0.10f,0.12f,0.18f);
+            }
             if(sceneCamera==null) return;
             if(space) { sceneCamera.clearFlags=CameraClearFlags.SolidColor; sceneCamera.backgroundColor=new Color(0.015f,0.022f,0.045f,1f); }
             else { sceneCamera.clearFlags=CameraClearFlags.Skybox; }
@@ -640,13 +701,18 @@ namespace WorldSim.Rendering
             if(groundRoot!=null) groundRoot.SetActive(false);
             var s=planetGlobe.LastSummary;
             notice="Planet Earth · "+s.CityCount+" cities · "+(s.TotalPopulation/1_000_000.0).ToString("F1",CultureInfo.InvariantCulture)+"M pop · Order "+s.GlobalOrder;
-            orbit?.SetView(Vector3.zero,110f,25f,25f);
+            if(planetGlobe.TryGetSelectedCityAngles(out float yaw,out float pitch))
+                orbit?.SetView(Vector3.zero,110f,yaw,pitch);
+            else
+                orbit?.SetView(Vector3.zero,110f,25f,25f);
         }
         public uint CyclePlanetCity()
         {
             if(!InPlanetGlobe) return 0;
             uint cid=planetGlobe.CycleSelectedCity();
             notice="Planet target · "+planetGlobe.SelectedCityName;
+            if(planetGlobe.TryGetSelectedCityAngles(out float yaw,out float pitch)&&orbit!=null)
+                orbit.SetView(Vector3.zero,Mathf.Clamp(orbit.Distance,75f,165f),yaw,pitch);
             return cid;
         }
         public void WarpPlanetDays(uint days)
@@ -842,7 +908,8 @@ namespace WorldSim.Rendering
             if(groundMaterial!=null) DestroyImmediate(groundMaterial);if(residentMaterial!=null) DestroyImmediate(residentMaterial);if(aggregateMaterial!=null) DestroyImmediate(aggregateMaterial);if(regionBuildingMaterial!=null) DestroyImmediate(regionBuildingMaterial);if(regionGroundMaterial!=null) DestroyImmediate(regionGroundMaterial);if(globeMaterial!=null) DestroyImmediate(globeMaterial);
             if(starMaterial!=null) DestroyImmediate(starMaterial);if(orbitMaterial!=null) DestroyImmediate(orbitMaterial);if(saturnRingMaterial!=null) DestroyImmediate(saturnRingMaterial);
             if(planetPlayableMaterial!=null) DestroyImmediate(planetPlayableMaterial);if(planetNormalMaterial!=null) DestroyImmediate(planetNormalMaterial);if(planetCrisisMaterial!=null) DestroyImmediate(planetCrisisMaterial);if(planetCorridorMaterial!=null) DestroyImmediate(planetCorridorMaterial);if(selectionHighlightMaterial!=null) DestroyImmediate(selectionHighlightMaterial);
-            groundMaterial=residentMaterial=aggregateMaterial=regionBuildingMaterial=regionGroundMaterial=globeMaterial=starMaterial=orbitMaterial=saturnRingMaterial=planetPlayableMaterial=planetNormalMaterial=planetCrisisMaterial=planetCorridorMaterial=selectionHighlightMaterial=null;
+            if(sidewalkMaterial!=null) DestroyImmediate(sidewalkMaterial);if(treeTrunkMaterial!=null) DestroyImmediate(treeTrunkMaterial);if(treeCanopyMaterial!=null) DestroyImmediate(treeCanopyMaterial);if(atmosphereMaterial!=null) DestroyImmediate(atmosphereMaterial);if(sunHaloMaterial!=null) DestroyImmediate(sunHaloMaterial);
+            groundMaterial=residentMaterial=aggregateMaterial=regionBuildingMaterial=regionGroundMaterial=globeMaterial=starMaterial=orbitMaterial=saturnRingMaterial=planetPlayableMaterial=planetNormalMaterial=planetCrisisMaterial=planetCorridorMaterial=selectionHighlightMaterial=sidewalkMaterial=treeTrunkMaterial=treeCanopyMaterial=atmosphereMaterial=sunHaloMaterial=null;
             if(facadeTexture!=null) DestroyImmediate(facadeTexture);if(groundTexture!=null) DestroyImmediate(groundTexture);if(earthTexture!=null) DestroyImmediate(earthTexture);if(jupiterTexture!=null) DestroyImmediate(jupiterTexture);
             facadeTexture=groundTexture=earthTexture=jupiterTexture=null;
         }
