@@ -154,9 +154,9 @@ namespace WorldSim.Rendering
             get
             {
                 if(orbit==null) return 2.2f;
-                if(InSolarSystem) return Mathf.Lerp(10.5f,MaxScaleLogM,Mathf.InverseLerp(42f,240f,orbit.Distance));
-                if(InPlanetGlobe) return Mathf.Lerp(5.8f,8.2f,Mathf.InverseLerp(58f,230f,orbit.Distance));
-                return Mathf.Lerp(MinScaleLogM,3.8f,Mathf.InverseLerp(8f,520f,orbit.Distance));
+                if(InSolarSystem) return Mathf.Lerp(9.5f,MaxScaleLogM,Mathf.InverseLerp(48f,235f,orbit.Distance));
+                if(InPlanetGlobe) return Mathf.Lerp(4.8f,9.5f,Mathf.InverseLerp(64f,220f,orbit.Distance));
+                return Mathf.Lerp(MinScaleLogM,4.8f,Mathf.InverseLerp(12f,480f,orbit.Distance));
             }
         }
         public void SetScaleLogMeters(float logMeters)

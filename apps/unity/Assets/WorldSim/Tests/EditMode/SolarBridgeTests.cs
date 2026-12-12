@@ -331,17 +331,23 @@ namespace WorldSim.Tests.EditMode
             for (int i = 0; i < 3; i++) yield return null;
 
             Assert.That(SliceDemo.FormatScaleReadout(2.2f, "Bay Ridge, NYC"), Is.EqualTo("10^2.2 m · Bay Ridge, NYC"));
+            demo.SetScaleLogMeters(3.2f);
+            Assert.That(demo.ScaleLogMeters, Is.EqualTo(3.2f).Within(0.05f));
+
             demo.SetScaleLogMeters(7.1f);
             Assert.That(demo.InPlanetGlobe, Is.True);
             Assert.That(demo.ScaleCrossfadeAlpha, Is.GreaterThan(0f));
+            Assert.That(demo.ScaleLogMeters, Is.EqualTo(7.1f).Within(0.05f));
 
             demo.SetScaleLogMeters(11.8f);
             Assert.That(demo.InSolarSystem, Is.True);
             Assert.That(demo.ScaleCrossfadeAlpha, Is.GreaterThan(0f));
+            Assert.That(demo.ScaleLogMeters, Is.EqualTo(11.8f).Within(0.05f));
 
             demo.SetScaleLogMeters(2.0f);
             Assert.That(demo.InSolarSystem, Is.False);
             Assert.That(demo.InPlanetGlobe, Is.False);
+            Assert.That(demo.ScaleLogMeters, Is.EqualTo(2.0f).Within(0.05f));
             yield return new ExitPlayMode();
         }
     }
