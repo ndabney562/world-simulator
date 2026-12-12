@@ -8,9 +8,30 @@
 
 <br/>
 
-<p><a href="https://ndabney562.github.io/world-simulator/"><b>Play Live</b></a> · <code>Rust FFI · Unity 6 · WebGL</code> · <a href="#connected-projects">Connected Projects</a> · <a href="https://github.com/ndabney562">← Noah Dabney</a></p>
+<p><a href="https://ndabney562.github.io/world-simulator/"><b>Play in Browser</b></a> · <a href="#what-this-is">What This Is</a> · <a href="#how-it-works">How It Works</a> · <a href="#for-developers">For Developers</a> · <a href="https://github.com/ndabney562">← Noah Dabney</a></p>
 
 </div>
+
+## What This Is
+
+**World Simulator** is a living 3D Earth simulation you can explore right in your web browser.
+
+- **Zoom anywhere:** Start on a real Brooklyn neighborhood block and zoom smoothly all the way out to the Earth and solar system.
+- **Living people:** Residents follow daily schedules across homes, shops, schools, and transit.
+- **Click to inspect:** Tap any building or person to see real-time occupancy, activity, and neighborhood details.
+
+## How It Works
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ndabney562/ndabney562/main/assets/diagrams/world-simulator-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/ndabney562/ndabney562/main/assets/diagrams/world-simulator-light.svg">
+  <img alt="How World Simulator works" src="https://raw.githubusercontent.com/ndabney562/ndabney562/main/assets/diagrams/world-simulator-dark.svg" width="100%">
+</picture>
+
+
+<a id="for-developers"></a>
+<details>
+<summary><b>For Developers — Technical Architecture, Setup &amp; Tests</b></summary>
 
 <br/>
 
@@ -34,14 +55,6 @@ Five god powers run through the authoritative Rust simulation core and surface i
 
 Rust owns authoritative world state, determinism, and format-5 persistence; Unity renders the slice, handles camera/input, and plays procedural audio over the C ABI v12 bridge (`ws-ffi`).
 
-```mermaid
-flowchart LR
-  Unity["Unity 6000.3 (URP & GameHud)"] -->|"C ABI v12 (WsSliceOperation)"| FFI["ws-ffi Bridge"]
-  FFI -->|"Commands & queries"| Sim["ws-sim & ws-life (Rust core)"]
-  Sim -->|"Events & consequences"| Events["ws-events (Format-5 saves)"]
-  Sim -->|"Render snapshot"| Unity
-```
-
 ## Status and verification
 
 - **Desktop preview:** published to GitHub Pages with durable browser saves, import/export, fail-stop recovery, faith halos, procedural audio, and release notices. Local Chromium/Firefox/WebKit checks, manual Safari smoke checks, and measurements are recorded in [release evidence](docs/verification/issue-112/release-checks.md). Phone browsers and other desktop hardware/OS combinations remain unverified; native iPhone 16 Pro acceptance remains separate.
@@ -56,12 +69,12 @@ flowchart LR
 - [Conventions for AI collaborators](AGENTS.md)
 - [Shared daily development workflow](docs/process/shared-development.md)
 
-<br/>
+</details>
 
 ## Connected Projects
 
-- **EUGENEICKS** — Comedic wave-survival game for iPhone, iPad & web · [**Live**](https://ndabney562.github.io/eugeneicks/) · [Repository](https://github.com/ndabney562/eugeneicks)
-- **Auto AI Gen** — Multi-model autonomous AI engineering control plane · [Repository](https://github.com/ndabney562/auto-ai-gen)
+- **HiveMind (Phone App)** — Ask Apple, Claude & ChatGPT from one iPhone screen · [**Try it**](https://ndabney562.github.io/hivemind-app/) · [About](https://github.com/ndabney562/hivemind-app)
+- **Agent Builder** — Hatch a custom AI helper in 9 easy steps · [**Try it**](https://agent-builder.drapery-21-land.workers.dev) · [About](https://github.com/ndabney562/agent-builder)
 
 <br/>
 
@@ -73,6 +86,6 @@ flowchart LR
   <img alt="" src="https://raw.githubusercontent.com/ndabney562/ndabney562/main/assets/dividers/rule-dark.svg" width="100%">
 </picture>
 
-<sub>Part of <a href="https://github.com/ndabney562">Noah Dabney (@ndabney562)</a> · Editorial Engineering Studio</sub>
+<sub><a href="https://github.com/ndabney562">Noah Dabney (@ndabney562)</a> · Brooklyn, NY</sub>
 
 </div>
