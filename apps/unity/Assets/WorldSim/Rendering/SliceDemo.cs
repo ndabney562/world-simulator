@@ -665,7 +665,7 @@ namespace WorldSim.Rendering
                     }
                     else
                     {
-                        notice=planetGlobe.SelectedCityName+" is macro-only; select New York, Tokyo, or London to enter.";
+                        notice=planetGlobe.SelectedCityName+" is macro-only; select a cyan playable city to enter.";
                         orbit.SetView(Vector3.zero,62f,orbit.Yaw,orbit.Pitch);
                     }
                     scaleTransitionLockUntil=nowTime+0.35;
@@ -710,12 +710,11 @@ namespace WorldSim.Rendering
             var city=planetGlobe.SelectedCity;
             if(city.PlayableTile==0)
             {
-                notice=city.NameText()+" is macro-only; select New York, Tokyo, or London to enter.";
+                notice=city.NameText()+" is macro-only; select a cyan playable city to enter.";
                 return;
             }
             if(city.Id==1) ReturnToBayRidge();
-            else if(city.Id==2) SwitchToRegion("jp-tokyo-shibuya","Shibuya, Tokyo");
-            else if(city.Id==3) SwitchToRegion("gb-london-soho","Soho, London");
+            else SwitchToRegion(city.RegionIdText(),city.NameText());
         }
         public bool SwitchToRegion(string resourceName,string displayName)
         {

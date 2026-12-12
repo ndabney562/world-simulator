@@ -253,7 +253,7 @@ impl PlanetSimulation {
                 ClimateZone::Temperate,
                 11_020_000,
                 61_000,
-                false,
+                true,
             ),
             (
                 5,
@@ -264,7 +264,7 @@ impl PlanetSimulation {
                 ClimateZone::Tropical,
                 12_330_000,
                 21_000,
-                false,
+                true,
             ),
             (
                 6,
@@ -286,7 +286,7 @@ impl PlanetSimulation {
                 ClimateZone::Arid,
                 10_100_000,
                 14_000,
-                false,
+                true,
             ),
             (
                 8,
@@ -297,7 +297,7 @@ impl PlanetSimulation {
                 ClimateZone::Tropical,
                 12_480_000,
                 15_500,
-                false,
+                true,
             ),
             (
                 9,
@@ -308,7 +308,7 @@ impl PlanetSimulation {
                 ClimateZone::Temperate,
                 5_312_000,
                 66_000,
-                false,
+                true,
             ),
             (
                 10,
