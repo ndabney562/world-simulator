@@ -11,14 +11,18 @@ namespace WorldSim.UI
     [RequireComponent(typeof(GameHud))]
     public sealed class GodAudio : MonoBehaviour
     {
+        enum AmbienceMode { None, City, Storm, Space }
         const int SampleRate = 22050;
         GameHud hud;
-        AudioSource source;
+        AudioSource source, ambientSource;
         AudioClip blessClip, inspireClip, dreadClip, curseClip, stormClip, gatherClip, goalClip;
+        AudioClip cityAmbienceClip, stormAmbienceClip, spaceAmbienceClip;
+        AmbienceMode currentAmbience;
         public bool Muted { get; set; }
         public int PlayedCount { get; private set; }
         public bool ClipsReady => blessClip != null && inspireClip != null && dreadClip != null
-            && curseClip != null && stormClip != null && gatherClip != null && goalClip != null;
+            && curseClip != null && stormClip != null && gatherClip != null && goalClip != null
+            && cityAmbienceClip != null && stormAmbienceClip != null && spaceAmbienceClip != null;
 
         void OnEnable()
         {
@@ -29,6 +33,14 @@ namespace WorldSim.UI
             source.playOnAwake = false;
             source.loop = false;
             source.volume = 0.35f;
+            if (ambientSource == null)
+            {
+                ambientSource = gameObject.AddComponent<AudioSource>();
+                ambientSource.spatialBlend = 0f;
+                ambientSource.playOnAwake = false;
+                ambientSource.loop = true;
+                ambientSource.volume = 0.08f;
+            }
             BuildClips();
             if (hud != null)
             {
@@ -46,11 +58,14 @@ namespace WorldSim.UI
                 hud.ConsequenceSeen -= OnConsequence;
                 hud.GoalCompleted -= OnGoalCompleted;
             }
-            foreach (var c in new[] { blessClip, inspireClip, dreadClip, curseClip, stormClip, gatherClip, goalClip })
+            foreach (var c in new[] { blessClip, inspireClip, dreadClip, curseClip, stormClip, gatherClip, goalClip, cityAmbienceClip, stormAmbienceClip, spaceAmbienceClip })
             {
                 if (c != null) DestroyImmediate(c);
             }
             blessClip = inspireClip = dreadClip = curseClip = stormClip = gatherClip = goalClip = null;
+            cityAmbienceClip = stormAmbienceClip = spaceAmbienceClip = null;
+            currentAmbience = AmbienceMode.None;
+            if (ambientSource != null) { ambientSource.Stop(); ambientSource.clip = null; }
         }
 
         void BuildClips()
@@ -85,6 +100,57 @@ namespace WorldSim.UI
                 float f = t < 0.14f ? 523.25f : t < 0.28f ? 659.25f : 1046.5f;
                 return (Mathf.Sin(2f * Mathf.PI * f * t) + 0.3f * Mathf.Sin(4f * Mathf.PI * f * t)) * 0.42f * Envelope(t, d, 0.015f);
             });
+            cityAmbienceClip = Tone("CityAmbience", 2.0f, (t, d) =>
+            {
+                uint h = unchecked((uint)(t * SampleRate) * 747796405u + 2891336453u);
+                float noise = ((h >> 16) / 65535f) * 2f - 1f;
+                float hum = Mathf.Sin(2f * Mathf.PI * 58f * t) * 0.14f + Mathf.Sin(2f * Mathf.PI * 116f * t) * 0.06f;
+                return (hum + noise * 0.08f) * LoopFade(t, d);
+            });
+            stormAmbienceClip = Tone("StormAmbience", 2.0f, (t, d) =>
+            {
+                uint h = unchecked((uint)(t * SampleRate) * 747796405u + 2891336453u);
+                float noise = ((h >> 16) / 65535f) * 2f - 1f;
+                float wind = Mathf.Sin(2f * Mathf.PI * 92f * t) * 0.18f;
+                return (wind + noise * 0.28f) * LoopFade(t, d);
+            });
+            spaceAmbienceClip = Tone("SpaceAmbience", 2.0f, (t, d) =>
+            {
+                float drone = Mathf.Sin(2f * Mathf.PI * 110f * t) * 0.18f
+                    + Mathf.Sin(2f * Mathf.PI * 165f * t) * 0.10f
+                    + Mathf.Sin(2f * Mathf.PI * 220f * t) * 0.05f;
+                return drone * LoopFade(t, d);
+            });
+        }
+
+        static float LoopFade(float t, float d)
+        {
+            float fade = 0.05f;
+            if (t < fade) return t / fade;
+            if (t > d - fade) return Mathf.Max(0f, (d - t) / fade);
+            return 1f;
+        }
+
+        public void UpdateAmbience(bool inSpace, bool stormActive)
+        {
+            if (ambientSource == null) return;
+            if (!enabled || Muted)
+            {
+                if (ambientSource.isPlaying) ambientSource.Pause();
+                return;
+            }
+            AmbienceMode target = inSpace ? AmbienceMode.Space : stormActive ? AmbienceMode.Storm : AmbienceMode.City;
+            if (target != currentAmbience)
+            {
+                currentAmbience = target;
+                ambientSource.clip = target == AmbienceMode.Space ? spaceAmbienceClip : target == AmbienceMode.Storm ? stormAmbienceClip : cityAmbienceClip;
+                ambientSource.Play();
+            }
+            else if (!ambientSource.isPlaying && ambientSource.clip != null)
+            {
+                ambientSource.UnPause();
+                if (!ambientSource.isPlaying) ambientSource.Play();
+            }
         }
 
         static float Envelope(float t, float duration, float attack)

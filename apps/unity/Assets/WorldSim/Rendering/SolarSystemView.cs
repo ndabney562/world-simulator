@@ -40,6 +40,7 @@ namespace WorldSim.Rendering
 
         public CelestialBody GetBody(int index) => bodies[index];
         public SolarEvent GetEvent(int index) => events[index];
+        public Vector3 GetBodyWorldPosition(int index) => bodyPositions[index];
 
         public string SelectedBodyName
         {

@@ -17,16 +17,17 @@ namespace WorldSim.UI
         public const ulong StormUs=3600000000,GatherUs=1800000000;
         const int FeedLines=8;
         const double PollSeconds=1;
-        const int GoalRows=4;
-        static readonly Color Panel=new Color(0.06f,0.08f,0.12f,0.84f),Border=new Color(1f,1f,1f,0.14f),Accent=new Color(0.95f,0.72f,0.28f),Text=new Color(0.93f,0.93f,0.91f),Dim=new Color(0.65f,0.68f,0.73f);
+        const int GoalRows=4,WorldLabelPool=12;
+        static readonly Color Panel=new Color(0.06f,0.08f,0.12f,0.84f),Border=new Color(1f,1f,1f,0.14f),Accent=new Color(0.95f,0.72f,0.28f),Text=new Color(0.93f,0.93f,0.91f),Dim=new Color(0.65f,0.68f,0.73f),PlayableCyan=new Color(0.38f,0.92f,0.98f);
         static readonly Color IdleButton=new Color(0.16f,0.19f,0.25f,0.92f),ActiveSpeed=new Color(0.55f,0.40f,0.12f,0.96f),ArmedButton=new Color(0.58f,0.14f,0.22f,0.96f),NegativeFaith=new Color(0.85f,0.28f,0.28f);
         SliceDemo demo;
         UIDocument document;
         PanelSettings settings;
         ThemeStyleSheet theme;
-        VisualElement root,card,controls,faithPanel,faithFill,feedPanel,powerBar,schedule,cityRow;
-        Label calendar,notice,stats,cardTitle,cardBody,cardFaith,faithMeter,faithUnlocks,faithSentiment,feedEmpty,hint,scaleLabel;
+        VisualElement root,card,controls,faithPanel,faithFill,feedPanel,powerBar,schedule,cityRow,milestoneToast;
+        Label calendar,notice,stats,cardTitle,cardBody,cardFaith,faithMeter,faithUnlocks,faithSentiment,feedEmpty,hint,scaleLabel,milestoneLabel;
         readonly Label[] goalLabels=new Label[GoalRows];
+        readonly Label[] worldLabels=new Label[WorldLabelPool];
         Button curse,bless,inspire,dread,storm,gather,closeCard,follow,statsToggle,muteToggle,earthToggle,regionTarget,enterCity;
         Button[] powerButtons;
         readonly Dictionary<uint,Button> speeds=new Dictionary<uint,Button>();
@@ -39,8 +40,9 @@ namespace WorldSim.UI
         readonly List<Label> feedLabels=new List<Label>();
         SliceInspection shown;
         Power armed;bool built,statsVisible;
-        double nextPoll,warningUntil;
+        double nextPoll,warningUntil,milestoneUntil;
         string warning="";
+        int lastOrderTier;
         // Faith and goals: polled at most once a real second; strings are built on the poll only.
         SliceGod god;double nextGod;bool godWarned;
         readonly GoalWatch goalWatch=new GoalWatch();
@@ -107,6 +109,7 @@ namespace WorldSim.UI
             if(document!=null) Destroy(document);document=null;root=null;built=false;
             if(settings!=null) Destroy(settings);if(theme!=null) Destroy(theme);settings=null;theme=null;
             watches.Clear();seen.Clear();names.Clear();god=null;godWarned=false;goalWatch.Reset();nextGod=0;feed.Clear();feedLabels.Clear();speeds.Clear();shown=null;armed=Power.None;
+            milestoneToast=null;milestoneLabel=null;milestoneUntil=0;lastOrderTier=0;
         }
         bool OverHud(Vector2 screen)
         {
@@ -145,6 +148,26 @@ namespace WorldSim.UI
             root.Clear();root.pickingMode=PickingMode.Ignore;root.style.flexGrow=1;
             // The runtime theme is empty, so text needs an explicit (built-in, always shipped) font.
             root.style.unityFontDefinition=FontDefinition.FromFont(Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"));
+
+            // Floating world-space labels (added before panels so HUD panels render on top).
+            for(int i=0;i<WorldLabelPool;i++)
+            {
+                var wl=new Label("");
+                var wls=wl.style;
+                wls.position=Position.Absolute;wls.fontSize=11;wls.color=Text;
+                wls.backgroundColor=new Color(0.05f,0.07f,0.11f,0.72f);
+                wls.paddingLeft=wls.paddingRight=5;wls.paddingTop=wls.paddingBottom=1;
+                wls.borderTopLeftRadius=wls.borderTopRightRadius=wls.borderBottomLeftRadius=wls.borderBottomRightRadius=4;
+                wls.display=DisplayStyle.None;
+                wl.pickingMode=PickingMode.Ignore;
+                root.Add(wl);
+                worldLabels[i]=wl;
+            }
+
+            // Top-center milestone toast banner.
+            var toastHost=new VisualElement();var ths=toastHost.style;ths.position=Position.Absolute;ths.left=ths.right=0;ths.top=14;ths.alignItems=Align.Center;toastHost.pickingMode=PickingMode.Ignore;root.Add(toastHost);
+            milestoneToast=GlassBox(toastHost);milestoneToast.pickingMode=PickingMode.Ignore;milestoneToast.style.display=DisplayStyle.None;
+            milestoneLabel=Line(milestoneToast,"",Accent,13);
 
             // Top-left floating bar: calendar, speed, camera/save controls, optional debug stats.
             controls=GlassBox(root);
@@ -294,7 +317,14 @@ namespace WorldSim.UI
             nextGod=now+PollSeconds;
             int n=System.Math.Min(g.Goals.Length,GoalRows);
             completedGoals.Clear();goalWatch.Update(g,completedGoals);
-            foreach(var c in completedGoals) {Add(HudText.GoalComplete(c));GoalCompleted?.Invoke(c);}
+            foreach(var c in completedGoals) {Add(HudText.GoalComplete(c));GoalCompleted?.Invoke(c);ShowMilestone("Goal Complete: "+HudText.GoalComplete(c));}
+            int tier=g.BlockFaith>=50?2:g.BlockFaith>=25?1:g.BlockFaith<=-50?-2:g.BlockFaith<=-25?-1:0;
+            if(tier!=0&&tier!=lastOrderTier)
+            {
+                lastOrderTier=tier;
+                string msg=tier==1?"Order +25 reached: Stability Ripple unlocked!":tier==2?"Order +50 reached: High-order golden neighborhood!":tier==-1?"Disorder -25 reached: Unrest contagion rising!":"Disorder -50 reached: Neighborhood crisis state!";
+                ShowMilestone(msg);
+            }
             god=g;
             faithMeter.text=HudText.Faith(g.BlockFaith);
             faithUnlocks.text=HudText.Unlocks(g.BlockFaith);
@@ -562,6 +592,74 @@ namespace WorldSim.UI
                 feedEmpty.style.display=feed.Count==0?DisplayStyle.Flex:DisplayStyle.None;
                 for(int i=0;i<feedLabels.Count;i++) feedLabels[i].text=i<feed.Count?feed[i]:"";
             }
+            if(milestoneToast!=null) milestoneToast.style.display=Time.realtimeSinceStartupAsDouble<milestoneUntil?DisplayStyle.Flex:DisplayStyle.None;
+            UpdateWorldLabels();
+            if(audioCues!=null)
+            {
+                bool inSpace=demo.InPlanetGlobe||demo.InSolarSystem;
+                bool stormActive=demo.InSolarSystem?(demo.ActiveSolar!=null&&demo.ActiveSolar.LastSummary.GeomagneticStormActive!=0):demo.InGlobalRegion&&(demo.ActiveRegion!=null&&demo.ActiveRegion.LastSummary.StormActive!=0);
+                audioCues.UpdateAmbience(inSpace,stormActive);
+            }
+        }
+        void ShowMilestone(string text)
+        {
+            if(milestoneLabel==null) return;
+            milestoneLabel.text=text;
+            milestoneUntil=Time.realtimeSinceStartupAsDouble+4.0;
+        }
+        void UpdateWorldLabels()
+        {
+            var panel=root?.panel;
+            var cam=Camera.main;
+            if(panel==null||cam==null) { HideWorldLabels(0); return; }
+            if(demo.InPlanetGlobe&&demo.ActivePlanet!=null)
+            {
+                var p=demo.ActivePlanet;
+                int count=System.Math.Min(p.CityCount,WorldLabelPool);
+                Vector3 camPos=cam.transform.position;
+                for(int i=0;i<count;i++)
+                {
+                    Vector3 wp=p.GetCityWorldPosition(i);
+                    Vector3 n=p.GetCityNormal(i);
+                    if(Vector3.Dot(n,(camPos-wp).normalized)<0.08f) { worldLabels[i].style.display=DisplayStyle.None; continue; }
+                    Vector3 sp=cam.WorldToScreenPoint(wp);
+                    if(sp.z<=0f) { worldLabels[i].style.display=DisplayStyle.None; continue; }
+                    Vector2 pp=RuntimePanelUtils.ScreenToPanel(panel,new Vector2(sp.x,Screen.height-sp.y));
+                    var c=p.GetCity(i);
+                    worldLabels[i].text=c.NameText();
+                    worldLabels[i].style.color=c.Id==p.SelectedCityId?Accent:c.PlayableTile!=0?PlayableCyan:Text;
+                    worldLabels[i].style.left=pp.x+8f;
+                    worldLabels[i].style.top=pp.y-10f;
+                    worldLabels[i].style.display=DisplayStyle.Flex;
+                }
+                HideWorldLabels(count);
+                return;
+            }
+            if(demo.InSolarSystem&&demo.ActiveSolar!=null)
+            {
+                var sol=demo.ActiveSolar;
+                int count=System.Math.Min(sol.BodyCount,WorldLabelPool);
+                for(int i=0;i<count;i++)
+                {
+                    Vector3 wp=sol.GetBodyWorldPosition(i);
+                    Vector3 sp=cam.WorldToScreenPoint(wp);
+                    if(sp.z<=0f) { worldLabels[i].style.display=DisplayStyle.None; continue; }
+                    Vector2 pp=RuntimePanelUtils.ScreenToPanel(panel,new Vector2(sp.x,Screen.height-sp.y));
+                    var b=sol.GetBody(i);
+                    worldLabels[i].text=b.NameText();
+                    worldLabels[i].style.color=b.Id==sol.SelectedBodyId?Accent:Text;
+                    worldLabels[i].style.left=pp.x+8f;
+                    worldLabels[i].style.top=pp.y-18f;
+                    worldLabels[i].style.display=DisplayStyle.Flex;
+                }
+                HideWorldLabels(count);
+                return;
+            }
+            HideWorldLabels(0);
+        }
+        void HideWorldLabels(int start)
+        {
+            for(int i=start;i<WorldLabelPool;i++) if(worldLabels[i]!=null) worldLabels[i].style.display=DisplayStyle.None;
         }
     }
 }
