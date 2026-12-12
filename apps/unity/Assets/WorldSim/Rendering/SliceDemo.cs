@@ -54,7 +54,7 @@ namespace WorldSim.Rendering
         Material[] staticMaterials,regionBuildingMaterials,solarBodyMaterials;
         Material groundMaterial,residentMaterial,aggregateMaterial,regionBuildingMaterial,regionGroundMaterial,globeMaterial;
         Material starMaterial,orbitMaterial,saturnRingMaterial,planetPlayableMaterial,planetNormalMaterial,planetCrisisMaterial,planetCorridorMaterial,selectionHighlightMaterial;
-        Material sidewalkMaterial,treeTrunkMaterial,treeCanopyMaterial,atmosphereMaterial,sunHaloMaterial,roadMaterial,roadMarkingMaterial,rooftopMaterial,vehicleBodyMaterial,vehicleCabMaterial,landmarkMaterial,weatherMaterial,lampPostMaterial,lampBulbMaterial,parkLawnMaterial,planetCloudMaterial,planetHazardMaterial,galaxyCoreMaterial,galaxyArmMaterial,cosmicWebNodeMaterial,cosmicWebFilamentMaterial,skylineMaterial;
+        Material sidewalkMaterial,treeTrunkMaterial,treeCanopyMaterial,atmosphereMaterial,sunHaloMaterial,roadMaterial,roadMarkingMaterial,rooftopMaterial,vehicleBodyMaterial,vehicleCabMaterial,landmarkMaterial,weatherMaterial,lampPostMaterial,lampBulbMaterial,parkLawnMaterial,planetCloudMaterial,planetHazardMaterial,galaxyCoreMaterial,galaxyArmMaterial,cosmicWebNodeMaterial,cosmicWebFilamentMaterial,skylineMaterial,virusCapsidMaterial,hostCellMaterial;
         Matrix4x4[] lampPostMatrices,lampBulbMatrices,parkStripMatrices,skylineMatrices;
         const int WeatherParticleCount=96;
         readonly Matrix4x4[] weatherMatrices=new Matrix4x4[WeatherParticleCount];
@@ -147,7 +147,7 @@ namespace WorldSim.Rendering
         public SliceAdvanceStats LastAdvance { get; private set; }
         public string CalendarText => calendar?.Text??"";
         public bool WaitingForStreet => streetRequested;
-        public const float MinScaleLogM=0.8f;
+        public const float MinScaleLogM=-7.0f;
         public const float MaxScaleLogM=26.5f;
         float scaleCrossfade;
         public float ScaleCrossfadeAlpha=>scaleCrossfade;
@@ -159,12 +159,13 @@ namespace WorldSim.Rendering
                 if(orbit==null) return 2.2f;
                 if(InCosmicScale)
                 {
+                    if(cosmicView.Tier==CosmicTier.MicroPathogen) return Mathf.Lerp(MinScaleLogM,0.8f,Mathf.InverseLerp(45f,220f,orbit.Distance));
                     if(cosmicView.Tier==CosmicTier.ObservableUniverse) return Mathf.Lerp(22.5f,MaxScaleLogM,Mathf.InverseLerp(45f,220f,orbit.Distance));
                     return Mathf.Lerp(16.0f,22.5f,Mathf.InverseLerp(45f,220f,orbit.Distance));
                 }
                 if(InSolarSystem) return Mathf.Lerp(9.5f,16.0f,Mathf.InverseLerp(48f,235f,orbit.Distance));
                 if(InPlanetGlobe) return Mathf.Lerp(4.8f,9.5f,Mathf.InverseLerp(64f,220f,orbit.Distance));
-                return Mathf.Lerp(MinScaleLogM,4.8f,Mathf.InverseLerp(12f,480f,orbit.Distance));
+                return Mathf.Lerp(0.8f,4.8f,Mathf.InverseLerp(12f,480f,orbit.Distance));
             }
         }
         public void SetScaleLogMeters(float logMeters)
@@ -172,14 +173,20 @@ namespace WorldSim.Rendering
             if(orbit==null) return;
             float clamped=Mathf.Clamp(logMeters,MinScaleLogM,MaxScaleLogM);
             scaleTransitionLockUntil=Time.realtimeSinceStartupAsDouble+0.25;
-            if(clamped<4.8f)
+            if(clamped<0.8f)
+            {
+                if(!InCosmicScale||cosmicView.Tier!=CosmicTier.MicroPathogen) SwitchToCosmic(CosmicTier.MicroPathogen);
+                float dist=Mathf.Lerp(45f,220f,Mathf.InverseLerp(MinScaleLogM,0.8f,clamped));
+                orbit.SetView(Vector3.zero,dist,orbit.Yaw,orbit.Pitch);
+            }
+            else if(clamped<4.8f)
             {
                 if(InPlanetGlobe||InSolarSystem||InCosmicScale)
                 {
                     if(InPlanetGlobe&&planetGlobe!=null&&planetGlobe.SelectedCity.PlayableTile!=0) EnterFocusedCity();
                     else ReturnToBayRidge();
                 }
-                float dist=Mathf.Lerp(12f,480f,Mathf.InverseLerp(MinScaleLogM,4.8f,clamped));
+                float dist=Mathf.Lerp(12f,480f,Mathf.InverseLerp(0.8f,4.8f,clamped));
                 orbit.SetView(orbit.Target,dist,orbit.Yaw,Mathf.Clamp(orbit.Pitch,18f,65f));
             }
             else if(clamped<9.5f)
@@ -217,7 +224,8 @@ namespace WorldSim.Rendering
             if (orbit == null) return;
             if (InCosmicScale)
             {
-                if (cosmicView.Tier == CosmicTier.MilkyWay) SwitchToCosmic(CosmicTier.ObservableUniverse);
+                if (cosmicView.Tier == CosmicTier.MicroPathogen) ReturnToBayRidge();
+                else if (cosmicView.Tier == CosmicTier.MilkyWay) SwitchToCosmic(CosmicTier.ObservableUniverse);
                 else orbit.SetView(Vector3.zero, 180f, orbit.Yaw, 38f);
                 return;
             }
@@ -230,7 +238,8 @@ namespace WorldSim.Rendering
             if (orbit == null) return;
             if (InCosmicScale)
             {
-                if (cosmicView.Tier == CosmicTier.ObservableUniverse) SwitchToCosmic(CosmicTier.MilkyWay);
+                if (cosmicView.Tier == CosmicTier.MicroPathogen) orbit.Zoom(0.75f);
+                else if (cosmicView.Tier == CosmicTier.ObservableUniverse) SwitchToCosmic(CosmicTier.MilkyWay);
                 else SwitchToSolarSystem();
                 return;
             }
@@ -340,6 +349,8 @@ namespace WorldSim.Rendering
             cosmicWebNodeMaterial=ProceduralSpaceVisuals.CreateUnlitMaterial("Cosmic web nodes",new Color(0.84f,0.72f,1.00f),true);
             cosmicWebFilamentMaterial=ProceduralSpaceVisuals.CreateTransparentUnlitMaterial("Cosmic web filaments",new Color(0.48f,0.58f,0.94f,0.45f),true);
             skylineMaterial=Material("City skyline horizon",new Color(0.24f,0.26f,0.32f),true);
+            virusCapsidMaterial=ProceduralSpaceVisuals.CreateUnlitMaterial("Virus capsid",new Color(0.24f,0.92f,0.52f),true);
+            hostCellMaterial=Material("Host blood cell",new Color(0.78f,0.18f,0.22f),true);
             sunHaloMaterial=ProceduralSpaceVisuals.CreateTransparentUnlitMaterial("Sun corona",new Color(1.0f,0.78f,0.28f,0.20f),true);
             starMaterial=ProceduralSpaceVisuals.CreateUnlitMaterial("Space stars",new Color(0.92f,0.95f,1f),true);
             orbitMaterial=ProceduralSpaceVisuals.CreateUnlitMaterial("Orbit rings",new Color(0.35f,0.52f,0.78f),true);
@@ -841,7 +852,9 @@ namespace WorldSim.Rendering
             if(host==null||residentMaterial==null) return;
             if(cosmicView!=null&&cosmicView.Active)
             {
-                cosmicView.TickAndDraw(regionScale,Time.unscaledDeltaTime,SpaceDrawBounds,globeMesh,barMesh,galaxyCoreMaterial,galaxyArmMaterial,cosmicWebNodeMaterial,cosmicWebFilamentMaterial,planetPlayableMaterial,starMaterial,starMatrices);
+                Material cCore=cosmicView.Tier==CosmicTier.MicroPathogen?hostCellMaterial:galaxyCoreMaterial;
+                Material cArm=cosmicView.Tier==CosmicTier.MicroPathogen?virusCapsidMaterial:galaxyArmMaterial;
+                cosmicView.TickAndDraw(regionScale,Time.unscaledDeltaTime,SpaceDrawBounds,globeMesh,barMesh,cCore,cArm,cosmicWebNodeMaterial,cosmicWebFilamentMaterial,planetPlayableMaterial,starMaterial,starMatrices);
                 return;
             }
             if(solarSystem!=null&&solarSystem.Active)
@@ -989,7 +1002,16 @@ namespace WorldSim.Rendering
             if(!bypassCooldown&&nowTime<scaleTransitionLockUntil) return;
             if(InCosmicScale)
             {
-                if(orbit.Distance<=42f)
+                if(cosmicView.Tier==CosmicTier.MicroPathogen)
+                {
+                    if(orbit.Distance>=225f)
+                    {
+                        ReturnToBayRidge();
+                        orbit.SetView(orbit.Target,18f,orbit.Yaw,45f);
+                        scaleTransitionLockUntil=nowTime+0.35;
+                    }
+                }
+                else if(orbit.Distance<=42f)
                 {
                     if(cosmicView.Tier==CosmicTier.ObservableUniverse)
                     {
@@ -1059,6 +1081,12 @@ namespace WorldSim.Rendering
             {
                 SwitchToPlanetGlobe();
                 orbit.SetView(Vector3.zero,125f,orbit.Yaw,25f);
+                scaleTransitionLockUntil=nowTime+0.35;
+            }
+            else if(orbit.Distance<=5.5f&&!InGlobalRegion)
+            {
+                SwitchToCosmic(CosmicTier.MicroPathogen);
+                orbit.SetView(Vector3.zero,165f,orbit.Yaw,25f);
                 scaleTransitionLockUntil=nowTime+0.35;
             }
         }
@@ -1226,7 +1254,10 @@ namespace WorldSim.Rendering
             if(staticRoot!=null) staticRoot.SetActive(false);
             if(groundRoot!=null) groundRoot.SetActive(false);
             scaleCrossfade=0.55f;
-            notice=tier==CosmicTier.MilkyWay
+            if(tier==CosmicTier.MicroPathogen&&sceneCamera!=null) sceneCamera.backgroundColor=new Color(0.08f,0.02f,0.04f,1f);
+            notice=tier==CosmicTier.MicroPathogen
+                ?"Microscopic Scale · 100 nm pathogen & host cells"
+                :tier==CosmicTier.MilkyWay
                 ?"Milky Way Galaxy · ~100–400B stars · 105,700 light-years across"
                 :"Observable Universe · ~2 trillion galaxies · 93B light-years across";
             orbit?.SetView(Vector3.zero,120f,25f,38f);
@@ -1392,8 +1423,8 @@ namespace WorldSim.Rendering
             if(groundMaterial!=null) DestroyImmediate(groundMaterial);if(residentMaterial!=null) DestroyImmediate(residentMaterial);if(aggregateMaterial!=null) DestroyImmediate(aggregateMaterial);if(regionBuildingMaterial!=null) DestroyImmediate(regionBuildingMaterial);if(regionGroundMaterial!=null) DestroyImmediate(regionGroundMaterial);if(globeMaterial!=null) DestroyImmediate(globeMaterial);
             if(starMaterial!=null) DestroyImmediate(starMaterial);if(orbitMaterial!=null) DestroyImmediate(orbitMaterial);if(saturnRingMaterial!=null) DestroyImmediate(saturnRingMaterial);
             if(planetPlayableMaterial!=null) DestroyImmediate(planetPlayableMaterial);if(planetNormalMaterial!=null) DestroyImmediate(planetNormalMaterial);if(planetCrisisMaterial!=null) DestroyImmediate(planetCrisisMaterial);if(planetCorridorMaterial!=null) DestroyImmediate(planetCorridorMaterial);if(selectionHighlightMaterial!=null) DestroyImmediate(selectionHighlightMaterial);
-            if(sidewalkMaterial!=null) DestroyImmediate(sidewalkMaterial);if(roadMaterial!=null) DestroyImmediate(roadMaterial);if(roadMarkingMaterial!=null) DestroyImmediate(roadMarkingMaterial);if(rooftopMaterial!=null) DestroyImmediate(rooftopMaterial);if(vehicleBodyMaterial!=null) DestroyImmediate(vehicleBodyMaterial);if(vehicleCabMaterial!=null) DestroyImmediate(vehicleCabMaterial);if(treeTrunkMaterial!=null) DestroyImmediate(treeTrunkMaterial);if(treeCanopyMaterial!=null) DestroyImmediate(treeCanopyMaterial);if(atmosphereMaterial!=null) DestroyImmediate(atmosphereMaterial);if(sunHaloMaterial!=null) DestroyImmediate(sunHaloMaterial);if(landmarkMaterial!=null) DestroyImmediate(landmarkMaterial);if(weatherMaterial!=null) DestroyImmediate(weatherMaterial);if(lampPostMaterial!=null) DestroyImmediate(lampPostMaterial);if(lampBulbMaterial!=null) DestroyImmediate(lampBulbMaterial);if(parkLawnMaterial!=null) DestroyImmediate(parkLawnMaterial);if(planetCloudMaterial!=null) DestroyImmediate(planetCloudMaterial);if(planetHazardMaterial!=null) DestroyImmediate(planetHazardMaterial);if(galaxyCoreMaterial!=null) DestroyImmediate(galaxyCoreMaterial);if(galaxyArmMaterial!=null) DestroyImmediate(galaxyArmMaterial);if(cosmicWebNodeMaterial!=null) DestroyImmediate(cosmicWebNodeMaterial);if(cosmicWebFilamentMaterial!=null) DestroyImmediate(cosmicWebFilamentMaterial);if(skylineMaterial!=null) DestroyImmediate(skylineMaterial);
-            groundMaterial=residentMaterial=aggregateMaterial=regionBuildingMaterial=regionGroundMaterial=globeMaterial=starMaterial=orbitMaterial=saturnRingMaterial=planetPlayableMaterial=planetNormalMaterial=planetCrisisMaterial=planetCorridorMaterial=selectionHighlightMaterial=sidewalkMaterial=roadMaterial=roadMarkingMaterial=rooftopMaterial=vehicleBodyMaterial=vehicleCabMaterial=treeTrunkMaterial=treeCanopyMaterial=atmosphereMaterial=sunHaloMaterial=landmarkMaterial=weatherMaterial=lampPostMaterial=lampBulbMaterial=parkLawnMaterial=planetCloudMaterial=planetHazardMaterial=galaxyCoreMaterial=galaxyArmMaterial=cosmicWebNodeMaterial=cosmicWebFilamentMaterial=skylineMaterial=null;
+            if(sidewalkMaterial!=null) DestroyImmediate(sidewalkMaterial);if(roadMaterial!=null) DestroyImmediate(roadMaterial);if(roadMarkingMaterial!=null) DestroyImmediate(roadMarkingMaterial);if(rooftopMaterial!=null) DestroyImmediate(rooftopMaterial);if(vehicleBodyMaterial!=null) DestroyImmediate(vehicleBodyMaterial);if(vehicleCabMaterial!=null) DestroyImmediate(vehicleCabMaterial);if(treeTrunkMaterial!=null) DestroyImmediate(treeTrunkMaterial);if(treeCanopyMaterial!=null) DestroyImmediate(treeCanopyMaterial);if(atmosphereMaterial!=null) DestroyImmediate(atmosphereMaterial);if(sunHaloMaterial!=null) DestroyImmediate(sunHaloMaterial);if(landmarkMaterial!=null) DestroyImmediate(landmarkMaterial);if(weatherMaterial!=null) DestroyImmediate(weatherMaterial);if(lampPostMaterial!=null) DestroyImmediate(lampPostMaterial);if(lampBulbMaterial!=null) DestroyImmediate(lampBulbMaterial);if(parkLawnMaterial!=null) DestroyImmediate(parkLawnMaterial);if(planetCloudMaterial!=null) DestroyImmediate(planetCloudMaterial);if(planetHazardMaterial!=null) DestroyImmediate(planetHazardMaterial);if(galaxyCoreMaterial!=null) DestroyImmediate(galaxyCoreMaterial);if(galaxyArmMaterial!=null) DestroyImmediate(galaxyArmMaterial);if(cosmicWebNodeMaterial!=null) DestroyImmediate(cosmicWebNodeMaterial);if(cosmicWebFilamentMaterial!=null) DestroyImmediate(cosmicWebFilamentMaterial);if(skylineMaterial!=null) DestroyImmediate(skylineMaterial);if(virusCapsidMaterial!=null) DestroyImmediate(virusCapsidMaterial);if(hostCellMaterial!=null) DestroyImmediate(hostCellMaterial);
+            groundMaterial=residentMaterial=aggregateMaterial=regionBuildingMaterial=regionGroundMaterial=globeMaterial=starMaterial=orbitMaterial=saturnRingMaterial=planetPlayableMaterial=planetNormalMaterial=planetCrisisMaterial=planetCorridorMaterial=selectionHighlightMaterial=sidewalkMaterial=roadMaterial=roadMarkingMaterial=rooftopMaterial=vehicleBodyMaterial=vehicleCabMaterial=treeTrunkMaterial=treeCanopyMaterial=atmosphereMaterial=sunHaloMaterial=landmarkMaterial=weatherMaterial=lampPostMaterial=lampBulbMaterial=parkLawnMaterial=planetCloudMaterial=planetHazardMaterial=galaxyCoreMaterial=galaxyArmMaterial=cosmicWebNodeMaterial=cosmicWebFilamentMaterial=skylineMaterial=virusCapsidMaterial=hostCellMaterial=null;
             DestroyRuntimeTexture(ref facadeTexture);DestroyRuntimeTexture(ref commercialFacadeTexture);
             DestroyRuntimeTexture(ref groundTexture);DestroyRuntimeTexture(ref earthTexture);
             DestroyRuntimeTexture(ref jupiterTexture);DestroyRuntimeTexture(ref marsTexture);

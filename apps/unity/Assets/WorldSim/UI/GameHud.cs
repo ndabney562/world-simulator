@@ -31,7 +31,7 @@ namespace WorldSim.UI
         readonly Label[] worldLabels=new Label[WorldLabelPool];
         readonly Vector2[] placedLabels=new Vector2[WorldLabelPool];
         Button curse,bless,inspire,dread,storm,gather,closeCard,follow,statsToggle,muteToggle,earthToggle,regionTarget,enterCity,scenarioBtn,scaleBlockBtn,scaleGlobeBtn,scaleSolarBtn,menuToggle,logToggle;
-        Button[] powerButtons;
+        Button[] powerButtons,scaleTickButtons;
         readonly Dictionary<uint,Button> speeds=new Dictionary<uint,Button>();
         Reactions reactions;
         GodAudio audioCues;
@@ -112,7 +112,7 @@ namespace WorldSim.UI
             if(document!=null) Destroy(document);document=null;root=null;built=false;
             if(settings!=null) Destroy(settings);if(theme!=null) Destroy(theme);settings=null;theme=null;
             watches.Clear();seen.Clear();names.Clear();god=null;godWarned=false;goalWatch.Reset();nextGod=0;feed.Clear();feedLabels.Clear();speeds.Clear();shown=null;armed=Power.None;
-            milestoneToast=null;milestoneLabel=null;eraOverlay=null;eraTitle=null;eraBody=null;crisisAlert=null;scenarioBtn=null;scaleBlockBtn=scaleGlobeBtn=scaleSolarBtn=menuToggle=logToggle=null;settingsDrawer=newsBar=scaleDock=scaleFadeOverlay=null;newsHeadline=null;scaleSlider=null;milestoneUntil=noticeHeadlineUntil=0;lastOrderTier=0;lastEraTier=0;lastScaleIdx=-2;lastQuantizedLog=-1;eraRequested=menuOpen=feedVisible=syncingSlider=false;lastNewsText=lastDemoNotice=lastScaleReadout=lastScalePlace="";lastShownScenario=(WorldScenario)(-1);
+            milestoneToast=null;milestoneLabel=null;eraOverlay=null;eraTitle=null;eraBody=null;crisisAlert=null;scenarioBtn=null;scaleBlockBtn=scaleGlobeBtn=scaleSolarBtn=menuToggle=logToggle=null;settingsDrawer=newsBar=scaleDock=scaleFadeOverlay=null;newsHeadline=null;scaleSlider=null;powerButtons=scaleTickButtons=null;milestoneUntil=noticeHeadlineUntil=0;lastOrderTier=0;lastEraTier=0;lastScaleIdx=-2;lastQuantizedLog=-1;eraRequested=menuOpen=feedVisible=syncingSlider=false;lastNewsText=lastDemoNotice=lastScaleReadout=lastScalePlace="";lastShownScenario=(WorldScenario)(-1);
         }
         bool OverHud(Vector2 screen)
         {
@@ -252,7 +252,7 @@ namespace WorldSim.UI
             hs.borderTopLeftRadius=hs.borderTopRightRadius=hs.borderBottomLeftRadius=hs.borderBottomRightRadius=6;hs.marginBottom=5;hs.display=DisplayStyle.None;
 
             scaleDock=GlassBox(powerBar);
-            var sds=scaleDock.style;sds.width=480;sds.marginBottom=5;sds.paddingTop=6;sds.paddingBottom=6;
+            var sds=scaleDock.style;sds.width=500;sds.marginBottom=5;sds.paddingTop=6;sds.paddingBottom=6;
             var scaleHead=Row(scaleDock);scaleHead.style.justifyContent=Justify.SpaceBetween;scaleHead.style.alignItems=Align.Center;
             scaleLabel=Line(scaleHead,"10^2.2 m · Bay Ridge, NYC",Accent,12);
             cityRow=Row(scaleHead);cityRow.style.flexWrap=Wrap.NoWrap;
@@ -267,13 +267,15 @@ namespace WorldSim.UI
             scaleDock.Add(scaleSlider);
 
             var tickRow=Row(scaleDock);tickRow.style.justifyContent=Justify.SpaceBetween;
+            var tVirus=Action(tickRow,"Virus",()=>demo.SetScaleLogMeters(-6.5f));
             var tHuman=Action(tickRow,"Human",()=>demo.SetScaleLogMeters(1.1f));
             var tBlock=Action(tickRow,"Block",()=>demo.SetScaleLogMeters(2.3f));
             var tEarth=Action(tickRow,"Earth",()=>demo.SetScaleLogMeters(7.1f));
             var tSolar=Action(tickRow,"Solar",()=>demo.SetScaleLogMeters(11.8f));
             var tGalaxy=Action(tickRow,"Milky Way",()=>demo.SetScaleLogMeters(21.0f));
             var tUniverse=Action(tickRow,"Universe",()=>demo.SetScaleLogMeters(26.0f));
-            foreach(var tb in new[]{tHuman,tBlock,tEarth,tSolar,tGalaxy,tUniverse})
+            scaleTickButtons=new[]{tVirus,tHuman,tBlock,tEarth,tSolar,tGalaxy,tUniverse};
+            foreach(var tb in scaleTickButtons)
             {
                 tb.style.fontSize=10;tb.style.paddingLeft=5;tb.style.paddingRight=5;tb.style.paddingTop=1;tb.style.paddingBottom=1;tb.style.marginTop=0;tb.style.backgroundColor=new Color(1f,1f,1f,0.06f);
             }
@@ -443,6 +445,17 @@ namespace WorldSim.UI
             if(settings.scale!=SliceDemo.HudUnits) settings.scale=SliceDemo.HudUnits;
             if(!built) {Build();if(!built) return;}
             if(armed!=Power.None&&(Input.GetKeyDown(KeyCode.Escape)||Input.GetMouseButtonDown(1))) armed=Power.None;
+            if(!Input.GetKey(KeyCode.LeftCommand)&&!Input.GetKey(KeyCode.LeftControl))
+            {
+                if(Input.GetKeyDown(KeyCode.Space)) demo.SetSpeed(demo.ActiveScale==0u?1u:0u);
+                else if(Input.GetKeyDown(KeyCode.Alpha1)) demo.SetSpeed(1u);
+                else if(Input.GetKeyDown(KeyCode.Alpha2)) demo.SetSpeed(10u);
+                else if(Input.GetKeyDown(KeyCode.Alpha3)) demo.SetSpeed(100u);
+                else if(Input.GetKeyDown(KeyCode.Equals)||Input.GetKeyDown(KeyCode.KeypadPlus)) demo.StepScaleIn();
+                else if(Input.GetKeyDown(KeyCode.Minus)||Input.GetKeyDown(KeyCode.KeypadMinus)) demo.StepScaleOut();
+                else if(Input.GetKeyDown(KeyCode.M)) ToggleMute();
+                else if(Input.GetKeyDown(KeyCode.R)) OpenEraReport();
+            }
             double now=Time.realtimeSinceStartupAsDouble;
             // A new cast polls once at any speed (its events are already committed); repeats
             // wait while paused, since chains cannot progress and each poll forces a pacing boundary.
@@ -513,7 +526,7 @@ namespace WorldSim.UI
                 scaleFadeOverlay.style.display=fade>0.01f?DisplayStyle.Flex:DisplayStyle.None;
                 scaleFadeOverlay.style.opacity=fade;
             }
-            int scaleIdx=demo.InCosmicScale?(demo.ActiveCosmic.Tier==CosmicTier.ObservableUniverse?4:3):demo.InSolarSystem?2:demo.InPlanetGlobe?1:demo.InGlobalRegion?-1:0;
+            int scaleIdx=demo.InCosmicScale?(demo.ActiveCosmic.Tier==CosmicTier.MicroPathogen?5:demo.ActiveCosmic.Tier==CosmicTier.ObservableUniverse?4:3):demo.InSolarSystem?2:demo.InPlanetGlobe?1:demo.InGlobalRegion?-1:0;
             if(scaleIdx!=lastScaleIdx)
             {
                 lastScaleIdx=scaleIdx;
@@ -544,12 +557,13 @@ namespace WorldSim.UI
                 regionTarget.style.display=(demo.InGlobalRegion||demo.InPlanetGlobe||demo.InSolarSystem)?DisplayStyle.Flex:DisplayStyle.None;
                 if(demo.InCosmicScale&&demo.ActiveCosmic!=null)
             {
+                bool micro=demo.ActiveCosmic.Tier==CosmicTier.MicroPathogen;
                 bool univ=demo.ActiveCosmic.Tier==CosmicTier.ObservableUniverse;
                 faithMeter.text=demo.ActiveCosmic.DisplayName;
                 faithFill.style.width=Length.Percent(100f);
-                faithFill.style.backgroundColor=Accent;
-                faithUnlocks.text=univ?"Scale: 10^26 m (93B light-years)":"Scale: 10^21 m (105,700 light-years)";
-                faithSentiment.text=univ?"~2 trillion galaxies · Cosmic Web":"~100-400B stars · Orion Arm (Sun)";
+                faithFill.style.backgroundColor=micro?NegativeFaith:Accent;
+                faithUnlocks.text=micro?"Scale: 10^-7 m (Virus & Host Cells)":univ?"Scale: 10^26 m (93B light-years)":"Scale: 10^21 m (105,700 light-years)";
+                faithSentiment.text=micro?"Cellular transmission & immunity layer":univ?"~2 trillion galaxies · Cosmic Web":"~100-400B stars · Orion Arm (Sun)";
                 for(int i=0;i<GoalRows;i++) goalLabels[i].style.display=DisplayStyle.None;
             }
             else if(demo.InSolarSystem&&demo.ActiveSolar!=null)
@@ -569,12 +583,13 @@ namespace WorldSim.UI
 
             if(demo.InCosmicScale&&demo.ActiveCosmic!=null)
             {
+                bool micro=demo.ActiveCosmic.Tier==CosmicTier.MicroPathogen;
                 bool univ=demo.ActiveCosmic.Tier==CosmicTier.ObservableUniverse;
                 faithMeter.text=demo.ActiveCosmic.DisplayName;
                 faithFill.style.width=Length.Percent(100f);
-                faithFill.style.backgroundColor=Accent;
-                faithUnlocks.text=univ?"Scale: 10^26 m (93B light-years)":"Scale: 10^21 m (105,700 light-years)";
-                faithSentiment.text=univ?"~2 trillion galaxies · Cosmic Web":"~100-400B stars · Orion Arm (Sun)";
+                faithFill.style.backgroundColor=micro?NegativeFaith:Accent;
+                faithUnlocks.text=micro?"Scale: 10^-7 m (Virus & Host Cells)":univ?"Scale: 10^26 m (93B light-years)":"Scale: 10^21 m (105,700 light-years)";
+                faithSentiment.text=micro?"Cellular transmission & immunity layer":univ?"~2 trillion galaxies · Cosmic Web":"~100-400B stars · Orion Arm (Sun)";
                 for(int i=0;i<GoalRows;i++) goalLabels[i].style.display=DisplayStyle.None;
             }
             else if(demo.InSolarSystem&&demo.ActiveSolar!=null)
@@ -649,7 +664,12 @@ namespace WorldSim.UI
             float logicalWidth=Screen.width/SliceDemo.HudUnits;
             bool narrow=logicalWidth<900,phone=logicalWidth<520;
             feedPanel.style.display=(feedVisible&&!(narrow&&inspection!=null))?DisplayStyle.Flex:DisplayStyle.None;
-            if(scaleDock!=null) scaleDock.style.width=phone?Mathf.Max(180f,logicalWidth-24f):480f;
+            if(scaleDock!=null) scaleDock.style.width=phone?Mathf.Max(180f,logicalWidth-24f):500f;
+            if(scaleTickButtons!=null) foreach(var tb in scaleTickButtons)
+            {
+                if(tb==null) continue;
+                tb.style.fontSize=phone?9:10;tb.style.paddingLeft=tb.style.paddingRight=phone?3:5;
+            }
             if(phone)
             {
                 float fullWidth=Mathf.Max(180f,logicalWidth-24f);
@@ -687,12 +707,13 @@ namespace WorldSim.UI
             }
             if(demo.InCosmicScale&&demo.ActiveCosmic!=null)
             {
+                bool micro=demo.ActiveCosmic.Tier==CosmicTier.MicroPathogen;
                 bool univ=demo.ActiveCosmic.Tier==CosmicTier.ObservableUniverse;
                 faithMeter.text=demo.ActiveCosmic.DisplayName;
                 faithFill.style.width=Length.Percent(100f);
-                faithFill.style.backgroundColor=Accent;
-                faithUnlocks.text=univ?"Scale: 10^26 m (93B light-years)":"Scale: 10^21 m (105,700 light-years)";
-                faithSentiment.text=univ?"~2 trillion galaxies · Cosmic Web":"~100-400B stars · Orion Arm (Sun)";
+                faithFill.style.backgroundColor=micro?NegativeFaith:Accent;
+                faithUnlocks.text=micro?"Scale: 10^-7 m (Virus & Host Cells)":univ?"Scale: 10^26 m (93B light-years)":"Scale: 10^21 m (105,700 light-years)";
+                faithSentiment.text=micro?"Cellular transmission & immunity layer":univ?"~2 trillion galaxies · Cosmic Web":"~100-400B stars · Orion Arm (Sun)";
                 for(int i=0;i<GoalRows;i++) goalLabels[i].style.display=DisplayStyle.None;
             }
             else if(demo.InSolarSystem&&demo.ActiveSolar!=null)
@@ -799,7 +820,7 @@ namespace WorldSim.UI
             if(eraBody!=null)
             {
                 string orderText=demo.InCosmicScale&&demo.ActiveCosmic!=null
-                    ?(demo.ActiveCosmic.Tier==CosmicTier.ObservableUniverse?"Observable Universe · 93B ly":"Milky Way · 105,700 ly")
+                    ?(demo.ActiveCosmic.Tier==CosmicTier.MicroPathogen?"Pathogen & Cells · 100 nm":demo.ActiveCosmic.Tier==CosmicTier.ObservableUniverse?"Observable Universe · 93B ly":"Milky Way · 105,700 ly")
                     :demo.InSolarSystem&&demo.ActiveSolar!=null
                     ?"Day "+demo.ActiveSolar.LastSummary.Day+(demo.ActiveSolar.LastSummary.GeomagneticStormActive!=0?" · Solar storm":" · Quiet sun")
                     :demo.InGlobalRegion&&demo.ActiveRegion!=null
@@ -845,12 +866,13 @@ namespace WorldSim.UI
             }
             if(demo.InCosmicScale&&demo.ActiveCosmic!=null)
             {
+                bool micro=demo.ActiveCosmic.Tier==CosmicTier.MicroPathogen;
                 bool univ=demo.ActiveCosmic.Tier==CosmicTier.ObservableUniverse;
                 faithMeter.text=demo.ActiveCosmic.DisplayName;
                 faithFill.style.width=Length.Percent(100f);
-                faithFill.style.backgroundColor=Accent;
-                faithUnlocks.text=univ?"Scale: 10^26 m (93B light-years)":"Scale: 10^21 m (105,700 light-years)";
-                faithSentiment.text=univ?"~2 trillion galaxies · Cosmic Web":"~100-400B stars · Orion Arm (Sun)";
+                faithFill.style.backgroundColor=micro?NegativeFaith:Accent;
+                faithUnlocks.text=micro?"Scale: 10^-7 m (Virus & Host Cells)":univ?"Scale: 10^26 m (93B light-years)":"Scale: 10^21 m (105,700 light-years)";
+                faithSentiment.text=micro?"Cellular transmission & immunity layer":univ?"~2 trillion galaxies · Cosmic Web":"~100-400B stars · Orion Arm (Sun)";
                 for(int i=0;i<GoalRows;i++) goalLabels[i].style.display=DisplayStyle.None;
             }
             else if(demo.InSolarSystem&&demo.ActiveSolar!=null)
