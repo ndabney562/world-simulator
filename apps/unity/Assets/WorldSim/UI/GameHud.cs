@@ -518,6 +518,22 @@ namespace WorldSim.UI
                 if(scaleBlockBtn!=null) scaleBlockBtn.style.backgroundColor=scaleIdx==0?ActiveSpeed:IdleButton;
                 if(scaleGlobeBtn!=null) scaleGlobeBtn.style.backgroundColor=scaleIdx==1?ActiveSpeed:IdleButton;
                 if(scaleSolarBtn!=null) scaleSolarBtn.style.backgroundColor=scaleIdx==2?ActiveSpeed:IdleButton;
+                if(scaleIdx==1)
+                {
+                    bless.text="Relief";inspire.text="Lockdown";dread.text="Quake";curse.text="Pandemic";storm.text="Heatwave";gather.text="Warp +30d";
+                }
+                else if(scaleIdx==2)
+                {
+                    bless.text="Stabilize";inspire.text="Cool Sun";dread.text="Solar Flare";curse.text="Asteroid";storm.text="CME Storm";gather.text="Warp +30d";
+                }
+                else if(scaleIdx==-1)
+                {
+                    bless.text="Aid";inspire.text="Calm";dread.text="Disrupt";curse.text="Infect";storm.text="Storm";gather.text="Outage";
+                }
+                else
+                {
+                    bless.text="Aid";inspire.text="Calm";dread.text="Disrupt";curse.text="Infect";storm.text="Storm";gather.text="Gathering";
+                }
             }
             if(crisisAlert!=null) crisisAlert.style.display=demo.CrisisEscalated?DisplayStyle.Flex:DisplayStyle.None;
             if(enterCity!=null) enterCity.style.display=(demo.InPlanetGlobe&&demo.ActivePlanet!=null&&demo.ActivePlanet.SelectedCity.PlayableTile!=0)?DisplayStyle.Flex:DisplayStyle.None;
@@ -559,7 +575,7 @@ namespace WorldSim.UI
                 faithFill.style.width=Length.Percent(Mathf.Clamp((s.GlobalOrder+100)*0.5f,4f,100f));
                 faithFill.style.backgroundColor=s.GlobalOrder>=0?Accent:NegativeFaith;
                 faithUnlocks.text=s.CityCount+" cities · "+(s.TotalPopulation/1_000_000.0).ToString("F1",System.Globalization.CultureInfo.InvariantCulture)+"M pop · $"+s.GlobalGdpPerCapita+"/cap";
-                faithSentiment.text="Temp "+(s.TempAnomalyMdegC/1000.0).ToString("+0.00;-0.00;0.00",System.Globalization.CultureInfo.InvariantCulture)+"C · "+s.ActivePandemics+" pandemics · "+s.GoalsCompleted+"/"+s.GoalsTotal+" goals";
+                faithSentiment.text="Temp "+(s.TempAnomalyMdegC/1000.0).ToString("+0.00;-0.00;0.00",System.Globalization.CultureInfo.InvariantCulture)+"C · "+p.InfectedCityCount+" infected · "+p.CrisisCityCount+" crisis · Cure "+Mathf.RoundToInt(p.CureProgressPct)+"%";
                 for(int i=0;i<GoalRows;i++) goalLabels[i].style.display=DisplayStyle.None;
             }
             else if(demo.InGlobalRegion&&demo.ActiveRegion!=null)
@@ -704,6 +720,11 @@ namespace WorldSim.UI
             if(newsHeadline!=null)
             {
                 string headline=!string.IsNullOrEmpty(demo.Notice)?demo.Notice:feed.Count>0?feed[0]:"World simulation active — zoom or cast to shape history.";
+                if(string.IsNullOrEmpty(demo.Notice)&&demo.InPlanetGlobe&&demo.ActivePlanet!=null&&demo.ActivePlanet.EventCount>0)
+                {
+                    var pe=demo.ActivePlanet.GetEvent(demo.ActivePlanet.EventCount-1);
+                    headline=pe.KindText()+": "+pe.DetailText();
+                }
                 if(headline!=lastNewsText) {lastNewsText=headline;newsHeadline.text=headline;}
             }
             if(eraOverlay!=null) eraOverlay.style.display=(!eraDismissed&&(lastEraTier!=0||eraRequested))?DisplayStyle.Flex:DisplayStyle.None;
