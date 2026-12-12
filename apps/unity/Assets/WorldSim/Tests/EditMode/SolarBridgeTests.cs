@@ -190,8 +190,8 @@ namespace WorldSim.Tests.EditMode
         {
             using var globe = new PlanetGlobeView();
             globe.Load(7UL, 0L);
-            // City 1 (New York), City 2 (Tokyo), City 3 (London) are mid-latitude northern hemisphere cities.
-            for (int c = 0; c < 3; c++)
+            // Verify all 12 global cities (including southern hemisphere) autofocus within cone.
+            for (int c = 0; c < globe.CityCount; c++)
             {
                 Assert.That(globe.TryGetSelectedCityAngles(out float yaw, out float pitch), Is.True);
                 var city = globe.SelectedCity;

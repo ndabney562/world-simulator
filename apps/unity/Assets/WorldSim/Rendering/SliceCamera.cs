@@ -17,6 +17,7 @@ namespace WorldSim.Rendering
         public float Distance { get; private set; }
         public float Yaw { get; private set; }=25;
         public float Pitch { get; private set; }=60;
+        public float MinPitch { get; set; }=8;
         public float FitDistance { get; private set; }
         public bool IsDefaultView => defaultView;
         /// <summary>Bumped by every pose change; a caller automating the camera detects any other mover by it.</summary>
@@ -62,7 +63,7 @@ namespace WorldSim.Rendering
         {
             if(!Finite(target.x)||!Finite(target.y)||!Finite(target.z)||!Finite(distance)||!Finite(yaw)||!Finite(pitch)) throw new ArgumentException("Nonfinite camera pose.");
             Target=new Vector3(Mathf.Clamp(target.x,bounds.center.x-600,bounds.center.x+600),Mathf.Clamp(target.y,0.05f,30),Mathf.Clamp(target.z,bounds.center.z-600,bounds.center.z+600));
-            Distance=Mathf.Clamp(distance,MinimumDistance,MaximumDistance);Yaw=Mathf.Repeat(yaw,360);Pitch=Mathf.Clamp(pitch,8,85);defaultView=false;revision++;Apply();
+            Distance=Mathf.Clamp(distance,MinimumDistance,MaximumDistance);Yaw=Mathf.Repeat(yaw,360);Pitch=Mathf.Clamp(pitch,MinPitch,85);defaultView=false;revision++;Apply();
         }
         public void Orbit(Vector2 delta)
         {

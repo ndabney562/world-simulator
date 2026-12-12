@@ -626,6 +626,7 @@ namespace WorldSim.Rendering
         void SetSpaceBackdrop(bool space)
         {
             RenderSettings.fog=!space;
+            if(orbit!=null) orbit.MinPitch=space?-75f:8f;
             if(space)
             {
                 Light sun=RenderSettings.sun;
@@ -634,10 +635,13 @@ namespace WorldSim.Rendering
                 RenderSettings.ambientSkyColor=new Color(0.24f,0.28f,0.36f);
                 RenderSettings.ambientEquatorColor=new Color(0.18f,0.22f,0.30f);
                 RenderSettings.ambientGroundColor=new Color(0.10f,0.12f,0.18f);
+                if(sceneCamera!=null) { sceneCamera.clearFlags=CameraClearFlags.SolidColor; sceneCamera.backgroundColor=new Color(0.015f,0.022f,0.045f,1f); }
             }
-            if(sceneCamera==null) return;
-            if(space) { sceneCamera.clearFlags=CameraClearFlags.SolidColor; sceneCamera.backgroundColor=new Color(0.015f,0.022f,0.045f,1f); }
-            else { sceneCamera.clearFlags=CameraClearFlags.Skybox; }
+            else
+            {
+                if(sceneCamera!=null) sceneCamera.clearFlags=CameraClearFlags.Skybox;
+                if(calendar!=null&&host!=null) calendar.Apply(frame.Sky);
+            }
         }
         public void EnterFocusedCity()
         {

@@ -83,7 +83,7 @@ namespace WorldSim.Rendering
             var city = SelectedCity;
             Vector3 n = LatLonNormal(city.LatDeg, city.LonDeg);
             yaw = Mathf.Repeat(Mathf.Atan2(-n.x, -n.z) * Mathf.Rad2Deg, 360f);
-            pitch = Mathf.Clamp(Mathf.Asin(Mathf.Clamp(n.y, -0.95f, 0.95f)) * Mathf.Rad2Deg, 8f, 75f);
+            pitch = Mathf.Clamp(Mathf.Asin(Mathf.Clamp(n.y, -0.95f, 0.95f)) * Mathf.Rad2Deg, -75f, 75f);
             return true;
         }
 
