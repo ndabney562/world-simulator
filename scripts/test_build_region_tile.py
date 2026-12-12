@@ -55,10 +55,10 @@ class BuildRegionTileTest(unittest.TestCase):
         self.assertEqual(b["footprint_ring"][0], b["footprint_ring"][-1])
         self.assertEqual(len(b["footprint_ring"]), 5)
 
-    def test_generate_starters_writes_eight_valid_cities(self):
+    def test_generate_starters_writes_twelve_valid_cities(self):
         with tempfile.TemporaryDirectory() as tmp:
             paths = brt.generate_starters(Path(tmp))
-            self.assertEqual(len(paths), 8)
+            self.assertEqual(len(paths), 12)
             ids = set()
             for p in paths:
                 data = json.loads(p.read_text(encoding="utf-8"))
@@ -76,6 +76,10 @@ class BuildRegionTileTest(unittest.TestCase):
                     "eg-cairo",
                     "in-mumbai",
                     "au-sydney",
+                    "ng-lagos",
+                    "us-los-angeles",
+                    "sg-singapore",
+                    "no-oslo",
                 },
             )
 

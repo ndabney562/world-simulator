@@ -123,7 +123,7 @@ namespace WorldSim.Tests.EditMode
         }
 
         [Test]
-        public void AllFiveExpandedGlobalCitiesLoadCleanlyInRegionRenderer()
+        public void AllExpandedGlobalCitiesLoadCleanlyWithSceneryInRegionRenderer()
         {
             var cities = new[]
             {
@@ -132,6 +132,10 @@ namespace WorldSim.Tests.EditMode
                 ("eg-cairo", "Zamalek, Cairo"),
                 ("in-mumbai", "Colaba, Mumbai"),
                 ("au-sydney", "Surry Hills, Sydney"),
+                ("ng-lagos", "Victoria Island, Lagos"),
+                ("us-los-angeles", "Downtown, Los Angeles"),
+                ("sg-singapore", "Marina Bay, Singapore"),
+                ("no-oslo", "Grunerlokka, Oslo"),
             };
             using var renderer = new WorldSim.Rendering.RegionRenderer();
             foreach (var (id, name) in cities)

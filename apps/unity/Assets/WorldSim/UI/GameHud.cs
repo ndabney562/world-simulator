@@ -28,6 +28,7 @@ namespace WorldSim.UI
         Label calendar,notice,stats,cardTitle,cardBody,cardFaith,faithMeter,faithUnlocks,faithSentiment,feedEmpty,hint,scaleLabel,milestoneLabel;
         readonly Label[] goalLabels=new Label[GoalRows];
         readonly Label[] worldLabels=new Label[WorldLabelPool];
+        readonly Vector2[] placedLabels=new Vector2[WorldLabelPool];
         Button curse,bless,inspire,dread,storm,gather,closeCard,follow,statsToggle,muteToggle,earthToggle,regionTarget,enterCity;
         Button[] powerButtons;
         readonly Dictionary<uint,Button> speeds=new Dictionary<uint,Button>();
@@ -617,6 +618,7 @@ namespace WorldSim.UI
                 var p=demo.ActivePlanet;
                 int count=System.Math.Min(p.CityCount,WorldLabelPool);
                 Vector3 camPos=cam.transform.position;
+                int placed=0;
                 for(int i=0;i<count;i++)
                 {
                     Vector3 wp=p.GetCityWorldPosition(i);
@@ -625,11 +627,13 @@ namespace WorldSim.UI
                     Vector3 sp=cam.WorldToScreenPoint(wp);
                     if(sp.z<=0f) { worldLabels[i].style.display=DisplayStyle.None; continue; }
                     Vector2 pp=RuntimePanelUtils.ScreenToPanel(panel,new Vector2(sp.x,Screen.height-sp.y));
+                    Vector2 pos=PlaceNonOverlappingLabel(new Vector2(pp.x+8f,pp.y-10f),placed);
+                    placedLabels[placed++]=pos;
                     var c=p.GetCity(i);
                     worldLabels[i].text=c.NameText();
                     worldLabels[i].style.color=c.Id==p.SelectedCityId?Accent:c.PlayableTile!=0?PlayableCyan:Text;
-                    worldLabels[i].style.left=pp.x+8f;
-                    worldLabels[i].style.top=pp.y-10f;
+                    worldLabels[i].style.left=pos.x;
+                    worldLabels[i].style.top=pos.y;
                     worldLabels[i].style.display=DisplayStyle.Flex;
                 }
                 HideWorldLabels(count);
@@ -639,23 +643,44 @@ namespace WorldSim.UI
             {
                 var sol=demo.ActiveSolar;
                 int count=System.Math.Min(sol.BodyCount,WorldLabelPool);
+                int placed=0;
                 for(int i=0;i<count;i++)
                 {
                     Vector3 wp=sol.GetBodyWorldPosition(i);
                     Vector3 sp=cam.WorldToScreenPoint(wp);
                     if(sp.z<=0f) { worldLabels[i].style.display=DisplayStyle.None; continue; }
                     Vector2 pp=RuntimePanelUtils.ScreenToPanel(panel,new Vector2(sp.x,Screen.height-sp.y));
+                    Vector2 pos=PlaceNonOverlappingLabel(new Vector2(pp.x+8f,pp.y-18f),placed);
+                    placedLabels[placed++]=pos;
                     var b=sol.GetBody(i);
                     worldLabels[i].text=b.NameText();
                     worldLabels[i].style.color=b.Id==sol.SelectedBodyId?Accent:Text;
-                    worldLabels[i].style.left=pp.x+8f;
-                    worldLabels[i].style.top=pp.y-18f;
+                    worldLabels[i].style.left=pos.x;
+                    worldLabels[i].style.top=pos.y;
                     worldLabels[i].style.display=DisplayStyle.Flex;
                 }
                 HideWorldLabels(count);
                 return;
             }
             HideWorldLabels(0);
+        }
+        Vector2 PlaceNonOverlappingLabel(Vector2 pos,int placedCount)
+        {
+            for(int attempt=0;attempt<4;attempt++)
+            {
+                bool hit=false;
+                for(int j=0;j<placedCount;j++)
+                {
+                    if(Mathf.Abs(pos.x-placedLabels[j].x)<92f&&Mathf.Abs(pos.y-placedLabels[j].y)<18f)
+                    {
+                        pos.y+=18f;
+                        hit=true;
+                        break;
+                    }
+                }
+                if(!hit) break;
+            }
+            return pos;
         }
         void HideWorldLabels(int start)
         {

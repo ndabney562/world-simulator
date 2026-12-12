@@ -305,6 +305,18 @@ def generate_starters(out_dir: Path = REGIONS_DIR) -> list[Path]:
         ("au-sydney", "Surry Hills, Sydney", -33.868, 151.209, "Crown St", 300100, 9_800,
          [8, 6, 10, 0, 8, 6], [4, 3, 6, 3, 5, 4],
          ["residential", "mixed_use", "residential", "civic", "mixed_use", "residential"]),
+        ("ng-lagos", "Victoria Island, Lagos", 6.524, 3.379, "Ahmadu Bello Way", 200100, 24_000,
+         [14, 10, 16, 0, 12, 10], [6, 5, 9, 7, 7, 5],
+         ["commercial", "mixed_use", "residential", "commercial", "mixed_use", "residential"]),
+        ("us-los-angeles", "Downtown, Los Angeles", 34.052, -118.243, "S Broadway", 250100, 8_600,
+         [10, 8, 14, 0, 10, 6], [5, 4, 10, 8, 6, 3],
+         ["commercial", "residential", "mixed_use", "commercial", "residential", "civic"]),
+        ("sg-singapore", "Marina Bay, Singapore", 1.352, 103.819, "Raffles Quay", 280100, 21_000,
+         [18, 16, 22, 0, 14, 12], [10, 8, 16, 12, 12, 9],
+         ["commercial", "mixed_use", "residential", "commercial", "mixed_use", "civic"]),
+        ("no-oslo", "Grunerlokka, Oslo", 59.913, 10.752, "Thorvald Meyers gate", 290100, 7_200,
+         [8, 6, 10, 0, 8, 6], [4, 4, 5, 4, 5, 4],
+         ["residential", "mixed_use", "residential", "civic", "residential", "mixed_use"]),
     ]
     for cid, cname, lat, lon, street, base_id, density, units_pat, floors_pat, use_pat in extra_cities:
         c_bytes, c_nodes, c_edges = _make_grid_geojson(
