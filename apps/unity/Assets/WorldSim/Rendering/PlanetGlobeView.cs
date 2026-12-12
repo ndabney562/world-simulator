@@ -233,9 +233,12 @@ namespace WorldSim.Rendering
             }
             if (globeMesh != null && globeMat != null)
             {
-                if (globeMat.HasProperty(HazardCountId)) globeMat.SetInt(HazardCountId, hazardUniformCount);
+                if (globeMat.HasProperty(HazardCountId))
+                {
+                    globeMat.SetInt(HazardCountId, hazardUniformCount);
+                    if (hazardUniformCount > 0) globeMat.SetVectorArray(HazardPointsId, hazardPoints);
+                }
                 if (globeMat.HasProperty(TimeSecId)) globeMat.SetFloat(TimeSecId, hazardPulsePhase);
-                if (hazardUniformCount > 0 && globeMat.HasProperty(HazardPointsId)) globeMat.SetVectorArray(HazardPointsId, hazardPoints);
                 var p = new RenderParams(globeMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
                 Graphics.RenderMeshInstanced(p, globeMesh, 0, globeMatrix, 1);
             }

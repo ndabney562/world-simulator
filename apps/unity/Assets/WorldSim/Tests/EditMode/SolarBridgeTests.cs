@@ -457,6 +457,7 @@ namespace WorldSim.Tests.EditMode
                 var stars = new[] { Matrix4x4.identity };
                 globe.TickAndDraw(0u, 0.016f, new Bounds(Vector3.zero, Vector3.one * 500f),
                     sphere, surfMat, sphere, surfMat, surfMat, surfMat, surfMat, surfMat, stars, sphere, surfMat, atmosMat, cloudMat, surfMat);
+                Assert.That(surfMat.GetInt("_HazardCount"), Is.GreaterThanOrEqualTo(1));
                 long before = System.GC.GetAllocatedBytesForCurrentThread();
                 globe.TickAndDraw(0u, 0.016f, new Bounds(Vector3.zero, Vector3.one * 500f),
                     sphere, surfMat, sphere, surfMat, surfMat, surfMat, surfMat, surfMat, stars, sphere, surfMat, atmosMat, cloudMat, surfMat);
