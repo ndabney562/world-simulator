@@ -24,7 +24,7 @@ namespace WorldSim.UI
         UIDocument document;
         PanelSettings settings;
         ThemeStyleSheet theme;
-        VisualElement root,card,controls,faithPanel,faithFill,feedPanel,powerBar,schedule,cityRow,milestoneToast;
+        VisualElement root,card,controls,faithPanel,faithFill,feedPanel,powerBar,schedule,cityRow,milestoneToast,onboardingBanner;
         Label calendar,notice,stats,cardTitle,cardBody,cardFaith,faithMeter,faithUnlocks,faithSentiment,feedEmpty,hint,scaleLabel,milestoneLabel;
         readonly Label[] goalLabels=new Label[GoalRows];
         readonly Label[] worldLabels=new Label[WorldLabelPool];
@@ -40,7 +40,7 @@ namespace WorldSim.UI
         readonly List<string> feed=new List<string>();
         readonly List<Label> feedLabels=new List<Label>();
         SliceInspection shown;
-        Power armed;bool built,statsVisible;
+        Power armed;bool built,statsVisible,onboardingDismissed;
         double nextPoll,warningUntil,milestoneUntil;
         string warning="";
         int lastOrderTier;
@@ -110,7 +110,7 @@ namespace WorldSim.UI
             if(document!=null) Destroy(document);document=null;root=null;built=false;
             if(settings!=null) Destroy(settings);if(theme!=null) Destroy(theme);settings=null;theme=null;
             watches.Clear();seen.Clear();names.Clear();god=null;godWarned=false;goalWatch.Reset();nextGod=0;feed.Clear();feedLabels.Clear();speeds.Clear();shown=null;armed=Power.None;
-            milestoneToast=null;milestoneLabel=null;milestoneUntil=0;lastOrderTier=0;
+            milestoneToast=null;milestoneLabel=null;onboardingBanner=null;milestoneUntil=0;lastOrderTier=0;
         }
         bool OverHud(Vector2 screen)
         {
@@ -169,6 +169,14 @@ namespace WorldSim.UI
             var toastHost=new VisualElement();var ths=toastHost.style;ths.position=Position.Absolute;ths.left=ths.right=0;ths.top=14;ths.alignItems=Align.Center;toastHost.pickingMode=PickingMode.Ignore;root.Add(toastHost);
             milestoneToast=GlassBox(toastHost);milestoneToast.pickingMode=PickingMode.Ignore;milestoneToast.style.display=DisplayStyle.None;
             milestoneLabel=Line(milestoneToast,"",Accent,13);
+
+            // Top-center dismissible 3-step onboarding banner (desktop/tablet).
+            var onboardHost=new VisualElement();var ohs=onboardHost.style;ohs.position=Position.Absolute;ohs.left=ohs.right=0;ohs.top=58;ohs.alignItems=Align.Center;onboardHost.pickingMode=PickingMode.Ignore;root.Add(onboardHost);
+            onboardingBanner=GlassBox(onboardHost);onboardingBanner.style.maxWidth=540;onboardingBanner.style.flexDirection=FlexDirection.Row;onboardingBanner.style.alignItems=Align.Center;
+            var onboardText=Line(onboardingBanner,"1. Drag/scroll to orbit  2. Tap person/building to inspect  3. Cast powers or tap Earth",Text,12);
+            onboardText.style.marginRight=10;onboardText.style.flexShrink=1;
+            var dismissBtn=Action(onboardingBanner,"Got it",()=>{onboardingDismissed=true;if(onboardingBanner!=null) onboardingBanner.style.display=DisplayStyle.None;});
+            dismissBtn.style.marginTop=0;dismissBtn.style.marginRight=0;
 
             // Top-left floating bar: calendar, speed, camera/save controls, optional debug stats.
             controls=GlassBox(root);
@@ -594,11 +602,12 @@ namespace WorldSim.UI
                 for(int i=0;i<feedLabels.Count;i++) feedLabels[i].text=i<feed.Count?feed[i]:"";
             }
             if(milestoneToast!=null) milestoneToast.style.display=Time.realtimeSinceStartupAsDouble<milestoneUntil?DisplayStyle.Flex:DisplayStyle.None;
+            if(onboardingBanner!=null) onboardingBanner.style.display=(!onboardingDismissed&&Screen.width>=520)?DisplayStyle.Flex:DisplayStyle.None;
             UpdateWorldLabels();
             if(audioCues!=null)
             {
                 bool inSpace=demo.InPlanetGlobe||demo.InSolarSystem;
-                bool stormActive=demo.InSolarSystem?(demo.ActiveSolar!=null&&demo.ActiveSolar.LastSummary.GeomagneticStormActive!=0):demo.InGlobalRegion&&(demo.ActiveRegion!=null&&demo.ActiveRegion.LastSummary.StormActive!=0);
+                bool stormActive=demo.IsWeatherStormActive||(demo.InSolarSystem?(demo.ActiveSolar!=null&&demo.ActiveSolar.LastSummary.GeomagneticStormActive!=0):demo.InGlobalRegion&&(demo.ActiveRegion!=null&&demo.ActiveRegion.LastSummary.StormActive!=0));
                 audioCues.UpdateAmbience(inSpace,stormActive);
             }
         }

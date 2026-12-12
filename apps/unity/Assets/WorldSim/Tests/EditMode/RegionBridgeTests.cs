@@ -142,8 +142,24 @@ namespace WorldSim.Tests.EditMode
             {
                 Assert.That(renderer.LoadCity(id, name, 71449UL, 0L), Is.True, $"Failed to load {id}");
                 Assert.That(renderer.Active, Is.True);
+                Assert.That(renderer.ActiveResourceId, Is.EqualTo(id));
                 Assert.That(renderer.LastSummary.TotalResidents, Is.GreaterThan(0u));
             }
+            renderer.Unload();
+            Assert.That(renderer.ActiveResourceId, Is.EqualTo(""));
+        }
+
+        [Test]
+        public void CityPalettesProvideDistinctColorsAcrossGlobalCities()
+        {
+            WorldSim.Rendering.RegionRenderer.GetCityPalette("jp-tokyo-shibuya", out var tRes, out var tCom, out _, out _, out var tLmk, out var tGnd);
+            WorldSim.Rendering.RegionRenderer.GetCityPalette("eg-cairo", out var cRes, out var cCom, out _, out _, out var cLmk, out var cGnd);
+            WorldSim.Rendering.RegionRenderer.GetCityPalette("au-sydney", out var sRes, out var sCom, out _, out _, out var sLmk, out var sGnd);
+            Assert.That(tCom, Is.Not.EqualTo(cCom));
+            Assert.That(cGnd, Is.Not.EqualTo(sGnd));
+            Assert.That(tLmk, Is.Not.EqualTo(sLmk));
+            Assert.That(tRes, Is.Not.EqualTo(cRes));
+            Assert.That(sRes, Is.Not.EqualTo(tRes));
         }
     }
 }

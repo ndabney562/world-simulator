@@ -19,6 +19,7 @@ namespace WorldSim.Rendering
         const int VehicleCount = 8;
         const int MarkingCount = 32;
         const int MaxRooftops = 24;
+        const int MaxLandmarks = 8;
 
         NativeRegion region;
         readonly RegionBuilding[] buildings = new RegionBuilding[MaxBuildings];
@@ -40,6 +41,8 @@ namespace WorldSim.Rendering
         readonly Matrix4x4[] treeTrunkMatrices = new Matrix4x4[TreeCount];
         readonly Matrix4x4[] treeCanopyMatrices = new Matrix4x4[TreeCount];
         readonly Matrix4x4[] rooftopMatrices = new Matrix4x4[MaxRooftops];
+        readonly Matrix4x4[] landmarkMatrices = new Matrix4x4[MaxLandmarks];
+        int landmarkCount;
         readonly Matrix4x4[] vehicleBodyMatrices = new Matrix4x4[VehicleCount];
         readonly Matrix4x4[] vehicleCabMatrices = new Matrix4x4[VehicleCount];
         readonly float[] vehicleProgress = new float[VehicleCount];
@@ -53,6 +56,113 @@ namespace WorldSim.Rendering
 
         public bool Active => region != null;
         public string ActiveCityName { get; private set; } = "";
+        public string ActiveResourceId { get; private set; } = "";
+
+        public static void GetCityPalette(
+            string resourceName,
+            out Color residential, out Color commercial, out Color mixed, out Color civic,
+            out Color landmark, out Color ground)
+        {
+            switch (resourceName)
+            {
+                case "jp-tokyo-shibuya":
+                    residential = new Color(0.76f, 0.78f, 0.82f);
+                    commercial = new Color(0.28f, 0.44f, 0.64f);
+                    mixed = new Color(0.64f, 0.68f, 0.74f);
+                    civic = new Color(0.84f, 0.30f, 0.28f);
+                    landmark = new Color(0.92f, 0.32f, 0.24f);
+                    ground = new Color(0.18f, 0.20f, 0.24f);
+                    break;
+                case "gb-london-soho":
+                    residential = new Color(0.74f, 0.66f, 0.56f);
+                    commercial = new Color(0.46f, 0.52f, 0.58f);
+                    mixed = new Color(0.66f, 0.58f, 0.48f);
+                    civic = new Color(0.80f, 0.74f, 0.60f);
+                    landmark = new Color(0.78f, 0.68f, 0.46f);
+                    ground = new Color(0.20f, 0.25f, 0.22f);
+                    break;
+                case "eg-cairo":
+                    residential = new Color(0.82f, 0.70f, 0.50f);
+                    commercial = new Color(0.72f, 0.58f, 0.40f);
+                    mixed = new Color(0.78f, 0.64f, 0.44f);
+                    civic = new Color(0.86f, 0.76f, 0.54f);
+                    landmark = new Color(0.88f, 0.72f, 0.42f);
+                    ground = new Color(0.44f, 0.36f, 0.24f);
+                    break;
+                case "fr-paris":
+                    residential = new Color(0.84f, 0.80f, 0.70f);
+                    commercial = new Color(0.56f, 0.60f, 0.66f);
+                    mixed = new Color(0.78f, 0.74f, 0.64f);
+                    civic = new Color(0.72f, 0.70f, 0.66f);
+                    landmark = new Color(0.46f, 0.42f, 0.36f);
+                    ground = new Color(0.24f, 0.26f, 0.24f);
+                    break;
+                case "br-sao-paulo":
+                    residential = new Color(0.72f, 0.64f, 0.58f);
+                    commercial = new Color(0.38f, 0.52f, 0.60f);
+                    mixed = new Color(0.76f, 0.68f, 0.56f);
+                    civic = new Color(0.62f, 0.64f, 0.66f);
+                    landmark = new Color(0.84f, 0.84f, 0.86f);
+                    ground = new Color(0.22f, 0.24f, 0.22f);
+                    break;
+                case "us-los-angeles":
+                    residential = new Color(0.84f, 0.76f, 0.64f);
+                    commercial = new Color(0.42f, 0.58f, 0.72f);
+                    mixed = new Color(0.80f, 0.70f, 0.58f);
+                    civic = new Color(0.74f, 0.72f, 0.68f);
+                    landmark = new Color(0.90f, 0.84f, 0.74f);
+                    ground = new Color(0.32f, 0.30f, 0.24f);
+                    break;
+                case "au-sydney":
+                    residential = new Color(0.78f, 0.74f, 0.66f);
+                    commercial = new Color(0.32f, 0.54f, 0.68f);
+                    mixed = new Color(0.70f, 0.72f, 0.74f);
+                    civic = new Color(0.86f, 0.86f, 0.84f);
+                    landmark = new Color(0.92f, 0.92f, 0.90f);
+                    ground = new Color(0.18f, 0.26f, 0.32f);
+                    break;
+                case "in-mumbai":
+                    residential = new Color(0.80f, 0.60f, 0.44f);
+                    commercial = new Color(0.64f, 0.52f, 0.46f);
+                    mixed = new Color(0.82f, 0.68f, 0.50f);
+                    civic = new Color(0.76f, 0.64f, 0.52f);
+                    landmark = new Color(0.86f, 0.68f, 0.42f);
+                    ground = new Color(0.28f, 0.26f, 0.22f);
+                    break;
+                case "ng-lagos":
+                    residential = new Color(0.76f, 0.62f, 0.48f);
+                    commercial = new Color(0.36f, 0.54f, 0.58f);
+                    mixed = new Color(0.78f, 0.68f, 0.52f);
+                    civic = new Color(0.62f, 0.64f, 0.60f);
+                    landmark = new Color(0.88f, 0.76f, 0.38f);
+                    ground = new Color(0.22f, 0.26f, 0.24f);
+                    break;
+                case "no-oslo":
+                    residential = new Color(0.70f, 0.74f, 0.78f);
+                    commercial = new Color(0.40f, 0.50f, 0.60f);
+                    mixed = new Color(0.64f, 0.68f, 0.72f);
+                    civic = new Color(0.80f, 0.82f, 0.84f);
+                    landmark = new Color(0.88f, 0.90f, 0.92f);
+                    ground = new Color(0.20f, 0.24f, 0.28f);
+                    break;
+                case "sg-singapore":
+                    residential = new Color(0.72f, 0.78f, 0.76f);
+                    commercial = new Color(0.26f, 0.56f, 0.66f);
+                    mixed = new Color(0.60f, 0.72f, 0.68f);
+                    civic = new Color(0.56f, 0.68f, 0.74f);
+                    landmark = new Color(0.32f, 0.80f, 0.76f);
+                    ground = new Color(0.16f, 0.24f, 0.22f);
+                    break;
+                default:
+                    residential = new Color(0.66f, 0.46f, 0.36f);
+                    commercial = new Color(0.36f, 0.48f, 0.60f);
+                    mixed = new Color(0.76f, 0.70f, 0.58f);
+                    civic = new Color(0.54f, 0.56f, 0.58f);
+                    landmark = new Color(0.78f, 0.74f, 0.66f);
+                    ground = new Color(0.22f, 0.24f, 0.28f);
+                    break;
+            }
+        }
         public RegionSummary LastSummary { get; private set; }
         public RegionSocietyStats LastSocietyStats { get; private set; }
         public int GoalCount { get; private set; }
@@ -111,6 +221,7 @@ namespace WorldSim.Rendering
             region?.Dispose();
             region = next;
             ActiveCityName = displayName;
+            ActiveResourceId = resourceName ?? "";
             SelectedBuildingId = 0;
             stepAccumulator = 0f;
             RefreshBuffers();
@@ -123,6 +234,7 @@ namespace WorldSim.Rendering
             region?.Dispose();
             region = null;
             ActiveCityName = "";
+            ActiveResourceId = "";
             buildingCount = 0;
             agentCount = 0;
             GoalCount = 0;
@@ -130,6 +242,7 @@ namespace WorldSim.Rendering
             PrimaryBuildingId = 0;
             SelectedBuildingId = 0;
             rooftopCount = 0;
+            landmarkCount = 0;
             sceneryReady = false;
             for (int k = 0; k < BucketCount; k++) bucketCounts[k] = 0;
             stepAccumulator = 0f;
@@ -161,7 +274,8 @@ namespace WorldSim.Rendering
             Mesh ringMesh = null, Material highlightMat = null,
             Mesh sphereMesh = null, Material roadMat = null, Material markingMat = null,
             Material treeTrunkMat = null, Material treeCanopyMat = null,
-            Material rooftopMat = null, Material vehicleBodyMat = null, Material vehicleCabMat = null)
+            Material rooftopMat = null, Material vehicleBodyMat = null, Material vehicleCabMat = null,
+            Material landmarkMat = null)
         {
             if (region == null) return;
             if (scale > 0)
@@ -207,6 +321,11 @@ namespace WorldSim.Rendering
                 {
                     var rtp = new RenderParams(rooftopMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.On, receiveShadows = true };
                     Graphics.RenderMeshInstanced(rtp, buildingMesh, 0, rooftopMatrices, rooftopCount);
+                }
+                if (landmarkCount > 0 && landmarkMat != null)
+                {
+                    var lmp = new RenderParams(landmarkMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.On, receiveShadows = true };
+                    Graphics.RenderMeshInstanced(lmp, buildingMesh, 0, landmarkMatrices, landmarkCount);
                 }
                 if (vehicleBodyMat != null && vehicleCabMat != null)
                 {
@@ -365,8 +484,63 @@ namespace WorldSim.Rendering
             }
 
             for (int i = 0; i < VehicleCount; i++) vehicleProgress[i] = i / (float)VehicleCount;
+            BuildCityLandmark(cx, cz);
             sceneryReady = true;
             StepCityVehicles(0f);
+        }
+
+        void BuildCityLandmark(float cx, float cz)
+        {
+            landmarkCount = 0;
+            float lx = cityMaxX + 20f;
+            float lz = cz;
+            switch (ActiveResourceId)
+            {
+                case "jp-tokyo-shibuya":
+                    landmarkMatrices[landmarkCount++] = Matrix4x4.TRS(new Vector3(lx, 12f, lz), Quaternion.identity, new Vector3(10f, 24f, 10f));
+                    landmarkMatrices[landmarkCount++] = Matrix4x4.TRS(new Vector3(lx, 36f, lz), Quaternion.identity, new Vector3(6f, 24f, 6f));
+                    landmarkMatrices[landmarkCount++] = Matrix4x4.TRS(new Vector3(lx, 58f, lz), Quaternion.identity, new Vector3(2.5f, 20f, 2.5f));
+                    break;
+                case "fr-paris":
+                    landmarkMatrices[landmarkCount++] = Matrix4x4.TRS(new Vector3(lx - 4f, 10f, lz - 4f), Quaternion.identity, new Vector3(4f, 20f, 4f));
+                    landmarkMatrices[landmarkCount++] = Matrix4x4.TRS(new Vector3(lx + 4f, 10f, lz - 4f), Quaternion.identity, new Vector3(4f, 20f, 4f));
+                    landmarkMatrices[landmarkCount++] = Matrix4x4.TRS(new Vector3(lx - 4f, 10f, lz + 4f), Quaternion.identity, new Vector3(4f, 20f, 4f));
+                    landmarkMatrices[landmarkCount++] = Matrix4x4.TRS(new Vector3(lx + 4f, 10f, lz + 4f), Quaternion.identity, new Vector3(4f, 20f, 4f));
+                    landmarkMatrices[landmarkCount++] = Matrix4x4.TRS(new Vector3(lx, 28f, lz), Quaternion.identity, new Vector3(9f, 16f, 9f));
+                    landmarkMatrices[landmarkCount++] = Matrix4x4.TRS(new Vector3(lx, 46f, lz), Quaternion.identity, new Vector3(3.5f, 22f, 3.5f));
+                    break;
+                case "gb-london-soho":
+                    landmarkMatrices[landmarkCount++] = Matrix4x4.TRS(new Vector3(lx, 18f, lz), Quaternion.identity, new Vector3(7f, 36f, 7f));
+                    landmarkMatrices[landmarkCount++] = Matrix4x4.TRS(new Vector3(lx, 38f, lz), Quaternion.identity, new Vector3(8.5f, 6f, 8.5f));
+                    landmarkMatrices[landmarkCount++] = Matrix4x4.TRS(new Vector3(lx, 47f, lz), Quaternion.identity, new Vector3(3.5f, 12f, 3.5f));
+                    break;
+                case "eg-cairo":
+                    landmarkMatrices[landmarkCount++] = Matrix4x4.TRS(new Vector3(lx, 4f, lz), Quaternion.identity, new Vector3(24f, 8f, 24f));
+                    landmarkMatrices[landmarkCount++] = Matrix4x4.TRS(new Vector3(lx, 12f, lz), Quaternion.identity, new Vector3(16f, 8f, 16f));
+                    landmarkMatrices[landmarkCount++] = Matrix4x4.TRS(new Vector3(lx, 20f, lz), Quaternion.identity, new Vector3(8f, 8f, 8f));
+                    landmarkMatrices[landmarkCount++] = Matrix4x4.TRS(new Vector3(lx, 26f, lz), Quaternion.identity, new Vector3(3f, 4f, 3f));
+                    break;
+                case "au-sydney":
+                    landmarkMatrices[landmarkCount++] = Matrix4x4.TRS(new Vector3(lx, 2f, lz), Quaternion.identity, new Vector3(22f, 4f, 14f));
+                    landmarkMatrices[landmarkCount++] = Matrix4x4.TRS(new Vector3(lx - 5f, 9f, lz), Quaternion.Euler(0f, 0f, 16f), new Vector3(6f, 14f, 10f));
+                    landmarkMatrices[landmarkCount++] = Matrix4x4.TRS(new Vector3(lx + 1f, 11f, lz), Quaternion.Euler(0f, 0f, 12f), new Vector3(7f, 18f, 11f));
+                    landmarkMatrices[landmarkCount++] = Matrix4x4.TRS(new Vector3(lx + 7f, 8f, lz), Quaternion.Euler(0f, 0f, 18f), new Vector3(5f, 12f, 9f));
+                    break;
+                case "sg-singapore":
+                    landmarkMatrices[landmarkCount++] = Matrix4x4.TRS(new Vector3(lx - 6f, 20f, lz), Quaternion.identity, new Vector3(4.5f, 40f, 6f));
+                    landmarkMatrices[landmarkCount++] = Matrix4x4.TRS(new Vector3(lx, 20f, lz), Quaternion.identity, new Vector3(4.5f, 40f, 6f));
+                    landmarkMatrices[landmarkCount++] = Matrix4x4.TRS(new Vector3(lx + 6f, 20f, lz), Quaternion.identity, new Vector3(4.5f, 40f, 6f));
+                    landmarkMatrices[landmarkCount++] = Matrix4x4.TRS(new Vector3(lx, 42f, lz), Quaternion.identity, new Vector3(22f, 4f, 8f));
+                    break;
+                case "no-oslo":
+                    landmarkMatrices[landmarkCount++] = Matrix4x4.TRS(new Vector3(lx, 4f, lz), Quaternion.Euler(0f, 0f, -12f), new Vector3(22f, 6f, 14f));
+                    landmarkMatrices[landmarkCount++] = Matrix4x4.TRS(new Vector3(lx + 4f, 12f, lz), Quaternion.identity, new Vector3(9f, 14f, 9f));
+                    break;
+                default:
+                    landmarkMatrices[landmarkCount++] = Matrix4x4.TRS(new Vector3(lx, 18f, lz), Quaternion.identity, new Vector3(9f, 36f, 9f));
+                    landmarkMatrices[landmarkCount++] = Matrix4x4.TRS(new Vector3(lx, 41f, lz), Quaternion.identity, new Vector3(4.5f, 10f, 4.5f));
+                    break;
+            }
         }
 
         void SetTree(int idx, float x, float z)
