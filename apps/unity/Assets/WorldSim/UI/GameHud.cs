@@ -264,17 +264,17 @@ namespace WorldSim.UI
 
             scaleSlider=new Slider(SliceDemo.MinScaleLogM,SliceDemo.MaxScaleLogM) {value=2.2f};
             scaleSlider.style.marginTop=2;scaleSlider.style.marginBottom=2;
-            scaleSlider.RegisterValueChangedCallback(evt=>{if(!syncingSlider) demo.SetScaleLogMeters(evt.newValue);});
+            scaleSlider.RegisterValueChangedCallback(evt=>{if(!syncingSlider) { demo.CancelScaleEase(); demo.SetScaleLogMeters(evt.newValue); }});
             scaleDock.Add(scaleSlider);
 
             var tickRow=Row(scaleDock);tickRow.style.justifyContent=Justify.SpaceBetween;
-            var tVirus=Action(tickRow,"Virus",()=>demo.SetScaleLogMeters(-6.5f));
-            var tHuman=Action(tickRow,"Human",()=>demo.SetScaleLogMeters(1.1f));
-            var tBlock=Action(tickRow,"Block",()=>demo.SetScaleLogMeters(2.3f));
-            var tEarth=Action(tickRow,"Earth",()=>demo.SetScaleLogMeters(7.1f));
-            var tSolar=Action(tickRow,"Solar",()=>demo.SetScaleLogMeters(11.8f));
-            var tGalaxy=Action(tickRow,"Milky Way",()=>demo.SetScaleLogMeters(21.0f));
-            var tUniverse=Action(tickRow,"Universe",()=>demo.SetScaleLogMeters(26.0f));
+            var tVirus=Action(tickRow,"Virus",()=>demo.EaseToScaleLogMeters(-6.5f));
+            var tHuman=Action(tickRow,"Human",()=>demo.EaseToScaleLogMeters(1.1f));
+            var tBlock=Action(tickRow,"Block",()=>demo.EaseToScaleLogMeters(2.3f));
+            var tEarth=Action(tickRow,"Earth",()=>demo.EaseToScaleLogMeters(7.1f));
+            var tSolar=Action(tickRow,"Solar",()=>demo.EaseToScaleLogMeters(11.8f));
+            var tGalaxy=Action(tickRow,"Milky Way",()=>demo.EaseToScaleLogMeters(21.0f));
+            var tUniverse=Action(tickRow,"Universe",()=>demo.EaseToScaleLogMeters(26.0f));
             scaleTickButtons=new[]{tVirus,tHuman,tBlock,tEarth,tSolar,tGalaxy,tUniverse};
             foreach(var tb in scaleTickButtons)
             {
@@ -512,7 +512,7 @@ namespace WorldSim.UI
             if(qLog!=lastQuantizedLog||place!=lastScalePlace)
             {
                 lastQuantizedLog=qLog;lastScalePlace=place;
-                lastScaleReadout=SliceDemo.FormatScaleReadout(logM,place);
+                lastScaleReadout=SliceDemo.FormatScaleReadoutWithSpan(logM,place);
                 if(scaleLabel!=null) scaleLabel.text=lastScaleReadout;
             }
             int benchBand=SliceDemo.GetScaleBenchmarkBand(logM);

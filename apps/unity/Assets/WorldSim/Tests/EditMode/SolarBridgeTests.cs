@@ -344,10 +344,39 @@ namespace WorldSim.Tests.EditMode
             demo.SetScaleLogMeters(3.2f);
             Assert.That(demo.ScaleLogMeters, Is.EqualTo(3.2f).Within(0.05f));
 
+            demo.SetScaleLogMeters(4.0f);
+            Assert.That(demo.ScaleLogMeters, Is.EqualTo(4.0f).Within(0.05f));
+
             demo.SetScaleLogMeters(7.1f);
             Assert.That(demo.InPlanetGlobe, Is.True);
             Assert.That(demo.ScaleCrossfadeAlpha, Is.GreaterThan(0f));
             Assert.That(demo.ScaleLogMeters, Is.EqualTo(7.1f).Within(0.05f));
+
+            demo.SetScaleLogMeters(11.0f);
+            Assert.That(demo.InSolarSystem, Is.True);
+            Assert.That(demo.ScaleLogMeters, Is.EqualTo(11.0f).Within(0.05f));
+            yield return null;
+            Assert.That(demo.InSolarSystem, Is.True);
+            Assert.That(demo.ScaleLogMeters, Is.EqualTo(11.0f).Within(0.05f));
+            demo.ZoomStep(1.15f);
+            demo.StepScaleTransitions(true);
+            Assert.That(demo.InSolarSystem, Is.True);
+            Assert.That(demo.ScaleLogMeters, Is.GreaterThan(11.0f));
+
+            demo.SetScaleLogMeters(11.0f);
+            demo.ZoomStep(0.85f);
+            demo.StepScaleTransitions(true);
+            Assert.That(demo.InSolarSystem, Is.True);
+            Assert.That(demo.ScaleLogMeters, Is.EqualTo(10.93f).Within(0.05f));
+
+            demo.SetScaleLogMeters(15.0f);
+            Assert.That(demo.InSolarSystem, Is.True);
+            Assert.That(demo.ScaleLogMeters, Is.EqualTo(15.0f).Within(0.05f));
+
+            demo.SetScaleLogMeters(-1.0f);
+            Assert.That(demo.InCosmicScale, Is.True);
+            Assert.That(demo.ActiveCosmic.Tier, Is.EqualTo(CosmicTier.MicroPathogen));
+            Assert.That(demo.ScaleLogMeters, Is.EqualTo(-1.0f).Within(0.05f));
 
             demo.SetScaleLogMeters(11.8f);
             Assert.That(demo.InSolarSystem, Is.True);
@@ -583,6 +612,42 @@ namespace WorldSim.Tests.EditMode
                 Object.DestroyImmediate(cityMat);
                 Object.DestroyImmediate(lightGo);
             }
+        }
+
+        [Test]
+        public void OpticalScaleMathMatchesPhysicalFrustumWidthAndSpanFormatting()
+        {
+            const float fov = 60f;
+            const float aspect = 1.6f;
+
+            double cityWidth = SliceDemo.ComputeOpticalWidthMeters(100f, SliceDemo.CityMetersPerUnit, fov, aspect);
+            Assert.That(cityWidth, Is.EqualTo(184.752).Within(1.0));
+
+            var pairs = new (float logM, double mpu)[]
+            {
+                (-6.5f, SliceDemo.MicroMetersPerUnit),
+                (2.0f, SliceDemo.CityMetersPerUnit),
+                (3.2f, SliceDemo.CityMetersPerUnit),
+                (7.1f, SliceDemo.EarthMetersPerUnit),
+                (11.8f, SliceDemo.SolarMetersPerUnit),
+                (21.0f, SliceDemo.GalaxyMetersPerUnit),
+                (26.0f, SliceDemo.UniverseMetersPerUnit),
+            };
+            foreach (var p in pairs)
+            {
+                float dist = SliceDemo.ComputeDistanceForOpticalScale(p.logM, p.mpu, fov, aspect);
+                float roundTrip = SliceDemo.ComputeOpticalScaleLogMeters(dist, p.mpu, fov, aspect);
+                Assert.That(roundTrip, Is.EqualTo(p.logM).Within(0.001f));
+            }
+
+            Assert.That(SliceDemo.FormatPhysicalSpan(-6.5f), Does.EndWith(" nm"));
+            Assert.That(SliceDemo.FormatPhysicalSpan(-4.5f), Does.EndWith(" µm"));
+            Assert.That(SliceDemo.FormatPhysicalSpan(2.3f), Does.EndWith(" m"));
+            Assert.That(SliceDemo.FormatPhysicalSpan(7.1f), Does.Contain("km"));
+            Assert.That(SliceDemo.FormatPhysicalSpan(11.8f), Does.EndWith(" AU"));
+            Assert.That(SliceDemo.FormatPhysicalSpan(21.0f), Does.Contain("ly"));
+            Assert.That(SliceDemo.FormatPhysicalSpan(26.0f), Does.EndWith("B ly"));
+            Assert.That(SliceDemo.FormatScaleReadoutWithSpan(2.3f, "Bay Ridge, NYC"), Is.EqualTo("10^2.3 m (200 m) · Bay Ridge, NYC"));
         }
     }
 }
