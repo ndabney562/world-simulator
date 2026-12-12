@@ -24,12 +24,12 @@ namespace WorldSim.UI
         UIDocument document;
         PanelSettings settings;
         ThemeStyleSheet theme;
-        VisualElement root,card,controls,faithPanel,faithFill,feedPanel,powerBar,schedule,cityRow,milestoneToast,onboardingBanner;
-        Label calendar,notice,stats,cardTitle,cardBody,cardFaith,faithMeter,faithUnlocks,faithSentiment,feedEmpty,hint,scaleLabel,milestoneLabel;
+        VisualElement root,card,controls,faithPanel,faithFill,feedPanel,powerBar,schedule,cityRow,milestoneToast,onboardingBanner,eraOverlay;
+        Label calendar,notice,stats,cardTitle,cardBody,cardFaith,faithMeter,faithUnlocks,faithSentiment,feedEmpty,hint,scaleLabel,milestoneLabel,eraTitle,eraBody;
         readonly Label[] goalLabels=new Label[GoalRows];
         readonly Label[] worldLabels=new Label[WorldLabelPool];
         readonly Vector2[] placedLabels=new Vector2[WorldLabelPool];
-        Button curse,bless,inspire,dread,storm,gather,closeCard,follow,statsToggle,muteToggle,earthToggle,regionTarget,enterCity;
+        Button curse,bless,inspire,dread,storm,gather,closeCard,follow,statsToggle,muteToggle,earthToggle,regionTarget,enterCity,scenarioBtn;
         Button[] powerButtons;
         readonly Dictionary<uint,Button> speeds=new Dictionary<uint,Button>();
         Reactions reactions;
@@ -40,10 +40,11 @@ namespace WorldSim.UI
         readonly List<string> feed=new List<string>();
         readonly List<Label> feedLabels=new List<Label>();
         SliceInspection shown;
-        Power armed;bool built,statsVisible,onboardingDismissed;
+        Power armed;bool built,statsVisible,onboardingDismissed,eraDismissed;
         double nextPoll,warningUntil,milestoneUntil;
         string warning="";
-        int lastOrderTier;
+        int lastOrderTier,lastEraTier;
+        WorldScenario lastShownScenario=(WorldScenario)(-1);
         // Faith and goals: polled at most once a real second; strings are built on the poll only.
         SliceGod god;double nextGod;bool godWarned;
         readonly GoalWatch goalWatch=new GoalWatch();
@@ -110,7 +111,7 @@ namespace WorldSim.UI
             if(document!=null) Destroy(document);document=null;root=null;built=false;
             if(settings!=null) Destroy(settings);if(theme!=null) Destroy(theme);settings=null;theme=null;
             watches.Clear();seen.Clear();names.Clear();god=null;godWarned=false;goalWatch.Reset();nextGod=0;feed.Clear();feedLabels.Clear();speeds.Clear();shown=null;armed=Power.None;
-            milestoneToast=null;milestoneLabel=null;onboardingBanner=null;milestoneUntil=0;lastOrderTier=0;
+            milestoneToast=null;milestoneLabel=null;onboardingBanner=null;eraOverlay=null;eraTitle=null;eraBody=null;scenarioBtn=null;milestoneUntil=0;lastOrderTier=0;lastEraTier=0;lastShownScenario=(WorldScenario)(-1);
         }
         bool OverHud(Vector2 screen)
         {
@@ -201,6 +202,7 @@ namespace WorldSim.UI
             Action(cityRow,"Zoom -",demo.StepScaleOut);
             regionTarget=Action(cityRow,"Target",()=>{if(demo.InSolarSystem) demo.CycleSolarBody(); else if(demo.InPlanetGlobe) demo.CyclePlanetCity(); else demo.CycleRegionTarget();});
             enterCity=Action(cityRow,"Enter City",demo.EnterFocusedCity);
+            scenarioBtn=Action(cityRow,"Scenario: Sandbox",()=>{demo.CycleScenario();RefreshScenarioButton();});
             notice=Line(controls,"",Accent,12);notice.style.marginTop=3;
             stats=Line(controls,"",Dim,10);stats.style.display=DisplayStyle.None;
 
@@ -252,6 +254,22 @@ namespace WorldSim.UI
             storm=Action(bar,"Storm",CastStorm);storm.style.fontSize=14;storm.style.marginTop=0;
             gather=Action(bar,"Gathering",ToggleGather);gather.style.fontSize=14;gather.style.marginTop=0;gather.style.marginRight=0;
             powerButtons=new[]{bless,inspire,dread,curse,storm,gather};
+
+            // End-of-Era summary modal (added last so it renders and picks above all HUD panels).
+            eraOverlay=new VisualElement();var eos=eraOverlay.style;
+            eos.position=Position.Absolute;eos.left=eos.right=eos.top=eos.bottom=0;
+            eos.backgroundColor=new Color(0.02f,0.03f,0.06f,0.68f);
+            eos.alignItems=Align.Center;eos.justifyContent=Justify.Center;
+            eos.display=DisplayStyle.None;
+            root.Add(eraOverlay);
+            var eraCard=GlassBox(eraOverlay);eraCard.style.width=380;eraCard.style.maxWidth=Length.Percent(90f);
+            eraTitle=Line(eraCard,"Era Milestone",Accent,16);
+            eraBody=Line(eraCard,"",Text,13);eraBody.style.marginTop=6;eraBody.style.marginBottom=8;
+            var eraActions=Row(eraCard);
+            var contBtn=Action(eraActions,"Continue",()=>{eraDismissed=true;if(eraOverlay!=null) eraOverlay.style.display=DisplayStyle.None;});
+            contBtn.style.marginTop=0;
+            var nextScenBtn=Action(eraActions,"Next Scenario",()=>{demo.CycleScenario();RefreshScenarioButton();eraDismissed=true;if(eraOverlay!=null) eraOverlay.style.display=DisplayStyle.None;});
+            nextScenBtn.style.marginTop=0;nextScenBtn.style.marginRight=0;
             built=true;
         }
         void Warn(string text) {warning=text;warningUntil=Time.realtimeSinceStartupAsDouble+3;}
@@ -333,6 +351,16 @@ namespace WorldSim.UI
                 lastOrderTier=tier;
                 string msg=tier==1?"Order +25 reached: Stability Ripple unlocked!":tier==2?"Order +50 reached: High-order golden neighborhood!":tier==-1?"Disorder -25 reached: Unrest contagion rising!":"Disorder -50 reached: Neighborhood crisis state!";
                 ShowMilestone(msg);
+            }
+            demo.EvaluateCrisisChain((int)g.BlockFaith,demo.IsWeatherStormActive);
+            if((tier==2||tier==-2)&&tier!=lastEraTier)
+            {
+                lastEraTier=tier;eraDismissed=false;
+                if(eraTitle!=null) eraTitle.text=tier==2?"Golden Era Reached":"Crisis Era Triggered";
+                if(eraBody!=null) eraBody.text=tier==2
+                    ?"Order reached "+g.BlockFaith+" in "+demo.ScenarioLabel+" mode. Neighborhood cohesion is flourishing."
+                    :"Order fell to "+g.BlockFaith+" in "+demo.ScenarioLabel+" mode. Unrest and cascading strain dominate.";
+                eraOverlay?.BringToFront();
             }
             god=g;
             faithMeter.text=HudText.Faith(g.BlockFaith);
@@ -603,6 +631,13 @@ namespace WorldSim.UI
             }
             if(milestoneToast!=null) milestoneToast.style.display=Time.realtimeSinceStartupAsDouble<milestoneUntil?DisplayStyle.Flex:DisplayStyle.None;
             if(onboardingBanner!=null) onboardingBanner.style.display=(!onboardingDismissed&&Screen.width>=520)?DisplayStyle.Flex:DisplayStyle.None;
+            if(eraOverlay!=null) eraOverlay.style.display=(!eraDismissed&&lastEraTier!=0)?DisplayStyle.Flex:DisplayStyle.None;
+            if(demo.ActiveScenario!=lastShownScenario) RefreshScenarioButton();
+            if(demo.InGlobalRegion&&demo.ActiveRegion!=null)
+            {
+                var regSummary=demo.ActiveRegion.LastSummary;
+                demo.EvaluateCrisisChain(regSummary.OrderScore,regSummary.StormActive!=0||regSummary.SickCount>10);
+            }
             UpdateWorldLabels();
             if(audioCues!=null)
             {
@@ -616,6 +651,11 @@ namespace WorldSim.UI
             if(milestoneLabel==null) return;
             milestoneLabel.text=text;
             milestoneUntil=Time.realtimeSinceStartupAsDouble+4.0;
+        }
+        void RefreshScenarioButton()
+        {
+            lastShownScenario=demo.ActiveScenario;
+            if(scenarioBtn!=null) scenarioBtn.text="Scenario: "+demo.ScenarioLabel;
         }
         void UpdateWorldLabels()
         {

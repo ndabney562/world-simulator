@@ -288,5 +288,36 @@ namespace WorldSim.Tests.EditMode
             solar.Load(7UL, 0L);
             Assert.That(solar.GetBodyWorldPosition(3).magnitude, Is.GreaterThan(0f));
         }
+
+        [Test]
+        public void ScenarioCyclingAndCrisisChainEscalateDeterministically()
+        {
+            var go = new GameObject("Scenario test");
+            try
+            {
+                var demo = go.AddComponent<SliceDemo>();
+                Assert.That(demo.ActiveScenario, Is.EqualTo(WorldScenario.Sandbox));
+                Assert.That(demo.ScenarioLabel, Is.EqualTo("Sandbox"));
+
+                Assert.That(demo.CycleScenario(), Is.EqualTo(WorldScenario.HeatwaveCrisis));
+                Assert.That(demo.ScenarioLabel, Is.EqualTo("Heatwave"));
+                Assert.That(demo.CrisisEscalated, Is.False);
+
+                demo.EvaluateCrisisChain(-5, false);
+                Assert.That(demo.CrisisEscalated, Is.False);
+
+                demo.EvaluateCrisisChain(-12, true);
+                Assert.That(demo.CrisisEscalated, Is.True);
+
+                Assert.That(demo.CycleScenario(), Is.EqualTo(WorldScenario.PandemicContainment));
+                Assert.That(demo.CrisisEscalated, Is.False);
+                Assert.That(demo.CycleScenario(), Is.EqualTo(WorldScenario.GoldenAge));
+                Assert.That(demo.CycleScenario(), Is.EqualTo(WorldScenario.Sandbox));
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
+        }
     }
 }
