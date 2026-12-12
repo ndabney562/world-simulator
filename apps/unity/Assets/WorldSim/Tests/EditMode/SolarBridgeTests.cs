@@ -350,5 +350,33 @@ namespace WorldSim.Tests.EditMode
             Assert.That(demo.ScaleLogMeters, Is.EqualTo(2.0f).Within(0.05f));
             yield return new ExitPlayMode();
         }
+
+        [Test]
+        public void PlanetGlobeTracksPandemicCureAndDrawsZeroGcWithCloudsAndHazards()
+        {
+            using var globe = new PlanetGlobeView();
+            globe.Load(71449UL, 0L);
+            Assert.That(globe.CureProgressPct, Is.Zero);
+            globe.ApplyIntervention(2, 45);
+            Assert.That(globe.InfectedCityCount, Is.GreaterThanOrEqualTo(1));
+            Assert.That(globe.CureProgressPct, Is.InRange(1f, 99f));
+
+            var sphere = Resources.GetBuiltinResource<Mesh>("Sphere.fbx");
+            var shader = Shader.Find("Universal Render Pipeline/Unlit");
+            if (sphere != null && shader != null)
+            {
+                var mat = new Material(shader) { enableInstancing = true };
+                var stars = new[] { Matrix4x4.identity };
+                globe.TickAndDraw(1u, 1.0f, new Bounds(Vector3.zero, Vector3.one * 500f),
+                    sphere, mat, sphere, mat, mat, mat, mat, mat, stars, sphere, mat, mat, mat, mat);
+                Assert.That(globe.CureProgressPct, Is.InRange(1f, 99f));
+
+                long before = System.GC.GetAllocatedBytesForCurrentThread();
+                globe.TickAndDraw(0u, 0.016f, new Bounds(Vector3.zero, Vector3.one * 500f),
+                    sphere, mat, sphere, mat, mat, mat, mat, mat, stars, sphere, mat, mat, mat, mat);
+                Assert.That(System.GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+                Object.DestroyImmediate(mat);
+            }
+        }
     }
 }

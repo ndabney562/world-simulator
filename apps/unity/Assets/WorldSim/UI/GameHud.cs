@@ -42,8 +42,8 @@ namespace WorldSim.UI
         readonly List<Label> feedLabels=new List<Label>();
         SliceInspection shown;
         Power armed;bool built,statsVisible,menuOpen,feedVisible,eraDismissed,eraRequested,syncingSlider;
-        double nextPoll,warningUntil,milestoneUntil;
-        string warning="",lastNewsText="",lastScaleReadout="",lastScalePlace="";
+        double nextPoll,warningUntil,milestoneUntil,noticeHeadlineUntil;
+        string warning="",lastNewsText="",lastDemoNotice="",lastScaleReadout="",lastScalePlace="";
         int lastOrderTier,lastEraTier,lastScaleIdx=-2,lastQuantizedLog=-1;
         WorldScenario lastShownScenario=(WorldScenario)(-1);
         // Faith and goals: polled at most once a real second; strings are built on the poll only.
@@ -112,7 +112,7 @@ namespace WorldSim.UI
             if(document!=null) Destroy(document);document=null;root=null;built=false;
             if(settings!=null) Destroy(settings);if(theme!=null) Destroy(theme);settings=null;theme=null;
             watches.Clear();seen.Clear();names.Clear();god=null;godWarned=false;goalWatch.Reset();nextGod=0;feed.Clear();feedLabels.Clear();speeds.Clear();shown=null;armed=Power.None;
-            milestoneToast=null;milestoneLabel=null;eraOverlay=null;eraTitle=null;eraBody=null;crisisAlert=null;scenarioBtn=null;scaleBlockBtn=scaleGlobeBtn=scaleSolarBtn=menuToggle=logToggle=null;settingsDrawer=newsBar=scaleDock=scaleFadeOverlay=null;newsHeadline=null;scaleSlider=null;milestoneUntil=0;lastOrderTier=0;lastEraTier=0;lastScaleIdx=-2;lastQuantizedLog=-1;eraRequested=menuOpen=feedVisible=syncingSlider=false;lastNewsText=lastScaleReadout=lastScalePlace="";lastShownScenario=(WorldScenario)(-1);
+            milestoneToast=null;milestoneLabel=null;eraOverlay=null;eraTitle=null;eraBody=null;crisisAlert=null;scenarioBtn=null;scaleBlockBtn=scaleGlobeBtn=scaleSolarBtn=menuToggle=logToggle=null;settingsDrawer=newsBar=scaleDock=scaleFadeOverlay=null;newsHeadline=null;scaleSlider=null;milestoneUntil=noticeHeadlineUntil=0;lastOrderTier=0;lastEraTier=0;lastScaleIdx=-2;lastQuantizedLog=-1;eraRequested=menuOpen=feedVisible=syncingSlider=false;lastNewsText=lastDemoNotice=lastScaleReadout=lastScalePlace="";lastShownScenario=(WorldScenario)(-1);
         }
         bool OverHud(Vector2 screen)
         {
@@ -518,6 +518,22 @@ namespace WorldSim.UI
                 if(scaleBlockBtn!=null) scaleBlockBtn.style.backgroundColor=scaleIdx==0?ActiveSpeed:IdleButton;
                 if(scaleGlobeBtn!=null) scaleGlobeBtn.style.backgroundColor=scaleIdx==1?ActiveSpeed:IdleButton;
                 if(scaleSolarBtn!=null) scaleSolarBtn.style.backgroundColor=scaleIdx==2?ActiveSpeed:IdleButton;
+                if(scaleIdx==1)
+                {
+                    bless.text="Relief";inspire.text="Lockdown";dread.text="Quake";curse.text="Pandemic";storm.text="Heatwave";gather.text="Warp +30d";
+                }
+                else if(scaleIdx==2)
+                {
+                    bless.text="Stabilize";inspire.text="Cool Sun";dread.text="Solar Flare";curse.text="Asteroid";storm.text="CME Storm";gather.text="Warp +30d";
+                }
+                else if(scaleIdx==-1)
+                {
+                    bless.text="Aid";inspire.text="Calm";dread.text="Disrupt";curse.text="Infect";storm.text="Storm";gather.text="Outage";
+                }
+                else
+                {
+                    bless.text="Aid";inspire.text="Calm";dread.text="Disrupt";curse.text="Infect";storm.text="Storm";gather.text="Gathering";
+                }
             }
             if(crisisAlert!=null) crisisAlert.style.display=demo.CrisisEscalated?DisplayStyle.Flex:DisplayStyle.None;
             if(enterCity!=null) enterCity.style.display=(demo.InPlanetGlobe&&demo.ActivePlanet!=null&&demo.ActivePlanet.SelectedCity.PlayableTile!=0)?DisplayStyle.Flex:DisplayStyle.None;
@@ -559,7 +575,7 @@ namespace WorldSim.UI
                 faithFill.style.width=Length.Percent(Mathf.Clamp((s.GlobalOrder+100)*0.5f,4f,100f));
                 faithFill.style.backgroundColor=s.GlobalOrder>=0?Accent:NegativeFaith;
                 faithUnlocks.text=s.CityCount+" cities · "+(s.TotalPopulation/1_000_000.0).ToString("F1",System.Globalization.CultureInfo.InvariantCulture)+"M pop · $"+s.GlobalGdpPerCapita+"/cap";
-                faithSentiment.text="Temp "+(s.TempAnomalyMdegC/1000.0).ToString("+0.00;-0.00;0.00",System.Globalization.CultureInfo.InvariantCulture)+"C · "+s.ActivePandemics+" pandemics · "+s.GoalsCompleted+"/"+s.GoalsTotal+" goals";
+                faithSentiment.text="Temp "+(s.TempAnomalyMdegC/1000.0).ToString("+0.00;-0.00;0.00",System.Globalization.CultureInfo.InvariantCulture)+"C · "+p.InfectedCityCount+" infected · "+p.CrisisCityCount+" crisis · Cure "+Mathf.RoundToInt(p.CureProgressPct)+"%";
                 for(int i=0;i<GoalRows;i++) goalLabels[i].style.display=DisplayStyle.None;
             }
             else if(demo.InGlobalRegion&&demo.ActiveRegion!=null)
@@ -703,7 +719,19 @@ namespace WorldSim.UI
             if(milestoneToast!=null) milestoneToast.style.display=Time.realtimeSinceStartupAsDouble<milestoneUntil?DisplayStyle.Flex:DisplayStyle.None;
             if(newsHeadline!=null)
             {
-                string headline=!string.IsNullOrEmpty(demo.Notice)?demo.Notice:feed.Count>0?feed[0]:"World simulation active — zoom or cast to shape history.";
+                double nowTime=Time.realtimeSinceStartupAsDouble;
+                if(demo.Notice!=lastDemoNotice)
+                {
+                    lastDemoNotice=demo.Notice;
+                    if(!string.IsNullOrEmpty(lastDemoNotice)) noticeHeadlineUntil=nowTime+4.5;
+                }
+                string headline=!string.IsNullOrEmpty(demo.Notice)&&nowTime<noticeHeadlineUntil
+                    ?demo.Notice
+                    :demo.InPlanetGlobe&&demo.ActivePlanet!=null&&demo.ActivePlanet.EventCount>0
+                    ?demo.ActivePlanet.GetEvent(demo.ActivePlanet.EventCount-1).KindText()+": "+demo.ActivePlanet.GetEvent(demo.ActivePlanet.EventCount-1).DetailText()
+                    :!string.IsNullOrEmpty(demo.Notice)
+                    ?demo.Notice
+                    :feed.Count>0?feed[0]:"World simulation active — zoom or cast to shape history.";
                 if(headline!=lastNewsText) {lastNewsText=headline;newsHeadline.text=headline;}
             }
             if(eraOverlay!=null) eraOverlay.style.display=(!eraDismissed&&(lastEraTier!=0||eraRequested))?DisplayStyle.Flex:DisplayStyle.None;

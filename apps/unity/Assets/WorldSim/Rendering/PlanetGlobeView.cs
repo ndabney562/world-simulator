@@ -29,16 +29,23 @@ namespace WorldSim.Rendering
         readonly Matrix4x4[] normalMatrices = new Matrix4x4[MaxCities];
         readonly Matrix4x4[] crisisMatrices = new Matrix4x4[MaxCities];
         readonly Matrix4x4[] corridorMatrices = new Matrix4x4[MaxCorridorDots];
+        readonly Matrix4x4[] normalFlightMatrices = new Matrix4x4[MaxCities];
+        readonly Matrix4x4[] crisisFlightMatrices = new Matrix4x4[MaxCities];
+        readonly Matrix4x4[] hazardZoneMatrices = new Matrix4x4[MaxCities];
         readonly Matrix4x4[] globeMatrix = new Matrix4x4[1];
         readonly Matrix4x4[] atmosphereMatrix = new Matrix4x4[1];
-        int playableCount, normalCount, crisisCount, corridorCount;
-        float dayAccumulator;
+        readonly Matrix4x4[] cloudMatrix = new Matrix4x4[1];
+        int playableCount, normalCount, crisisCount, corridorCount, normalFlightCount, crisisFlightCount, hazardZoneCount;
+        float dayAccumulator, flightPhase, cloudYaw, hazardPulsePhase;
 
         public bool Active => planet != null;
         public PlanetSummary LastSummary { get; private set; }
         public int CityCount { get; private set; }
         public int EventCount { get; private set; }
         public uint SelectedCityId { get; private set; } = 1;
+        public int InfectedCityCount { get; private set; }
+        public int CrisisCityCount { get; private set; }
+        public float CureProgressPct { get; private set; }
 
         public PlanetCity GetCity(int index) => cities[index];
         public PlanetEvent GetEvent(int index) => events[index];
@@ -72,8 +79,15 @@ namespace WorldSim.Rendering
             SelectedCityId = 1;
             pulseTimer = 0f;
             dayAccumulator = 0f;
+            flightPhase = 0f;
+            cloudYaw = 0f;
+            hazardPulsePhase = 0f;
+            InfectedCityCount = 0;
+            CrisisCityCount = 0;
+            CureProgressPct = 0f;
             globeMatrix[0] = Matrix4x4.TRS(Vector3.zero, Quaternion.Euler(0f, -90f, 0f), Vector3.one * (GlobeRadius * 2f));
             atmosphereMatrix[0] = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, Vector3.one * (GlobeRadius * 2.09f));
+            cloudMatrix[0] = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, Vector3.one * (GlobeRadius * 2.04f));
             RefreshBuffers();
         }
 
@@ -95,10 +109,13 @@ namespace WorldSim.Rendering
             planet = null;
             CityCount = 0;
             EventCount = 0;
-            playableCount = normalCount = crisisCount = corridorCount = 0;
+            playableCount = normalCount = crisisCount = corridorCount = normalFlightCount = crisisFlightCount = hazardZoneCount = 0;
             SelectedCityId = 1;
             pulseTimer = 0f;
             dayAccumulator = 0f;
+            flightPhase = cloudYaw = hazardPulsePhase = 0f;
+            InfectedCityCount = CrisisCityCount = 0;
+            CureProgressPct = 0f;
         }
 
         public void FocusCity(uint cityId)
@@ -171,7 +188,7 @@ namespace WorldSim.Rendering
                     Vector3 n = cityNormals[i];
                     pulseCenter = n * (GlobeRadius + 0.5f);
                     pulseRot = Quaternion.FromToRotation(Vector3.up, n);
-                    pulseTimer = 1.2f;
+                    pulseTimer = 1.6f;
                     break;
                 }
             }
@@ -183,7 +200,8 @@ namespace WorldSim.Rendering
             Mesh globeMesh, Material globeMat,
             Mesh markerMesh, Material playableMat, Material normalMat, Material crisisMat,
             Material corridorMat, Material starMat, Matrix4x4[] starMatrices,
-            Mesh ringMesh = null, Material highlightMat = null, Material atmosphereMat = null)
+            Mesh ringMesh = null, Material highlightMat = null, Material atmosphereMat = null,
+            Material cloudMat = null, Material hazardZoneMat = null)
         {
             if (planet == null) return;
             if (scale > 0)
@@ -197,6 +215,11 @@ namespace WorldSim.Rendering
                     RefreshBuffers();
                 }
             }
+            cloudYaw = Mathf.Repeat(cloudYaw + dt * 1.4f, 360f);
+            cloudMatrix[0] = Matrix4x4.TRS(Vector3.zero, Quaternion.Euler(0f, cloudYaw, 0f), Vector3.one * (GlobeRadius * 2.04f));
+            flightPhase = Mathf.Repeat(flightPhase + dt * (scale > 0 ? 0.25f : 0.08f), 1f);
+            hazardPulsePhase += dt * 2.4f;
+            UpdateDynamicOverlayMatrices();
             if (markerMesh != null && starMat != null && starMatrices != null && starMatrices.Length > 0)
             {
                 var sp = new RenderParams(starMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
@@ -212,10 +235,34 @@ namespace WorldSim.Rendering
                 var ap = new RenderParams(atmosphereMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
                 Graphics.RenderMeshInstanced(ap, globeMesh, 0, atmosphereMatrix, 1);
             }
+            if (globeMesh != null && cloudMat != null)
+            {
+                var clp = new RenderParams(cloudMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                Graphics.RenderMeshInstanced(clp, globeMesh, 0, cloudMatrix, 1);
+            }
             if (corridorCount > 0 && globeMesh != null && corridorMat != null)
             {
                 var cp = new RenderParams(corridorMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
                 Graphics.RenderMeshInstanced(cp, globeMesh, 0, corridorMatrices, corridorCount);
+            }
+            if (normalFlightCount > 0 && globeMesh != null && corridorMat != null)
+            {
+                var nfp = new RenderParams(corridorMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                Graphics.RenderMeshInstanced(nfp, globeMesh, 0, normalFlightMatrices, normalFlightCount);
+            }
+            if (crisisFlightCount > 0 && globeMesh != null && crisisMat != null)
+            {
+                var cfp = new RenderParams(crisisMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                Graphics.RenderMeshInstanced(cfp, globeMesh, 0, crisisFlightMatrices, crisisFlightCount);
+            }
+            if (hazardZoneCount > 0 && ringMesh != null)
+            {
+                Material hzMat = hazardZoneMat != null ? hazardZoneMat : crisisMat;
+                if (hzMat != null)
+                {
+                    var hzp = new RenderParams(hzMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                    Graphics.RenderMeshInstanced(hzp, ringMesh, 0, hazardZoneMatrices, hazardZoneCount);
+                }
             }
             if (markerMesh != null)
             {
@@ -274,10 +321,14 @@ namespace WorldSim.Rendering
             CityCount = planet.FillCities(cities);
             EventCount = planet.FillEvents(0, events);
             playableCount = normalCount = crisisCount = corridorCount = 0;
+            InfectedCityCount = 0;
+            CrisisCityCount = 0;
 
             for (int i = 0; i < CityCount; i++)
             {
                 var c = cities[i];
+                if (c.PandemicActive != 0) InfectedCityCount++;
+                if (c.PandemicActive != 0 || c.OrderScore <= -20) CrisisCityCount++;
                 Vector3 normal = LatLonNormal(c.LatDeg, c.LonDeg);
                 cityNormals[i] = normal;
                 float scale = (c.PlayableTile != 0 ? 2.4f : 1.5f) + Mathf.Clamp((float)c.Population / 10_000_000f, 0.2f, 2.0f);
@@ -311,6 +362,53 @@ namespace WorldSim.Rendering
                     float t = s / 8f;
                     Vector3 arc = Vector3.Slerp(a, b, t).normalized * (GlobeRadius + 0.6f + Mathf.Sin(t * Mathf.PI) * 2.4f);
                     corridorMatrices[corridorCount++] = Matrix4x4.TRS(arc, Quaternion.identity, Vector3.one * 0.55f);
+                }
+            }
+            UpdateDynamicOverlayMatrices();
+            if (CityCount > 0)
+            {
+                if (InfectedCityCount == 0)
+                {
+                    CureProgressPct = LastSummary.GoalsCompleted > 0 ? 100f : 0f;
+                }
+                else
+                {
+                    float healthyFrac = (CityCount - InfectedCityCount) / (float)CityCount;
+                    float goalFrac = LastSummary.GoalsTotal > 0 ? LastSummary.GoalsCompleted / (float)LastSummary.GoalsTotal : 0f;
+                    float orderBoost = Mathf.Clamp01((LastSummary.GlobalOrder + 50f) / 100f) * 0.25f;
+                    CureProgressPct = Mathf.Clamp((healthyFrac * 0.5f + goalFrac * 0.35f + orderBoost) * 100f, 1f, 99f);
+                }
+            }
+            else
+            {
+                CureProgressPct = 0f;
+            }
+        }
+
+        void UpdateDynamicOverlayMatrices()
+        {
+            normalFlightCount = crisisFlightCount = hazardZoneCount = 0;
+            if (CityCount <= 0) return;
+
+            for (int i = 0; i < CityCount && i < MaxCities; i++)
+            {
+                var c = cities[i];
+                if (c.PandemicActive != 0 || c.OrderScore <= -15)
+                {
+                    Vector3 n = cityNormals[i];
+                    Quaternion rot = Quaternion.FromToRotation(Vector3.up, n);
+                    float pulse = 4.6f + 1.8f * (0.5f + 0.5f * Mathf.Sin(hazardPulsePhase + i * 0.9f));
+                    hazardZoneMatrices[hazardZoneCount++] = Matrix4x4.TRS(n * (GlobeRadius + 0.45f), rot, Vector3.one * pulse);
+                }
+                if (CityCount > 1)
+                {
+                    int next = (i + 1) % CityCount;
+                    float t = Mathf.Repeat(flightPhase + i * 0.17f, 1f);
+                    Vector3 arc = Vector3.Slerp(cityNormals[i], cityNormals[next], t).normalized * (GlobeRadius + 0.7f + Mathf.Sin(t * Mathf.PI) * 2.8f);
+                    bool crisisArc = c.PandemicActive != 0 || cities[next].PandemicActive != 0 || c.OrderScore <= -20 || cities[next].OrderScore <= -20;
+                    Matrix4x4 fm = Matrix4x4.TRS(arc, Quaternion.identity, Vector3.one * (crisisArc ? 0.95f : 0.78f));
+                    if (crisisArc) crisisFlightMatrices[crisisFlightCount++] = fm;
+                    else normalFlightMatrices[normalFlightCount++] = fm;
                 }
             }
         }
