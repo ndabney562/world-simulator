@@ -339,10 +339,40 @@ namespace WorldSim.Rendering
             lampBulbMaterial=Material("Street lamp bulbs",new Color(0.98f,0.88f,0.62f),true);
             lampBulbMaterial.EnableKeyword("_EMISSION");
             parkLawnMaterial=Material("Park lawn strips",new Color(0.22f,0.40f,0.20f),true);
-            globeMaterial=Material("Planet globe",Color.white,true);
-            globeMaterial.mainTexture=earthTexture;globeMaterial.SetFloat("_Smoothness",0.25f);
-            atmosphereMaterial=ProceduralSpaceVisuals.CreateTransparentUnlitMaterial("Earth atmosphere",new Color(0.32f,0.64f,1.0f,0.16f),true);
-            planetCloudMaterial=ProceduralSpaceVisuals.CreateTransparentUnlitMaterial("Planet clouds",new Color(0.92f,0.96f,1.0f,0.14f),true);
+            Vector3 sunNorm=new Vector3(0.65f,0.35f,-0.68f).normalized;
+            Vector4 sunVec=new Vector4(sunNorm.x,sunNorm.y,sunNorm.z,0f);
+            Shader earthSurfShader=Resources.Load<Shader>("WorldSimShaders/EarthSurface")??Shader.Find("WorldSim/EarthSurface");
+            if(earthSurfShader!=null&&earthSurfShader.isSupported)
+            {
+                globeMaterial=new Material(earthSurfShader) {name="Planet globe",enableInstancing=true};
+                globeMaterial.mainTexture=earthTexture;
+                globeMaterial.SetVector("_SunDir",sunVec);
+            }
+            else
+            {
+                globeMaterial=Material("Planet globe",Color.white,true);
+                globeMaterial.mainTexture=earthTexture;globeMaterial.SetFloat("_Smoothness",0.25f);
+            }
+            Shader earthAtmosShader=Resources.Load<Shader>("WorldSimShaders/EarthAtmosphere")??Shader.Find("WorldSim/EarthAtmosphere");
+            if(earthAtmosShader!=null&&earthAtmosShader.isSupported)
+            {
+                atmosphereMaterial=new Material(earthAtmosShader) {name="Earth atmosphere",enableInstancing=true};
+                atmosphereMaterial.SetVector("_SunDir",sunVec);
+            }
+            else
+            {
+                atmosphereMaterial=ProceduralSpaceVisuals.CreateTransparentUnlitMaterial("Earth atmosphere",new Color(0.32f,0.64f,1.0f,0.16f),true);
+            }
+            Shader earthCloudShader=Resources.Load<Shader>("WorldSimShaders/EarthClouds")??Shader.Find("WorldSim/EarthClouds");
+            if(earthCloudShader!=null&&earthCloudShader.isSupported)
+            {
+                planetCloudMaterial=new Material(earthCloudShader) {name="Planet clouds",enableInstancing=true};
+                planetCloudMaterial.SetVector("_SunDir",sunVec);
+            }
+            else
+            {
+                planetCloudMaterial=ProceduralSpaceVisuals.CreateTransparentUnlitMaterial("Planet clouds",new Color(0.92f,0.96f,1.0f,0.14f),true);
+            }
             planetHazardMaterial=ProceduralSpaceVisuals.CreateTransparentUnlitMaterial("Planet hazard zone",new Color(0.96f,0.20f,0.18f,0.55f),true);
             galaxyCoreMaterial=ProceduralSpaceVisuals.CreateUnlitMaterial("Galaxy core",new Color(1.00f,0.88f,0.58f),true);
             galaxyArmMaterial=ProceduralSpaceVisuals.CreateUnlitMaterial("Galaxy arms",new Color(0.56f,0.78f,1.00f),true);

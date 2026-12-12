@@ -431,5 +431,41 @@ namespace WorldSim.Tests.EditMode
                 Object.DestroyImmediate(mat);
             }
         }
+
+        [Test]
+        public void CustomEarthShadersLoadAndRenderZeroGc()
+        {
+            var surf = Resources.Load<Shader>("WorldSimShaders/EarthSurface");
+            var atmos = Resources.Load<Shader>("WorldSimShaders/EarthAtmosphere");
+            var clouds = Resources.Load<Shader>("WorldSimShaders/EarthClouds");
+            Assert.That(surf, Is.Not.Null);
+            Assert.That(atmos, Is.Not.Null);
+            Assert.That(clouds, Is.Not.Null);
+            Assert.That(surf.isSupported, Is.True);
+            Assert.That(atmos.isSupported, Is.True);
+            Assert.That(clouds.isSupported, Is.True);
+
+            using var globe = new PlanetGlobeView();
+            globe.Load(71449UL, 0L);
+            globe.ApplyIntervention(2, 45);
+            var sphere = Resources.GetBuiltinResource<Mesh>("Sphere.fbx");
+            if (sphere != null)
+            {
+                var surfMat = new Material(surf) { enableInstancing = true };
+                var atmosMat = new Material(atmos) { enableInstancing = true };
+                var cloudMat = new Material(clouds) { enableInstancing = true };
+                var stars = new[] { Matrix4x4.identity };
+                globe.TickAndDraw(0u, 0.016f, new Bounds(Vector3.zero, Vector3.one * 500f),
+                    sphere, surfMat, sphere, surfMat, surfMat, surfMat, surfMat, surfMat, stars, sphere, surfMat, atmosMat, cloudMat, surfMat);
+                Assert.That(surfMat.GetInt("_HazardCount"), Is.GreaterThanOrEqualTo(1));
+                long before = System.GC.GetAllocatedBytesForCurrentThread();
+                globe.TickAndDraw(0u, 0.016f, new Bounds(Vector3.zero, Vector3.one * 500f),
+                    sphere, surfMat, sphere, surfMat, surfMat, surfMat, surfMat, surfMat, stars, sphere, surfMat, atmosMat, cloudMat, surfMat);
+                Assert.That(System.GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+                Object.DestroyImmediate(surfMat);
+                Object.DestroyImmediate(atmosMat);
+                Object.DestroyImmediate(cloudMat);
+            }
+        }
     }
 }
