@@ -24,12 +24,13 @@ namespace WorldSim.UI
         UIDocument document;
         PanelSettings settings;
         ThemeStyleSheet theme;
-        VisualElement root,card,controls,faithPanel,faithFill,feedPanel,powerBar,schedule,cityRow,milestoneToast,onboardingBanner,eraOverlay;
-        Label calendar,notice,stats,cardTitle,cardBody,cardFaith,faithMeter,faithUnlocks,faithSentiment,feedEmpty,hint,scaleLabel,milestoneLabel,eraTitle,eraBody,crisisAlert;
+        VisualElement root,card,controls,faithPanel,faithFill,feedPanel,powerBar,schedule,cityRow,milestoneToast,eraOverlay,settingsDrawer,newsBar,scaleDock,scaleFadeOverlay;
+        Label calendar,notice,stats,cardTitle,cardBody,cardFaith,faithMeter,faithUnlocks,faithSentiment,feedEmpty,hint,scaleLabel,milestoneLabel,eraTitle,eraBody,crisisAlert,newsHeadline;
+        Slider scaleSlider;
         readonly Label[] goalLabels=new Label[GoalRows];
         readonly Label[] worldLabels=new Label[WorldLabelPool];
         readonly Vector2[] placedLabels=new Vector2[WorldLabelPool];
-        Button curse,bless,inspire,dread,storm,gather,closeCard,follow,statsToggle,muteToggle,earthToggle,regionTarget,enterCity,scenarioBtn,scaleBlockBtn,scaleGlobeBtn,scaleSolarBtn;
+        Button curse,bless,inspire,dread,storm,gather,closeCard,follow,statsToggle,muteToggle,earthToggle,regionTarget,enterCity,scenarioBtn,scaleBlockBtn,scaleGlobeBtn,scaleSolarBtn,menuToggle,logToggle;
         Button[] powerButtons;
         readonly Dictionary<uint,Button> speeds=new Dictionary<uint,Button>();
         Reactions reactions;
@@ -40,10 +41,10 @@ namespace WorldSim.UI
         readonly List<string> feed=new List<string>();
         readonly List<Label> feedLabels=new List<Label>();
         SliceInspection shown;
-        Power armed;bool built,statsVisible,onboardingDismissed,eraDismissed,eraRequested;
+        Power armed;bool built,statsVisible,menuOpen,feedVisible,eraDismissed,eraRequested,syncingSlider;
         double nextPoll,warningUntil,milestoneUntil;
-        string warning="";
-        int lastOrderTier,lastEraTier,lastScaleIdx=-2;
+        string warning="",lastNewsText="",lastScaleReadout="",lastScalePlace="";
+        int lastOrderTier,lastEraTier,lastScaleIdx=-2,lastQuantizedLog=-1;
         WorldScenario lastShownScenario=(WorldScenario)(-1);
         // Faith and goals: polled at most once a real second; strings are built on the poll only.
         SliceGod god;double nextGod;bool godWarned;
@@ -111,7 +112,7 @@ namespace WorldSim.UI
             if(document!=null) Destroy(document);document=null;root=null;built=false;
             if(settings!=null) Destroy(settings);if(theme!=null) Destroy(theme);settings=null;theme=null;
             watches.Clear();seen.Clear();names.Clear();god=null;godWarned=false;goalWatch.Reset();nextGod=0;feed.Clear();feedLabels.Clear();speeds.Clear();shown=null;armed=Power.None;
-            milestoneToast=null;milestoneLabel=null;onboardingBanner=null;eraOverlay=null;eraTitle=null;eraBody=null;crisisAlert=null;scenarioBtn=null;scaleBlockBtn=scaleGlobeBtn=scaleSolarBtn=null;milestoneUntil=0;lastOrderTier=0;lastEraTier=0;lastScaleIdx=-2;eraRequested=false;lastShownScenario=(WorldScenario)(-1);
+            milestoneToast=null;milestoneLabel=null;eraOverlay=null;eraTitle=null;eraBody=null;crisisAlert=null;scenarioBtn=null;scaleBlockBtn=scaleGlobeBtn=scaleSolarBtn=menuToggle=logToggle=null;settingsDrawer=newsBar=scaleDock=scaleFadeOverlay=null;newsHeadline=null;scaleSlider=null;milestoneUntil=0;lastOrderTier=0;lastEraTier=0;lastScaleIdx=-2;lastQuantizedLog=-1;eraRequested=menuOpen=feedVisible=syncingSlider=false;lastNewsText=lastScaleReadout=lastScalePlace="";lastShownScenario=(WorldScenario)(-1);
         }
         bool OverHud(Vector2 screen)
         {
@@ -166,29 +167,31 @@ namespace WorldSim.UI
                 worldLabels[i]=wl;
             }
 
-            // Top-center milestone toast banner.
-            var toastHost=new VisualElement();var ths=toastHost.style;ths.position=Position.Absolute;ths.left=ths.right=0;ths.top=14;ths.alignItems=Align.Center;toastHost.pickingMode=PickingMode.Ignore;root.Add(toastHost);
+            // Top-center Plague Inc.-style Breaking News Ticker.
+            var newsHost=new VisualElement();var nhs=newsHost.style;nhs.position=Position.Absolute;nhs.left=nhs.right=0;nhs.top=10;nhs.alignItems=Align.Center;newsHost.pickingMode=PickingMode.Ignore;root.Add(newsHost);
+            newsBar=GlassBox(newsHost);newsBar.pickingMode=PickingMode.Ignore;newsBar.style.maxWidth=460;newsBar.style.flexDirection=FlexDirection.Row;newsBar.style.alignItems=Align.Center;newsBar.style.paddingTop=5;newsBar.style.paddingBottom=5;
+            var liveBadge=new Label("BREAKING");var lbs=liveBadge.style;lbs.backgroundColor=new Color(0.75f,0.16f,0.20f,0.95f);lbs.color=Text;lbs.fontSize=10;lbs.paddingLeft=lbs.paddingRight=6;lbs.paddingTop=lbs.paddingBottom=2;lbs.borderTopLeftRadius=lbs.borderTopRightRadius=lbs.borderBottomLeftRadius=lbs.borderBottomRightRadius=4;lbs.marginRight=8;liveBadge.pickingMode=PickingMode.Ignore;newsBar.Add(liveBadge);
+            newsHeadline=Line(newsBar,"World simulation active — zoom or cast to shape history.",Text,12);newsHeadline.style.flexShrink=1;
+
+            // Top-center milestone toast banner (below news ticker).
+            var toastHost=new VisualElement();var ths=toastHost.style;ths.position=Position.Absolute;ths.left=ths.right=0;ths.top=52;ths.alignItems=Align.Center;toastHost.pickingMode=PickingMode.Ignore;root.Add(toastHost);
             milestoneToast=GlassBox(toastHost);milestoneToast.pickingMode=PickingMode.Ignore;milestoneToast.style.display=DisplayStyle.None;
             milestoneLabel=Line(milestoneToast,"",Accent,13);
 
-            // Bottom-center dismissible 3-step onboarding banner (desktop/tablet, above power dock).
-            var onboardHost=new VisualElement();var ohs=onboardHost.style;ohs.position=Position.Absolute;ohs.left=ohs.right=0;ohs.bottom=76;ohs.alignItems=Align.Center;onboardHost.pickingMode=PickingMode.Ignore;root.Add(onboardHost);
-            onboardingBanner=GlassBox(onboardHost);onboardingBanner.style.maxWidth=480;onboardingBanner.style.flexDirection=FlexDirection.Row;onboardingBanner.style.alignItems=Align.Center;
-            var onboardText=Line(onboardingBanner,"1. Drag/scroll to orbit  2. Tap person/building to inspect  3. Cast powers or tap Earth",Text,12);
-            onboardText.style.marginRight=10;onboardText.style.flexShrink=1;
-            var dismissBtn=Action(onboardingBanner,"Got it",()=>{onboardingDismissed=true;if(onboardingBanner!=null) onboardingBanner.style.display=DisplayStyle.None;});
-            dismissBtn.style.marginTop=0;dismissBtn.style.marginRight=0;
-
-            // Top-left floating bar: calendar, speed, camera/save controls, optional debug stats.
+            // Top-left compact bar: calendar, speed, scenario, and collapsible Menu drawer.
             controls=GlassBox(root);
-            var cs=controls.style;cs.position=Position.Absolute;cs.left=12;cs.top=12;cs.width=290;
+            var cs=controls.style;cs.position=Position.Absolute;cs.left=12;cs.top=10;cs.width=248;
             calendar=Line(controls,"",Text,13);
             var time=Row(controls);
             speeds[0u]=Action(time,"Pause",()=>demo.SetSpeed(0u));
             speeds[1u]=Action(time,"1×",()=>demo.SetSpeed(1u));
             speeds[10u]=Action(time,"10×",()=>demo.SetSpeed(10u));
             speeds[100u]=Action(time,"100×",()=>demo.SetSpeed(100u));
-            var view=Row(controls);
+            var quickRow=Row(controls);
+            menuToggle=Action(quickRow,"Menu",()=>{menuOpen=!menuOpen;});
+            scenarioBtn=Action(quickRow,"Scenario: Sandbox",()=>{demo.CycleScenario();RefreshScenarioButton();});
+            settingsDrawer=new VisualElement();settingsDrawer.style.display=DisplayStyle.None;settingsDrawer.style.marginTop=4;controls.Add(settingsDrawer);
+            var view=Row(settingsDrawer);
             Action(view,"Overview",demo.ResetView);
             Action(view,"Street",demo.RequestStreetView);
             Action(view,"Save",demo.SaveSlice);
@@ -197,17 +200,12 @@ namespace WorldSim.UI
             muteToggle=Action(view,"Sound",ToggleMute);
             earthToggle=Action(view,"Earth",ToggleEarth);
             Action(view,"Report",OpenEraReport);
-            var scaleRow=Row(controls);
+            var scaleRow=Row(settingsDrawer);
             scaleBlockBtn=Action(scaleRow,"Block",()=>{if(demo.InGlobalRegion||demo.InPlanetGlobe||demo.InSolarSystem) demo.ReturnToBayRidge();});
             scaleGlobeBtn=Action(scaleRow,"Globe",()=>{if(!demo.InPlanetGlobe) demo.SwitchToPlanetGlobe();});
             scaleSolarBtn=Action(scaleRow,"Solar",()=>{if(!demo.InSolarSystem) demo.SwitchToSolarSystem();});
-            cityRow=Row(controls);
-            scaleLabel=Line(controls,"Scale: Bay Ridge, NYC",Accent,12);scaleLabel.style.marginTop=2;
-            Action(cityRow,"Zoom +",demo.StepScaleIn);
-            Action(cityRow,"Zoom -",demo.StepScaleOut);
-            regionTarget=Action(cityRow,"Target",()=>{if(demo.InSolarSystem) demo.CycleSolarBody(); else if(demo.InPlanetGlobe) demo.CyclePlanetCity(); else demo.CycleRegionTarget();});
-            enterCity=Action(cityRow,"Enter City",demo.EnterFocusedCity);
-            scenarioBtn=Action(cityRow,"Scenario: Sandbox",()=>{demo.CycleScenario();RefreshScenarioButton();});
+            Action(scaleRow,"Zoom +",demo.StepScaleIn);
+            Action(scaleRow,"Zoom -",demo.StepScaleOut);
             notice=Line(controls,"",Accent,12);notice.style.marginTop=3;
             stats=Line(controls,"",Dim,10);stats.style.display=DisplayStyle.None;
 
@@ -240,26 +238,60 @@ namespace WorldSim.UI
             cardFaith=Line(card,"",Dim,13);cardFaith.style.marginTop=2;
             var scroll=new ScrollView(ScrollViewMode.Vertical);scroll.style.flexGrow=1;scroll.style.marginTop=4;card.Add(scroll);schedule=scroll.contentContainer;
 
-            // Bottom-left floating Story Feed.
+            // Bottom-left Story Feed (collapsed by default; toggled via Log button).
             feedPanel=GlassBox(root);
-            var fps=feedPanel.style;fps.position=Position.Absolute;fps.left=12;fps.bottom=84;fps.width=320;fps.maxHeight=210;fps.overflow=Overflow.Hidden;
+            var fps=feedPanel.style;fps.position=Position.Absolute;fps.left=12;fps.bottom=116;fps.width=310;fps.maxHeight=200;fps.overflow=Overflow.Hidden;fps.display=DisplayStyle.None;
             Line(feedPanel,"What's happening",Accent,13);
             feedEmpty=Line(feedPanel,"Choose an intervention below, then tap a target.",Dim,12);feedEmpty.style.marginTop=3;
             for(int i=0;i<FeedLines;i++) {var l=Line(feedPanel,"",Text,12);l.style.marginTop=2;feedLabels.Add(l);}
 
-            // Bottom-center floating Power Dock.
-            powerBar=new VisualElement();var p=powerBar.style;p.position=Position.Absolute;p.left=p.right=0;p.bottom=14;p.alignItems=Align.Center;powerBar.pickingMode=PickingMode.Ignore;root.Add(powerBar);
+            // Bottom-center Scale of the Universe Slider + Power Dock.
+            powerBar=new VisualElement();var p=powerBar.style;p.position=Position.Absolute;p.left=p.right=0;p.bottom=10;p.alignItems=Align.Center;powerBar.pickingMode=PickingMode.Ignore;root.Add(powerBar);
             hint=Line(powerBar,"",Accent,13);
             var hs=hint.style;hs.backgroundColor=new Color(0.06f,0.08f,0.12f,0.88f);hs.paddingLeft=hs.paddingRight=10;hs.paddingTop=hs.paddingBottom=3;
             hs.borderTopLeftRadius=hs.borderTopRightRadius=hs.borderBottomLeftRadius=hs.borderBottomRightRadius=6;hs.marginBottom=5;hs.display=DisplayStyle.None;
+
+            scaleDock=GlassBox(powerBar);
+            var sds=scaleDock.style;sds.width=440;sds.marginBottom=5;sds.paddingTop=6;sds.paddingBottom=6;
+            var scaleHead=Row(scaleDock);scaleHead.style.justifyContent=Justify.SpaceBetween;scaleHead.style.alignItems=Align.Center;
+            scaleLabel=Line(scaleHead,"10^2.2 m · Bay Ridge, NYC",Accent,12);
+            cityRow=Row(scaleHead);cityRow.style.flexWrap=Wrap.NoWrap;
+            regionTarget=Action(cityRow,"Target",()=>{if(demo.InSolarSystem) demo.CycleSolarBody(); else if(demo.InPlanetGlobe) demo.CyclePlanetCity(); else demo.CycleRegionTarget();});
+            regionTarget.style.marginTop=0;regionTarget.style.fontSize=11;regionTarget.style.paddingTop=2;regionTarget.style.paddingBottom=2;
+            enterCity=Action(cityRow,"Enter City",demo.EnterFocusedCity);
+            enterCity.style.marginTop=0;enterCity.style.marginRight=0;enterCity.style.fontSize=11;enterCity.style.paddingTop=2;enterCity.style.paddingBottom=2;
+
+            scaleSlider=new Slider(SliceDemo.MinScaleLogM,SliceDemo.MaxScaleLogM) {value=2.2f};
+            scaleSlider.style.marginTop=2;scaleSlider.style.marginBottom=2;
+            scaleSlider.RegisterValueChangedCallback(evt=>{if(!syncingSlider) demo.SetScaleLogMeters(evt.newValue);});
+            scaleDock.Add(scaleSlider);
+
+            var tickRow=Row(scaleDock);tickRow.style.justifyContent=Justify.SpaceBetween;
+            var tHuman=Action(tickRow,"Human",()=>demo.SetScaleLogMeters(1.1f));
+            var tBlock=Action(tickRow,"City Block",()=>demo.SetScaleLogMeters(2.3f));
+            var tEarth=Action(tickRow,"Planet Earth",()=>demo.SetScaleLogMeters(7.1f));
+            var tSolar=Action(tickRow,"Solar System",()=>demo.SetScaleLogMeters(11.8f));
+            foreach(var tb in new[]{tHuman,tBlock,tEarth,tSolar})
+            {
+                tb.style.fontSize=10;tb.style.paddingLeft=6;tb.style.paddingRight=6;tb.style.paddingTop=1;tb.style.paddingBottom=1;tb.style.marginTop=0;tb.style.backgroundColor=new Color(1f,1f,1f,0.06f);
+            }
+            tSolar.style.marginRight=0;
+
             var bar=GlassBox(powerBar);bar.style.flexDirection=FlexDirection.Row;bar.style.flexWrap=Wrap.Wrap;bar.style.justifyContent=Justify.Center;bar.style.paddingTop=6;bar.style.paddingBottom=7;
             bless=Action(bar,"Aid",ToggleBless);bless.style.fontSize=14;bless.style.marginTop=0;
             inspire=Action(bar,"Calm",ToggleInspire);inspire.style.fontSize=14;inspire.style.marginTop=0;
             dread=Action(bar,"Disrupt",ToggleDread);dread.style.fontSize=14;dread.style.marginTop=0;
             curse=Action(bar,"Infect",TogglePower);curse.style.fontSize=14;curse.style.marginTop=0;
             storm=Action(bar,"Storm",CastStorm);storm.style.fontSize=14;storm.style.marginTop=0;
-            gather=Action(bar,"Gathering",ToggleGather);gather.style.fontSize=14;gather.style.marginTop=0;gather.style.marginRight=0;
+            gather=Action(bar,"Gathering",ToggleGather);gather.style.fontSize=14;gather.style.marginTop=0;
+            logToggle=Action(bar,"Log",()=>{feedVisible=!feedVisible;});logToggle.style.fontSize=13;logToggle.style.marginTop=0;logToggle.style.marginRight=0;
             powerButtons=new[]{bless,inspire,dread,curse,storm,gather};
+
+            // Full-screen smooth scale cross-fade overlay.
+            scaleFadeOverlay=new VisualElement();scaleFadeOverlay.pickingMode=PickingMode.Ignore;
+            var sf=scaleFadeOverlay.style;sf.position=Position.Absolute;sf.left=sf.right=sf.top=sf.bottom=0;
+            sf.backgroundColor=new Color(0.02f,0.03f,0.07f,1f);sf.opacity=0f;sf.display=DisplayStyle.None;
+            root.Add(scaleFadeOverlay);
 
             // End-of-Era summary modal (added last so it renders and picks above all HUD panels).
             eraOverlay=new VisualElement();var eos=eraOverlay.style;
@@ -437,6 +469,9 @@ namespace WorldSim.UI
                 muteToggle.text=muted?"Muted":"Sound";
                 muteToggle.style.backgroundColor=muted?ArmedButton:IdleButton;
             }
+            if(settingsDrawer!=null) settingsDrawer.style.display=menuOpen?DisplayStyle.Flex:DisplayStyle.None;
+            if(menuToggle!=null) menuToggle.style.backgroundColor=menuOpen?ActiveSpeed:IdleButton;
+            if(logToggle!=null) logToggle.style.backgroundColor=feedVisible?ActiveSpeed:IdleButton;
             if(cityRow!=null) cityRow.style.display=DisplayStyle.Flex;
             if(earthToggle!=null)
             {
@@ -455,7 +490,27 @@ namespace WorldSim.UI
             StylePowerButton(dread,Power.Dread);
             StylePowerButton(gather,Power.Gather);
             gather.text=(demo.InPlanetGlobe||demo.InSolarSystem)?"Warp +30d":demo.InGlobalRegion?"Outage":"Gathering";
-            if(scaleLabel!=null) scaleLabel.text="Scale: "+demo.ScaleLabel;
+            float logM=demo.ScaleLogMeters;
+            int qLog=Mathf.RoundToInt(logM*10f);
+            string place=demo.ScaleLabel;
+            if(qLog!=lastQuantizedLog||place!=lastScalePlace)
+            {
+                lastQuantizedLog=qLog;lastScalePlace=place;
+                lastScaleReadout=SliceDemo.FormatScaleReadout(logM,place);
+                if(scaleLabel!=null) scaleLabel.text=lastScaleReadout;
+            }
+            if(scaleSlider!=null)
+            {
+                syncingSlider=true;
+                scaleSlider.SetValueWithoutNotify(logM);
+                syncingSlider=false;
+            }
+            if(scaleFadeOverlay!=null)
+            {
+                float fade=demo.ScaleCrossfadeAlpha;
+                scaleFadeOverlay.style.display=fade>0.01f?DisplayStyle.Flex:DisplayStyle.None;
+                scaleFadeOverlay.style.opacity=fade;
+            }
             int scaleIdx=demo.InSolarSystem?2:demo.InPlanetGlobe?1:demo.InGlobalRegion?-1:0;
             if(scaleIdx!=lastScaleIdx)
             {
@@ -555,18 +610,19 @@ namespace WorldSim.UI
 
             float logicalWidth=Screen.width/SliceDemo.HudUnits;
             bool narrow=logicalWidth<900,phone=logicalWidth<520;
-            feedPanel.style.display=narrow&&inspection!=null?DisplayStyle.None:DisplayStyle.Flex;
+            feedPanel.style.display=(feedVisible&&!(narrow&&inspection!=null))?DisplayStyle.Flex:DisplayStyle.None;
+            if(scaleDock!=null) scaleDock.style.width=phone?Mathf.Max(180f,logicalWidth-24f):440f;
             if(phone)
             {
                 float fullWidth=Mathf.Max(180f,logicalWidth-24f);
                 controls.style.width=fullWidth;
-                float controlsH=controls.layout.height>10f?controls.layout.height:206f;
-                faithPanel.style.top=Mathf.Ceil(controlsH)+20f;
+                float controlsH=controls.layout.height>10f?controls.layout.height:150f;
+                faithPanel.style.top=Mathf.Ceil(controlsH)+16f;
                 faithPanel.style.width=fullWidth;
                 float faithH=faithPanel.layout.height>10f?faithPanel.layout.height:120f;
-                card.style.top=Mathf.Ceil(controlsH+faithH)+28f;
+                card.style.top=Mathf.Ceil(controlsH+faithH)+24f;
                 card.style.width=fullWidth;
-                feedPanel.style.bottom=68;
+                feedPanel.style.bottom=136;
                 feedPanel.style.width=fullWidth;
                 feedPanel.style.maxHeight=76;
                 if(powerButtons!=null) foreach(var pb in powerButtons)
@@ -577,14 +633,14 @@ namespace WorldSim.UI
             }
             else
             {
-                controls.style.width=narrow?220:290;
-                faithPanel.style.top=12;
-                faithPanel.style.width=narrow?210:270;
-                card.style.top=206;
-                card.style.width=narrow?220:290;
-                feedPanel.style.bottom=84;
-                feedPanel.style.width=320;
-                feedPanel.style.maxHeight=210;
+                controls.style.width=narrow?215:248;
+                faithPanel.style.top=10;
+                faithPanel.style.width=narrow?210:250;
+                card.style.top=198;
+                card.style.width=narrow?220:280;
+                feedPanel.style.bottom=126;
+                feedPanel.style.width=310;
+                feedPanel.style.maxHeight=200;
                 if(powerButtons!=null) foreach(var pb in powerButtons)
                 {
                     if(pb==null) continue;
@@ -645,7 +701,11 @@ namespace WorldSim.UI
                 for(int i=0;i<feedLabels.Count;i++) feedLabels[i].text=i<feed.Count?feed[i]:"";
             }
             if(milestoneToast!=null) milestoneToast.style.display=Time.realtimeSinceStartupAsDouble<milestoneUntil?DisplayStyle.Flex:DisplayStyle.None;
-            if(onboardingBanner!=null) onboardingBanner.style.display=(!onboardingDismissed&&Screen.width>=520)?DisplayStyle.Flex:DisplayStyle.None;
+            if(newsHeadline!=null)
+            {
+                string headline=!string.IsNullOrEmpty(demo.Notice)?demo.Notice:feed.Count>0?feed[0]:"World simulation active — zoom or cast to shape history.";
+                if(headline!=lastNewsText) {lastNewsText=headline;newsHeadline.text=headline;}
+            }
             if(eraOverlay!=null) eraOverlay.style.display=(!eraDismissed&&(lastEraTier!=0||eraRequested))?DisplayStyle.Flex:DisplayStyle.None;
             if(demo.ActiveScenario!=lastShownScenario) RefreshScenarioButton();
             if(demo.InGlobalRegion&&demo.ActiveRegion!=null)

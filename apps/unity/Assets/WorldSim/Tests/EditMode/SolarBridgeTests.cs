@@ -319,5 +319,30 @@ namespace WorldSim.Tests.EditMode
                 Object.DestroyImmediate(go);
             }
         }
+
+        [UnityTest]
+        public IEnumerator LogarithmicScaleSliderCrossfadesAcrossAllScales()
+        {
+            yield return new EnterPlayMode();
+            var loading = EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/WorldSim/Scenes/RealBlock.unity", new LoadSceneParameters(LoadSceneMode.Single));
+            while (!loading.isDone) yield return null;
+            var demo = Object.FindFirstObjectByType<SliceDemo>();
+            Assert.That(demo, Is.Not.Null);
+            for (int i = 0; i < 3; i++) yield return null;
+
+            Assert.That(SliceDemo.FormatScaleReadout(2.2f, "Bay Ridge, NYC"), Is.EqualTo("10^2.2 m · Bay Ridge, NYC"));
+            demo.SetScaleLogMeters(7.1f);
+            Assert.That(demo.InPlanetGlobe, Is.True);
+            Assert.That(demo.ScaleCrossfadeAlpha, Is.GreaterThan(0f));
+
+            demo.SetScaleLogMeters(11.8f);
+            Assert.That(demo.InSolarSystem, Is.True);
+            Assert.That(demo.ScaleCrossfadeAlpha, Is.GreaterThan(0f));
+
+            demo.SetScaleLogMeters(2.0f);
+            Assert.That(demo.InSolarSystem, Is.False);
+            Assert.That(demo.InPlanetGlobe, Is.False);
+            yield return new ExitPlayMode();
+        }
     }
 }
