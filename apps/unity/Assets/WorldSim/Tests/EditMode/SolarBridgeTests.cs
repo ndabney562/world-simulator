@@ -140,9 +140,18 @@ namespace WorldSim.Tests.EditMode
             demo.StepScaleOut();
             Assert.That(demo.InSolarSystem, Is.True);
 
-            demo.Orbit.SetView(Vector3.zero, 400f, 25f, 35f);
-            demo.StepScaleTransitions(true);
-            Assert.That(demo.Orbit.Distance, Is.LessThanOrEqualTo(240.01f));
+            demo.StepScaleOut();
+            Assert.That(demo.InCosmicScale, Is.True);
+            Assert.That(demo.ActiveCosmic.Tier, Is.EqualTo(CosmicTier.MilkyWay));
+
+            demo.StepScaleOut();
+            Assert.That(demo.ActiveCosmic.Tier, Is.EqualTo(CosmicTier.ObservableUniverse));
+
+            demo.StepScaleIn();
+            Assert.That(demo.ActiveCosmic.Tier, Is.EqualTo(CosmicTier.MilkyWay));
+
+            demo.StepScaleIn();
+            Assert.That(demo.InSolarSystem, Is.True);
 
             demo.StepScaleIn();
             Assert.That(demo.InPlanetGlobe, Is.True);
@@ -150,6 +159,7 @@ namespace WorldSim.Tests.EditMode
             demo.StepScaleIn();
             Assert.That(demo.InPlanetGlobe, Is.False);
             Assert.That(demo.InSolarSystem, Is.False);
+            Assert.That(demo.InCosmicScale, Is.False);
             yield return new ExitPlayMode();
         }
 

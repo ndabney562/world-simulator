@@ -215,7 +215,13 @@ namespace WorldSim.Rendering
         public void StepScaleOut()
         {
             if (orbit == null) return;
-            if (InSolarSystem) { orbit.SetView(Vector3.zero, 165f, orbit.Yaw, 35f); return; }
+            if (InCosmicScale)
+            {
+                if (cosmicView.Tier == CosmicTier.MilkyWay) SwitchToCosmic(CosmicTier.ObservableUniverse);
+                else orbit.SetView(Vector3.zero, 180f, orbit.Yaw, 38f);
+                return;
+            }
+            if (InSolarSystem) { SwitchToCosmic(CosmicTier.MilkyWay); return; }
             if (InPlanetGlobe) { SwitchToSolarSystem(); return; }
             SwitchToPlanetGlobe();
         }
@@ -651,6 +657,7 @@ namespace WorldSim.Rendering
         public bool InspectScreenPoint(Vector2 position)
         {
             if(host==null||OverHud(position)||!sceneCamera.pixelRect.Contains(position)) return false;
+            if(InCosmicScale) {ClearInspection();notice=cosmicView.DisplayName;return false;}
             if(InSolarSystem)
             {
                 ClearInspection();
@@ -1018,9 +1025,11 @@ namespace WorldSim.Rendering
                     orbit.SetView(Vector3.zero,155f,orbit.Yaw,orbit.Pitch);
                     scaleTransitionLockUntil=nowTime+0.35;
                 }
-                else if(orbit.Distance>240f)
+                else if(orbit.Distance>=242f)
                 {
-                    orbit.SetView(orbit.Target,240f,orbit.Yaw,orbit.Pitch);
+                    SwitchToCosmic(CosmicTier.MilkyWay);
+                    orbit.SetView(Vector3.zero,110f,orbit.Yaw,38f);
+                    scaleTransitionLockUntil=nowTime+0.35;
                 }
             }
             else if(InPlanetGlobe)
