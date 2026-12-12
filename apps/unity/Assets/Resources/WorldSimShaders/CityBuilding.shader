@@ -92,7 +92,9 @@ Shader "WorldSim/CityBuilding"
                 float3 L = normalize(_SunDir.xyz);
 
                 float4 shadowCoord = TransformWorldToShadowCoord(IN.posWS);
-                float shadowAtten = MainLightRealtimeShadow(shadowCoord);
+                float rawShadow = MainLightRealtimeShadow(shadowCoord);
+                float shadowFade = GetMainLightShadowFade(IN.posWS);
+                float shadowAtten = lerp(rawShadow, 1.0, shadowFade);
 
                 float3 texCol = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, IN.uv).rgb;
                 float3 baseTint = _BaseColor.rgb * texCol;
