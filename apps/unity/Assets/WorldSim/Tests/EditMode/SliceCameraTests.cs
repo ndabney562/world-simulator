@@ -97,5 +97,26 @@ namespace WorldSim.Tests.EditMode
             finally {Object.DestroyImmediate(go);}
             yield return new ExitPlayMode();
         }
+        [Test]
+        public void EaseToWithYawAndPitchInterpolatesSmoothlyToTargetAngles()
+        {
+            var go=new GameObject("Slice ease angles test");
+            try
+            {
+                var camera=go.AddComponent<Camera>();camera.aspect=16f/9;var orbit=new SliceCamera(camera,Geometry().Bounds);
+                orbit.SetView(Vector3.zero,110f,20f,25f);
+                orbit.EaseTo(Vector3.zero,110f,140f,45f,10.0);
+                Assert.That(orbit.Easing,Is.True);
+                orbit.StepEase(10.225,t=>Mathf.Clamp01((float)(t/0.45)),0.45);
+                Assert.That(orbit.Easing,Is.True);
+                Assert.That(orbit.Yaw,Is.EqualTo(80f).Within(0.5f));
+                Assert.That(orbit.Pitch,Is.EqualTo(35f).Within(0.5f));
+                orbit.StepEase(10.45,t=>Mathf.Clamp01((float)(t/0.45)),0.45);
+                Assert.That(orbit.Easing,Is.False);
+                Assert.That(orbit.Yaw,Is.EqualTo(140f).Within(0.1f));
+                Assert.That(orbit.Pitch,Is.EqualTo(45f).Within(0.1f));
+            }
+            finally {Object.DestroyImmediate(go);}
+        }
     }
 }

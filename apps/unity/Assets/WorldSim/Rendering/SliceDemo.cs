@@ -51,7 +51,15 @@ namespace WorldSim.Rendering
         Material[] staticMaterials,regionBuildingMaterials,solarBodyMaterials;
         Material groundMaterial,residentMaterial,aggregateMaterial,regionBuildingMaterial,regionGroundMaterial,globeMaterial;
         Material starMaterial,orbitMaterial,saturnRingMaterial,planetPlayableMaterial,planetNormalMaterial,planetCrisisMaterial,planetCorridorMaterial,selectionHighlightMaterial;
-        Material sidewalkMaterial,treeTrunkMaterial,treeCanopyMaterial,atmosphereMaterial,sunHaloMaterial,roadMaterial,roadMarkingMaterial,rooftopMaterial,vehicleBodyMaterial,vehicleCabMaterial;
+        Material sidewalkMaterial,treeTrunkMaterial,treeCanopyMaterial,atmosphereMaterial,sunHaloMaterial,roadMaterial,roadMarkingMaterial,rooftopMaterial,vehicleBodyMaterial,vehicleCabMaterial,landmarkMaterial,weatherMaterial;
+        const int WeatherParticleCount=96;
+        readonly Matrix4x4[] weatherMatrices=new Matrix4x4[WeatherParticleCount];
+        readonly float[] weatherHeights=new float[WeatherParticleCount];
+        readonly float[] weatherOffsetsX=new float[WeatherParticleCount];
+        readonly float[] weatherOffsetsZ=new float[WeatherParticleCount];
+        double weatherStormUntil;
+        bool planetAngleEasing;
+        public bool IsWeatherStormActive=>Time.realtimeSinceStartupAsDouble<weatherStormUntil||(InGlobalRegion&&regionRenderer!=null&&regionRenderer.LastSummary.StormActive!=0);
         readonly Matrix4x4[] sidewalkMatrix=new Matrix4x4[1];
         Matrix4x4[] treeTrunkMatrices,treeCanopyMatrices,roadMatrices,roadMarkingMatrices,rooftopMatrices,vehicleBodyMatrices,vehicleCabMatrices;
         const int VehicleCount=12;
@@ -153,6 +161,14 @@ namespace WorldSim.Rendering
             picker=new SlicePicker(host.Geometry,capsuleMesh);
             aggregateMaterial=Material("Coarse occupancy bars",new Color(0.15f,0.45f,1),true);
             regionBuildingMaterial=Material("Region buildings",new Color(0.50f,0.49f,0.47f),true);
+            landmarkMaterial=Material("Region landmark",new Color(0.84f,0.72f,0.44f),true);
+            weatherMaterial=ProceduralSpaceVisuals.CreateTransparentUnlitMaterial("Weather particles",new Color(0.76f,0.86f,0.98f,0.58f),true);
+            for(int i=0;i<WeatherParticleCount;i++)
+            {
+                weatherOffsetsX[i]=((i*37)%100-50)*1.3f;
+                weatherOffsetsZ[i]=((i*53)%100-50)*1.3f;
+                weatherHeights[i]=(i*7)%36;
+            }
             regionGroundMaterial=Material("Region ground",new Color(0.22f,0.24f,0.28f),true);
             if(groundTexture!=null) { regionGroundMaterial.mainTexture=groundTexture; regionGroundMaterial.mainTextureScale=new Vector2(160f,160f); }
             regionBuildingMaterials=new[] {
@@ -525,7 +541,13 @@ namespace WorldSim.Rendering
         public SliceGod God() {if(host==null) throw new InvalidOperationException("No slice.");return host.God();}
         /// <summary>One cast each; returns the root, throws on rejection like the illness action.</summary>
         public ulong Bless(ulong resident) {if(host==null) throw new InvalidOperationException("No slice.");return host.Bless(resident);}
-        public ulong Storm(ulong durationUs) {if(host==null) throw new InvalidOperationException("No slice.");return host.Storm(durationUs);}
+        public ulong Storm(ulong durationUs)
+        {
+            if(host==null) throw new InvalidOperationException("No slice.");
+            ulong root=host.Storm(durationUs);
+            weatherStormUntil=Time.realtimeSinceStartupAsDouble+Math.Max(5.0,Math.Min(18.0,durationUs/1_000_000.0*0.25));
+            return root;
+        }
         public ulong Gather(ulong building,ulong durationUs) {if(host==null) throw new InvalidOperationException("No slice.");return host.Gather(building,durationUs);}
         public ulong Whisper(ulong resident,bool positive) {if(host==null) throw new InvalidOperationException("No slice.");return host.Whisper(resident,positive);}
         /// <summary>Display name for another resident; does not change the current selection.</summary>
@@ -550,7 +572,14 @@ namespace WorldSim.Rendering
         void Update()
         {
             if(host==null) return;if(host.Failure!=null) throw new InvalidOperationException("Real slice worker stopped.",host.Failure);
-            UpdateLayout();ReadTap();orbit.Update(PointerOverHud());
+            UpdateLayout();ReadTap();
+            if(planetAngleEasing)
+            {
+                if(orbit.Easing) orbit.StepEase(Time.realtimeSinceStartupAsDouble,t=>{float u=Mathf.Clamp01((float)(t/0.45));return u*u*(3f-2f*u);},0.45);
+                if(!orbit.Easing) planetAngleEasing=false;
+            }
+            orbit.Update(PointerOverHud());
+            if(IsWeatherStormActive&&!InPlanetGlobe&&!InSolarSystem) StepWeather(Time.unscaledDeltaTime);
             StepScaleTransitions();
             if(InSolarSystem||InPlanetGlobe)
             {
@@ -625,7 +654,8 @@ namespace WorldSim.Rendering
             }
             if(regionRenderer!=null&&regionRenderer.Active)
             {
-                regionRenderer.TickAndDraw(regionScale,Time.unscaledDeltaTime,SpaceDrawBounds,barMesh,regionBuildingMaterials,regionGroundMaterial,capsuleMesh,residentMaterial,orbitRingMesh,selectionHighlightMaterial,globeMesh,roadMaterial,roadMarkingMaterial,treeTrunkMaterial,treeCanopyMaterial,rooftopMaterial,vehicleBodyMaterial,vehicleCabMaterial);
+                regionRenderer.TickAndDraw(regionScale,Time.unscaledDeltaTime,SpaceDrawBounds,barMesh,regionBuildingMaterials,regionGroundMaterial,capsuleMesh,residentMaterial,orbitRingMesh,selectionHighlightMaterial,globeMesh,roadMaterial,roadMarkingMaterial,treeTrunkMaterial,treeCanopyMaterial,rooftopMaterial,vehicleBodyMaterial,vehicleCabMaterial,landmarkMaterial);
+                DrawWeatherParticles();
                 return;
             }
             if(roadMaterial!=null&&roadMarkingMaterial!=null&&barMesh!=null&&roadMatrices!=null&&roadMarkingMatrices!=null)
@@ -676,6 +706,26 @@ namespace WorldSim.Rendering
                 var parameters=new RenderParams(aggregateMaterial) {worldBounds=drawBounds,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
                 Graphics.RenderMeshInstanced(parameters,barMesh,0,aggregateMatrices,count);
             }
+            DrawWeatherParticles();
+        }
+        void StepWeather(float dt)
+        {
+            Vector3 center=orbit!=null?orbit.Target:Vector3.zero;
+            for(int i=0;i<WeatherParticleCount;i++)
+            {
+                weatherHeights[i]-=dt*(18f+(i%5)*3f);
+                if(weatherHeights[i]<0.5f) weatherHeights[i]+=36f;
+                weatherMatrices[i]=Matrix4x4.TRS(
+                    new Vector3(center.x+weatherOffsetsX[i],weatherHeights[i],center.z+weatherOffsetsZ[i]),
+                    Quaternion.Euler(0f,0f,8f),
+                    new Vector3(0.08f,1.4f,0.08f));
+            }
+        }
+        void DrawWeatherParticles()
+        {
+            if(!IsWeatherStormActive||weatherMaterial==null||barMesh==null) return;
+            var wp=new RenderParams(weatherMaterial) {worldBounds=SpaceDrawBounds,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
+            Graphics.RenderMeshInstanced(wp,barMesh,0,weatherMatrices,WeatherParticleCount);
         }
         /// <summary>First request a real local view; then focus an actually published perimeter walker.</summary>
         public void RequestStreetView()
@@ -803,12 +853,21 @@ namespace WorldSim.Rendering
             regionRenderer??=new RegionRenderer();
             long start=NativeWorld.UtcToSim(StartYear,(uint)StartMonth,(uint)StartDay,(uint)StartHourUtc,(uint)StartMinuteUtc,(uint)StartSecondUtc);
             if(!regionRenderer.LoadCity(resourceName,displayName,unchecked((ulong)Seed),start)) return false;
+            RegionRenderer.GetCityPalette(resourceName,out var res,out var com,out var mix,out var civ,out var lmk,out var gnd);
+            if(regionBuildingMaterials!=null&&regionBuildingMaterials.Length>=4)
+            {
+                regionBuildingMaterials[0].color=res;regionBuildingMaterials[1].color=com;
+                regionBuildingMaterials[2].color=mix;regionBuildingMaterials[3].color=civ;
+            }
+            if(landmarkMaterial!=null) landmarkMaterial.color=lmk;
+            if(regionGroundMaterial!=null) regionGroundMaterial.color=gnd;
             if(!wasInSubMode) regionScale=frame.Scale;
             ClearInspection();
             if(staticRoot!=null) staticRoot.SetActive(false);
             if(groundRoot!=null) groundRoot.SetActive(false);
             var s=regionRenderer.LastSummary;
             earthBackdrop?.SetOrigin(s.OriginLatDeg,s.OriginLonDeg,0);
+            planetAngleEasing=false;
             notice=displayName+" · "+s.TotalResidents+" residents (L1 "+s.L1Count+" / L2 "+s.L2Count+") · Order "+s.OrderScore;
             orbit?.Reset();
             return true;
@@ -822,6 +881,7 @@ namespace WorldSim.Rendering
             ClearInspection();
             if(staticRoot!=null) staticRoot.SetActive(true);
             if(groundRoot!=null) groundRoot.SetActive(true);
+            planetAngleEasing=false;
             if(host!=null) earthBackdrop?.SetOrigin(host.Geometry.Latitude,host.Geometry.Longitude,host.Geometry.EllipsoidalHeight);
             notice="";
             orbit?.Reset();
@@ -853,7 +913,10 @@ namespace WorldSim.Rendering
             uint cid=planetGlobe.CycleSelectedCity();
             notice="Planet target · "+planetGlobe.SelectedCityName;
             if(planetGlobe.TryGetSelectedCityAngles(out float yaw,out float pitch)&&orbit!=null)
-                orbit.SetView(Vector3.zero,Mathf.Clamp(orbit.Distance,75f,165f),yaw,pitch);
+            {
+                orbit.EaseTo(Vector3.zero,Mathf.Clamp(orbit.Distance,75f,165f),yaw,pitch,Time.realtimeSinceStartupAsDouble);
+                planetAngleEasing=true;
+            }
             return cid;
         }
         public void WarpPlanetDays(uint days)
@@ -1036,7 +1099,7 @@ namespace WorldSim.Rendering
         void OnDestroy() {Release();}
         void Release()
         {
-            ClearInspection();tap.Cancel();pointerUiCapture=false;picker=null;InspectionQueries=0;
+            ClearInspection();tap.Cancel();pointerUiCapture=false;picker=null;InspectionQueries=0;planetAngleEasing=false;
             solarSystem?.Dispose();solarSystem=null;
             planetGlobe?.Dispose();planetGlobe=null;
             regionRenderer?.Dispose();regionRenderer=null;
@@ -1049,8 +1112,8 @@ namespace WorldSim.Rendering
             if(groundMaterial!=null) DestroyImmediate(groundMaterial);if(residentMaterial!=null) DestroyImmediate(residentMaterial);if(aggregateMaterial!=null) DestroyImmediate(aggregateMaterial);if(regionBuildingMaterial!=null) DestroyImmediate(regionBuildingMaterial);if(regionGroundMaterial!=null) DestroyImmediate(regionGroundMaterial);if(globeMaterial!=null) DestroyImmediate(globeMaterial);
             if(starMaterial!=null) DestroyImmediate(starMaterial);if(orbitMaterial!=null) DestroyImmediate(orbitMaterial);if(saturnRingMaterial!=null) DestroyImmediate(saturnRingMaterial);
             if(planetPlayableMaterial!=null) DestroyImmediate(planetPlayableMaterial);if(planetNormalMaterial!=null) DestroyImmediate(planetNormalMaterial);if(planetCrisisMaterial!=null) DestroyImmediate(planetCrisisMaterial);if(planetCorridorMaterial!=null) DestroyImmediate(planetCorridorMaterial);if(selectionHighlightMaterial!=null) DestroyImmediate(selectionHighlightMaterial);
-            if(sidewalkMaterial!=null) DestroyImmediate(sidewalkMaterial);if(roadMaterial!=null) DestroyImmediate(roadMaterial);if(roadMarkingMaterial!=null) DestroyImmediate(roadMarkingMaterial);if(rooftopMaterial!=null) DestroyImmediate(rooftopMaterial);if(vehicleBodyMaterial!=null) DestroyImmediate(vehicleBodyMaterial);if(vehicleCabMaterial!=null) DestroyImmediate(vehicleCabMaterial);if(treeTrunkMaterial!=null) DestroyImmediate(treeTrunkMaterial);if(treeCanopyMaterial!=null) DestroyImmediate(treeCanopyMaterial);if(atmosphereMaterial!=null) DestroyImmediate(atmosphereMaterial);if(sunHaloMaterial!=null) DestroyImmediate(sunHaloMaterial);
-            groundMaterial=residentMaterial=aggregateMaterial=regionBuildingMaterial=regionGroundMaterial=globeMaterial=starMaterial=orbitMaterial=saturnRingMaterial=planetPlayableMaterial=planetNormalMaterial=planetCrisisMaterial=planetCorridorMaterial=selectionHighlightMaterial=sidewalkMaterial=roadMaterial=roadMarkingMaterial=rooftopMaterial=vehicleBodyMaterial=vehicleCabMaterial=treeTrunkMaterial=treeCanopyMaterial=atmosphereMaterial=sunHaloMaterial=null;
+            if(sidewalkMaterial!=null) DestroyImmediate(sidewalkMaterial);if(roadMaterial!=null) DestroyImmediate(roadMaterial);if(roadMarkingMaterial!=null) DestroyImmediate(roadMarkingMaterial);if(rooftopMaterial!=null) DestroyImmediate(rooftopMaterial);if(vehicleBodyMaterial!=null) DestroyImmediate(vehicleBodyMaterial);if(vehicleCabMaterial!=null) DestroyImmediate(vehicleCabMaterial);if(treeTrunkMaterial!=null) DestroyImmediate(treeTrunkMaterial);if(treeCanopyMaterial!=null) DestroyImmediate(treeCanopyMaterial);if(atmosphereMaterial!=null) DestroyImmediate(atmosphereMaterial);if(sunHaloMaterial!=null) DestroyImmediate(sunHaloMaterial);if(landmarkMaterial!=null) DestroyImmediate(landmarkMaterial);if(weatherMaterial!=null) DestroyImmediate(weatherMaterial);
+            groundMaterial=residentMaterial=aggregateMaterial=regionBuildingMaterial=regionGroundMaterial=globeMaterial=starMaterial=orbitMaterial=saturnRingMaterial=planetPlayableMaterial=planetNormalMaterial=planetCrisisMaterial=planetCorridorMaterial=selectionHighlightMaterial=sidewalkMaterial=roadMaterial=roadMarkingMaterial=rooftopMaterial=vehicleBodyMaterial=vehicleCabMaterial=treeTrunkMaterial=treeCanopyMaterial=atmosphereMaterial=sunHaloMaterial=landmarkMaterial=weatherMaterial=null;
             DestroyRuntimeTexture(ref facadeTexture);DestroyRuntimeTexture(ref commercialFacadeTexture);
             DestroyRuntimeTexture(ref groundTexture);DestroyRuntimeTexture(ref earthTexture);
             DestroyRuntimeTexture(ref jupiterTexture);DestroyRuntimeTexture(ref marsTexture);
