@@ -513,5 +513,76 @@ namespace WorldSim.Tests.EditMode
                 Object.DestroyImmediate(bar);
             }
         }
+
+        [Test]
+        public void AtmosphericSkyAndCityBuildingShadersLoadAndUpdateZeroGc()
+        {
+            var skyShader = Resources.Load<Shader>("WorldSimShaders/AtmosphericSky");
+            var cityShader = Resources.Load<Shader>("WorldSimShaders/CityBuilding");
+            Assert.That(skyShader, Is.Not.Null);
+            Assert.That(cityShader, Is.Not.Null);
+            Assert.That(skyShader.isSupported, Is.True);
+            Assert.That(cityShader.isSupported, Is.True);
+
+            var lightGo = new GameObject("Pass3 Test Sun");
+            var light = lightGo.AddComponent<Light>();
+            light.type = LightType.Directional;
+            var cityMat = new Material(cityShader) { enableInstancing = true };
+            var pres = new CalendarPresentation(light);
+            try
+            {
+                var daySky = new CalendarSky
+                {
+                    Flags = 1,
+                    ElevationDegrees = 45.0,
+                    SunEast = 0.4,
+                    SunNorth = 0.2,
+                    SunUp = 0.7,
+                    UtcYear = 2026,
+                    UtcMonth = 6,
+                    UtcDay = 22,
+                    UtcHour = 16,
+                    ScaleTag = 1
+                };
+                var nightSky = new CalendarSky
+                {
+                    Flags = 1,
+                    ElevationDegrees = -18.0,
+                    SunEast = -0.5,
+                    SunNorth = -0.3,
+                    SunUp = -0.6,
+                    UtcYear = 2026,
+                    UtcMonth = 6,
+                    UtcDay = 22,
+                    UtcHour = 4,
+                    ScaleTag = 1
+                };
+
+                pres.Apply(daySky);
+                Assert.That(pres.SkyboxMaterial, Is.Not.Null);
+                Assert.That(pres.NightFactor, Is.LessThan(0.05f));
+
+                pres.Apply(nightSky);
+                Assert.That(pres.NightFactor, Is.GreaterThan(0.95f));
+
+                int sunDirId = Shader.PropertyToID("_SunDir");
+                int nightId = Shader.PropertyToID("_NightFactor");
+                cityMat.color = new Color(0.65f, 0.48f, 0.36f, 1f);
+                Assert.That(cityMat.HasProperty(sunDirId), Is.True);
+                Assert.That(cityMat.HasProperty(nightId), Is.True);
+
+                long before = System.GC.GetAllocatedBytesForCurrentThread();
+                pres.Apply(nightSky);
+                cityMat.SetVector(sunDirId, new Vector4(0.3f, 0.7f, -0.5f, 0f));
+                cityMat.SetFloat(nightId, pres.NightFactor);
+                Assert.That(System.GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+            }
+            finally
+            {
+                pres.Dispose();
+                Object.DestroyImmediate(cityMat);
+                Object.DestroyImmediate(lightGo);
+            }
+        }
     }
 }

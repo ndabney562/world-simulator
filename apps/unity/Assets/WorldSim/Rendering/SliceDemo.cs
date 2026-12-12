@@ -55,6 +55,10 @@ namespace WorldSim.Rendering
         Material groundMaterial,residentMaterial,aggregateMaterial,regionBuildingMaterial,regionGroundMaterial,globeMaterial;
         Material starMaterial,orbitMaterial,saturnRingMaterial,planetPlayableMaterial,planetNormalMaterial,planetCrisisMaterial,planetCorridorMaterial,selectionHighlightMaterial;
         Material sidewalkMaterial,treeTrunkMaterial,treeCanopyMaterial,atmosphereMaterial,sunHaloMaterial,roadMaterial,roadMarkingMaterial,rooftopMaterial,vehicleBodyMaterial,vehicleCabMaterial,landmarkMaterial,weatherMaterial,lampPostMaterial,lampBulbMaterial,parkLawnMaterial,planetCloudMaterial,planetHazardMaterial,galaxyCoreMaterial,galaxyArmMaterial,cosmicWebNodeMaterial,cosmicWebFilamentMaterial,skylineMaterial,virusCapsidMaterial,hostCellMaterial;
+        Shader cityBuildingShader;
+        static readonly int CitySunDirId = Shader.PropertyToID("_SunDir");
+        static readonly int CityNightFactorId = Shader.PropertyToID("_NightFactor");
+        static readonly int CityWindowScaleId = Shader.PropertyToID("_WindowScale");
         Matrix4x4[] lampPostMatrices,lampBulbMatrices,parkStripMatrices,skylineMatrices;
         const int WeatherParticleCount=96;
         readonly Matrix4x4[] weatherMatrices=new Matrix4x4[WeatherParticleCount];
@@ -309,6 +313,7 @@ namespace WorldSim.Rendering
             RenderSettings.ambientMode=AmbientMode.Trilight;
             long start=NativeWorld.UtcToSim(StartYear,(uint)StartMonth,(uint)StartDay,(uint)StartHourUtc,(uint)StartMinuteUtc,(uint)StartSecondUtc);
             host=new SliceHost(unchecked((ulong)Seed),start);LastFillMs=host.Fill(frame,out var stats);LastAdvance=stats;
+            cityBuildingShader=Resources.Load<Shader>("WorldSimShaders/CityBuilding")??Shader.Find("WorldSim/CityBuilding");
             BuildGeometry(host.Geometry);
             earthBackdrop=GetComponent<CesiumEarthBackdrop>();
             if(earthBackdrop==null) earthBackdrop=gameObject.AddComponent<CesiumEarthBackdrop>();
@@ -323,7 +328,7 @@ namespace WorldSim.Rendering
             picker=new SlicePicker(host.Geometry,capsuleMesh);
             aggregateMaterial=Material("Coarse occupancy bars",new Color(0.15f,0.45f,1),true);
             regionBuildingMaterial=Material("Region buildings",new Color(0.50f,0.49f,0.47f),true);
-            landmarkMaterial=Material("Region landmark",new Color(0.84f,0.72f,0.44f),true);
+            landmarkMaterial=MakeCityBuildingMaterial(cityBuildingShader,"Region landmark",new Color(0.84f,0.72f,0.44f),null,1.2f);
             weatherMaterial=ProceduralSpaceVisuals.CreateTransparentUnlitMaterial("Weather particles",new Color(0.76f,0.86f,0.98f,0.58f),true);
             for(int i=0;i<WeatherParticleCount;i++)
             {
@@ -334,18 +339,14 @@ namespace WorldSim.Rendering
             regionGroundMaterial=Material("Region ground",new Color(0.22f,0.24f,0.28f),true);
             if(groundTexture!=null) { regionGroundMaterial.mainTexture=groundTexture; regionGroundMaterial.mainTextureScale=new Vector2(160f,160f); }
             regionBuildingMaterials=new[] {
-                Material("Region residential",new Color(0.66f,0.46f,0.36f),true),
-                Material("Region commercial",new Color(0.36f,0.48f,0.60f),true),
-                Material("Region mixed",new Color(0.76f,0.70f,0.58f),true),
-                Material("Region civic",new Color(0.54f,0.56f,0.58f),true),
+                MakeCityBuildingMaterial(cityBuildingShader,"Region residential",new Color(0.66f,0.46f,0.36f),facadeTexture,1.0f),
+                MakeCityBuildingMaterial(cityBuildingShader,"Region commercial",new Color(0.36f,0.48f,0.60f),commercialFacadeTexture!=null?commercialFacadeTexture:facadeTexture,1.0f),
+                MakeCityBuildingMaterial(cityBuildingShader,"Region mixed",new Color(0.76f,0.70f,0.58f),commercialFacadeTexture!=null?commercialFacadeTexture:facadeTexture,1.0f),
+                MakeCityBuildingMaterial(cityBuildingShader,"Region civic",new Color(0.54f,0.56f,0.58f),facadeTexture,1.0f),
             };
             foreach(var m in regionBuildingMaterials) m.EnableKeyword("_EMISSION");
             if(facadeTexture!=null)
             {
-                regionBuildingMaterials[0].mainTexture=facadeTexture;
-                regionBuildingMaterials[1].mainTexture=commercialFacadeTexture!=null?commercialFacadeTexture:facadeTexture;
-                regionBuildingMaterials[2].mainTexture=commercialFacadeTexture!=null?commercialFacadeTexture:facadeTexture;
-                regionBuildingMaterials[3].mainTexture=facadeTexture;
                 foreach(var m in regionBuildingMaterials) m.mainTextureScale=new Vector2(2f,2f);
             }
             earthTexture=ProceduralSpaceVisuals.LoadOrCreateEarthTexture();
@@ -444,7 +445,48 @@ namespace WorldSim.Rendering
             runStart=Time.realtimeSinceStartupAsDouble;nextLog=runStart+1;nextStatus=runStart+0.5;tickStart=frame.Tick;
             logPath=Path.Combine(Application.persistentDataPath,"vs008-real-"+Seed+"-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss",CultureInfo.InvariantCulture)+".csv");
             log=new StreamWriter(logPath);log.WriteLine("elapsed_s,backend,seed,population,buildings,vertices,indices,tick,scale,fps,frame_mean_ms,frame_max_ms,fill_mean_ms,native_apply_per_tick_ms,native_apply_max_ms,l1,l2,local_stationary,in_transit,off_map,managed_mb,unity_mb,process_mb,thermal");log.Flush();
-            calendar.Apply(frame.Sky);RefreshStatus();
+            calendar.Apply(frame.Sky);SyncCityBuildingLighting();RefreshStatus();
+        }
+        Material MakeCityBuildingMaterial(Shader shader,string name,Color tint,Texture2D tex,float windowScale)
+        {
+            if(shader!=null&&shader.isSupported)
+            {
+                var m=new Material(shader) {name=name,enableInstancing=true};
+                m.color=tint;
+                if(tex!=null) m.mainTexture=tex;
+                m.SetFloat(CityWindowScaleId,windowScale);
+                return m;
+            }
+            var fallback=Material(name,tint,true);
+            if(tex!=null) fallback.mainTexture=tex;
+            return fallback;
+        }
+        void SyncCityBuildingLighting()
+        {
+            Vector3 sunDir=frame.Sky.TowardSun.sqrMagnitude>0.0001f?frame.Sky.TowardSun.normalized:new Vector3(0.5f,0.7f,-0.5f).normalized;
+            Vector4 sunVec=new Vector4(sunDir.x,sunDir.y,sunDir.z,0f);
+            float nightFactor=calendar!=null?calendar.NightFactor:0f;
+            if(staticMaterials!=null)
+            {
+                for(int i=0;i<staticMaterials.Length;i++)
+                {
+                    var m=staticMaterials[i];
+                    if(m!=null&&m.HasProperty(CitySunDirId)) { m.SetVector(CitySunDirId,sunVec); m.SetFloat(CityNightFactorId,nightFactor); }
+                }
+            }
+            if(regionBuildingMaterials!=null)
+            {
+                for(int i=0;i<regionBuildingMaterials.Length;i++)
+                {
+                    var m=regionBuildingMaterials[i];
+                    if(m!=null&&m.HasProperty(CitySunDirId)) { m.SetVector(CitySunDirId,sunVec); m.SetFloat(CityNightFactorId,nightFactor); }
+                }
+            }
+            if(landmarkMaterial!=null&&landmarkMaterial.HasProperty(CitySunDirId))
+            {
+                landmarkMaterial.SetVector(CitySunDirId,sunVec);
+                landmarkMaterial.SetFloat(CityNightFactorId,nightFactor);
+            }
         }
         static Material MakeGlowMaterial(Shader glowShader,string name,Color core,Color rim,float power,float intensity)
         {
@@ -523,8 +565,8 @@ namespace WorldSim.Rendering
             facadeTexture=ProceduralSpaceVisuals.LoadOrCreateFacadeTexture(false,CreateFacadeTexture);
             commercialFacadeTexture=ProceduralSpaceVisuals.LoadOrCreateFacadeTexture(true,CreateFacadeTexture);
             groundTexture=CreateGroundTexture();
-            staticMaterials=new Material[5];staticMaterials[0]=Material("Open-data context",new Color(0.50f,0.49f,0.47f));staticMaterials[0].mainTexture=facadeTexture;
-            for(int i=0;i<4;i++) {staticMaterials[i+1]=Material("Featured building "+i,FeaturedColours[i]);staticMaterials[i+1].mainTexture=facadeTexture;staticMaterials[i+1].EnableKeyword("_EMISSION");staticMaterials[i+1].SetColor("_EmissionColor",Color.black);}
+            staticMaterials=new Material[5];staticMaterials[0]=MakeCityBuildingMaterial(cityBuildingShader,"Open-data context",new Color(0.50f,0.49f,0.47f),facadeTexture,1.0f);
+            for(int i=0;i<4;i++) {staticMaterials[i+1]=MakeCityBuildingMaterial(cityBuildingShader,"Featured building "+i,FeaturedColours[i],facadeTexture,1.05f);staticMaterials[i+1].EnableKeyword("_EMISSION");staticMaterials[i+1].SetColor("_EmissionColor",Color.black);}
             var groups=new List<int>[5];for(int i=0;i<5;i++) groups[i]=new List<int>();
             foreach(var row in geometry.Buildings)
             {
@@ -871,6 +913,7 @@ namespace WorldSim.Rendering
                 if(orbit.TryInterest(Time.realtimeSinceStartupAsDouble,out var regionTarget,out double regionRadius))
                     regionRenderer.SetCamera(regionTarget.x,regionTarget.z,regionRadius);
                 float night=frame.Sky.Supported?Mathf.Clamp01((6f-(float)frame.Sky.ElevationDegrees)/14f):0.25f;
+                SyncCityBuildingLighting();
                 if(regionBuildingMaterials!=null)
                 {
                     Color winGlow=new Color(0.32f,0.24f,0.10f)*night;
@@ -883,7 +926,7 @@ namespace WorldSim.Rendering
             {
                 if(streetRequested) TryFocusStreetResident();
                 if(orbit.TryInterest(Time.realtimeSinceStartupAsDouble,out var target,out double radius)) host.SetCamera(target,radius);
-                LastFillMs=host.Fill(frame,out var stats);LastAdvance=stats;calendar.Apply(frame.Sky);
+                LastFillMs=host.Fill(frame,out var stats);LastAdvance=stats;calendar.Apply(frame.Sky);SyncCityBuildingLighting();
                 if(frame.Scale>0) StepTraffic(Time.unscaledDeltaTime*Mathf.Min(frame.Scale,10f));
                 float night=frame.Sky.Supported?Mathf.Clamp01((6f-(float)frame.Sky.ElevationDegrees)/14f):0f;
                 if(staticMaterials!=null)
@@ -1420,7 +1463,7 @@ namespace WorldSim.Rendering
                 var previous=host;host=candidate;candidate=null;previous?.Dispose();
                 ClearInspection();picker=candidatePicker;
                 LastFillMs=host.Fill(frame,out var stats);LastAdvance=stats;
-                calendar.Apply(frame.Sky);RefreshStatus();
+                calendar.Apply(frame.Sky);SyncCityBuildingLighting();RefreshStatus();
                 notice="Loaded slice (tick "+frame.Tick+")";WorldReplaced?.Invoke();
 #if UNITY_WEBGL && !UNITY_EDITOR
                 if(imported) {saving=true;browserFlushPending=true;notice="Saving to browser storage…";WorldSimFlushSave(SavePath,gameObject.name);}
@@ -1496,6 +1539,7 @@ namespace WorldSim.Rendering
             planetGlobe?.Dispose();planetGlobe=null;
             regionRenderer?.Dispose();regionRenderer=null;
             host?.Dispose();host=null;log?.Dispose();log=null;
+            calendar?.Dispose();calendar=null;
             if(staticRoot!=null) DestroyImmediate(staticRoot);if(groundRoot!=null) DestroyImmediate(groundRoot);staticRoot=groundRoot=null;
             foreach(var mesh in new[]{staticMesh,groundMesh,capsuleMesh,barMesh,globeMesh,orbitRingMesh,saturnRingMesh}) if(mesh!=null) DestroyImmediate(mesh);staticMesh=groundMesh=capsuleMesh=barMesh=globeMesh=orbitRingMesh=saturnRingMesh=null;
             if(staticMaterials!=null) foreach(var material in staticMaterials) if(material!=null) DestroyImmediate(material);staticMaterials=null;
