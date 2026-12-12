@@ -77,6 +77,8 @@ namespace WorldSim.Rendering
                     break;
                 case WorldScenario.PandemicContainment:
                     notice="Scenario: Pandemic Containment — stop outbreaks before contagion cascades.";
+                    if(InPlanetGlobe) {try{ApplyPlanetIntervention(2,45);}catch(Exception){}}
+                    else if(host!=null&&!InGlobalRegion&&!InSolarSystem&&frame.RenderedResidents>0) {try{host.Illness(frame.Residents[0].Id,0);}catch(Exception){}}
                     break;
                 case WorldScenario.GoldenAge:
                     notice="Scenario: Golden Age — sustain high order and complete civic goals.";

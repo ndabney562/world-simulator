@@ -179,22 +179,6 @@ namespace WorldSim.UI
             var dismissBtn=Action(onboardingBanner,"Got it",()=>{onboardingDismissed=true;if(onboardingBanner!=null) onboardingBanner.style.display=DisplayStyle.None;});
             dismissBtn.style.marginTop=0;dismissBtn.style.marginRight=0;
 
-            // End-of-Era summary modal (hidden until a major era milestone is reached).
-            eraOverlay=new VisualElement();var eos=eraOverlay.style;
-            eos.position=Position.Absolute;eos.left=eos.right=eos.top=eos.bottom=0;
-            eos.backgroundColor=new Color(0.02f,0.03f,0.06f,0.68f);
-            eos.alignItems=Align.Center;eos.justifyContent=Justify.Center;
-            eos.display=DisplayStyle.None;
-            root.Add(eraOverlay);
-            var eraCard=GlassBox(eraOverlay);eraCard.style.width=380;eraCard.style.maxWidth=Length.Percent(90f);
-            eraTitle=Line(eraCard,"Era Milestone",Accent,16);
-            eraBody=Line(eraCard,"",Text,13);eraBody.style.marginTop=6;eraBody.style.marginBottom=8;
-            var eraActions=Row(eraCard);
-            var contBtn=Action(eraActions,"Continue",()=>{eraDismissed=true;if(eraOverlay!=null) eraOverlay.style.display=DisplayStyle.None;});
-            contBtn.style.marginTop=0;
-            var nextScenBtn=Action(eraActions,"Next Scenario",()=>{demo.CycleScenario();RefreshScenarioButton();eraDismissed=true;if(eraOverlay!=null) eraOverlay.style.display=DisplayStyle.None;});
-            nextScenBtn.style.marginTop=0;nextScenBtn.style.marginRight=0;
-
             // Top-left floating bar: calendar, speed, camera/save controls, optional debug stats.
             controls=GlassBox(root);
             var cs=controls.style;cs.position=Position.Absolute;cs.left=12;cs.top=12;cs.width=290;
@@ -270,6 +254,22 @@ namespace WorldSim.UI
             storm=Action(bar,"Storm",CastStorm);storm.style.fontSize=14;storm.style.marginTop=0;
             gather=Action(bar,"Gathering",ToggleGather);gather.style.fontSize=14;gather.style.marginTop=0;gather.style.marginRight=0;
             powerButtons=new[]{bless,inspire,dread,curse,storm,gather};
+
+            // End-of-Era summary modal (added last so it renders and picks above all HUD panels).
+            eraOverlay=new VisualElement();var eos=eraOverlay.style;
+            eos.position=Position.Absolute;eos.left=eos.right=eos.top=eos.bottom=0;
+            eos.backgroundColor=new Color(0.02f,0.03f,0.06f,0.68f);
+            eos.alignItems=Align.Center;eos.justifyContent=Justify.Center;
+            eos.display=DisplayStyle.None;
+            root.Add(eraOverlay);
+            var eraCard=GlassBox(eraOverlay);eraCard.style.width=380;eraCard.style.maxWidth=Length.Percent(90f);
+            eraTitle=Line(eraCard,"Era Milestone",Accent,16);
+            eraBody=Line(eraCard,"",Text,13);eraBody.style.marginTop=6;eraBody.style.marginBottom=8;
+            var eraActions=Row(eraCard);
+            var contBtn=Action(eraActions,"Continue",()=>{eraDismissed=true;if(eraOverlay!=null) eraOverlay.style.display=DisplayStyle.None;});
+            contBtn.style.marginTop=0;
+            var nextScenBtn=Action(eraActions,"Next Scenario",()=>{demo.CycleScenario();RefreshScenarioButton();eraDismissed=true;if(eraOverlay!=null) eraOverlay.style.display=DisplayStyle.None;});
+            nextScenBtn.style.marginTop=0;nextScenBtn.style.marginRight=0;
             built=true;
         }
         void Warn(string text) {warning=text;warningUntil=Time.realtimeSinceStartupAsDouble+3;}
@@ -360,6 +360,7 @@ namespace WorldSim.UI
                 if(eraBody!=null) eraBody.text=tier==2
                     ?"Order reached "+g.BlockFaith+" in "+demo.ScenarioLabel+" mode. Neighborhood cohesion is flourishing."
                     :"Order fell to "+g.BlockFaith+" in "+demo.ScenarioLabel+" mode. Unrest and cascading strain dominate.";
+                eraOverlay?.BringToFront();
             }
             god=g;
             faithMeter.text=HudText.Faith(g.BlockFaith);
