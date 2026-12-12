@@ -4,7 +4,7 @@ using UnityEngine.Rendering;
 
 namespace WorldSim.Rendering
 {
-    public enum CosmicTier { None, MilkyWay, ObservableUniverse }
+    public enum CosmicTier { None, MicroPathogen, MilkyWay, ObservableUniverse }
 
     /// <summary>
     /// Renders procedural Milky Way (10^21 m) and Observable Universe (10^26 m) cosmic scales
@@ -16,6 +16,10 @@ namespace WorldSim.Rendering
         const int GalaxyCoreStars = 120;
         const int WebNodeCount = 240;
         const int WebFilamentCount = 120;
+        const int VirusCount = 36;
+        const int SpikesPerVirus = 6;
+        const int VirusSpikeCount = VirusCount * SpikesPerVirus;
+        const int CellCount = 48;
 
         readonly Vector3[] galaxyArmBase = new Vector3[GalaxyArmStars];
         readonly float[] galaxyArmScale = new float[GalaxyArmStars];
@@ -39,17 +43,28 @@ namespace WorldSim.Rendering
 
         readonly Matrix4x4[] localGroupMatrix = new Matrix4x4[1];
 
+        readonly Vector3[] virusBase = new Vector3[VirusCount];
+        readonly float[] virusScale = new float[VirusCount];
+        readonly Matrix4x4[] virusMatrices = new Matrix4x4[VirusCount];
+        readonly Matrix4x4[] virusSpikeMatrices = new Matrix4x4[VirusSpikeCount];
+
+        readonly Vector3[] cellBase = new Vector3[CellCount];
+        readonly Quaternion[] cellRot = new Quaternion[CellCount];
+        readonly float[] cellScale = new float[CellCount];
+        readonly Matrix4x4[] cellMatrices = new Matrix4x4[CellCount];
+
         float rotAngle;
 
         public CosmicTier Tier { get; private set; }
         public bool Active => Tier != CosmicTier.None;
-        public string DisplayName => Tier == CosmicTier.MilkyWay ? "Milky Way Galaxy" : Tier == CosmicTier.ObservableUniverse ? "Observable Universe" : "";
+        public string DisplayName => Tier == CosmicTier.MicroPathogen ? "Pathogen & Cells (100 nm)" : Tier == CosmicTier.MilkyWay ? "Milky Way Galaxy" : Tier == CosmicTier.ObservableUniverse ? "Observable Universe" : "";
 
         public void Load(CosmicTier tier)
         {
             Tier = tier;
             rotAngle = 0f;
-            if (tier == CosmicTier.MilkyWay) BuildMilkyWay();
+            if (tier == CosmicTier.MicroPathogen) BuildMicroPathogen();
+            else if (tier == CosmicTier.MilkyWay) BuildMilkyWay();
             else if (tier == CosmicTier.ObservableUniverse) BuildObservableUniverse();
         }
 
@@ -61,6 +76,31 @@ namespace WorldSim.Rendering
         public void Dispose()
         {
             Unload();
+        }
+
+        void BuildMicroPathogen()
+        {
+            var rng = new System.Random(100107);
+            for (int i = 0; i < CellCount; i++)
+            {
+                float r = 18f + (float)Math.Pow(rng.NextDouble(), 0.7) * 78f;
+                float theta = (float)(rng.NextDouble() * Math.PI * 2.0);
+                float phi = Mathf.Acos(2f * (float)rng.NextDouble() - 1f);
+                float sinPhi = Mathf.Sin(phi);
+                cellBase[i] = new Vector3(r * sinPhi * Mathf.Cos(theta), r * Mathf.Cos(phi) * 0.7f, r * sinPhi * Mathf.Sin(theta));
+                cellRot[i] = Quaternion.Euler((float)rng.NextDouble() * 180f, (float)rng.NextDouble() * 360f, (float)rng.NextDouble() * 180f);
+                cellScale[i] = 5.5f + (float)rng.NextDouble() * 4.5f;
+            }
+            for (int i = 0; i < VirusCount; i++)
+            {
+                float r = 8f + (float)Math.Pow(rng.NextDouble(), 0.7) * 68f;
+                float theta = (float)(rng.NextDouble() * Math.PI * 2.0);
+                float phi = Mathf.Acos(2f * (float)rng.NextDouble() - 1f);
+                float sinPhi = Mathf.Sin(phi);
+                virusBase[i] = new Vector3(r * sinPhi * Mathf.Cos(theta), r * Mathf.Cos(phi) * 0.7f, r * sinPhi * Mathf.Sin(theta));
+                virusScale[i] = 2.6f + (float)rng.NextDouble() * 2.0f;
+            }
+            UpdateRotatedMatrices();
         }
 
         void BuildMilkyWay()
@@ -124,7 +164,30 @@ namespace WorldSim.Rendering
         void UpdateRotatedMatrices()
         {
             Quaternion spin = Quaternion.Euler(0f, rotAngle, 0f);
-            if (Tier == CosmicTier.MilkyWay)
+            if (Tier == CosmicTier.MicroPathogen)
+            {
+                for (int i = 0; i < CellCount; i++)
+                {
+                    Vector3 p = spin * cellBase[i];
+                    float s = cellScale[i];
+                    cellMatrices[i] = Matrix4x4.TRS(p, spin * cellRot[i], new Vector3(s, s * 0.34f, s));
+                }
+                int sIdx = 0;
+                for (int i = 0; i < VirusCount; i++)
+                {
+                    Vector3 p = spin * virusBase[i];
+                    float s = virusScale[i];
+                    virusMatrices[i] = Matrix4x4.TRS(p, spin, Vector3.one * s);
+                    float spLen = s * 0.72f;
+                    virusSpikeMatrices[sIdx++] = Matrix4x4.TRS(p + spin * Vector3.up * (s * 0.52f), spin, new Vector3(0.24f, spLen, 0.24f));
+                    virusSpikeMatrices[sIdx++] = Matrix4x4.TRS(p - spin * Vector3.up * (s * 0.52f), spin, new Vector3(0.24f, spLen, 0.24f));
+                    virusSpikeMatrices[sIdx++] = Matrix4x4.TRS(p + spin * Vector3.right * (s * 0.52f), spin * Quaternion.Euler(0f, 0f, 90f), new Vector3(0.24f, spLen, 0.24f));
+                    virusSpikeMatrices[sIdx++] = Matrix4x4.TRS(p - spin * Vector3.right * (s * 0.52f), spin * Quaternion.Euler(0f, 0f, 90f), new Vector3(0.24f, spLen, 0.24f));
+                    virusSpikeMatrices[sIdx++] = Matrix4x4.TRS(p + spin * Vector3.forward * (s * 0.52f), spin * Quaternion.Euler(90f, 0f, 0f), new Vector3(0.24f, spLen, 0.24f));
+                    virusSpikeMatrices[sIdx++] = Matrix4x4.TRS(p - spin * Vector3.forward * (s * 0.52f), spin * Quaternion.Euler(90f, 0f, 0f), new Vector3(0.24f, spLen, 0.24f));
+                }
+            }
+            else if (Tier == CosmicTier.MilkyWay)
             {
                 bulgeMatrix[0] = Matrix4x4.TRS(Vector3.zero, spin, new Vector3(16f, 6.5f, 16f));
                 Vector3 sunPos = spin * new Vector3(48f, 0.8f, 12f);
@@ -157,14 +220,29 @@ namespace WorldSim.Rendering
                 rotAngle = Mathf.Repeat(rotAngle + dt * (scale > 0 ? 4.0f : 0.8f), 360f);
                 UpdateRotatedMatrices();
             }
-            if (barMesh != null && starMat != null && starMatrices != null && starMatrices.Length > 0)
+            if (Tier != CosmicTier.MicroPathogen && barMesh != null && starMat != null && starMatrices != null && starMatrices.Length > 0)
             {
                 var sp = new RenderParams(starMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
                 Graphics.RenderMeshInstanced(sp, barMesh, 0, starMatrices, starMatrices.Length);
             }
             if (sphereMesh == null) return;
 
-            if (Tier == CosmicTier.MilkyWay)
+            if (Tier == CosmicTier.MicroPathogen)
+            {
+                if (coreMat != null)
+                {
+                    var cp = new RenderParams(coreMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                    Graphics.RenderMeshInstanced(cp, sphereMesh, 0, cellMatrices, CellCount);
+                }
+                if (armMat != null)
+                {
+                    var vp = new RenderParams(armMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                    Graphics.RenderMeshInstanced(vp, sphereMesh, 0, virusMatrices, VirusCount);
+                    if (barMesh != null)
+                        Graphics.RenderMeshInstanced(vp, barMesh, 0, virusSpikeMatrices, VirusSpikeCount);
+                }
+            }
+            else if (Tier == CosmicTier.MilkyWay)
             {
                 if (coreMat != null)
                 {

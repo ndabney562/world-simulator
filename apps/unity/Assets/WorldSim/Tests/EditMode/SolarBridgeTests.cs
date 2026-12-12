@@ -364,6 +364,11 @@ namespace WorldSim.Tests.EditMode
             Assert.That(demo.ActiveCosmic.Tier, Is.EqualTo(CosmicTier.ObservableUniverse));
             Assert.That(demo.ScaleLogMeters, Is.EqualTo(26.0f).Within(0.05f));
 
+            demo.SetScaleLogMeters(-6.5f);
+            Assert.That(demo.InCosmicScale, Is.True);
+            Assert.That(demo.ActiveCosmic.Tier, Is.EqualTo(CosmicTier.MicroPathogen));
+            Assert.That(demo.ScaleLogMeters, Is.EqualTo(-6.5f).Within(0.05f));
+
             demo.SetScaleLogMeters(2.0f);
             Assert.That(demo.InCosmicScale, Is.False);
             Assert.That(demo.InSolarSystem, Is.False);
@@ -383,7 +388,7 @@ namespace WorldSim.Tests.EditMode
             {
                 var mat = new Material(shader) { enableInstancing = true };
                 var stars = new[] { Matrix4x4.identity };
-                foreach (var tier in new[] { CosmicTier.MilkyWay, CosmicTier.ObservableUniverse })
+                foreach (var tier in new[] { CosmicTier.MicroPathogen, CosmicTier.MilkyWay, CosmicTier.ObservableUniverse })
                 {
                     cosmic.Load(tier);
                     Assert.That(cosmic.Active, Is.True);
