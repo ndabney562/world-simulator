@@ -11,6 +11,7 @@ using WorldSim.Providers;
 
 namespace WorldSim.Rendering
 {
+    public enum WorldScenario { Sandbox, HeatwaveCrisis, PandemicContainment, GoldenAge }
     /// <summary>Real58-footprint block, retained synthetic people and core-driven calendar/light.</summary>
     public sealed class SliceDemo : MonoBehaviour
     {
@@ -60,6 +61,49 @@ namespace WorldSim.Rendering
         double weatherStormUntil;
         bool planetAngleEasing;
         public bool IsWeatherStormActive=>Time.realtimeSinceStartupAsDouble<weatherStormUntil||(InGlobalRegion&&regionRenderer!=null&&regionRenderer.LastSummary.StormActive!=0);
+        public WorldScenario ActiveScenario {get;private set;}=WorldScenario.Sandbox;
+        public bool CrisisEscalated {get;private set;}
+        public string ScenarioLabel=>ActiveScenario switch {WorldScenario.HeatwaveCrisis=>"Heatwave",WorldScenario.PandemicContainment=>"Pandemic",WorldScenario.GoldenAge=>"Golden Age",_=>"Sandbox"};
+        public void SelectScenario(WorldScenario scenario)
+        {
+            ActiveScenario=scenario;
+            CrisisEscalated=false;
+            switch(scenario)
+            {
+                case WorldScenario.HeatwaveCrisis:
+                    notice="Scenario: Heatwave Crisis — stabilize grid & public order.";
+                    if(InPlanetGlobe) {try{ApplyPlanetIntervention(1,45);}catch(Exception){}}
+                    else if(host!=null&&!InGlobalRegion&&!InSolarSystem) {try{Storm(3600000000UL);}catch(Exception){}}
+                    break;
+                case WorldScenario.PandemicContainment:
+                    notice="Scenario: Pandemic Containment — stop outbreaks before contagion cascades.";
+                    break;
+                case WorldScenario.GoldenAge:
+                    notice="Scenario: Golden Age — sustain high order and complete civic goals.";
+                    break;
+                default:
+                    notice="Scenario: Sandbox — open-ended world simulation.";
+                    break;
+            }
+        }
+        public WorldScenario CycleScenario()
+        {
+            var next=(WorldScenario)(((int)ActiveScenario+1)%4);
+            SelectScenario(next);
+            return next;
+        }
+        public void EvaluateCrisisChain(int orderScore,bool stormOrOutbreakActive)
+        {
+            if(CrisisEscalated) return;
+            if(ActiveScenario!=WorldScenario.HeatwaveCrisis&&ActiveScenario!=WorldScenario.PandemicContainment) return;
+            if(orderScore<=-25||(stormOrOutbreakActive&&orderScore<=-10))
+            {
+                CrisisEscalated=true;
+                notice=ActiveScenario==WorldScenario.HeatwaveCrisis
+                    ?"Crisis chain escalated: Heatwave straining grid and public order!"
+                    :"Crisis chain escalated: Contagion straining clinics and public order!";
+            }
+        }
         readonly Matrix4x4[] sidewalkMatrix=new Matrix4x4[1];
         Matrix4x4[] treeTrunkMatrices,treeCanopyMatrices,roadMatrices,roadMarkingMatrices,rooftopMatrices,vehicleBodyMatrices,vehicleCabMatrices;
         const int VehicleCount=12;
