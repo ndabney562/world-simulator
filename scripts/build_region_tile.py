@@ -289,6 +289,49 @@ def generate_starters(out_dir: Path = REGIONS_DIR) -> list[Path]:
     p.write_text(json.dumps(london, indent=2) + "\n", encoding="utf-8")
     written.append(p)
 
+    extra_cities = [
+        ("fr-paris", "Le Marais, Paris", 48.856, 2.352, "Rue des Francs-Bourgeois", 700100, 20_500,
+         [10, 8, 12, 0, 8, 6], [5, 5, 6, 4, 6, 5],
+         ["mixed_use", "residential", "residential", "civic", "mixed_use", "residential"]),
+        ("br-sao-paulo", "Paulista, Sao Paulo", -23.550, -46.633, "Av Paulista", 600100, 13_200,
+         [18, 14, 24, 0, 16, 12], [10, 8, 14, 12, 9, 8],
+         ["commercial", "residential", "residential", "commercial", "mixed_use", "residential"]),
+        ("eg-cairo", "Zamalek, Cairo", 30.044, 31.235, "26th of July St", 500100, 19_000,
+         [12, 10, 14, 0, 10, 8], [5, 4, 7, 4, 6, 5],
+         ["residential", "mixed_use", "residential", "civic", "mixed_use", "residential"]),
+        ("in-mumbai", "Colaba, Mumbai", 19.076, 72.877, "Shahid Bhagat Singh Rd", 400100, 27_000,
+         [14, 12, 18, 0, 12, 10], [6, 5, 9, 5, 7, 6],
+         ["mixed_use", "residential", "residential", "commercial", "mixed_use", "residential"]),
+        ("au-sydney", "Surry Hills, Sydney", -33.868, 151.209, "Crown St", 300100, 9_800,
+         [8, 6, 10, 0, 8, 6], [4, 3, 6, 3, 5, 4],
+         ["residential", "mixed_use", "residential", "civic", "mixed_use", "residential"]),
+    ]
+    for cid, cname, lat, lon, street, base_id, density, units_pat, floors_pat, use_pat in extra_cities:
+        c_bytes, c_nodes, c_edges = _make_grid_geojson(
+            origin_lat=lat,
+            origin_lon=lon,
+            cols=6,
+            rows=4,
+            street_prefix=street,
+            base_id=base_id,
+            units_pattern=units_pat,
+            floors_pattern=floors_pat,
+            use_pattern=use_pat,
+        )
+        tile = geojson_to_region_tile(
+            c_bytes,
+            region_id=cid,
+            name=cname,
+            source="osm-overture-starter-v1",
+            population_density_per_km2=density,
+            origin_lon_lat=(lon, lat),
+            road_nodes=c_nodes,
+            road_edges=c_edges,
+        )
+        cp = out_dir / f"{cid}.tile.json"
+        cp.write_text(json.dumps(tile, indent=2) + "\n", encoding="utf-8")
+        written.append(cp)
+
     return written
 
 

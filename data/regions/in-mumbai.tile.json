@@ -1,0 +1,1493 @@
+{
+  "format_version": 1,
+  "metadata": {
+    "id": "in-mumbai",
+    "name": "Colaba, Mumbai",
+    "origin": [
+      72877000000000,
+      19076000000000
+    ],
+    "bbox_pdeg": [
+      19075550844000,
+      72876144543000,
+      19076449156000,
+      72877855457000
+    ],
+    "source": "osm-overture-starter-v1",
+    "dataset_sha256": "f18ce0e33f0cce0f6ad4560bda68016335ca96e2507d25ecb2518e6c5d984627",
+    "population_density_per_km2": 27000
+  },
+  "buildings": [
+    {
+      "source_id": 400100,
+      "address": "10 Shahid Bhagat Singh Rd",
+      "use": "mixed_use",
+      "height_mm": 20400,
+      "floors": 6,
+      "residential_units": 14,
+      "centroid": [
+        72876239594000,
+        19075622709000
+      ],
+      "footprint_ring": [
+        [
+          72876144543000,
+          19075550844000
+        ],
+        [
+          72876334645000,
+          19075550844000
+        ],
+        [
+          72876334645000,
+          19075694574000
+        ],
+        [
+          72876144543000,
+          19075694574000
+        ],
+        [
+          72876144543000,
+          19075550844000
+        ]
+      ]
+    },
+    {
+      "source_id": 400101,
+      "address": "12 Shahid Bhagat Singh Rd",
+      "use": "residential",
+      "height_mm": 17000,
+      "floors": 5,
+      "residential_units": 12,
+      "centroid": [
+        72876543756000,
+        19075622709000
+      ],
+      "footprint_ring": [
+        [
+          72876448706000,
+          19075550844000
+        ],
+        [
+          72876638807000,
+          19075550844000
+        ],
+        [
+          72876638807000,
+          19075694574000
+        ],
+        [
+          72876448706000,
+          19075694574000
+        ],
+        [
+          72876448706000,
+          19075550844000
+        ]
+      ]
+    },
+    {
+      "source_id": 400102,
+      "address": "14 Shahid Bhagat Singh Rd",
+      "use": "residential",
+      "height_mm": 30600,
+      "floors": 9,
+      "residential_units": 18,
+      "centroid": [
+        72876847919000,
+        19075622709000
+      ],
+      "footprint_ring": [
+        [
+          72876752868000,
+          19075550844000
+        ],
+        [
+          72876942970000,
+          19075550844000
+        ],
+        [
+          72876942970000,
+          19075694574000
+        ],
+        [
+          72876752868000,
+          19075694574000
+        ],
+        [
+          72876752868000,
+          19075550844000
+        ]
+      ]
+    },
+    {
+      "source_id": 400103,
+      "address": "16 Shahid Bhagat Singh Rd",
+      "use": "commercial",
+      "height_mm": 17000,
+      "floors": 5,
+      "residential_units": 0,
+      "centroid": [
+        72877152081000,
+        19075622709000
+      ],
+      "footprint_ring": [
+        [
+          72877057030000,
+          19075550844000
+        ],
+        [
+          72877247132000,
+          19075550844000
+        ],
+        [
+          72877247132000,
+          19075694574000
+        ],
+        [
+          72877057030000,
+          19075694574000
+        ],
+        [
+          72877057030000,
+          19075550844000
+        ]
+      ]
+    },
+    {
+      "source_id": 400104,
+      "address": "18 Shahid Bhagat Singh Rd",
+      "use": "mixed_use",
+      "height_mm": 23800,
+      "floors": 7,
+      "residential_units": 12,
+      "centroid": [
+        72877456244000,
+        19075622709000
+      ],
+      "footprint_ring": [
+        [
+          72877361193000,
+          19075550844000
+        ],
+        [
+          72877551294000,
+          19075550844000
+        ],
+        [
+          72877551294000,
+          19075694574000
+        ],
+        [
+          72877361193000,
+          19075694574000
+        ],
+        [
+          72877361193000,
+          19075550844000
+        ]
+      ]
+    },
+    {
+      "source_id": 400105,
+      "address": "20 Shahid Bhagat Singh Rd",
+      "use": "residential",
+      "height_mm": 20400,
+      "floors": 6,
+      "residential_units": 10,
+      "centroid": [
+        72877760406000,
+        19075622709000
+      ],
+      "footprint_ring": [
+        [
+          72877665355000,
+          19075550844000
+        ],
+        [
+          72877855457000,
+          19075550844000
+        ],
+        [
+          72877855457000,
+          19075694574000
+        ],
+        [
+          72877665355000,
+          19075694574000
+        ],
+        [
+          72877665355000,
+          19075550844000
+        ]
+      ]
+    },
+    {
+      "source_id": 400106,
+      "address": "22 Shahid Bhagat Singh Rd",
+      "use": "mixed_use",
+      "height_mm": 20400,
+      "floors": 6,
+      "residential_units": 14,
+      "centroid": [
+        72876239594000,
+        19075874236000
+      ],
+      "footprint_ring": [
+        [
+          72876144543000,
+          19075802372000
+        ],
+        [
+          72876334645000,
+          19075802372000
+        ],
+        [
+          72876334645000,
+          19075946101000
+        ],
+        [
+          72876144543000,
+          19075946101000
+        ],
+        [
+          72876144543000,
+          19075802372000
+        ]
+      ]
+    },
+    {
+      "source_id": 400107,
+      "address": "24 Shahid Bhagat Singh Rd",
+      "use": "residential",
+      "height_mm": 17000,
+      "floors": 5,
+      "residential_units": 12,
+      "centroid": [
+        72876543756000,
+        19075874236000
+      ],
+      "footprint_ring": [
+        [
+          72876448706000,
+          19075802372000
+        ],
+        [
+          72876638807000,
+          19075802372000
+        ],
+        [
+          72876638807000,
+          19075946101000
+        ],
+        [
+          72876448706000,
+          19075946101000
+        ],
+        [
+          72876448706000,
+          19075802372000
+        ]
+      ]
+    },
+    {
+      "source_id": 400108,
+      "address": "26 Shahid Bhagat Singh Rd",
+      "use": "residential",
+      "height_mm": 30600,
+      "floors": 9,
+      "residential_units": 18,
+      "centroid": [
+        72876847919000,
+        19075874236000
+      ],
+      "footprint_ring": [
+        [
+          72876752868000,
+          19075802372000
+        ],
+        [
+          72876942970000,
+          19075802372000
+        ],
+        [
+          72876942970000,
+          19075946101000
+        ],
+        [
+          72876752868000,
+          19075946101000
+        ],
+        [
+          72876752868000,
+          19075802372000
+        ]
+      ]
+    },
+    {
+      "source_id": 400109,
+      "address": "28 Shahid Bhagat Singh Rd",
+      "use": "commercial",
+      "height_mm": 17000,
+      "floors": 5,
+      "residential_units": 0,
+      "centroid": [
+        72877152081000,
+        19075874236000
+      ],
+      "footprint_ring": [
+        [
+          72877057030000,
+          19075802372000
+        ],
+        [
+          72877247132000,
+          19075802372000
+        ],
+        [
+          72877247132000,
+          19075946101000
+        ],
+        [
+          72877057030000,
+          19075946101000
+        ],
+        [
+          72877057030000,
+          19075802372000
+        ]
+      ]
+    },
+    {
+      "source_id": 400110,
+      "address": "30 Shahid Bhagat Singh Rd",
+      "use": "mixed_use",
+      "height_mm": 23800,
+      "floors": 7,
+      "residential_units": 12,
+      "centroid": [
+        72877456244000,
+        19075874236000
+      ],
+      "footprint_ring": [
+        [
+          72877361193000,
+          19075802372000
+        ],
+        [
+          72877551294000,
+          19075802372000
+        ],
+        [
+          72877551294000,
+          19075946101000
+        ],
+        [
+          72877361193000,
+          19075946101000
+        ],
+        [
+          72877361193000,
+          19075802372000
+        ]
+      ]
+    },
+    {
+      "source_id": 400111,
+      "address": "32 Shahid Bhagat Singh Rd",
+      "use": "residential",
+      "height_mm": 20400,
+      "floors": 6,
+      "residential_units": 10,
+      "centroid": [
+        72877760406000,
+        19075874236000
+      ],
+      "footprint_ring": [
+        [
+          72877665355000,
+          19075802372000
+        ],
+        [
+          72877855457000,
+          19075802372000
+        ],
+        [
+          72877855457000,
+          19075946101000
+        ],
+        [
+          72877665355000,
+          19075946101000
+        ],
+        [
+          72877665355000,
+          19075802372000
+        ]
+      ]
+    },
+    {
+      "source_id": 400112,
+      "address": "34 Shahid Bhagat Singh Rd",
+      "use": "mixed_use",
+      "height_mm": 20400,
+      "floors": 6,
+      "residential_units": 14,
+      "centroid": [
+        72876239594000,
+        19076125764000
+      ],
+      "footprint_ring": [
+        [
+          72876144543000,
+          19076053899000
+        ],
+        [
+          72876334645000,
+          19076053899000
+        ],
+        [
+          72876334645000,
+          19076197628000
+        ],
+        [
+          72876144543000,
+          19076197628000
+        ],
+        [
+          72876144543000,
+          19076053899000
+        ]
+      ]
+    },
+    {
+      "source_id": 400113,
+      "address": "36 Shahid Bhagat Singh Rd",
+      "use": "residential",
+      "height_mm": 17000,
+      "floors": 5,
+      "residential_units": 12,
+      "centroid": [
+        72876543756000,
+        19076125764000
+      ],
+      "footprint_ring": [
+        [
+          72876448706000,
+          19076053899000
+        ],
+        [
+          72876638807000,
+          19076053899000
+        ],
+        [
+          72876638807000,
+          19076197628000
+        ],
+        [
+          72876448706000,
+          19076197628000
+        ],
+        [
+          72876448706000,
+          19076053899000
+        ]
+      ]
+    },
+    {
+      "source_id": 400114,
+      "address": "38 Shahid Bhagat Singh Rd",
+      "use": "residential",
+      "height_mm": 30600,
+      "floors": 9,
+      "residential_units": 18,
+      "centroid": [
+        72876847919000,
+        19076125764000
+      ],
+      "footprint_ring": [
+        [
+          72876752868000,
+          19076053899000
+        ],
+        [
+          72876942970000,
+          19076053899000
+        ],
+        [
+          72876942970000,
+          19076197628000
+        ],
+        [
+          72876752868000,
+          19076197628000
+        ],
+        [
+          72876752868000,
+          19076053899000
+        ]
+      ]
+    },
+    {
+      "source_id": 400115,
+      "address": "40 Shahid Bhagat Singh Rd",
+      "use": "commercial",
+      "height_mm": 17000,
+      "floors": 5,
+      "residential_units": 0,
+      "centroid": [
+        72877152081000,
+        19076125764000
+      ],
+      "footprint_ring": [
+        [
+          72877057030000,
+          19076053899000
+        ],
+        [
+          72877247132000,
+          19076053899000
+        ],
+        [
+          72877247132000,
+          19076197628000
+        ],
+        [
+          72877057030000,
+          19076197628000
+        ],
+        [
+          72877057030000,
+          19076053899000
+        ]
+      ]
+    },
+    {
+      "source_id": 400116,
+      "address": "42 Shahid Bhagat Singh Rd",
+      "use": "mixed_use",
+      "height_mm": 23800,
+      "floors": 7,
+      "residential_units": 12,
+      "centroid": [
+        72877456244000,
+        19076125764000
+      ],
+      "footprint_ring": [
+        [
+          72877361193000,
+          19076053899000
+        ],
+        [
+          72877551294000,
+          19076053899000
+        ],
+        [
+          72877551294000,
+          19076197628000
+        ],
+        [
+          72877361193000,
+          19076197628000
+        ],
+        [
+          72877361193000,
+          19076053899000
+        ]
+      ]
+    },
+    {
+      "source_id": 400117,
+      "address": "44 Shahid Bhagat Singh Rd",
+      "use": "residential",
+      "height_mm": 20400,
+      "floors": 6,
+      "residential_units": 10,
+      "centroid": [
+        72877760406000,
+        19076125764000
+      ],
+      "footprint_ring": [
+        [
+          72877665355000,
+          19076053899000
+        ],
+        [
+          72877855457000,
+          19076053899000
+        ],
+        [
+          72877855457000,
+          19076197628000
+        ],
+        [
+          72877665355000,
+          19076197628000
+        ],
+        [
+          72877665355000,
+          19076053899000
+        ]
+      ]
+    },
+    {
+      "source_id": 400118,
+      "address": "46 Shahid Bhagat Singh Rd",
+      "use": "mixed_use",
+      "height_mm": 20400,
+      "floors": 6,
+      "residential_units": 14,
+      "centroid": [
+        72876239594000,
+        19076377291000
+      ],
+      "footprint_ring": [
+        [
+          72876144543000,
+          19076305426000
+        ],
+        [
+          72876334645000,
+          19076305426000
+        ],
+        [
+          72876334645000,
+          19076449156000
+        ],
+        [
+          72876144543000,
+          19076449156000
+        ],
+        [
+          72876144543000,
+          19076305426000
+        ]
+      ]
+    },
+    {
+      "source_id": 400119,
+      "address": "48 Shahid Bhagat Singh Rd",
+      "use": "residential",
+      "height_mm": 17000,
+      "floors": 5,
+      "residential_units": 12,
+      "centroid": [
+        72876543756000,
+        19076377291000
+      ],
+      "footprint_ring": [
+        [
+          72876448706000,
+          19076305426000
+        ],
+        [
+          72876638807000,
+          19076305426000
+        ],
+        [
+          72876638807000,
+          19076449156000
+        ],
+        [
+          72876448706000,
+          19076449156000
+        ],
+        [
+          72876448706000,
+          19076305426000
+        ]
+      ]
+    },
+    {
+      "source_id": 400120,
+      "address": "50 Shahid Bhagat Singh Rd",
+      "use": "residential",
+      "height_mm": 30600,
+      "floors": 9,
+      "residential_units": 18,
+      "centroid": [
+        72876847919000,
+        19076377291000
+      ],
+      "footprint_ring": [
+        [
+          72876752868000,
+          19076305426000
+        ],
+        [
+          72876942970000,
+          19076305426000
+        ],
+        [
+          72876942970000,
+          19076449156000
+        ],
+        [
+          72876752868000,
+          19076449156000
+        ],
+        [
+          72876752868000,
+          19076305426000
+        ]
+      ]
+    },
+    {
+      "source_id": 400121,
+      "address": "52 Shahid Bhagat Singh Rd",
+      "use": "commercial",
+      "height_mm": 17000,
+      "floors": 5,
+      "residential_units": 0,
+      "centroid": [
+        72877152081000,
+        19076377291000
+      ],
+      "footprint_ring": [
+        [
+          72877057030000,
+          19076305426000
+        ],
+        [
+          72877247132000,
+          19076305426000
+        ],
+        [
+          72877247132000,
+          19076449156000
+        ],
+        [
+          72877057030000,
+          19076449156000
+        ],
+        [
+          72877057030000,
+          19076305426000
+        ]
+      ]
+    },
+    {
+      "source_id": 400122,
+      "address": "54 Shahid Bhagat Singh Rd",
+      "use": "mixed_use",
+      "height_mm": 23800,
+      "floors": 7,
+      "residential_units": 12,
+      "centroid": [
+        72877456244000,
+        19076377291000
+      ],
+      "footprint_ring": [
+        [
+          72877361193000,
+          19076305426000
+        ],
+        [
+          72877551294000,
+          19076305426000
+        ],
+        [
+          72877551294000,
+          19076449156000
+        ],
+        [
+          72877361193000,
+          19076449156000
+        ],
+        [
+          72877361193000,
+          19076305426000
+        ]
+      ]
+    },
+    {
+      "source_id": 400123,
+      "address": "56 Shahid Bhagat Singh Rd",
+      "use": "residential",
+      "height_mm": 20400,
+      "floors": 6,
+      "residential_units": 10,
+      "centroid": [
+        72877760406000,
+        19076377291000
+      ],
+      "footprint_ring": [
+        [
+          72877665355000,
+          19076305426000
+        ],
+        [
+          72877855457000,
+          19076305426000
+        ],
+        [
+          72877855457000,
+          19076449156000
+        ],
+        [
+          72877665355000,
+          19076449156000
+        ],
+        [
+          72877665355000,
+          19076305426000
+        ]
+      ]
+    }
+  ],
+  "road_nodes": [
+    {
+      "id": 1,
+      "point": [
+        72876087512856,
+        19075496945742
+      ]
+    },
+    {
+      "id": 2,
+      "point": [
+        72876391675237,
+        19075496945742
+      ]
+    },
+    {
+      "id": 3,
+      "point": [
+        72876695837619,
+        19075496945742
+      ]
+    },
+    {
+      "id": 4,
+      "point": [
+        72877000000000,
+        19075496945742
+      ]
+    },
+    {
+      "id": 5,
+      "point": [
+        72877304162381,
+        19075496945742
+      ]
+    },
+    {
+      "id": 6,
+      "point": [
+        72877608324762,
+        19075496945742
+      ]
+    },
+    {
+      "id": 7,
+      "point": [
+        72877912487144,
+        19075496945742
+      ]
+    },
+    {
+      "id": 8,
+      "point": [
+        72876087512856,
+        19075748472871
+      ]
+    },
+    {
+      "id": 9,
+      "point": [
+        72876391675237,
+        19075748472871
+      ]
+    },
+    {
+      "id": 10,
+      "point": [
+        72876695837619,
+        19075748472871
+      ]
+    },
+    {
+      "id": 11,
+      "point": [
+        72877000000000,
+        19075748472871
+      ]
+    },
+    {
+      "id": 12,
+      "point": [
+        72877304162381,
+        19075748472871
+      ]
+    },
+    {
+      "id": 13,
+      "point": [
+        72877608324762,
+        19075748472871
+      ]
+    },
+    {
+      "id": 14,
+      "point": [
+        72877912487144,
+        19075748472871
+      ]
+    },
+    {
+      "id": 15,
+      "point": [
+        72876087512856,
+        19076000000000
+      ]
+    },
+    {
+      "id": 16,
+      "point": [
+        72876391675237,
+        19076000000000
+      ]
+    },
+    {
+      "id": 17,
+      "point": [
+        72876695837619,
+        19076000000000
+      ]
+    },
+    {
+      "id": 18,
+      "point": [
+        72877000000000,
+        19076000000000
+      ]
+    },
+    {
+      "id": 19,
+      "point": [
+        72877304162381,
+        19076000000000
+      ]
+    },
+    {
+      "id": 20,
+      "point": [
+        72877608324762,
+        19076000000000
+      ]
+    },
+    {
+      "id": 21,
+      "point": [
+        72877912487144,
+        19076000000000
+      ]
+    },
+    {
+      "id": 22,
+      "point": [
+        72876087512856,
+        19076251527129
+      ]
+    },
+    {
+      "id": 23,
+      "point": [
+        72876391675237,
+        19076251527129
+      ]
+    },
+    {
+      "id": 24,
+      "point": [
+        72876695837619,
+        19076251527129
+      ]
+    },
+    {
+      "id": 25,
+      "point": [
+        72877000000000,
+        19076251527129
+      ]
+    },
+    {
+      "id": 26,
+      "point": [
+        72877304162381,
+        19076251527129
+      ]
+    },
+    {
+      "id": 27,
+      "point": [
+        72877608324762,
+        19076251527129
+      ]
+    },
+    {
+      "id": 28,
+      "point": [
+        72877912487144,
+        19076251527129
+      ]
+    },
+    {
+      "id": 29,
+      "point": [
+        72876087512856,
+        19076503054258
+      ]
+    },
+    {
+      "id": 30,
+      "point": [
+        72876391675237,
+        19076503054258
+      ]
+    },
+    {
+      "id": 31,
+      "point": [
+        72876695837619,
+        19076503054258
+      ]
+    },
+    {
+      "id": 32,
+      "point": [
+        72877000000000,
+        19076503054258
+      ]
+    },
+    {
+      "id": 33,
+      "point": [
+        72877304162381,
+        19076503054258
+      ]
+    },
+    {
+      "id": 34,
+      "point": [
+        72877608324762,
+        19076503054258
+      ]
+    },
+    {
+      "id": 35,
+      "point": [
+        72877912487144,
+        19076503054258
+      ]
+    }
+  ],
+  "road_edges": [
+    {
+      "from": 1,
+      "to": 2,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 2,
+      "to": 3,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 3,
+      "to": 4,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 4,
+      "to": 5,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 5,
+      "to": 6,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 6,
+      "to": 7,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 1,
+      "to": 8,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 8,
+      "to": 9,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 2,
+      "to": 9,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 9,
+      "to": 10,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 3,
+      "to": 10,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 10,
+      "to": 11,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 4,
+      "to": 11,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 11,
+      "to": 12,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 5,
+      "to": 12,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 12,
+      "to": 13,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 6,
+      "to": 13,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 13,
+      "to": 14,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 7,
+      "to": 14,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 8,
+      "to": 15,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 15,
+      "to": 16,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 9,
+      "to": 16,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 16,
+      "to": 17,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 10,
+      "to": 17,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 17,
+      "to": 18,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 11,
+      "to": 18,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 18,
+      "to": 19,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 12,
+      "to": 19,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 19,
+      "to": 20,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 13,
+      "to": 20,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 20,
+      "to": 21,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 14,
+      "to": 21,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 15,
+      "to": 22,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 22,
+      "to": 23,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 16,
+      "to": 23,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 23,
+      "to": 24,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 17,
+      "to": 24,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 24,
+      "to": 25,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 18,
+      "to": 25,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 25,
+      "to": 26,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 19,
+      "to": 26,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 26,
+      "to": 27,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 20,
+      "to": 27,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 27,
+      "to": 28,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 21,
+      "to": 28,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 22,
+      "to": 29,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 29,
+      "to": 30,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 23,
+      "to": 30,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 30,
+      "to": 31,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 24,
+      "to": 31,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 31,
+      "to": 32,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 25,
+      "to": 32,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 32,
+      "to": 33,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 26,
+      "to": 33,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 33,
+      "to": 34,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 27,
+      "to": 34,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    },
+    {
+      "from": 34,
+      "to": 35,
+      "length_mm": 32000,
+      "lanes": 2,
+      "is_pedestrian": false
+    },
+    {
+      "from": 28,
+      "to": 35,
+      "length_mm": 28000,
+      "lanes": 1,
+      "is_pedestrian": true
+    }
+  ]
+}

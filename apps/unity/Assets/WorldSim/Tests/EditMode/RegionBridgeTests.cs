@@ -121,5 +121,25 @@ namespace WorldSim.Tests.EditMode
                 Assert.That(goals[1].Completed, Is.EqualTo(1u));
             }
         }
+
+        [Test]
+        public void AllFiveExpandedGlobalCitiesLoadCleanlyInRegionRenderer()
+        {
+            var cities = new[]
+            {
+                ("fr-paris", "Le Marais, Paris"),
+                ("br-sao-paulo", "Paulista, Sao Paulo"),
+                ("eg-cairo", "Zamalek, Cairo"),
+                ("in-mumbai", "Colaba, Mumbai"),
+                ("au-sydney", "Surry Hills, Sydney"),
+            };
+            using var renderer = new WorldSim.Rendering.RegionRenderer();
+            foreach (var (id, name) in cities)
+            {
+                Assert.That(renderer.LoadCity(id, name, 71449UL, 0L), Is.True, $"Failed to load {id}");
+                Assert.That(renderer.Active, Is.True);
+                Assert.That(renderer.LastSummary.TotalResidents, Is.GreaterThan(0u));
+            }
+        }
     }
 }
