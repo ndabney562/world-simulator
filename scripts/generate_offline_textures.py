@@ -115,7 +115,7 @@ def _generate_earth(w: int, h: int) -> list[bytes]:
 
     rows: list[bytes] = []
     for y in range(h):
-        lat = (y / (h - 1) - 0.5) * 180.0
+        lat = (0.5 - y / (h - 1)) * 180.0
         abs_lat = abs(lat)
         sl22, cl22 = math.sin(lat * 0.22), math.cos(lat * 0.22)
         sl11, cl11 = math.sin(lat * 0.11), math.cos(lat * 0.11)
@@ -222,7 +222,7 @@ def _generate_mars(w: int, h: int) -> list[bytes]:
     lons = [(x / w - 0.5) * 360.0 for x in range(w)]
     rows: list[bytes] = []
     for y in range(h):
-        lat = (y / (h - 1) - 0.5) * 180.0
+        lat = (0.5 - y / (h - 1)) * 180.0
         row = bytearray(w * 3)
         if abs(lat) > 79.0:
             row[:] = bytes(ice) * w
@@ -244,7 +244,7 @@ def _generate_moon(w: int, h: int) -> list[bytes]:
     lons = [(x / w - 0.5) * 360.0 for x in range(w)]
     rows: list[bytes] = []
     for y in range(h):
-        lat = (y / (h - 1) - 0.5) * 180.0
+        lat = (0.5 - y / (h - 1)) * 180.0
         row = bytearray(w * 3)
         for x in range(w):
             lon = lons[x]
