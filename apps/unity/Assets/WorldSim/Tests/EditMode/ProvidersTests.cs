@@ -92,5 +92,21 @@ namespace WorldSim.Tests.EditMode
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void DefaultsToGooglePhotorealistic3DTilesAssetId()
+        {
+            Assert.That(CesiumEarthBackdrop.GooglePhotorealistic3DTilesIonAssetId, Is.EqualTo(2275207L));
+            var host = new GameObject("GoogleTilesDefaultTest");
+            try
+            {
+                var backdrop = host.AddComponent<CesiumEarthBackdrop>();
+                Assert.That(backdrop.UseGooglePhotorealistic3DTiles, Is.True);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

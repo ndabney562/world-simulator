@@ -51,10 +51,10 @@ namespace WorldSim.Rendering
         Material[] staticMaterials,regionBuildingMaterials,solarBodyMaterials;
         Material groundMaterial,residentMaterial,aggregateMaterial,regionBuildingMaterial,regionGroundMaterial,globeMaterial;
         Material starMaterial,orbitMaterial,saturnRingMaterial,planetPlayableMaterial,planetNormalMaterial,planetCrisisMaterial,planetCorridorMaterial,selectionHighlightMaterial;
-        Material sidewalkMaterial,treeTrunkMaterial,treeCanopyMaterial,atmosphereMaterial,sunHaloMaterial;
+        Material sidewalkMaterial,treeTrunkMaterial,treeCanopyMaterial,atmosphereMaterial,sunHaloMaterial,roadMaterial,roadMarkingMaterial;
         readonly Matrix4x4[] sidewalkMatrix=new Matrix4x4[1];
-        Matrix4x4[] treeTrunkMatrices,treeCanopyMatrices;
-        Texture2D facadeTexture,groundTexture,earthTexture,jupiterTexture;
+        Matrix4x4[] treeTrunkMatrices,treeCanopyMatrices,roadMatrices,roadMarkingMatrices;
+        Texture2D facadeTexture,groundTexture,earthTexture,jupiterTexture,marsTexture,moonTexture,venusTexture,neptuneTexture;
         Matrix4x4[] starMatrices;
         double scaleTransitionLockUntil;
         readonly Matrix4x4[] aggregateMatrices=new Matrix4x4[SliceFrame.BuildingCount];
@@ -159,7 +159,13 @@ namespace WorldSim.Rendering
             if(facadeTexture!=null) foreach(var m in regionBuildingMaterials) { m.mainTexture=facadeTexture; m.mainTextureScale=new Vector2(2f,2f); }
             earthTexture=ProceduralSpaceVisuals.CreateEarthTexture();
             jupiterTexture=ProceduralSpaceVisuals.CreateJupiterTexture();
+            marsTexture=ProceduralSpaceVisuals.CreateMarsTexture();
+            moonTexture=ProceduralSpaceVisuals.CreateMoonTexture();
+            venusTexture=ProceduralSpaceVisuals.CreateVenusTexture();
+            neptuneTexture=ProceduralSpaceVisuals.CreateNeptuneTexture();
             sidewalkMaterial=Material("Bay Ridge sidewalk",new Color(0.56f,0.56f,0.54f),true);
+            roadMaterial=Material("Bay Ridge roads",new Color(0.16f,0.17f,0.19f),true);
+            roadMarkingMaterial=Material("Road markings",new Color(0.84f,0.72f,0.24f),true);
             treeTrunkMaterial=Material("Street tree trunks",new Color(0.36f,0.25f,0.16f),true);
             treeCanopyMaterial=Material("Street tree canopy",new Color(0.24f,0.46f,0.22f),true);
             globeMaterial=Material("Planet globe",Color.white,true);
@@ -178,17 +184,21 @@ namespace WorldSim.Rendering
             earthMiniMat.mainTexture=earthTexture;earthMiniMat.SetFloat("_Smoothness",0.2f);
             var jupMat=Material("Solar Jupiter",Color.white,true);
             jupMat.mainTexture=jupiterTexture;jupMat.SetFloat("_Smoothness",0.15f);
+            var venusMat=Material("Venus",Color.white,true);venusMat.mainTexture=venusTexture;
+            var moonMat=Material("Moon",Color.white,true);moonMat.mainTexture=moonTexture;
+            var marsMat=Material("Mars",Color.white,true);marsMat.mainTexture=marsTexture;
+            var neptuneMat=Material("Neptune",Color.white,true);neptuneMat.mainTexture=neptuneTexture;
             solarBodyMaterials=new[] {
                 ProceduralSpaceVisuals.CreateUnlitMaterial("Sun",new Color(1.00f,0.86f,0.32f),true),
                 Material("Mercury",new Color(0.62f,0.60f,0.58f),true),
-                Material("Venus",new Color(0.92f,0.82f,0.58f),true),
+                venusMat,
                 earthMiniMat,
-                Material("Moon",new Color(0.80f,0.82f,0.85f),true),
-                Material("Mars",new Color(0.84f,0.40f,0.25f),true),
+                moonMat,
+                marsMat,
                 jupMat,
                 Material("Saturn",new Color(0.90f,0.79f,0.54f),true),
                 Material("Uranus",new Color(0.55f,0.86f,0.90f),true),
-                Material("Neptune",new Color(0.28f,0.48f,0.92f),true),
+                neptuneMat,
             };
             drawBounds=host.Geometry.Bounds;drawBounds.Expand(30);Application.targetFrameRate=60;
             runStart=Time.realtimeSinceStartupAsDouble;nextLog=runStart+1;nextStatus=runStart+0.5;tickStart=frame.Tick;
@@ -269,7 +279,35 @@ namespace WorldSim.Rendering
             groundMaterial=Material("Flat presentation ground",Color.white);groundMaterial.mainTexture=groundTexture;groundRoot=new GameObject("Presentation ground plane");
             groundRoot.AddComponent<MeshFilter>().sharedMesh=groundMesh;var groundRenderer=groundRoot.AddComponent<MeshRenderer>();groundRenderer.sharedMaterial=groundMaterial;groundRenderer.shadowCastingMode=ShadowCastingMode.Off;groundRenderer.receiveShadows=true;
             sidewalkMatrix[0]=Matrix4x4.TRS(new Vector3(center.x,geometry.Bounds.min.y-0.02f,center.z),Quaternion.identity,new Vector3(geometry.Bounds.size.x+12f,0.18f,geometry.Bounds.size.z+12f));
+            BuildPerimeterRoads(geometry.Bounds);
             BuildPerimeterTrees(geometry.Bounds);
+        }
+        void BuildPerimeterRoads(Bounds b)
+        {
+            float y=b.min.y-0.06f,my=b.min.y-0.02f;
+            float w=b.size.x+32f,d=b.size.z+32f;
+            float zN=b.max.z+11f,zS=b.min.z-11f,xW=b.min.x-11f,xE=b.max.x+11f;
+            roadMatrices=new[] {
+                Matrix4x4.TRS(new Vector3(b.center.x,y,zN),Quaternion.identity,new Vector3(w,0.06f,10f)),
+                Matrix4x4.TRS(new Vector3(b.center.x,y,zS),Quaternion.identity,new Vector3(w,0.06f,10f)),
+                Matrix4x4.TRS(new Vector3(xW,y,b.center.z),Quaternion.identity,new Vector3(10f,0.06f,d)),
+                Matrix4x4.TRS(new Vector3(xE,y,b.center.z),Quaternion.identity,new Vector3(10f,0.06f,d)),
+            };
+            const int dashesX=18,dashesZ=8;
+            roadMarkingMatrices=new Matrix4x4[(dashesX+dashesZ)*2];
+            int idx=0;
+            for(int i=0;i<dashesX;i++)
+            {
+                float x=Mathf.Lerp(b.min.x-6f,b.max.x+6f,(i+0.5f)/dashesX);
+                roadMarkingMatrices[idx++]=Matrix4x4.TRS(new Vector3(x,my,zN),Quaternion.identity,new Vector3(2.4f,0.08f,0.28f));
+                roadMarkingMatrices[idx++]=Matrix4x4.TRS(new Vector3(x,my,zS),Quaternion.identity,new Vector3(2.4f,0.08f,0.28f));
+            }
+            for(int i=0;i<dashesZ;i++)
+            {
+                float z=Mathf.Lerp(b.min.z-6f,b.max.z+6f,(i+0.5f)/dashesZ);
+                roadMarkingMatrices[idx++]=Matrix4x4.TRS(new Vector3(xW,my,z),Quaternion.identity,new Vector3(0.28f,0.08f,2.4f));
+                roadMarkingMatrices[idx++]=Matrix4x4.TRS(new Vector3(xE,my,z),Quaternion.identity,new Vector3(0.28f,0.08f,2.4f));
+            }
         }
         void BuildPerimeterTrees(Bounds b)
         {
@@ -508,6 +546,13 @@ namespace WorldSim.Rendering
             {
                 regionRenderer.TickAndDraw(regionScale,Time.unscaledDeltaTime,SpaceDrawBounds,barMesh,regionBuildingMaterials,regionGroundMaterial,capsuleMesh,residentMaterial,orbitRingMesh,selectionHighlightMaterial);
                 return;
+            }
+            if(roadMaterial!=null&&roadMarkingMaterial!=null&&barMesh!=null&&roadMatrices!=null&&roadMarkingMatrices!=null)
+            {
+                var rp=new RenderParams(roadMaterial) {worldBounds=drawBounds,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=true};
+                Graphics.RenderMeshInstanced(rp,barMesh,0,roadMatrices,roadMatrices.Length);
+                var mp=new RenderParams(roadMarkingMaterial) {worldBounds=drawBounds,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
+                Graphics.RenderMeshInstanced(mp,barMesh,0,roadMarkingMatrices,roadMarkingMatrices.Length);
             }
             if(sidewalkMaterial!=null&&barMesh!=null)
             {
@@ -912,10 +957,10 @@ namespace WorldSim.Rendering
             if(groundMaterial!=null) DestroyImmediate(groundMaterial);if(residentMaterial!=null) DestroyImmediate(residentMaterial);if(aggregateMaterial!=null) DestroyImmediate(aggregateMaterial);if(regionBuildingMaterial!=null) DestroyImmediate(regionBuildingMaterial);if(regionGroundMaterial!=null) DestroyImmediate(regionGroundMaterial);if(globeMaterial!=null) DestroyImmediate(globeMaterial);
             if(starMaterial!=null) DestroyImmediate(starMaterial);if(orbitMaterial!=null) DestroyImmediate(orbitMaterial);if(saturnRingMaterial!=null) DestroyImmediate(saturnRingMaterial);
             if(planetPlayableMaterial!=null) DestroyImmediate(planetPlayableMaterial);if(planetNormalMaterial!=null) DestroyImmediate(planetNormalMaterial);if(planetCrisisMaterial!=null) DestroyImmediate(planetCrisisMaterial);if(planetCorridorMaterial!=null) DestroyImmediate(planetCorridorMaterial);if(selectionHighlightMaterial!=null) DestroyImmediate(selectionHighlightMaterial);
-            if(sidewalkMaterial!=null) DestroyImmediate(sidewalkMaterial);if(treeTrunkMaterial!=null) DestroyImmediate(treeTrunkMaterial);if(treeCanopyMaterial!=null) DestroyImmediate(treeCanopyMaterial);if(atmosphereMaterial!=null) DestroyImmediate(atmosphereMaterial);if(sunHaloMaterial!=null) DestroyImmediate(sunHaloMaterial);
-            groundMaterial=residentMaterial=aggregateMaterial=regionBuildingMaterial=regionGroundMaterial=globeMaterial=starMaterial=orbitMaterial=saturnRingMaterial=planetPlayableMaterial=planetNormalMaterial=planetCrisisMaterial=planetCorridorMaterial=selectionHighlightMaterial=sidewalkMaterial=treeTrunkMaterial=treeCanopyMaterial=atmosphereMaterial=sunHaloMaterial=null;
-            if(facadeTexture!=null) DestroyImmediate(facadeTexture);if(groundTexture!=null) DestroyImmediate(groundTexture);if(earthTexture!=null) DestroyImmediate(earthTexture);if(jupiterTexture!=null) DestroyImmediate(jupiterTexture);
-            facadeTexture=groundTexture=earthTexture=jupiterTexture=null;
+            if(sidewalkMaterial!=null) DestroyImmediate(sidewalkMaterial);if(roadMaterial!=null) DestroyImmediate(roadMaterial);if(roadMarkingMaterial!=null) DestroyImmediate(roadMarkingMaterial);if(treeTrunkMaterial!=null) DestroyImmediate(treeTrunkMaterial);if(treeCanopyMaterial!=null) DestroyImmediate(treeCanopyMaterial);if(atmosphereMaterial!=null) DestroyImmediate(atmosphereMaterial);if(sunHaloMaterial!=null) DestroyImmediate(sunHaloMaterial);
+            groundMaterial=residentMaterial=aggregateMaterial=regionBuildingMaterial=regionGroundMaterial=globeMaterial=starMaterial=orbitMaterial=saturnRingMaterial=planetPlayableMaterial=planetNormalMaterial=planetCrisisMaterial=planetCorridorMaterial=selectionHighlightMaterial=sidewalkMaterial=roadMaterial=roadMarkingMaterial=treeTrunkMaterial=treeCanopyMaterial=atmosphereMaterial=sunHaloMaterial=null;
+            if(facadeTexture!=null) DestroyImmediate(facadeTexture);if(groundTexture!=null) DestroyImmediate(groundTexture);if(earthTexture!=null) DestroyImmediate(earthTexture);if(jupiterTexture!=null) DestroyImmediate(jupiterTexture);if(marsTexture!=null) DestroyImmediate(marsTexture);if(moonTexture!=null) DestroyImmediate(moonTexture);if(venusTexture!=null) DestroyImmediate(venusTexture);if(neptuneTexture!=null) DestroyImmediate(neptuneTexture);
+            facadeTexture=groundTexture=earthTexture=jupiterTexture=marsTexture=moonTexture=venusTexture=neptuneTexture=null;
         }
     }
 }

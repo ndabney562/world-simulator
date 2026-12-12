@@ -18,12 +18,19 @@ namespace WorldSim.Providers
         public const long WorldTerrainIonAssetId = 1;
         public const long BingAerialIonAssetId = 2;
         public const long OsmBuildingsIonAssetId = 96188;
+        public const long GooglePhotorealistic3DTilesIonAssetId = 2275207;
+
+        public bool UseGooglePhotorealistic3DTiles { get; set; } = true;
 
         GameObject root;
 #if WORLD_SIM_CESIUM && (!UNITY_WEBGL || UNITY_EDITOR)
         CesiumGeoreference georeference;
         Cesium3DTileset terrainTileset;
         Cesium3DTileset buildingsTileset;
+        Cesium3DTileset googlePhotorealisticTileset;
+        string activeToken;
+        bool fallbackActivated;
+        bool failureSubscribed;
 #endif
 
         public bool IsSupported =>
@@ -109,8 +116,10 @@ namespace WorldSim.Providers
             BackdropEnabled = false;
 #else
             BackdropEnabled = enabled;
-            if (terrainTileset != null) terrainTileset.gameObject.SetActive(enabled);
-            if (buildingsTileset != null) buildingsTileset.gameObject.SetActive(enabled);
+            bool useGoogle = UseGooglePhotorealistic3DTiles && !fallbackActivated;
+            if (googlePhotorealisticTileset != null) googlePhotorealisticTileset.gameObject.SetActive(enabled && useGoogle);
+            if (terrainTileset != null) terrainTileset.gameObject.SetActive(enabled && !useGoogle);
+            if (buildingsTileset != null) buildingsTileset.gameObject.SetActive(enabled && !useGoogle);
 #endif
         }
 
@@ -131,6 +140,32 @@ namespace WorldSim.Providers
 
         void EnsureTilesets(string token)
         {
+            activeToken = token;
+            if (UseGooglePhotorealistic3DTiles && !fallbackActivated)
+            {
+                if (!failureSubscribed)
+                {
+                    Cesium3DTileset.OnCesium3DTilesetLoadFailure += HandleTilesetLoadFailure;
+                    failureSubscribed = true;
+                }
+                if (googlePhotorealisticTileset == null)
+                {
+                    var googleGo = new GameObject("GooglePhotorealistic3DTiles");
+                    googleGo.transform.SetParent(root.transform, false);
+                    googlePhotorealisticTileset = googleGo.AddComponent<Cesium3DTileset>();
+                    googlePhotorealisticTileset.ionAssetID = GooglePhotorealistic3DTilesIonAssetId;
+                    googlePhotorealisticTileset.ionAccessToken = token;
+                    googlePhotorealisticTileset.createPhysicsMeshes = false;
+                }
+                return;
+            }
+
+            EnsureLegacyTilesets(token);
+        }
+
+        void EnsureLegacyTilesets(string token)
+        {
+            if (string.IsNullOrEmpty(token)) return;
             if (terrainTileset == null)
             {
                 var terrainGo = new GameObject("CesiumWorldTerrain");
@@ -156,8 +191,30 @@ namespace WorldSim.Providers
             }
         }
 
+        void HandleTilesetLoadFailure(Cesium3DTilesetLoadFailureDetails details)
+        {
+            if (fallbackActivated || googlePhotorealisticTileset == null || details.tileset != googlePhotorealisticTileset)
+                return;
+
+            fallbackActivated = true;
+            UseGooglePhotorealistic3DTiles = false;
+            googlePhotorealisticTileset.gameObject.SetActive(false);
+            Debug.LogWarning($"Google Photorealistic 3D Tiles unavailable (HTTP {details.httpStatusCode}); falling back to World Terrain + OSM Buildings.");
+            EnsureLegacyTilesets(activeToken);
+            if (BackdropEnabled)
+            {
+                if (terrainTileset != null) terrainTileset.gameObject.SetActive(true);
+                if (buildingsTileset != null) buildingsTileset.gameObject.SetActive(true);
+            }
+        }
+
         void OnDestroy()
         {
+            if (failureSubscribed)
+            {
+                Cesium3DTileset.OnCesium3DTilesetLoadFailure -= HandleTilesetLoadFailure;
+                failureSubscribed = false;
+            }
             if (root != null)
             {
                 if (Application.isPlaying) Destroy(root);
@@ -167,6 +224,7 @@ namespace WorldSim.Providers
             georeference = null;
             terrainTileset = null;
             buildingsTileset = null;
+            googlePhotorealisticTileset = null;
 #if UNITY_EDITOR
             // CesiumCreditSystemUI spawns a default EventSystem in Play Mode; clean it up on scene teardown
             // so PlayMode-in-EditMode tests do not see leftover scene objects.
