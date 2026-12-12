@@ -252,7 +252,7 @@ namespace WorldSim.UI
             hs.borderTopLeftRadius=hs.borderTopRightRadius=hs.borderBottomLeftRadius=hs.borderBottomRightRadius=6;hs.marginBottom=5;hs.display=DisplayStyle.None;
 
             scaleDock=GlassBox(powerBar);
-            var sds=scaleDock.style;sds.width=440;sds.marginBottom=5;sds.paddingTop=6;sds.paddingBottom=6;
+            var sds=scaleDock.style;sds.width=480;sds.marginBottom=5;sds.paddingTop=6;sds.paddingBottom=6;
             var scaleHead=Row(scaleDock);scaleHead.style.justifyContent=Justify.SpaceBetween;scaleHead.style.alignItems=Align.Center;
             scaleLabel=Line(scaleHead,"10^2.2 m · Bay Ridge, NYC",Accent,12);
             cityRow=Row(scaleHead);cityRow.style.flexWrap=Wrap.NoWrap;
@@ -268,14 +268,16 @@ namespace WorldSim.UI
 
             var tickRow=Row(scaleDock);tickRow.style.justifyContent=Justify.SpaceBetween;
             var tHuman=Action(tickRow,"Human",()=>demo.SetScaleLogMeters(1.1f));
-            var tBlock=Action(tickRow,"City Block",()=>demo.SetScaleLogMeters(2.3f));
-            var tEarth=Action(tickRow,"Planet Earth",()=>demo.SetScaleLogMeters(7.1f));
-            var tSolar=Action(tickRow,"Solar System",()=>demo.SetScaleLogMeters(11.8f));
-            foreach(var tb in new[]{tHuman,tBlock,tEarth,tSolar})
+            var tBlock=Action(tickRow,"Block",()=>demo.SetScaleLogMeters(2.3f));
+            var tEarth=Action(tickRow,"Earth",()=>demo.SetScaleLogMeters(7.1f));
+            var tSolar=Action(tickRow,"Solar",()=>demo.SetScaleLogMeters(11.8f));
+            var tGalaxy=Action(tickRow,"Milky Way",()=>demo.SetScaleLogMeters(21.0f));
+            var tUniverse=Action(tickRow,"Universe",()=>demo.SetScaleLogMeters(26.0f));
+            foreach(var tb in new[]{tHuman,tBlock,tEarth,tSolar,tGalaxy,tUniverse})
             {
-                tb.style.fontSize=10;tb.style.paddingLeft=6;tb.style.paddingRight=6;tb.style.paddingTop=1;tb.style.paddingBottom=1;tb.style.marginTop=0;tb.style.backgroundColor=new Color(1f,1f,1f,0.06f);
+                tb.style.fontSize=10;tb.style.paddingLeft=5;tb.style.paddingRight=5;tb.style.paddingTop=1;tb.style.paddingBottom=1;tb.style.marginTop=0;tb.style.backgroundColor=new Color(1f,1f,1f,0.06f);
             }
-            tSolar.style.marginRight=0;
+            tUniverse.style.marginRight=0;
 
             var bar=GlassBox(powerBar);bar.style.flexDirection=FlexDirection.Row;bar.style.flexWrap=Wrap.Wrap;bar.style.justifyContent=Justify.Center;bar.style.paddingTop=6;bar.style.paddingBottom=7;
             bless=Action(bar,"Aid",ToggleBless);bless.style.fontSize=14;bless.style.marginTop=0;
@@ -376,7 +378,7 @@ namespace WorldSim.UI
         /// adds a feed line when a goal turns done between two polls of the same day.</summary>
         void PollGod(double now)
         {
-            if(demo.InGlobalRegion||demo.InPlanetGlobe||demo.InSolarSystem) {nextGod=now+PollSeconds;return;}
+            if(demo.InGlobalRegion||demo.InPlanetGlobe||demo.InSolarSystem||demo.InCosmicScale) {nextGod=now+PollSeconds;return;}
             SliceGod g;
             try {g=demo.God();} catch(System.Exception e) {nextGod=now+PollSeconds;if(!godWarned) {godWarned=true;Debug.LogWarning("Faith poll failed: "+e.Message);}return;}
             nextGod=now+PollSeconds;
@@ -511,7 +513,7 @@ namespace WorldSim.UI
                 scaleFadeOverlay.style.display=fade>0.01f?DisplayStyle.Flex:DisplayStyle.None;
                 scaleFadeOverlay.style.opacity=fade;
             }
-            int scaleIdx=demo.InSolarSystem?2:demo.InPlanetGlobe?1:demo.InGlobalRegion?-1:0;
+            int scaleIdx=demo.InCosmicScale?(demo.ActiveCosmic.Tier==CosmicTier.ObservableUniverse?4:3):demo.InSolarSystem?2:demo.InPlanetGlobe?1:demo.InGlobalRegion?-1:0;
             if(scaleIdx!=lastScaleIdx)
             {
                 lastScaleIdx=scaleIdx;
@@ -540,7 +542,17 @@ namespace WorldSim.UI
             if(regionTarget!=null)
             {
                 regionTarget.style.display=(demo.InGlobalRegion||demo.InPlanetGlobe||demo.InSolarSystem)?DisplayStyle.Flex:DisplayStyle.None;
-                if(demo.InSolarSystem&&demo.ActiveSolar!=null)
+                if(demo.InCosmicScale&&demo.ActiveCosmic!=null)
+            {
+                bool univ=demo.ActiveCosmic.Tier==CosmicTier.ObservableUniverse;
+                faithMeter.text=demo.ActiveCosmic.DisplayName;
+                faithFill.style.width=Length.Percent(100f);
+                faithFill.style.backgroundColor=Accent;
+                faithUnlocks.text=univ?"Scale: 10^26 m (93B light-years)":"Scale: 10^21 m (105,700 light-years)";
+                faithSentiment.text=univ?"~2 trillion galaxies · Cosmic Web":"~100-400B stars · Orion Arm (Sun)";
+                for(int i=0;i<GoalRows;i++) goalLabels[i].style.display=DisplayStyle.None;
+            }
+            else if(demo.InSolarSystem&&demo.ActiveSolar!=null)
                 {
                     regionTarget.text="Body: "+demo.ActiveSolar.SelectedBodyName;
                 }
@@ -555,7 +567,17 @@ namespace WorldSim.UI
                 }
             }
 
-            if(demo.InSolarSystem&&demo.ActiveSolar!=null)
+            if(demo.InCosmicScale&&demo.ActiveCosmic!=null)
+            {
+                bool univ=demo.ActiveCosmic.Tier==CosmicTier.ObservableUniverse;
+                faithMeter.text=demo.ActiveCosmic.DisplayName;
+                faithFill.style.width=Length.Percent(100f);
+                faithFill.style.backgroundColor=Accent;
+                faithUnlocks.text=univ?"Scale: 10^26 m (93B light-years)":"Scale: 10^21 m (105,700 light-years)";
+                faithSentiment.text=univ?"~2 trillion galaxies · Cosmic Web":"~100-400B stars · Orion Arm (Sun)";
+                for(int i=0;i<GoalRows;i++) goalLabels[i].style.display=DisplayStyle.None;
+            }
+            else if(demo.InSolarSystem&&demo.ActiveSolar!=null)
             {
                 var sol=demo.ActiveSolar;
                 var s=sol.LastSummary;
@@ -627,7 +649,7 @@ namespace WorldSim.UI
             float logicalWidth=Screen.width/SliceDemo.HudUnits;
             bool narrow=logicalWidth<900,phone=logicalWidth<520;
             feedPanel.style.display=(feedVisible&&!(narrow&&inspection!=null))?DisplayStyle.Flex:DisplayStyle.None;
-            if(scaleDock!=null) scaleDock.style.width=phone?Mathf.Max(180f,logicalWidth-24f):440f;
+            if(scaleDock!=null) scaleDock.style.width=phone?Mathf.Max(180f,logicalWidth-24f):480f;
             if(phone)
             {
                 float fullWidth=Mathf.Max(180f,logicalWidth-24f);
@@ -663,7 +685,17 @@ namespace WorldSim.UI
                     pb.style.fontSize=14;pb.style.paddingLeft=10;pb.style.paddingRight=10;pb.style.marginRight=pb==gather?0:6;
                 }
             }
-            if(demo.InSolarSystem&&demo.ActiveSolar!=null)
+            if(demo.InCosmicScale&&demo.ActiveCosmic!=null)
+            {
+                bool univ=demo.ActiveCosmic.Tier==CosmicTier.ObservableUniverse;
+                faithMeter.text=demo.ActiveCosmic.DisplayName;
+                faithFill.style.width=Length.Percent(100f);
+                faithFill.style.backgroundColor=Accent;
+                faithUnlocks.text=univ?"Scale: 10^26 m (93B light-years)":"Scale: 10^21 m (105,700 light-years)";
+                faithSentiment.text=univ?"~2 trillion galaxies · Cosmic Web":"~100-400B stars · Orion Arm (Sun)";
+                for(int i=0;i<GoalRows;i++) goalLabels[i].style.display=DisplayStyle.None;
+            }
+            else if(demo.InSolarSystem&&demo.ActiveSolar!=null)
             {
                 var sol=demo.ActiveSolar;
                 int eCount=sol.EventCount;
@@ -744,7 +776,7 @@ namespace WorldSim.UI
             UpdateWorldLabels();
             if(audioCues!=null)
             {
-                bool inSpace=demo.InPlanetGlobe||demo.InSolarSystem;
+                bool inSpace=demo.InPlanetGlobe||demo.InSolarSystem||demo.InCosmicScale;
                 bool stormActive=demo.IsWeatherStormActive||(demo.InSolarSystem?(demo.ActiveSolar!=null&&demo.ActiveSolar.LastSummary.GeomagneticStormActive!=0):demo.InGlobalRegion&&(demo.ActiveRegion!=null&&demo.ActiveRegion.LastSummary.StormActive!=0));
                 audioCues.UpdateAmbience(inSpace,stormActive);
             }
@@ -766,7 +798,9 @@ namespace WorldSim.UI
             if(eraTitle!=null) eraTitle.text="Era Report · "+demo.ScenarioLabel;
             if(eraBody!=null)
             {
-                string orderText=demo.InSolarSystem&&demo.ActiveSolar!=null
+                string orderText=demo.InCosmicScale&&demo.ActiveCosmic!=null
+                    ?(demo.ActiveCosmic.Tier==CosmicTier.ObservableUniverse?"Observable Universe · 93B ly":"Milky Way · 105,700 ly")
+                    :demo.InSolarSystem&&demo.ActiveSolar!=null
                     ?"Day "+demo.ActiveSolar.LastSummary.Day+(demo.ActiveSolar.LastSummary.GeomagneticStormActive!=0?" · Solar storm":" · Quiet sun")
                     :demo.InGlobalRegion&&demo.ActiveRegion!=null
                     ?"Order "+demo.ActiveRegion.LastSummary.OrderScore
@@ -809,7 +843,17 @@ namespace WorldSim.UI
                 HideWorldLabels(count);
                 return;
             }
-            if(demo.InSolarSystem&&demo.ActiveSolar!=null)
+            if(demo.InCosmicScale&&demo.ActiveCosmic!=null)
+            {
+                bool univ=demo.ActiveCosmic.Tier==CosmicTier.ObservableUniverse;
+                faithMeter.text=demo.ActiveCosmic.DisplayName;
+                faithFill.style.width=Length.Percent(100f);
+                faithFill.style.backgroundColor=Accent;
+                faithUnlocks.text=univ?"Scale: 10^26 m (93B light-years)":"Scale: 10^21 m (105,700 light-years)";
+                faithSentiment.text=univ?"~2 trillion galaxies · Cosmic Web":"~100-400B stars · Orion Arm (Sun)";
+                for(int i=0;i<GoalRows;i++) goalLabels[i].style.display=DisplayStyle.None;
+            }
+            else if(demo.InSolarSystem&&demo.ActiveSolar!=null)
             {
                 var sol=demo.ActiveSolar;
                 int count=System.Math.Min(sol.BodyCount,WorldLabelPool);

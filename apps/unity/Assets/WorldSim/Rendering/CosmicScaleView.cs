@@ -1,0 +1,206 @@
+using System;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace WorldSim.Rendering
+{
+    public enum CosmicTier { None, MilkyWay, ObservableUniverse }
+
+    /// <summary>
+    /// Renders procedural Milky Way (10^21 m) and Observable Universe (10^26 m) cosmic scales
+    /// with zero per-frame managed allocations.
+    /// </summary>
+    public sealed class CosmicScaleView : IDisposable
+    {
+        const int GalaxyArmStars = 360;
+        const int GalaxyCoreStars = 120;
+        const int WebNodeCount = 240;
+        const int WebFilamentCount = 120;
+
+        readonly Vector3[] galaxyArmBase = new Vector3[GalaxyArmStars];
+        readonly float[] galaxyArmScale = new float[GalaxyArmStars];
+        readonly Matrix4x4[] galaxyArmMatrices = new Matrix4x4[GalaxyArmStars];
+
+        readonly Vector3[] galaxyCoreBase = new Vector3[GalaxyCoreStars];
+        readonly float[] galaxyCoreScale = new float[GalaxyCoreStars];
+        readonly Matrix4x4[] galaxyCoreMatrices = new Matrix4x4[GalaxyCoreStars];
+
+        readonly Matrix4x4[] bulgeMatrix = new Matrix4x4[1];
+        readonly Matrix4x4[] solarMarkerMatrix = new Matrix4x4[1];
+
+        readonly Vector3[] webNodeBase = new Vector3[WebNodeCount];
+        readonly float[] webNodeScale = new float[WebNodeCount];
+        readonly Matrix4x4[] webNodeMatrices = new Matrix4x4[WebNodeCount];
+
+        readonly Vector3[] webFilamentBase = new Vector3[WebFilamentCount];
+        readonly Vector3[] webFilamentScale = new Vector3[WebFilamentCount];
+        readonly Quaternion[] webFilamentRot = new Quaternion[WebFilamentCount];
+        readonly Matrix4x4[] webFilamentMatrices = new Matrix4x4[WebFilamentCount];
+
+        readonly Matrix4x4[] localGroupMatrix = new Matrix4x4[1];
+
+        float rotAngle;
+
+        public CosmicTier Tier { get; private set; }
+        public bool Active => Tier != CosmicTier.None;
+        public string DisplayName => Tier == CosmicTier.MilkyWay ? "Milky Way Galaxy" : Tier == CosmicTier.ObservableUniverse ? "Observable Universe" : "";
+
+        public void Load(CosmicTier tier)
+        {
+            Tier = tier;
+            rotAngle = 0f;
+            if (tier == CosmicTier.MilkyWay) BuildMilkyWay();
+            else if (tier == CosmicTier.ObservableUniverse) BuildObservableUniverse();
+        }
+
+        public void Unload()
+        {
+            Tier = CosmicTier.None;
+        }
+
+        public void Dispose()
+        {
+            Unload();
+        }
+
+        void BuildMilkyWay()
+        {
+            var rng = new System.Random(202612);
+            for (int i = 0; i < GalaxyCoreStars; i++)
+            {
+                float r = (float)Math.Pow(rng.NextDouble(), 0.7) * 26f;
+                float ang = (float)(rng.NextDouble() * Math.PI * 2.0);
+                float y = ((float)rng.NextDouble() - 0.5f) * (6f * (1f - r / 30f));
+                galaxyCoreBase[i] = new Vector3(Mathf.Cos(ang) * r, y, Mathf.Sin(ang) * r);
+                galaxyCoreScale[i] = 0.75f + (float)rng.NextDouble() * 1.1f;
+            }
+            for (int i = 0; i < GalaxyArmStars; i++)
+            {
+                int arm = i % 4;
+                float u = (i / (float)GalaxyArmStars);
+                float r = 14f + u * 88f;
+                float spiral = arm * (Mathf.PI * 0.5f) + u * 4.4f + ((float)rng.NextDouble() - 0.5f) * 0.48f;
+                float spread = ((float)rng.NextDouble() - 0.5f) * (4f + u * 6f);
+                float y = ((float)rng.NextDouble() - 0.5f) * (2.6f * (1f - u * 0.65f));
+                galaxyArmBase[i] = new Vector3(
+                    Mathf.Cos(spiral) * r + spread * 0.5f,
+                    y,
+                    Mathf.Sin(spiral) * r + spread * 0.5f);
+                galaxyArmScale[i] = 0.55f + (float)rng.NextDouble() * 1.05f;
+            }
+            UpdateRotatedMatrices();
+        }
+
+        void BuildObservableUniverse()
+        {
+            var rng = new System.Random(930000);
+            for (int i = 0; i < WebNodeCount; i++)
+            {
+                float theta = (float)(rng.NextDouble() * Math.PI * 2.0);
+                float phi = Mathf.Acos(2f * (float)rng.NextDouble() - 1f);
+                float r = 18f + (float)Math.Pow(rng.NextDouble(), 0.65) * 92f;
+                // Quantize slightly toward filament sheets for cosmic-web structure.
+                float sinPhi = Mathf.Sin(phi);
+                Vector3 p = new Vector3(r * sinPhi * Mathf.Cos(theta), r * Mathf.Cos(phi) * 0.78f, r * sinPhi * Mathf.Sin(theta));
+                webNodeBase[i] = p;
+                webNodeScale[i] = 0.9f + (float)rng.NextDouble() * 1.9f;
+            }
+            for (int i = 0; i < WebFilamentCount; i++)
+            {
+                int a = (i * 7) % WebNodeCount;
+                int b = (i * 13 + 5) % WebNodeCount;
+                Vector3 pa = webNodeBase[a];
+                Vector3 pb = webNodeBase[b];
+                Vector3 mid = (pa + pb) * 0.5f;
+                Vector3 diff = pb - pa;
+                float len = Mathf.Clamp(diff.magnitude, 2f, 52f);
+                webFilamentBase[i] = mid;
+                webFilamentScale[i] = new Vector3(0.45f, 0.45f, len);
+                webFilamentRot[i] = diff.sqrMagnitude > 0.01f ? Quaternion.LookRotation(diff.normalized, Vector3.up) : Quaternion.identity;
+            }
+            UpdateRotatedMatrices();
+        }
+
+        void UpdateRotatedMatrices()
+        {
+            Quaternion spin = Quaternion.Euler(0f, rotAngle, 0f);
+            if (Tier == CosmicTier.MilkyWay)
+            {
+                bulgeMatrix[0] = Matrix4x4.TRS(Vector3.zero, spin, new Vector3(16f, 6.5f, 16f));
+                Vector3 sunPos = spin * new Vector3(48f, 0.8f, 12f);
+                solarMarkerMatrix[0] = Matrix4x4.TRS(sunPos, Quaternion.identity, Vector3.one * 3.2f);
+                for (int i = 0; i < GalaxyCoreStars; i++)
+                    galaxyCoreMatrices[i] = Matrix4x4.TRS(spin * galaxyCoreBase[i], Quaternion.identity, Vector3.one * galaxyCoreScale[i]);
+                for (int i = 0; i < GalaxyArmStars; i++)
+                    galaxyArmMatrices[i] = Matrix4x4.TRS(spin * galaxyArmBase[i], Quaternion.identity, Vector3.one * galaxyArmScale[i]);
+            }
+            else if (Tier == CosmicTier.ObservableUniverse)
+            {
+                localGroupMatrix[0] = Matrix4x4.TRS(Vector3.zero, spin, Vector3.one * 4.2f);
+                for (int i = 0; i < WebNodeCount; i++)
+                    webNodeMatrices[i] = Matrix4x4.TRS(spin * webNodeBase[i], Quaternion.identity, Vector3.one * webNodeScale[i]);
+                for (int i = 0; i < WebFilamentCount; i++)
+                    webFilamentMatrices[i] = Matrix4x4.TRS(spin * webFilamentBase[i], spin * webFilamentRot[i], webFilamentScale[i]);
+            }
+        }
+
+        public void TickAndDraw(
+            uint scale, float dt, Bounds drawBounds,
+            Mesh sphereMesh, Mesh barMesh,
+            Material coreMat, Material armMat,
+            Material webNodeMat, Material webFilamentMat,
+            Material markerMat, Material starMat, Matrix4x4[] starMatrices)
+        {
+            if (Tier == CosmicTier.None) return;
+            if (dt > 0f)
+            {
+                rotAngle = Mathf.Repeat(rotAngle + dt * (scale > 0 ? 4.0f : 0.8f), 360f);
+                UpdateRotatedMatrices();
+            }
+            if (barMesh != null && starMat != null && starMatrices != null && starMatrices.Length > 0)
+            {
+                var sp = new RenderParams(starMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                Graphics.RenderMeshInstanced(sp, barMesh, 0, starMatrices, starMatrices.Length);
+            }
+            if (sphereMesh == null) return;
+
+            if (Tier == CosmicTier.MilkyWay)
+            {
+                if (coreMat != null)
+                {
+                    var bp = new RenderParams(coreMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                    Graphics.RenderMeshInstanced(bp, sphereMesh, 0, bulgeMatrix, 1);
+                    Graphics.RenderMeshInstanced(bp, sphereMesh, 0, galaxyCoreMatrices, GalaxyCoreStars);
+                }
+                if (armMat != null)
+                {
+                    var ap = new RenderParams(armMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                    Graphics.RenderMeshInstanced(ap, sphereMesh, 0, galaxyArmMatrices, GalaxyArmStars);
+                }
+                if (markerMat != null)
+                {
+                    var mp = new RenderParams(markerMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                    Graphics.RenderMeshInstanced(mp, sphereMesh, 0, solarMarkerMatrix, 1);
+                }
+            }
+            else if (Tier == CosmicTier.ObservableUniverse)
+            {
+                if (barMesh != null && webFilamentMat != null)
+                {
+                    var fp = new RenderParams(webFilamentMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                    Graphics.RenderMeshInstanced(fp, barMesh, 0, webFilamentMatrices, WebFilamentCount);
+                }
+                if (webNodeMat != null)
+                {
+                    var np = new RenderParams(webNodeMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                    Graphics.RenderMeshInstanced(np, sphereMesh, 0, webNodeMatrices, WebNodeCount);
+                }
+                if (markerMat != null)
+                {
+                    var mp = new RenderParams(markerMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                    Graphics.RenderMeshInstanced(mp, sphereMesh, 0, localGroupMatrix, 1);
+                }
+            }
+        }
+    }
+}
