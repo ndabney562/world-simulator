@@ -410,7 +410,7 @@ namespace WorldSim.UI
                 faithMeter.text="Solar System · Day "+s.Day+" (Flux "+s.SolarFluxWm2.ToString("F0",System.Globalization.CultureInfo.InvariantCulture)+" W/m2)";
                 faithFill.style.width=Length.Percent(Mathf.Clamp((s.EarthOrderDelta+100)*0.5f,4f,100f));
                 faithFill.style.backgroundColor=s.EarthOrderDelta>=0?Accent:NegativeFaith;
-                faithUnlocks.text=body.NameText()+": "+body.DistanceSunAu.ToString("F2",System.Globalization.CultureInfo.InvariantCulture)+" AU · "+body.OrbitalSpeedKms.ToString("F1",System.Globalization.CultureInfo.InvariantCulture)+" km/s";
+                faithUnlocks.text=body.NameText()+": "+body.DistanceSunAu.ToString("F2",System.Globalization.CultureInfo.InvariantCulture)+" AU · "+body.OrbitalSpeedKms.ToString("F1",System.Globalization.CultureInfo.InvariantCulture)+" km/s · R="+body.RadiusKm.ToString("F0",System.Globalization.CultureInfo.InvariantCulture)+" km";
                 faithSentiment.text="Earth Order "+s.EarthOrderDelta+" · Temp "+(s.EarthTempDeltaMdegC/1000.0).ToString("+0.00;-0.00;0.00",System.Globalization.CultureInfo.InvariantCulture)+"C · Storm "+(s.GeomagneticStormActive!=0?"ON":"off");
                 for(int i=0;i<GoalRows;i++) goalLabels[i].style.display=DisplayStyle.None;
             }

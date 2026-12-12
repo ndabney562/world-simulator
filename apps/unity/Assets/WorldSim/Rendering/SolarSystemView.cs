@@ -27,6 +27,7 @@ namespace WorldSim.Rendering
         readonly float[] bodyScales = new float[MaxBodies];
         readonly Matrix4x4[] selectedRingMatrix = new Matrix4x4[1];
         readonly Matrix4x4[] pulseRingMatrix = new Matrix4x4[1];
+        readonly Matrix4x4[] sunHaloMatrix = { Matrix4x4.TRS(Vector3.zero, Quaternion.identity, Vector3.one * 10.5f) };
         float pulseTimer;
         Vector3 pulseOrigin;
         float dayAccumulator;
@@ -146,7 +147,7 @@ namespace WorldSim.Rendering
             Mesh orbitRingMesh, Material orbitMat,
             Mesh saturnRingMesh, Material saturnRingMat,
             Mesh starMesh, Material starMat, Matrix4x4[] starMatrices,
-            Material highlightMat = null)
+            Material highlightMat = null, Material sunHaloMat = null)
         {
             if (solar == null) return;
             if (scale > 0)
@@ -180,6 +181,11 @@ namespace WorldSim.Rendering
                     var p = new RenderParams(mat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
                     Graphics.RenderMeshInstanced(p, sphereMesh, 0, singleBodyMatrices[i], 1);
                 }
+            }
+            if (sphereMesh != null && sunHaloMat != null)
+            {
+                var hp = new RenderParams(sunHaloMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                Graphics.RenderMeshInstanced(hp, sphereMesh, 0, sunHaloMatrix, 1);
             }
             if (saturnRingMesh != null && saturnRingMat != null && BodyCount > 7)
             {
