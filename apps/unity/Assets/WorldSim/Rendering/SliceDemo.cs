@@ -54,7 +54,7 @@ namespace WorldSim.Rendering
         Material sidewalkMaterial,treeTrunkMaterial,treeCanopyMaterial,atmosphereMaterial,sunHaloMaterial,roadMaterial,roadMarkingMaterial;
         readonly Matrix4x4[] sidewalkMatrix=new Matrix4x4[1];
         Matrix4x4[] treeTrunkMatrices,treeCanopyMatrices,roadMatrices,roadMarkingMatrices;
-        Texture2D facadeTexture,groundTexture,earthTexture,jupiterTexture,marsTexture,moonTexture,venusTexture,neptuneTexture;
+        Texture2D facadeTexture,commercialFacadeTexture,groundTexture,earthTexture,jupiterTexture,marsTexture,moonTexture,venusTexture,saturnTexture,neptuneTexture;
         Matrix4x4[] starMatrices;
         double scaleTransitionLockUntil;
         readonly Matrix4x4[] aggregateMatrices=new Matrix4x4[SliceFrame.BuildingCount];
@@ -156,13 +156,21 @@ namespace WorldSim.Rendering
                 Material("Region mixed",new Color(0.76f,0.70f,0.58f),true),
                 Material("Region civic",new Color(0.54f,0.56f,0.58f),true),
             };
-            if(facadeTexture!=null) foreach(var m in regionBuildingMaterials) { m.mainTexture=facadeTexture; m.mainTextureScale=new Vector2(2f,2f); }
-            earthTexture=ProceduralSpaceVisuals.CreateEarthTexture();
-            jupiterTexture=ProceduralSpaceVisuals.CreateJupiterTexture();
-            marsTexture=ProceduralSpaceVisuals.CreateMarsTexture();
-            moonTexture=ProceduralSpaceVisuals.CreateMoonTexture();
-            venusTexture=ProceduralSpaceVisuals.CreateVenusTexture();
-            neptuneTexture=ProceduralSpaceVisuals.CreateNeptuneTexture();
+            if(facadeTexture!=null)
+            {
+                regionBuildingMaterials[0].mainTexture=facadeTexture;
+                regionBuildingMaterials[1].mainTexture=commercialFacadeTexture!=null?commercialFacadeTexture:facadeTexture;
+                regionBuildingMaterials[2].mainTexture=commercialFacadeTexture!=null?commercialFacadeTexture:facadeTexture;
+                regionBuildingMaterials[3].mainTexture=facadeTexture;
+                foreach(var m in regionBuildingMaterials) m.mainTextureScale=new Vector2(2f,2f);
+            }
+            earthTexture=ProceduralSpaceVisuals.LoadOrCreateEarthTexture();
+            jupiterTexture=ProceduralSpaceVisuals.LoadOrCreateJupiterTexture();
+            marsTexture=ProceduralSpaceVisuals.LoadOrCreateMarsTexture();
+            moonTexture=ProceduralSpaceVisuals.LoadOrCreateMoonTexture();
+            venusTexture=ProceduralSpaceVisuals.LoadOrCreateVenusTexture();
+            saturnTexture=ProceduralSpaceVisuals.LoadOrCreateSaturnTexture();
+            neptuneTexture=ProceduralSpaceVisuals.LoadOrCreateNeptuneTexture();
             sidewalkMaterial=Material("Bay Ridge sidewalk",new Color(0.56f,0.56f,0.54f),true);
             roadMaterial=Material("Bay Ridge roads",new Color(0.16f,0.17f,0.19f),true);
             roadMarkingMaterial=Material("Road markings",new Color(0.84f,0.72f,0.24f),true);
@@ -196,7 +204,7 @@ namespace WorldSim.Rendering
                 moonMat,
                 marsMat,
                 jupMat,
-                Material("Saturn",new Color(0.90f,0.79f,0.54f),true),
+                MaterialWithTexture("Saturn",Color.white,saturnTexture,true),
                 Material("Uranus",new Color(0.55f,0.86f,0.90f),true),
                 neptuneMat,
             };
@@ -205,6 +213,12 @@ namespace WorldSim.Rendering
             logPath=Path.Combine(Application.persistentDataPath,"vs008-real-"+Seed+"-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss",CultureInfo.InvariantCulture)+".csv");
             log=new StreamWriter(logPath);log.WriteLine("elapsed_s,backend,seed,population,buildings,vertices,indices,tick,scale,fps,frame_mean_ms,frame_max_ms,fill_mean_ms,native_apply_per_tick_ms,native_apply_max_ms,l1,l2,local_stationary,in_transit,off_map,managed_mb,unity_mb,process_mb,thermal");log.Flush();
             calendar.Apply(frame.Sky);RefreshStatus();
+        }
+        Material MaterialWithTexture(string name,Color color,Texture2D tex,bool lit=false)
+        {
+            var m=Material(name,color,lit);
+            if(tex!=null) m.mainTexture=tex;
+            return m;
         }
         static Texture2D CreateFacadeTexture()
         {
@@ -253,7 +267,9 @@ namespace WorldSim.Rendering
         }
         void BuildGeometry(SliceGeometry geometry)
         {
-            facadeTexture=CreateFacadeTexture();groundTexture=CreateGroundTexture();
+            facadeTexture=ProceduralSpaceVisuals.LoadOrCreateFacadeTexture(false,CreateFacadeTexture);
+            commercialFacadeTexture=ProceduralSpaceVisuals.LoadOrCreateFacadeTexture(true,CreateFacadeTexture);
+            groundTexture=CreateGroundTexture();
             staticMaterials=new Material[5];staticMaterials[0]=Material("Open-data context",new Color(0.50f,0.49f,0.47f));staticMaterials[0].mainTexture=facadeTexture;
             for(int i=0;i<4;i++) {staticMaterials[i+1]=Material("Featured building "+i,FeaturedColours[i]);staticMaterials[i+1].mainTexture=facadeTexture;}
             var groups=new List<int>[5];for(int i=0;i<5;i++) groups[i]=new List<int>();
@@ -959,8 +975,16 @@ namespace WorldSim.Rendering
             if(planetPlayableMaterial!=null) DestroyImmediate(planetPlayableMaterial);if(planetNormalMaterial!=null) DestroyImmediate(planetNormalMaterial);if(planetCrisisMaterial!=null) DestroyImmediate(planetCrisisMaterial);if(planetCorridorMaterial!=null) DestroyImmediate(planetCorridorMaterial);if(selectionHighlightMaterial!=null) DestroyImmediate(selectionHighlightMaterial);
             if(sidewalkMaterial!=null) DestroyImmediate(sidewalkMaterial);if(roadMaterial!=null) DestroyImmediate(roadMaterial);if(roadMarkingMaterial!=null) DestroyImmediate(roadMarkingMaterial);if(treeTrunkMaterial!=null) DestroyImmediate(treeTrunkMaterial);if(treeCanopyMaterial!=null) DestroyImmediate(treeCanopyMaterial);if(atmosphereMaterial!=null) DestroyImmediate(atmosphereMaterial);if(sunHaloMaterial!=null) DestroyImmediate(sunHaloMaterial);
             groundMaterial=residentMaterial=aggregateMaterial=regionBuildingMaterial=regionGroundMaterial=globeMaterial=starMaterial=orbitMaterial=saturnRingMaterial=planetPlayableMaterial=planetNormalMaterial=planetCrisisMaterial=planetCorridorMaterial=selectionHighlightMaterial=sidewalkMaterial=roadMaterial=roadMarkingMaterial=treeTrunkMaterial=treeCanopyMaterial=atmosphereMaterial=sunHaloMaterial=null;
-            if(facadeTexture!=null) DestroyImmediate(facadeTexture);if(groundTexture!=null) DestroyImmediate(groundTexture);if(earthTexture!=null) DestroyImmediate(earthTexture);if(jupiterTexture!=null) DestroyImmediate(jupiterTexture);if(marsTexture!=null) DestroyImmediate(marsTexture);if(moonTexture!=null) DestroyImmediate(moonTexture);if(venusTexture!=null) DestroyImmediate(venusTexture);if(neptuneTexture!=null) DestroyImmediate(neptuneTexture);
-            facadeTexture=groundTexture=earthTexture=jupiterTexture=marsTexture=moonTexture=venusTexture=neptuneTexture=null;
+            DestroyRuntimeTexture(ref facadeTexture);DestroyRuntimeTexture(ref commercialFacadeTexture);
+            DestroyRuntimeTexture(ref groundTexture);DestroyRuntimeTexture(ref earthTexture);
+            DestroyRuntimeTexture(ref jupiterTexture);DestroyRuntimeTexture(ref marsTexture);
+            DestroyRuntimeTexture(ref moonTexture);DestroyRuntimeTexture(ref venusTexture);
+            DestroyRuntimeTexture(ref saturnTexture);DestroyRuntimeTexture(ref neptuneTexture);
+        }
+        static void DestroyRuntimeTexture(ref Texture2D tex)
+        {
+            if(tex!=null&&(tex.name.StartsWith("Procedural")||tex.name.StartsWith("BayRidge"))) DestroyImmediate(tex);
+            tex=null;
         }
     }
 }

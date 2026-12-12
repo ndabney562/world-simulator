@@ -1,10 +1,10 @@
 # Handoff
 
 - **Goal:** A playable god simulator with a fun interface ([#122](https://github.com/ndabney562/world-simulator/issues/122)). Assistants open issues, implement, review and merge under the [standing delegation](docs/process/human-approval-gates.md#standing-delegation-2026-10-29).
-- **Done:** 2026-12-11: Unified continuous zoom & multi-scale polish (PR #187, #188, and current PR): removed 5 separate mode tabs in favor of continuous zoom + `Zoom +`/`Zoom -` (`StepScaleIn`/`StepScaleOut`), procedural Earth/Jupiter/facade/ground textures, 950 m starfield + 2000 m camera far plane, procedural UV sphere (eliminating WebGL `SphereCollider` error), dynamic mobile `< 520` px HUD stacking, arched Planet trade corridors, tap-to-select Solar bodies, selection/pulse rings across Region/Planet/Solar, and 2800 m grounded horizons across all cities. WebGL preview live at https://ndabney562.github.io/world-simulator/. All 5 ADR 0041 phases complete.
+- **Done:** 2026-12-12: Offline 2K facade & planet textures (`scripts/generate_offline_textures.py` + `Resources/WorldSimTextures/`): generated deterministic, compact (`1.4 MB` total) `earth_2k.png` (`2048x1024`), `mars_1k`/`moon_1k`/`venus_1k`/`jupiter_1k`/`saturn_1k`/`neptune_1k` (`1024x512`), and `facade_brownstone_2k`/`facade_commercial_2k` (`1024x1024`) PNGs wired into `ProceduralSpaceVisuals.cs` and `SliceDemo.cs` with automatic procedural fallback and `DestroyRuntimeTexture` lifecycle guard. Earlier (2026-12-11): Unified continuous zoom & multi-scale polish + Google Photorealistic 3D Tiles (`#191`). WebGL preview live at https://ndabney562.github.io/world-simulator/. All 5 ADR 0041 phases complete.
 - **In progress:** none.
 - **Next step (exact):** Playtest live WebGL preview, then package TestFlight iOS build if desired.
 - **Blockers:** none.
-- **Last test result:** Rust `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `ws-sim`, `ws-cli`, `ws-ffi`, `check-ffi-header.sh`, `build-native-macos.sh`, 97/97 Unity EditMode tests, `check_unity_project.py`, `check_docs.py`, 71/71 Python tests, 4/4 web tests passed (2026-12-11).
+- **Last test result:** `sh scripts/build-native-macos.sh`, `cargo test --locked`, 101/101 Unity EditMode tests, `check_unity_project.py`, `check_docs.py`, 72/72 Python tests, 4/4 web tests passed (2026-12-12).
 - **Last commit hash:** ed5347d (before interactive multi-scale polish PR).
-- **Model + timestamp:** Antigravity (Gemini 4 Neon Medium), 2026-12-11.
+- **Model + timestamp:** Antigravity (Gemini 4 Neon Medium), 2026-12-12.

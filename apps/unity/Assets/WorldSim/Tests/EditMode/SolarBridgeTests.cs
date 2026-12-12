@@ -242,5 +242,39 @@ namespace WorldSim.Tests.EditMode
                 Object.DestroyImmediate(neptune);
             }
         }
+
+        [Test]
+        public void OfflineTexturesLoadFromResourcesWithExpectedDimensions()
+        {
+            var earth = ProceduralSpaceVisuals.LoadOrCreateEarthTexture();
+            var mars = ProceduralSpaceVisuals.LoadOrCreateMarsTexture();
+            var moon = ProceduralSpaceVisuals.LoadOrCreateMoonTexture();
+            var venus = ProceduralSpaceVisuals.LoadOrCreateVenusTexture();
+            var jupiter = ProceduralSpaceVisuals.LoadOrCreateJupiterTexture();
+            var saturn = ProceduralSpaceVisuals.LoadOrCreateSaturnTexture();
+            var neptune = ProceduralSpaceVisuals.LoadOrCreateNeptuneTexture();
+            var brownstone = ProceduralSpaceVisuals.LoadOrCreateFacadeTexture(false, ProceduralSpaceVisuals.CreateMarsTexture);
+            var commercial = ProceduralSpaceVisuals.LoadOrCreateFacadeTexture(true, ProceduralSpaceVisuals.CreateMarsTexture);
+
+            Assert.That(earth, Is.Not.Null);
+            Assert.That(earth.width, Is.EqualTo(2048));
+            Assert.That(earth.height, Is.EqualTo(1024));
+
+            foreach (var tex in new[] { mars, moon, venus, jupiter, saturn, neptune })
+            {
+                Assert.That(tex, Is.Not.Null);
+                Assert.That(tex.width, Is.EqualTo(1024));
+                Assert.That(tex.height, Is.EqualTo(512));
+            }
+
+            foreach (var facade in new[] { brownstone, commercial })
+            {
+                Assert.That(facade, Is.Not.Null);
+                Assert.That(facade.width, Is.EqualTo(1024));
+                Assert.That(facade.height, Is.EqualTo(1024));
+            }
+
+            Assert.That(ProceduralSpaceVisuals.TryLoadOfflineTexture("does_not_exist"), Is.Null);
+        }
     }
 }

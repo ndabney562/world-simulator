@@ -53,6 +53,33 @@ namespace WorldSim.Rendering
             new ContinentBlob(-82f, 0f, 12f, 180f, 0.95f),
         };
 
+        public static Texture2D TryLoadOfflineTexture(string name)
+            => Resources.Load<Texture2D>($"WorldSimTextures/{name}");
+
+        public static Texture2D LoadOrCreateEarthTexture()
+            => TryLoadOfflineTexture("earth_2k") ?? CreateEarthTexture();
+
+        public static Texture2D LoadOrCreateJupiterTexture()
+            => TryLoadOfflineTexture("jupiter_1k") ?? CreateJupiterTexture();
+
+        public static Texture2D LoadOrCreateMarsTexture()
+            => TryLoadOfflineTexture("mars_1k") ?? CreateMarsTexture();
+
+        public static Texture2D LoadOrCreateMoonTexture()
+            => TryLoadOfflineTexture("moon_1k") ?? CreateMoonTexture();
+
+        public static Texture2D LoadOrCreateVenusTexture()
+            => TryLoadOfflineTexture("venus_1k") ?? CreateVenusTexture();
+
+        public static Texture2D LoadOrCreateSaturnTexture()
+            => TryLoadOfflineTexture("saturn_1k") ?? CreateVenusTexture();
+
+        public static Texture2D LoadOrCreateNeptuneTexture()
+            => TryLoadOfflineTexture("neptune_1k") ?? CreateNeptuneTexture();
+
+        public static Texture2D LoadOrCreateFacadeTexture(bool commercial, Func<Texture2D> fallback)
+            => TryLoadOfflineTexture(commercial ? "facade_commercial_2k" : "facade_brownstone_2k") ?? fallback();
+
         public static Texture2D CreateEarthTexture()
         {
             const int w = 1024, h = 512;
