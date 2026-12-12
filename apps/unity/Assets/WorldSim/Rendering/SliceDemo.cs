@@ -160,9 +160,10 @@ namespace WorldSim.Rendering
         public const double UniverseMetersPerUnit=8.0e23;
         public const double MicroMetersPerUnit=3.0e-9;
         float scaleCrossfade;
-        bool scaleEasing;
+        bool scaleEasing,scalePinnedBySlider;
         float scaleEaseFrom,scaleEaseTo,scaleEaseDuration;
         double scaleEaseStart;
+        double tierOpticalScale=1.0;
         public float ScaleCrossfadeAlpha=>scaleCrossfade;
         public bool IsScaleEasing=>scaleEasing;
         public string ScaleLabel => InCosmicScale ? cosmicView.DisplayName : InSolarSystem ? "Solar System" : InPlanetGlobe ? "Planet Earth" : InGlobalRegion ? regionRenderer.ActiveCityName : "Bay Ridge, NYC";
@@ -194,13 +195,13 @@ namespace WorldSim.Rendering
                 float raw;
                 if(InCosmicScale)
                 {
-                    if(cosmicView.Tier==CosmicTier.MicroPathogen) raw=ComputeOpticalScaleLogMeters(orbit.Distance,MicroMetersPerUnit,fov,aspect);
-                    else if(cosmicView.Tier==CosmicTier.ObservableUniverse) raw=ComputeOpticalScaleLogMeters(orbit.Distance,UniverseMetersPerUnit,fov,aspect);
-                    else raw=ComputeOpticalScaleLogMeters(orbit.Distance,GalaxyMetersPerUnit,fov,aspect);
+                    if(cosmicView.Tier==CosmicTier.MicroPathogen) raw=ComputeOpticalScaleLogMeters(orbit.Distance,MicroMetersPerUnit*tierOpticalScale,fov,aspect);
+                    else if(cosmicView.Tier==CosmicTier.ObservableUniverse) raw=ComputeOpticalScaleLogMeters(orbit.Distance,UniverseMetersPerUnit*tierOpticalScale,fov,aspect);
+                    else raw=ComputeOpticalScaleLogMeters(orbit.Distance,GalaxyMetersPerUnit*tierOpticalScale,fov,aspect);
                 }
-                else if(InSolarSystem) raw=ComputeOpticalScaleLogMeters(orbit.Distance,SolarMetersPerUnit,fov,aspect);
-                else if(InPlanetGlobe) raw=ComputeOpticalScaleLogMeters(Mathf.Max(0.1f,orbit.Distance-PlanetGlobeView.GlobeRadius),EarthMetersPerUnit,fov,aspect);
-                else raw=ComputeOpticalScaleLogMeters(orbit.Distance,CityMetersPerUnit,fov,aspect);
+                else if(InSolarSystem) raw=ComputeOpticalScaleLogMeters(orbit.Distance,SolarMetersPerUnit*tierOpticalScale,fov,aspect);
+                else if(InPlanetGlobe) raw=ComputeOpticalScaleLogMeters(Mathf.Max(0.1f,orbit.Distance-PlanetGlobeView.GlobeRadius),EarthMetersPerUnit*tierOpticalScale,fov,aspect);
+                else raw=ComputeOpticalScaleLogMeters(orbit.Distance,CityMetersPerUnit*tierOpticalScale,fov,aspect);
                 return Mathf.Clamp(raw,MinScaleLogM,MaxScaleLogM);
             }
         }
@@ -213,17 +214,26 @@ namespace WorldSim.Rendering
             scaleEasing=true;
         }
         public void CancelScaleEase() { scaleEasing=false; }
+        static double ComputeRawOpticalDistance(float logMeters,double metersPerUnit,float fovDeg,float aspect)
+        {
+            double tanHalfFov=Math.Tan(Mathf.Clamp(fovDeg,10f,120f)*Math.PI/360.0);
+            double safeAspect=Math.Max(0.25,aspect);
+            return Math.Pow(10.0,logMeters)/(2.0*tanHalfFov*safeAspect*metersPerUnit);
+        }
         public void SetScaleLogMeters(float logMeters)
         {
             if(orbit==null) return;
             float clamped=Mathf.Clamp(logMeters,MinScaleLogM,MaxScaleLogM);
             float fov=sceneCamera!=null?sceneCamera.fieldOfView:60f;
             float aspect=(sceneCamera!=null&&sceneCamera.aspect>0.1f)?sceneCamera.aspect:1.6f;
+            scalePinnedBySlider=true;
             scaleTransitionLockUntil=Time.realtimeSinceStartupAsDouble+0.25;
             if(clamped<0.6f)
             {
                 if(!InCosmicScale||cosmicView.Tier!=CosmicTier.MicroPathogen) SwitchToCosmic(CosmicTier.MicroPathogen);
-                float dist=Mathf.Clamp(ComputeDistanceForOpticalScale(clamped,MicroMetersPerUnit,fov,aspect),SliceCamera.MinimumDistance,SliceCamera.MaximumDistance);
+                double rawDist=ComputeRawOpticalDistance(clamped,MicroMetersPerUnit,fov,aspect);
+                float dist=Mathf.Clamp((float)Math.Min(1e6,Math.Max(0.05,rawDist)),SliceCamera.MinimumDistance,SliceCamera.MaximumDistance);
+                tierOpticalScale=rawDist/dist;
                 orbit.SetView(Vector3.zero,dist,orbit.Yaw,orbit.Pitch);
             }
             else if(clamped<4.8f)
@@ -233,31 +243,41 @@ namespace WorldSim.Rendering
                     if(InPlanetGlobe&&planetGlobe!=null&&planetGlobe.SelectedCity.PlayableTile!=0) EnterFocusedCity();
                     else ReturnToBayRidge();
                 }
-                float dist=Mathf.Clamp(ComputeDistanceForOpticalScale(clamped,CityMetersPerUnit,fov,aspect),SliceCamera.MinimumDistance,SliceCamera.MaximumDistance);
+                double rawDist=ComputeRawOpticalDistance(clamped,CityMetersPerUnit,fov,aspect);
+                float dist=Mathf.Clamp((float)Math.Min(1e6,Math.Max(0.05,rawDist)),SliceCamera.MinimumDistance,SliceCamera.MaximumDistance);
+                tierOpticalScale=rawDist/dist;
                 orbit.SetView(orbit.Target,dist,orbit.Yaw,Mathf.Clamp(orbit.Pitch,18f,65f));
             }
             else if(clamped<9.5f)
             {
                 if(!InPlanetGlobe) SwitchToPlanetGlobe();
-                float dist=Mathf.Clamp(PlanetGlobeView.GlobeRadius+ComputeDistanceForOpticalScale(clamped,EarthMetersPerUnit,fov,aspect),PlanetGlobeView.GlobeRadius+0.1f,SliceCamera.MaximumDistance);
-                orbit.SetView(Vector3.zero,dist,orbit.Yaw,orbit.Pitch);
+                double rawDist=ComputeRawOpticalDistance(clamped,EarthMetersPerUnit,fov,aspect);
+                float effectiveCamDist=Mathf.Clamp((float)Math.Min(1e6,Math.Max(0.1,rawDist)),0.1f,SliceCamera.MaximumDistance-PlanetGlobeView.GlobeRadius);
+                tierOpticalScale=rawDist/effectiveCamDist;
+                orbit.SetView(Vector3.zero,PlanetGlobeView.GlobeRadius+effectiveCamDist,orbit.Yaw,orbit.Pitch);
             }
             else if(clamped<16.0f)
             {
                 if(!InSolarSystem) SwitchToSolarSystem();
-                float dist=Mathf.Clamp(ComputeDistanceForOpticalScale(clamped,SolarMetersPerUnit,fov,aspect),SliceCamera.MinimumDistance,SliceCamera.MaximumDistance);
+                double rawDist=ComputeRawOpticalDistance(clamped,SolarMetersPerUnit,fov,aspect);
+                float dist=Mathf.Clamp((float)Math.Min(1e6,Math.Max(0.05,rawDist)),SliceCamera.MinimumDistance,SliceCamera.MaximumDistance);
+                tierOpticalScale=rawDist/dist;
                 orbit.SetView(Vector3.zero,dist,orbit.Yaw,orbit.Pitch);
             }
             else if(clamped<22.5f)
             {
                 if(!InCosmicScale||cosmicView.Tier!=CosmicTier.MilkyWay) SwitchToCosmic(CosmicTier.MilkyWay);
-                float dist=Mathf.Clamp(ComputeDistanceForOpticalScale(clamped,GalaxyMetersPerUnit,fov,aspect),SliceCamera.MinimumDistance,SliceCamera.MaximumDistance);
+                double rawDist=ComputeRawOpticalDistance(clamped,GalaxyMetersPerUnit,fov,aspect);
+                float dist=Mathf.Clamp((float)Math.Min(1e6,Math.Max(0.05,rawDist)),SliceCamera.MinimumDistance,SliceCamera.MaximumDistance);
+                tierOpticalScale=rawDist/dist;
                 orbit.SetView(Vector3.zero,dist,orbit.Yaw,orbit.Pitch);
             }
             else
             {
                 if(!InCosmicScale||cosmicView.Tier!=CosmicTier.ObservableUniverse) SwitchToCosmic(CosmicTier.ObservableUniverse);
-                float dist=Mathf.Clamp(ComputeDistanceForOpticalScale(clamped,UniverseMetersPerUnit,fov,aspect),SliceCamera.MinimumDistance,SliceCamera.MaximumDistance);
+                double rawDist=ComputeRawOpticalDistance(clamped,UniverseMetersPerUnit,fov,aspect);
+                float dist=Mathf.Clamp((float)Math.Min(1e6,Math.Max(0.05,rawDist)),SliceCamera.MinimumDistance,SliceCamera.MaximumDistance);
+                tierOpticalScale=rawDist/dist;
                 orbit.SetView(Vector3.zero,dist,orbit.Yaw,orbit.Pitch);
             }
         }
@@ -320,10 +340,12 @@ namespace WorldSim.Rendering
         {
             return "10^"+logMeters.ToString("F1",CultureInfo.InvariantCulture)+" m ("+FormatPhysicalSpan(logMeters)+") · "+placeLabel;
         }
-        public void ZoomStep(float factor) { orbit?.Zoom(factor); }
+        public void ZoomStep(float factor) { scalePinnedBySlider=false; CancelScaleEase(); orbit?.Zoom(factor); }
         public void StepScaleOut()
         {
             if (orbit == null) return;
+            scalePinnedBySlider = false;
+            CancelScaleEase();
             if (InCosmicScale)
             {
                 if (cosmicView.Tier == CosmicTier.MicroPathogen) ReturnToBayRidge();
@@ -338,6 +360,8 @@ namespace WorldSim.Rendering
         public void StepScaleIn()
         {
             if (orbit == null) return;
+            scalePinnedBySlider = false;
+            CancelScaleEase();
             if (InCosmicScale)
             {
                 if (cosmicView.Tier == CosmicTier.MicroPathogen) orbit.Zoom(0.75f);
@@ -971,7 +995,7 @@ namespace WorldSim.Rendering
                 if(orbit.Easing) orbit.StepEase(Time.realtimeSinceStartupAsDouble,t=>{float u=Mathf.Clamp01((float)(t/0.45));return u*u*(3f-2f*u);},0.45);
                 if(!orbit.Easing) planetAngleEasing=false;
             }
-            if(Input.mouseScrollDelta.y!=0||Input.touchCount>0) CancelScaleEase();
+            if(Input.mouseScrollDelta.y!=0||Input.touchCount>0) { CancelScaleEase(); scalePinnedBySlider=false; }
             if(scaleEasing)
             {
                 float t=Mathf.Clamp01((float)((Time.realtimeSinceStartupAsDouble-scaleEaseStart)/scaleEaseDuration));
@@ -981,7 +1005,7 @@ namespace WorldSim.Rendering
             }
             orbit.Update(PointerOverHud());
             if(IsWeatherStormActive&&!InPlanetGlobe&&!InSolarSystem) StepWeather(Time.unscaledDeltaTime);
-            if(!scaleEasing) StepScaleTransitions();
+            if(!scaleEasing&&!scalePinnedBySlider) StepScaleTransitions();
             if(InCosmicScale||InSolarSystem||InPlanetGlobe)
             {
                 DrawInstances();
@@ -1327,6 +1351,7 @@ namespace WorldSim.Rendering
         public bool SwitchToRegion(string resourceName,string displayName)
         {
             if(host==null) return false;
+            tierOpticalScale=1.0;
             bool wasInSubMode=InGlobalRegion||InPlanetGlobe||InSolarSystem||InCosmicScale;
             cosmicView?.Unload();
             planetGlobe?.Unload();
@@ -1357,6 +1382,7 @@ namespace WorldSim.Rendering
         }
         public void ReturnToBayRidge()
         {
+            tierOpticalScale=1.0;
             cosmicView?.Unload();
             solarSystem?.Unload();
             planetGlobe?.Unload();
@@ -1374,6 +1400,7 @@ namespace WorldSim.Rendering
         public void SwitchToPlanetGlobe()
         {
             if(host==null) return;
+            tierOpticalScale=1.0;
             bool wasInSubMode=InGlobalRegion||InPlanetGlobe||InSolarSystem||InCosmicScale;
             cosmicView?.Unload();
             solarSystem?.Unload();
@@ -1424,6 +1451,7 @@ namespace WorldSim.Rendering
         public void SwitchToSolarSystem()
         {
             if(host==null) return;
+            tierOpticalScale=1.0;
             bool wasInSubMode=InGlobalRegion||InPlanetGlobe||InSolarSystem||InCosmicScale;
             cosmicView?.Unload();
             regionRenderer?.Unload();
@@ -1444,6 +1472,7 @@ namespace WorldSim.Rendering
         public void SwitchToCosmic(CosmicTier tier)
         {
             if(host==null||tier==CosmicTier.None) return;
+            tierOpticalScale=1.0;
             bool wasInSubMode=InGlobalRegion||InPlanetGlobe||InSolarSystem||InCosmicScale;
             regionRenderer?.Unload();
             planetGlobe?.Unload();

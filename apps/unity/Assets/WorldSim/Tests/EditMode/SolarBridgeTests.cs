@@ -344,10 +344,29 @@ namespace WorldSim.Tests.EditMode
             demo.SetScaleLogMeters(3.2f);
             Assert.That(demo.ScaleLogMeters, Is.EqualTo(3.2f).Within(0.05f));
 
+            demo.SetScaleLogMeters(4.0f);
+            Assert.That(demo.ScaleLogMeters, Is.EqualTo(4.0f).Within(0.05f));
+
             demo.SetScaleLogMeters(7.1f);
             Assert.That(demo.InPlanetGlobe, Is.True);
             Assert.That(demo.ScaleCrossfadeAlpha, Is.GreaterThan(0f));
             Assert.That(demo.ScaleLogMeters, Is.EqualTo(7.1f).Within(0.05f));
+
+            demo.SetScaleLogMeters(11.0f);
+            Assert.That(demo.InSolarSystem, Is.True);
+            Assert.That(demo.ScaleLogMeters, Is.EqualTo(11.0f).Within(0.05f));
+            yield return null;
+            Assert.That(demo.InSolarSystem, Is.True);
+            Assert.That(demo.ScaleLogMeters, Is.EqualTo(11.0f).Within(0.05f));
+
+            demo.SetScaleLogMeters(15.0f);
+            Assert.That(demo.InSolarSystem, Is.True);
+            Assert.That(demo.ScaleLogMeters, Is.EqualTo(15.0f).Within(0.05f));
+
+            demo.SetScaleLogMeters(-1.0f);
+            Assert.That(demo.InCosmicScale, Is.True);
+            Assert.That(demo.ActiveCosmic.Tier, Is.EqualTo(CosmicTier.MicroPathogen));
+            Assert.That(demo.ScaleLogMeters, Is.EqualTo(-1.0f).Within(0.05f));
 
             demo.SetScaleLogMeters(11.8f);
             Assert.That(demo.InSolarSystem, Is.True);
