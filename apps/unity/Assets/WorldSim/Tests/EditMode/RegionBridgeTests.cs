@@ -161,5 +161,27 @@ namespace WorldSim.Tests.EditMode
             Assert.That(tRes, Is.Not.EqualTo(cRes));
             Assert.That(sRes, Is.Not.EqualTo(tRes));
         }
+
+        [Test]
+        public void RegionRendererDrawsSceneryWithLampsAndLandmarksZeroGc()
+        {
+            using var renderer = new WorldSim.Rendering.RegionRenderer();
+            Assert.That(renderer.LoadCity("fr-paris", "Le Marais, Paris", 71449UL, 0L), Is.True);
+            var bar = Mesh.Instantiate(Resources.GetBuiltinResource<Mesh>("Cube.fbx"));
+            var shader = Shader.Find("Universal Render Pipeline/Lit");
+            if (bar != null && shader != null)
+            {
+                var mat = new Material(shader) { enableInstancing = true };
+                var mats = new[] { mat, mat, mat, mat };
+                renderer.TickAndDraw(1u, 0.016f, new Bounds(Vector3.zero, Vector3.one * 500f),
+                    bar, mats, mat, bar, mat, null, null, bar, mat, mat, mat, mat, mat, mat, mat, mat, mat, mat);
+                long before = System.GC.GetAllocatedBytesForCurrentThread();
+                renderer.TickAndDraw(0u, 0.016f, new Bounds(Vector3.zero, Vector3.one * 500f),
+                    bar, mats, mat, bar, mat, null, null, bar, mat, mat, mat, mat, mat, mat, mat, mat, mat, mat);
+                Assert.That(System.GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+                Object.DestroyImmediate(mat);
+                Object.DestroyImmediate(bar);
+            }
+        }
     }
 }

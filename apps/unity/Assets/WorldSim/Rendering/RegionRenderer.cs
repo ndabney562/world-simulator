@@ -20,6 +20,7 @@ namespace WorldSim.Rendering
         const int MarkingCount = 32;
         const int MaxRooftops = 24;
         const int MaxLandmarks = 8;
+        const int LampCount = 16;
 
         NativeRegion region;
         readonly RegionBuilding[] buildings = new RegionBuilding[MaxBuildings];
@@ -42,6 +43,8 @@ namespace WorldSim.Rendering
         readonly Matrix4x4[] treeCanopyMatrices = new Matrix4x4[TreeCount];
         readonly Matrix4x4[] rooftopMatrices = new Matrix4x4[MaxRooftops];
         readonly Matrix4x4[] landmarkMatrices = new Matrix4x4[MaxLandmarks];
+        readonly Matrix4x4[] lampPostMatrices = new Matrix4x4[LampCount];
+        readonly Matrix4x4[] lampBulbMatrices = new Matrix4x4[LampCount];
         int landmarkCount;
         readonly Matrix4x4[] vehicleBodyMatrices = new Matrix4x4[VehicleCount];
         readonly Matrix4x4[] vehicleCabMatrices = new Matrix4x4[VehicleCount];
@@ -275,7 +278,7 @@ namespace WorldSim.Rendering
             Mesh sphereMesh = null, Material roadMat = null, Material markingMat = null,
             Material treeTrunkMat = null, Material treeCanopyMat = null,
             Material rooftopMat = null, Material vehicleBodyMat = null, Material vehicleCabMat = null,
-            Material landmarkMat = null)
+            Material landmarkMat = null, Material lampPostMat = null, Material lampBulbMat = null)
         {
             if (region == null) return;
             if (scale > 0)
@@ -326,6 +329,13 @@ namespace WorldSim.Rendering
                 {
                     var lmp = new RenderParams(landmarkMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.On, receiveShadows = true };
                     Graphics.RenderMeshInstanced(lmp, buildingMesh, 0, landmarkMatrices, landmarkCount);
+                }
+                if (lampPostMat != null && lampBulbMat != null)
+                {
+                    var lpp = new RenderParams(lampPostMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                    Graphics.RenderMeshInstanced(lpp, buildingMesh, 0, lampPostMatrices, LampCount);
+                    var lbp = new RenderParams(lampBulbMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                    Graphics.RenderMeshInstanced(lbp, sphereMesh != null ? sphereMesh : buildingMesh, 0, lampBulbMatrices, LampCount);
                 }
                 if (vehicleBodyMat != null && vehicleCabMat != null)
                 {
@@ -484,9 +494,28 @@ namespace WorldSim.Rendering
             }
 
             for (int i = 0; i < VehicleCount; i++) vehicleProgress[i] = i / (float)VehicleCount;
+            int lIdx = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                float x = Mathf.Lerp(cityMinX - 3f, cityMaxX + 3f, (i + 0.5f) / 4f);
+                SetLamp(lIdx++, x, cityMaxZ + 6.8f);
+                SetLamp(lIdx++, x, cityMinZ - 6.8f);
+            }
+            for (int i = 0; i < 4; i++)
+            {
+                float z = Mathf.Lerp(cityMinZ - 1f, cityMaxZ + 1f, (i + 0.5f) / 4f);
+                SetLamp(lIdx++, cityMinX - 6.8f, z);
+                SetLamp(lIdx++, cityMaxX + 6.8f, z);
+            }
             BuildCityLandmark(cx, cz);
             sceneryReady = true;
             StepCityVehicles(0f);
+        }
+
+        void SetLamp(int idx, float x, float z)
+        {
+            lampPostMatrices[idx] = Matrix4x4.TRS(new Vector3(x, 1.9f, z), Quaternion.identity, new Vector3(0.24f, 3.8f, 0.24f));
+            lampBulbMatrices[idx] = Matrix4x4.TRS(new Vector3(x, 4.0f, z), Quaternion.identity, new Vector3(0.55f, 0.55f, 0.55f));
         }
 
         void BuildCityLandmark(float cx, float cz)
