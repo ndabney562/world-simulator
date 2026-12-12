@@ -18,12 +18,16 @@ namespace WorldSim.Providers
         public const long WorldTerrainIonAssetId = 1;
         public const long BingAerialIonAssetId = 2;
         public const long OsmBuildingsIonAssetId = 96188;
+        public const long GooglePhotorealistic3DTilesIonAssetId = 2275207;
+
+        public bool UseGooglePhotorealistic3DTiles { get; set; } = true;
 
         GameObject root;
 #if WORLD_SIM_CESIUM && (!UNITY_WEBGL || UNITY_EDITOR)
         CesiumGeoreference georeference;
         Cesium3DTileset terrainTileset;
         Cesium3DTileset buildingsTileset;
+        Cesium3DTileset googlePhotorealisticTileset;
 #endif
 
         public bool IsSupported =>
@@ -111,6 +115,7 @@ namespace WorldSim.Providers
             BackdropEnabled = enabled;
             if (terrainTileset != null) terrainTileset.gameObject.SetActive(enabled);
             if (buildingsTileset != null) buildingsTileset.gameObject.SetActive(enabled);
+            if (googlePhotorealisticTileset != null) googlePhotorealisticTileset.gameObject.SetActive(enabled);
 #endif
         }
 
@@ -131,6 +136,20 @@ namespace WorldSim.Providers
 
         void EnsureTilesets(string token)
         {
+            if (UseGooglePhotorealistic3DTiles)
+            {
+                if (googlePhotorealisticTileset == null)
+                {
+                    var googleGo = new GameObject("GooglePhotorealistic3DTiles");
+                    googleGo.transform.SetParent(root.transform, false);
+                    googlePhotorealisticTileset = googleGo.AddComponent<Cesium3DTileset>();
+                    googlePhotorealisticTileset.ionAssetID = GooglePhotorealistic3DTilesIonAssetId;
+                    googlePhotorealisticTileset.ionAccessToken = token;
+                    googlePhotorealisticTileset.createPhysicsMeshes = false;
+                }
+                return;
+            }
+
             if (terrainTileset == null)
             {
                 var terrainGo = new GameObject("CesiumWorldTerrain");
@@ -167,6 +186,7 @@ namespace WorldSim.Providers
             georeference = null;
             terrainTileset = null;
             buildingsTileset = null;
+            googlePhotorealisticTileset = null;
 #if UNITY_EDITOR
             // CesiumCreditSystemUI spawns a default EventSystem in Play Mode; clean it up on scene teardown
             // so PlayMode-in-EditMode tests do not see leftover scene objects.

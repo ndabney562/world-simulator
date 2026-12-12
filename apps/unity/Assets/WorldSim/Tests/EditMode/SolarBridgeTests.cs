@@ -213,5 +213,34 @@ namespace WorldSim.Tests.EditMode
                 Object.DestroyImmediate(atmo);
             }
         }
+
+        [Test]
+        public void EarthIs1024AndPlanetaryTexturesAre128x64()
+        {
+            var earth = ProceduralSpaceVisuals.CreateEarthTexture();
+            var mars = ProceduralSpaceVisuals.CreateMarsTexture();
+            var moon = ProceduralSpaceVisuals.CreateMoonTexture();
+            var venus = ProceduralSpaceVisuals.CreateVenusTexture();
+            var neptune = ProceduralSpaceVisuals.CreateNeptuneTexture();
+            try
+            {
+                Assert.That(earth.width, Is.EqualTo(1024));
+                Assert.That(earth.height, Is.EqualTo(512));
+                foreach (var tex in new[] { mars, moon, venus, neptune })
+                {
+                    Assert.That(tex, Is.Not.Null);
+                    Assert.That(tex.width, Is.EqualTo(128));
+                    Assert.That(tex.height, Is.EqualTo(64));
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(earth);
+                Object.DestroyImmediate(mars);
+                Object.DestroyImmediate(moon);
+                Object.DestroyImmediate(venus);
+                Object.DestroyImmediate(neptune);
+            }
+        }
     }
 }
