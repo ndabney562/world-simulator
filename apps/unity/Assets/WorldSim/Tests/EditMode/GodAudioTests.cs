@@ -37,6 +37,11 @@ namespace WorldSim.Tests.EditMode
                 audio.PlayPower(HudCasts.BlessTag);
                 audio.PlayGoalComplete();
                 Assert.That(audio.PlayedCount, Is.EqualTo(7), "Muted playback must not fire cues.");
+                audio.UpdateAmbience(false, false);
+                audio.Muted = false;
+                audio.UpdateAmbience(false, false);
+                audio.UpdateAmbience(false, true);
+                audio.UpdateAmbience(true, false);
             }
             finally
             {

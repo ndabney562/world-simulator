@@ -42,6 +42,8 @@ namespace WorldSim.Rendering
 
         public PlanetCity GetCity(int index) => cities[index];
         public PlanetEvent GetEvent(int index) => events[index];
+        public Vector3 GetCityWorldPosition(int index) => cityPositions[index];
+        public Vector3 GetCityNormal(int index) => cityNormals[index];
 
         public PlanetCity SelectedCity
         {

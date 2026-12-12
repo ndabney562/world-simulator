@@ -276,5 +276,17 @@ namespace WorldSim.Tests.EditMode
 
             Assert.That(ProceduralSpaceVisuals.TryLoadOfflineTexture("does_not_exist"), Is.Null);
         }
+
+        [Test]
+        public void PlanetAndSolarExposeNonZeroWorldPositionsForFloatingLabels()
+        {
+            using var globe = new PlanetGlobeView();
+            globe.Load(7UL, 0L);
+            Assert.That(globe.GetCityWorldPosition(0).magnitude, Is.GreaterThan(PlanetGlobeView.GlobeRadius));
+
+            using var solar = new SolarSystemView();
+            solar.Load(7UL, 0L);
+            Assert.That(solar.GetBodyWorldPosition(3).magnitude, Is.GreaterThan(0f));
+        }
     }
 }
