@@ -584,5 +584,41 @@ namespace WorldSim.Tests.EditMode
                 Object.DestroyImmediate(lightGo);
             }
         }
+
+        [Test]
+        public void OpticalScaleMathMatchesPhysicalFrustumWidthAndSpanFormatting()
+        {
+            const float fov = 60f;
+            const float aspect = 1.6f;
+
+            double cityWidth = SliceDemo.ComputeOpticalWidthMeters(100f, SliceDemo.CityMetersPerUnit, fov, aspect);
+            Assert.That(cityWidth, Is.EqualTo(184.752).Within(1.0));
+
+            var pairs = new (float logM, double mpu)[]
+            {
+                (-6.5f, SliceDemo.MicroMetersPerUnit),
+                (2.0f, SliceDemo.CityMetersPerUnit),
+                (3.2f, SliceDemo.CityMetersPerUnit),
+                (7.1f, SliceDemo.EarthMetersPerUnit),
+                (11.8f, SliceDemo.SolarMetersPerUnit),
+                (21.0f, SliceDemo.GalaxyMetersPerUnit),
+                (26.0f, SliceDemo.UniverseMetersPerUnit),
+            };
+            foreach (var p in pairs)
+            {
+                float dist = SliceDemo.ComputeDistanceForOpticalScale(p.logM, p.mpu, fov, aspect);
+                float roundTrip = SliceDemo.ComputeOpticalScaleLogMeters(dist, p.mpu, fov, aspect);
+                Assert.That(roundTrip, Is.EqualTo(p.logM).Within(0.001f));
+            }
+
+            Assert.That(SliceDemo.FormatPhysicalSpan(-6.5f), Does.EndWith(" nm"));
+            Assert.That(SliceDemo.FormatPhysicalSpan(-4.5f), Does.EndWith(" µm"));
+            Assert.That(SliceDemo.FormatPhysicalSpan(2.3f), Does.EndWith(" m"));
+            Assert.That(SliceDemo.FormatPhysicalSpan(7.1f), Does.Contain("km"));
+            Assert.That(SliceDemo.FormatPhysicalSpan(11.8f), Does.EndWith(" AU"));
+            Assert.That(SliceDemo.FormatPhysicalSpan(21.0f), Does.Contain("ly"));
+            Assert.That(SliceDemo.FormatPhysicalSpan(26.0f), Does.EndWith("B ly"));
+            Assert.That(SliceDemo.FormatScaleReadoutWithSpan(2.3f, "Bay Ridge, NYC"), Is.EqualTo("10^2.3 m (200 m) · Bay Ridge, NYC"));
+        }
     }
 }
