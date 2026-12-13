@@ -270,6 +270,12 @@ namespace WorldSim.Rendering
             return seq;
         }
 
+        /// <summary>
+        /// True while photoreal Google 3D Tiles are the primary city view: the procedural ground,
+        /// street scenery and building blocks are skipped; residents and the selection ring still draw.
+        /// </summary>
+        public bool ProceduralSceneryHidden { get; set; }
+
         public void TickAndDraw(
             uint scale, float dt, Bounds drawBounds,
             Mesh buildingMesh, Material[] buildingMats, Material groundMat,
@@ -293,12 +299,13 @@ namespace WorldSim.Rendering
                 }
                 if (sceneryReady) StepCityVehicles(dt * Mathf.Min(scale, 10f));
             }
-            if (buildingMesh != null && groundMat != null)
+            bool procedural = !ProceduralSceneryHidden;
+            if (procedural && buildingMesh != null && groundMat != null)
             {
                 var gp = new RenderParams(groundMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true };
                 Graphics.RenderMeshInstanced(gp, buildingMesh, 0, groundMatrix, 1);
             }
-            if (sceneryReady && buildingMesh != null)
+            if (procedural && sceneryReady && buildingMesh != null)
             {
                 if (roadMat != null)
                 {
@@ -345,7 +352,7 @@ namespace WorldSim.Rendering
                     Graphics.RenderMeshInstanced(vcp, buildingMesh, 0, vehicleCabMatrices, vehicleCabMatrices.Length);
                 }
             }
-            if (buildingMesh != null && buildingMats != null && buildingMats.Length > 0)
+            if (procedural && buildingMesh != null && buildingMats != null && buildingMats.Length > 0)
             {
                 for (int k = 0; k < BucketCount; k++)
                 {

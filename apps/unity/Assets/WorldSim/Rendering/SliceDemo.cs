@@ -140,6 +140,20 @@ namespace WorldSim.Rendering
         public SliceGeometry Geometry => host?.Geometry;
         public CesiumEarthBackdrop EarthBackdrop => earthBackdrop;
         public bool InGlobalRegion => regionRenderer != null && regionRenderer.Active;
+        /// <summary>Course Correction Step 2: photoreal Google 3D Tiles are the primary city view; the procedural city is the fallback.</summary>
+        public bool TilesArePrimary => earthBackdrop != null && earthBackdrop.TilesArePrimary;
+        public CityViewMode CityView => earthBackdrop != null ? earthBackdrop.CityView : CityViewMode.ProceduralFallback;
+        bool InCityTier => !InGlobalRegion && !InPlanetGlobe && !InSolarSystem && !InCosmicScale;
+        void OnCityViewChanged(CityViewMode mode) => ApplyCityView();
+        /// <summary>Shows the procedural Bay Ridge massing and ground only when the tiles are not the primary view.</summary>
+        void ApplyCityView()
+        {
+            bool procedural=!TilesArePrimary;
+            if(regionRenderer!=null) regionRenderer.ProceduralSceneryHidden=!procedural;
+            if(!InCityTier) return;
+            if(staticRoot!=null) staticRoot.SetActive(procedural);
+            if(groundRoot!=null) groundRoot.SetActive(procedural);
+        }
         public bool InPlanetGlobe => planetGlobe != null && planetGlobe.Active;
         public bool InSolarSystem => solarSystem != null && solarSystem.Active;
         public bool InCosmicScale => cosmicView != null && cosmicView.Active;
@@ -408,6 +422,7 @@ namespace WorldSim.Rendering
             BuildGeometry(host.Geometry);
             earthBackdrop=GetComponent<CesiumEarthBackdrop>();
             if(earthBackdrop==null) earthBackdrop=gameObject.AddComponent<CesiumEarthBackdrop>();
+            earthBackdrop.CityViewChanged-=OnCityViewChanged;earthBackdrop.CityViewChanged+=OnCityViewChanged;
             earthBackdrop.Configure(host.Geometry.Latitude,host.Geometry.Longitude,host.Geometry.EllipsoidalHeight);
             UpdateLayout();orbit=new SliceCamera(sceneCamera,host.Geometry.Bounds);
             capsuleMesh=ToyMeshes.Person();barMesh=ToyMeshes.Box();
@@ -1092,52 +1107,54 @@ namespace WorldSim.Rendering
             }
             if(regionRenderer!=null&&regionRenderer.Active)
             {
+                regionRenderer.ProceduralSceneryHidden=TilesArePrimary;
                 regionRenderer.TickAndDraw(regionScale,Time.unscaledDeltaTime,SpaceDrawBounds,barMesh,regionBuildingMaterials,regionGroundMaterial,capsuleMesh,residentMaterial,orbitRingMesh,selectionHighlightMaterial,globeMesh,roadMaterial,roadMarkingMaterial,treeTrunkMaterial,treeCanopyMaterial,rooftopMaterial,vehicleBodyMaterial,vehicleCabMaterial,landmarkMaterial,lampPostMaterial,lampBulbMaterial);
                 DrawWeatherParticles();
                 return;
             }
-            if(roadMaterial!=null&&roadMarkingMaterial!=null&&barMesh!=null&&roadMatrices!=null&&roadMarkingMatrices!=null)
+            bool proceduralCity=!TilesArePrimary;
+            if(proceduralCity&&roadMaterial!=null&&roadMarkingMaterial!=null&&barMesh!=null&&roadMatrices!=null&&roadMarkingMatrices!=null)
             {
                 var rp=new RenderParams(roadMaterial) {worldBounds=drawBounds,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=true};
                 Graphics.RenderMeshInstanced(rp,barMesh,0,roadMatrices,roadMatrices.Length);
                 var mp=new RenderParams(roadMarkingMaterial) {worldBounds=drawBounds,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
                 Graphics.RenderMeshInstanced(mp,barMesh,0,roadMarkingMatrices,roadMarkingMatrices.Length);
             }
-            if(sidewalkMaterial!=null&&barMesh!=null)
+            if(proceduralCity&&sidewalkMaterial!=null&&barMesh!=null)
             {
                 var sp=new RenderParams(sidewalkMaterial) {worldBounds=drawBounds,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=true};
                 Graphics.RenderMeshInstanced(sp,barMesh,0,sidewalkMatrix,1);
             }
-            if(skylineMaterial!=null&&barMesh!=null&&skylineMatrices!=null&&skylineMatrices.Length>0)
+            if(proceduralCity&&skylineMaterial!=null&&barMesh!=null&&skylineMatrices!=null&&skylineMatrices.Length>0)
             {
                 var skp=new RenderParams(skylineMaterial) {worldBounds=SpaceDrawBounds,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=true};
                 Graphics.RenderMeshInstanced(skp,barMesh,0,skylineMatrices,skylineMatrices.Length);
             }
-            if(parkLawnMaterial!=null&&barMesh!=null&&parkStripMatrices!=null&&parkStripMatrices.Length>0)
+            if(proceduralCity&&parkLawnMaterial!=null&&barMesh!=null&&parkStripMatrices!=null&&parkStripMatrices.Length>0)
             {
                 var plp=new RenderParams(parkLawnMaterial) {worldBounds=drawBounds,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=true};
                 Graphics.RenderMeshInstanced(plp,barMesh,0,parkStripMatrices,parkStripMatrices.Length);
             }
-            if(lampPostMaterial!=null&&lampBulbMaterial!=null&&barMesh!=null&&lampPostMatrices!=null&&lampBulbMatrices!=null)
+            if(proceduralCity&&lampPostMaterial!=null&&lampBulbMaterial!=null&&barMesh!=null&&lampPostMatrices!=null&&lampBulbMatrices!=null)
             {
                 var lpp=new RenderParams(lampPostMaterial) {worldBounds=drawBounds,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
                 Graphics.RenderMeshInstanced(lpp,barMesh,0,lampPostMatrices,lampPostMatrices.Length);
                 var lbp=new RenderParams(lampBulbMaterial) {worldBounds=drawBounds,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
                 Graphics.RenderMeshInstanced(lbp,globeMesh!=null?globeMesh:barMesh,0,lampBulbMatrices,lampBulbMatrices.Length);
             }
-            if(treeTrunkMaterial!=null&&treeCanopyMaterial!=null&&treeTrunkMatrices!=null&&treeCanopyMatrices!=null)
+            if(proceduralCity&&treeTrunkMaterial!=null&&treeCanopyMaterial!=null&&treeTrunkMatrices!=null&&treeCanopyMatrices!=null)
             {
                 var tp=new RenderParams(treeTrunkMaterial) {worldBounds=drawBounds,shadowCastingMode=ShadowCastingMode.On,receiveShadows=true};
                 Graphics.RenderMeshInstanced(tp,barMesh,0,treeTrunkMatrices,treeTrunkMatrices.Length);
                 var cp=new RenderParams(treeCanopyMaterial) {worldBounds=drawBounds,shadowCastingMode=ShadowCastingMode.On,receiveShadows=true};
                 Graphics.RenderMeshInstanced(cp,globeMesh,0,treeCanopyMatrices,treeCanopyMatrices.Length);
             }
-            if(rooftopMaterial!=null&&barMesh!=null&&rooftopMatrices!=null&&rooftopMatrices.Length>0)
+            if(proceduralCity&&rooftopMaterial!=null&&barMesh!=null&&rooftopMatrices!=null&&rooftopMatrices.Length>0)
             {
                 var rtp=new RenderParams(rooftopMaterial) {worldBounds=drawBounds,shadowCastingMode=ShadowCastingMode.On,receiveShadows=true};
                 Graphics.RenderMeshInstanced(rtp,barMesh,0,rooftopMatrices,rooftopMatrices.Length);
             }
-            if(vehicleBodyMaterial!=null&&vehicleCabMaterial!=null&&barMesh!=null&&vehicleBodyMatrices!=null&&vehicleCabMatrices!=null)
+            if(proceduralCity&&vehicleBodyMaterial!=null&&vehicleCabMaterial!=null&&barMesh!=null&&vehicleBodyMatrices!=null&&vehicleCabMatrices!=null)
             {
                 var vbp=new RenderParams(vehicleBodyMaterial) {worldBounds=drawBounds,shadowCastingMode=ShadowCastingMode.On,receiveShadows=true};
                 Graphics.RenderMeshInstanced(vbp,barMesh,0,vehicleBodyMatrices,vehicleBodyMatrices.Length);
@@ -1386,6 +1403,7 @@ namespace WorldSim.Rendering
             if(groundRoot!=null) groundRoot.SetActive(false);
             var s=regionRenderer.LastSummary;
             earthBackdrop?.SetOrigin(s.OriginLatDeg,s.OriginLonDeg,0);
+            ApplyCityView();
             planetAngleEasing=false;
             scaleCrossfade=0.55f;
             notice=displayName+" · "+s.TotalResidents+" residents (L1 "+s.L1Count+" / L2 "+s.L2Count+") · Order "+s.OrderScore;
@@ -1401,11 +1419,10 @@ namespace WorldSim.Rendering
             regionRenderer?.Unload();
             SetSpaceBackdrop(false);
             ClearInspection();
-            if(staticRoot!=null) staticRoot.SetActive(true);
-            if(groundRoot!=null) groundRoot.SetActive(true);
             planetAngleEasing=false;
             scaleCrossfade=0.55f;
             if(host!=null) earthBackdrop?.SetOrigin(host.Geometry.Latitude,host.Geometry.Longitude,host.Geometry.EllipsoidalHeight);
+            ApplyCityView();
             notice="";
             orbit?.Reset();
         }
@@ -1653,6 +1670,7 @@ namespace WorldSim.Rendering
         void Release()
         {
             ClearInspection();tap.Cancel();pointerUiCapture=false;picker=null;InspectionQueries=0;planetAngleEasing=false;
+            if(earthBackdrop!=null) earthBackdrop.CityViewChanged-=OnCityViewChanged;
             solarSystem?.Dispose();solarSystem=null;
             cosmicView?.Dispose();cosmicView=null;
             planetGlobe?.Dispose();planetGlobe=null;

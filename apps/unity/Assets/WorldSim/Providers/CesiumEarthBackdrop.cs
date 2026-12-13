@@ -2,6 +2,7 @@ using System;
 using System.IO;
 #if WORLD_SIM_CESIUM && (!UNITY_WEBGL || UNITY_EDITOR)
 using CesiumForUnity;
+using Unity.Mathematics;
 #endif
 using UnityEngine;
 
@@ -12,9 +13,43 @@ namespace WorldSim.Providers
     /// Anchors a CesiumGeoreference at the active region's WGS84 origin and streams
     /// Cesium World Terrain + Bing Maps Aerial + Cesium OSM Buildings when an ion token
     /// is available in local/env config. Pure presentation: zero simulation state coupling.
+    /// Course Correction Step 2: once Google Photorealistic 3D Tiles have streamed in and
+    /// been ground-aligned, they are the primary city view (<see cref="CityView"/>); the
+    /// procedural city is the offline / no-token / load-failure fallback.
     /// </summary>
+    public enum CityViewMode
+    {
+        ProceduralFallback = 0,
+        PhotorealisticTiles = 1,
+    }
+
     public sealed class CesiumEarthBackdrop : MonoBehaviour
     {
+        /// <summary>Moving the origin farther than this (metres) means a new city: tiles must stream again.</summary>
+        public const double OriginResetDistanceMeters = 2000.0;
+
+        /// <summary>
+        /// The one rule for which city view is primary. Photorealistic tiles win whenever the
+        /// platform supports Cesium, the backdrop is streaming, Google tiles are selected and have
+        /// not failed, and the first view has loaded; otherwise the procedural city is shown.
+        /// </summary>
+        public static CityViewMode ResolveCityView(bool supported, bool backdropEnabled, bool googleSelected, bool tilesUnavailable, bool tilesReady)
+        {
+            return supported && backdropEnabled && googleSelected && !tilesUnavailable && tilesReady
+                ? CityViewMode.PhotorealisticTiles
+                : CityViewMode.ProceduralFallback;
+        }
+
+        /// <summary>Great-circle distance in metres between two WGS84 points (haversine, mean Earth radius).</summary>
+        public static double SurfaceDistanceMeters(double latA, double lonA, double latB, double lonB)
+        {
+            const double R = 6371008.8;
+            double toRad = Math.PI / 180.0;
+            double dLat = (latB - latA) * toRad, dLon = (lonB - lonA) * toRad;
+            double h = Math.Sin(dLat / 2) * Math.Sin(dLat / 2) + Math.Cos(latA * toRad) * Math.Cos(latB * toRad) * Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
+            return 2 * R * Math.Asin(Math.Min(1.0, Math.Sqrt(h)));
+        }
+
         public const long WorldTerrainIonAssetId = 1;
         public const long BingAerialIonAssetId = 2;
         public const long OsmBuildingsIonAssetId = 96188;
@@ -31,6 +66,7 @@ namespace WorldSim.Providers
         string activeToken;
         bool fallbackActivated;
         bool failureSubscribed;
+        System.Threading.Tasks.Task<CesiumSampleHeightResult> alignTask;
 #endif
 
         public bool IsSupported =>
@@ -41,6 +77,40 @@ namespace WorldSim.Providers
 #endif
         public bool BackdropEnabled { get; private set; }
         public bool HasToken { get; private set; }
+        /// <summary>True once Google tiles for the current origin have loaded and been ground-aligned.</summary>
+        public bool TilesReady { get; private set; }
+        /// <summary>True after Google tiles failed to load (bad token, no network, quota); sticky for the session.</summary>
+        public bool TilesUnavailable { get; private set; }
+        public CityViewMode CityView => ResolveCityView(IsSupported, BackdropEnabled, UseGooglePhotorealistic3DTiles, TilesUnavailable, TilesReady);
+        public bool TilesArePrimary => CityView == CityViewMode.PhotorealisticTiles;
+        /// <summary>Raised whenever <see cref="CityView"/> may have changed.</summary>
+        public event Action<CityViewMode> CityViewChanged;
+
+        /// <summary>Marks the current origin's tiles as loaded. Ignored once tiles are unavailable.</summary>
+        public void MarkTilesReady()
+        {
+            if (TilesUnavailable || TilesReady) return;
+            TilesReady = true;
+            CityViewChanged?.Invoke(CityView);
+        }
+
+        /// <summary>Switches to the procedural fallback for the rest of the session. Never logs secrets.</summary>
+        public void ReportTilesUnavailable(string reason)
+        {
+            if (TilesUnavailable) return;
+            TilesUnavailable = true;
+            TilesReady = false;
+            UseGooglePhotorealistic3DTiles = false;
+            Debug.LogWarning("Google Photorealistic 3D Tiles unavailable (" + reason + "); showing the procedural city.");
+#if WORLD_SIM_CESIUM && (!UNITY_WEBGL || UNITY_EDITOR)
+            fallbackActivated = true;
+            alignTask = null;
+            if (googlePhotorealisticTileset != null) googlePhotorealisticTileset.gameObject.SetActive(false);
+            EnsureLegacyTilesets(activeToken);
+            SetBackdropEnabled(BackdropEnabled);
+#endif
+            CityViewChanged?.Invoke(CityView);
+        }
         public double OriginLatitude { get; private set; }
         public double OriginLongitude { get; private set; }
         public double OriginHeight { get; private set; }
@@ -90,7 +160,10 @@ namespace WorldSim.Providers
 
             string token = ResolveIonToken();
             HasToken = !string.IsNullOrEmpty(token);
-            bool stream = enableStreaming && HasToken && !Application.isBatchMode;
+            // Batch runs (tests) stay offline unless a frame capture opts in: a locked Mac stops
+            // the GUI editor's loop, so scripts/capture_tiles_frames.py captures in batch mode.
+            bool batchAllowed = !Application.isBatchMode || Environment.GetEnvironmentVariable("WORLD_SIM_STREAM_TILES_IN_BATCH") == "1";
+            bool stream = enableStreaming && HasToken && batchAllowed;
 
             if (stream) EnsureTilesets(token);
             SetBackdropEnabled(stream);
@@ -99,6 +172,17 @@ namespace WorldSim.Providers
 
         public void SetOrigin(double latitude, double longitude, double ellipsoidalHeight)
         {
+            bool newCity = SurfaceDistanceMeters(OriginLatitude, OriginLongitude, latitude, longitude) > OriginResetDistanceMeters;
+            // Same city with tiles already aligned: keep the sampled ground height.
+            if (!newCity && TilesReady) ellipsoidalHeight = OriginHeight;
+            if (newCity && TilesReady)
+            {
+                TilesReady = false;
+                CityViewChanged?.Invoke(CityView);
+            }
+#if WORLD_SIM_CESIUM && (!UNITY_WEBGL || UNITY_EDITOR)
+            if (newCity) alignTask = null;
+#endif
             OriginLatitude = latitude;
             OriginLongitude = longitude;
             OriginHeight = ellipsoidalHeight;
@@ -115,7 +199,9 @@ namespace WorldSim.Providers
 #if !WORLD_SIM_CESIUM || (UNITY_WEBGL && !UNITY_EDITOR)
             BackdropEnabled = false;
 #else
+            bool wasPrimary = TilesArePrimary;
             BackdropEnabled = enabled;
+            if (wasPrimary != TilesArePrimary) CityViewChanged?.Invoke(CityView);
             bool useGoogle = UseGooglePhotorealistic3DTiles && !fallbackActivated;
             if (googlePhotorealisticTileset != null) googlePhotorealisticTileset.gameObject.SetActive(enabled && useGoogle);
             if (terrainTileset != null) terrainTileset.gameObject.SetActive(enabled && !useGoogle);
@@ -195,17 +281,36 @@ namespace WorldSim.Providers
         {
             if (fallbackActivated || googlePhotorealisticTileset == null || details.tileset != googlePhotorealisticTileset)
                 return;
+            ReportTilesUnavailable("HTTP " + details.httpStatusCode);
+        }
 
-            fallbackActivated = true;
-            UseGooglePhotorealistic3DTiles = false;
-            googlePhotorealisticTileset.gameObject.SetActive(false);
-            Debug.LogWarning($"Google Photorealistic 3D Tiles unavailable (HTTP {details.httpStatusCode}); falling back to World Terrain + OSM Buildings.");
-            EnsureLegacyTilesets(activeToken);
-            if (BackdropEnabled)
+        /// <summary>
+        /// Watches the Google tileset: once the first view has streamed, samples the real ground
+        /// height at the origin and moves the georeference there so local y = 0 sits on the
+        /// photoreal street (residents and labels stand on it), then marks the tiles ready.
+        /// </summary>
+        void Update()
+        {
+            if (TilesReady || fallbackActivated || !BackdropEnabled || googlePhotorealisticTileset == null) return;
+            if (!googlePhotorealisticTileset.isActiveAndEnabled) return;
+            if (alignTask == null)
             {
-                if (terrainTileset != null) terrainTileset.gameObject.SetActive(true);
-                if (buildingsTileset != null) buildingsTileset.gameObject.SetActive(true);
+                if (googlePhotorealisticTileset.transform.childCount == 0) return;
+                if (googlePhotorealisticTileset.ComputeLoadProgress() < 100f) return;
+                alignTask = googlePhotorealisticTileset.SampleHeightMostDetailed(new double3(OriginLongitude, OriginLatitude, OriginHeight));
+                return;
             }
+            if (!alignTask.IsCompleted) return;
+            var task = alignTask;
+            alignTask = null;
+            if (!task.IsFaulted && !task.IsCanceled && task.Result != null && task.Result.sampleSuccess != null
+                && task.Result.sampleSuccess.Length > 0 && task.Result.sampleSuccess[0])
+            {
+                double ground = task.Result.longitudeLatitudeHeightPositions[0].z;
+                OriginHeight = ground;
+                if (georeference != null) georeference.height = ground;
+            }
+            MarkTilesReady();
         }
 
         void OnDestroy()
