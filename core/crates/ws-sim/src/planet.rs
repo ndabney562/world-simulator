@@ -1075,10 +1075,11 @@ impl PlanetSimulation {
             let deaths = (c.infected * LETHALITY_PER_MILLE).div_ceil(1_000);
             let c = &mut self.cities[idx];
             c.infected = (c.infected + fresh).min(c.population);
-            let killed = self.kill(idx, deaths);
-            // Outbreak victims come out of the infected, not the healthy.
+            // Outbreak victims come out of the infected, not the healthy; subtract before
+            // `kill` clamps infected to the surviving population so nobody is counted twice.
             let c = &mut self.cities[idx];
-            c.infected = c.infected.saturating_sub(killed);
+            c.infected -= deaths.min(c.infected);
+            self.kill(idx, deaths);
             let c = &mut self.cities[idx];
             c.pandemic_days_remaining -= 1;
             if c.pandemic_days_remaining == 0 || c.infected == 0 {
