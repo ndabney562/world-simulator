@@ -1,5 +1,5 @@
 {
-  "total_payload_bytes": 15935953,
+  "total_payload_bytes": 15936266,
   "files": [
     {
       "path": "Build/DesktopWeb.data.unityweb",
@@ -48,8 +48,8 @@
     },
     {
       "path": "tiles-config.js",
-      "bytes": 102,
-      "sha256": "7e9a81bdc5cea6c20b52888035bc54530c2c62a117bb9c711a1e2f57929fcb68"
+      "bytes": 415,
+      "sha256": "6d7648e1b090957509e836d3849060e718129e42f8938341db737047ae8e3911"
     },
     {
       "path": "tiles-sync.js",
