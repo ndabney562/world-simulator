@@ -7,6 +7,8 @@ Building footprints: NYC Office of Technology and Innovation, NYC Open Data.
 Tax lot data: PLUTO, NYC Department of City Planning, NYC Open Data.
 Dataset versions: footprints snapshot 2026-10-18; PLUTO 26v2. No endorsement implied.
 
+Photorealistic 3D city tiles (when a Cesium ion token is configured): Google Photorealistic 3D Tiles, delivered through Cesium ion and shown with their on-screen attribution. Data © Google and its data providers; subject to the Google Maps Platform Terms of Service. CesiumJS 1.148.1 (Apache-2.0, Copyright 2011-2024 Cesium GS, Inc.) is loaded from cdn.jsdelivr.net at run time; its licence: https://github.com/CesiumGS/cesium/blob/main/LICENSE.md
+
 MIT License
 
 Copyright (c) 2026 Noah Dabney

@@ -1,25 +1,25 @@
 {
-  "total_payload_bytes": 15924756,
+  "total_payload_bytes": 15935953,
   "files": [
     {
       "path": "Build/DesktopWeb.data.unityweb",
-      "bytes": 3256991,
-      "sha256": "c54e3a674fe88e4e2ecb43681c86c9d0e073cf0a37e577175601ac717e01f404"
+      "bytes": 3259047,
+      "sha256": "2294fa9f63520afb60ad1fb3b5241b4368e90dd39231ce11b1641a4fca924306"
     },
     {
       "path": "Build/DesktopWeb.framework.js.unityweb",
-      "bytes": 89288,
-      "sha256": "c72c61a3d6c6d971ca95a46df5fe3279077e7d88081d82a8f71d1b75856a362a"
+      "bytes": 90333,
+      "sha256": "429d72d55c359a265eb67bb419e03d524eb4767c728c23638bee530b5ee9111e"
     },
     {
       "path": "Build/DesktopWeb.loader.js",
       "bytes": 40317,
-      "sha256": "679eaf42315593cbbd81176e05c9f6d92b839ce10a8730ab8fbfa3f052070bdc"
+      "sha256": "c1b28c0ec7e778536fd29717912013a85a1ffb7e7ad1acb1fccb10c9d70e4931"
     },
     {
       "path": "Build/DesktopWeb.wasm.unityweb",
-      "bytes": 11281246,
-      "sha256": "4f2f16c15486faffaba7e914cfd84a0d482ac18ddfbc27aeac7cf4466af93465"
+      "bytes": 11277876,
+      "sha256": "2c722bcb716a84a0b980af1dad12fa5e13852ab0094d940646acf19c2228af34"
     },
     {
       "path": "RUST_LIBRARY_COPYRIGHT.html",
@@ -28,8 +28,8 @@
     },
     {
       "path": "THIRD_PARTY_NOTICES.txt",
-      "bytes": 860346,
-      "sha256": "69a6252b9651409b2a73a1c9d3941488939ffba425d4eacd240ac87e2337a77a"
+      "bytes": 860796,
+      "sha256": "b01f299d561b2b296a3ce32ff51567ad0f054ffc0c77646ae851e880185bc4e6"
     },
     {
       "path": "UNITY_PLAYER_NOTICES.pdf",
@@ -38,13 +38,28 @@
     },
     {
       "path": "index.html",
-      "bytes": 2339,
-      "sha256": "88f6169393edb41dd2aef8224163f59487a262ea43012c4666833cf7c7f878d0"
+      "bytes": 2932,
+      "sha256": "982a6a0fe729b31cee7aea4f73adff11d355f38891787a523ed845ce032280a2"
     },
     {
       "path": "player.js",
-      "bytes": 4544,
-      "sha256": "189542375b68a289c8ef1f7ca16f5033b737dcbf9a6095ba27a4f266fc349829"
+      "bytes": 5136,
+      "sha256": "b42c33a09c569053c3a9ea1e4a424ef9956b01977f52facbb09e6bf839632ceb"
+    },
+    {
+      "path": "tiles-config.js",
+      "bytes": 102,
+      "sha256": "7e9a81bdc5cea6c20b52888035bc54530c2c62a117bb9c711a1e2f57929fcb68"
+    },
+    {
+      "path": "tiles-sync.js",
+      "bytes": 3804,
+      "sha256": "719958a9ae31e4971d714cf611112bc8f32d5ad0692ec714fe6233892dd33742"
+    },
+    {
+      "path": "tiles.html",
+      "bytes": 5925,
+      "sha256": "2941fed91a7c97cc9e7bf0b1f6c9247a950171ca0678e01cff26295df1a902f8"
     }
   ]
 }
