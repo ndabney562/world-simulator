@@ -198,10 +198,16 @@ namespace WorldSim.UI
             }
             Draw(now);
         }
+        /// <summary>True at the Bay Ridge block or street scale, the only scales Reactions draws at.</summary>
+        public static bool AtBlockScale(SliceDemo d)=>d!=null&&!d.InGlobalRegion&&!d.InPlanetGlobe&&!d.InSolarSystem&&!d.InCosmicScale;
         /// <summary>Submit icons and effects for this frame. Public so tests can check warm allocation.</summary>
         public void Draw(double now)
         {
             if(box==null||indexed==null) return;
+            // Reactions belong to the Bay Ridge block and its street view. A global city, the globe and space draw
+            // their own action visuals (RegionEffects, GlobeEffects, CosmicScaleView; ADR 0043), so nothing from the
+            // block may leak into them at its old coordinates.
+            if(!AtBlockScale(demo)) {DrawnIcons=DrawnHalos=DrawnBuildingAuras=0;StormVisible=false;return;}
             var frame=demo.CurrentFrame;long sim=frame.SimTimeMicroseconds;
             for(int i=1;i<Icons;i++) iconCounts[i]=0;
             clusterSlots.Clear();float bob=ReactionMath.Bob(now);

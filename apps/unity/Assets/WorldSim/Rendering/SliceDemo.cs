@@ -1605,11 +1605,16 @@ namespace WorldSim.Rendering
             LeaveStreet();
             tierOpticalScale=1.0;
             bool wasInSubMode=InGlobalRegion||InPlanetGlobe||InSolarSystem||InCosmicScale;
+            cosmicView??=new CosmicScaleView();
+            // Read the outbreak before the unloads below clear it: the micro tier's virus density follows it (ADR 0043).
+            if(InPlanetGlobe&&planetGlobe.LastSummary.TotalPopulation>0)
+                cosmicView.InfectionPrevalence=(float)((double)planetGlobe.Status.TotalInfected/planetGlobe.LastSummary.TotalPopulation);
+            else if(InGlobalRegion&&regionRenderer.LastSummary.TotalResidents>0)
+                cosmicView.InfectionPrevalence=(float)regionRenderer.LastSummary.SickCount/regionRenderer.LastSummary.TotalResidents;
             regionRenderer?.Unload();
             planetGlobe?.Unload();
             solarSystem?.Unload();
             SetSpaceBackdrop(true);
-            cosmicView??=new CosmicScaleView();
             cosmicView.Load(tier);
             if(!wasInSubMode) regionScale=frame.Scale;
             ClearInspection();
@@ -1618,7 +1623,7 @@ namespace WorldSim.Rendering
             scaleCrossfade=0.55f;
             if(tier==CosmicTier.MicroPathogen&&sceneCamera!=null) sceneCamera.backgroundColor=new Color(0.08f,0.02f,0.04f,1f);
             notice=tier==CosmicTier.MicroPathogen
-                ?"Microscopic Scale · 100 nm pathogen & host cells"
+                ?"Microscopic Scale · 100 nm pathogen & host cells · "+cosmicView.VisibleViruses+" virions ("+(cosmicView.InfectionPrevalence*100f).ToString("0.#")+"% infected)"
                 :tier==CosmicTier.MilkyWay
                 ?"Milky Way Galaxy · ~100–400B stars · 105,700 light-years across"
                 :"Observable Universe · ~2 trillion galaxies · 93B light-years across";

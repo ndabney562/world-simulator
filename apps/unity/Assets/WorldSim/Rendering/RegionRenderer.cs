@@ -27,6 +27,10 @@ namespace WorldSim.Rendering
         readonly RegionAgent[] agents = new RegionAgent[MaxAgents];
         readonly RegionGoal[] goals = new RegionGoal[8];
         readonly RegionEvent[] events = new RegionEvent[16];
+        // Effects drain every unseen event in pages, apart from the HUD's newest-16 window, so an action's root
+        // event is never lost behind its own follow-ups (aid emits one resident_aided per resident).
+        readonly RegionEvent[] effectEvents = new RegionEvent[64];
+        const int MaxEffectPages = 8;
         readonly Matrix4x4[][] bucketMatrices =
         {
             new Matrix4x4[MaxBuildings],
@@ -50,8 +54,12 @@ namespace WorldSim.Rendering
         readonly Matrix4x4[] vehicleCabMatrices = new Matrix4x4[VehicleCount];
         readonly float[] vehicleProgress = new float[VehicleCount];
         readonly Matrix4x4[] agentMatrices = new Matrix4x4[BatchSize];
+        readonly Matrix4x4[] sickAgentMatrices = new Matrix4x4[BatchSize];
         int buildingCount;
         int agentCount;
+        int healthyAgentCount;
+        int sickAgentCount;
+        RegionEffects effects;
         int rooftopCount;
         float cityMinX, cityMaxX, cityMinZ, cityMaxZ;
         bool sceneryReady;
@@ -61,6 +69,11 @@ namespace WorldSim.Rendering
         public bool Active => region != null;
         public string ActiveCityName { get; private set; } = "";
         public string ActiveResourceId { get; private set; } = "";
+        /// <summary>City-tier action visuals (ADR 0043); null until the first city loads.</summary>
+        public RegionEffects Effects => effects;
+        /// <summary>Residents drawn healthy and sick (health below <see cref="RegionEffects.SickHealth"/>) after the last refresh.</summary>
+        public int HealthyAgentCount => healthyAgentCount;
+        public int SickAgentCount => sickAgentCount;
 
         public static void GetCityPalette(
             string resourceName,
@@ -252,6 +265,8 @@ namespace WorldSim.Rendering
             ActiveResourceId = resourceName ?? "";
             SelectedBuildingId = 0;
             stepAccumulator = 0f;
+            effects ??= new RegionEffects();
+            effects.Reset();
             RefreshBuffers();
             BuildCityScenery();
             return true;
@@ -265,6 +280,9 @@ namespace WorldSim.Rendering
             ActiveResourceId = "";
             buildingCount = 0;
             agentCount = 0;
+            healthyAgentCount = 0;
+            sickAgentCount = 0;
+            effects?.Reset();
             GoalCount = 0;
             EventCount = 0;
             PrimaryBuildingId = 0;
@@ -389,11 +407,24 @@ namespace WorldSim.Rendering
                     Graphics.RenderMeshInstanced(p, buildingMesh, 0, bucketMatrices[k], n);
                 }
             }
-            if (agentCount > 0 && personMesh != null && personMat != null)
+            if (healthyAgentCount > 0 && personMesh != null && personMat != null)
             {
-                int n = Math.Min(agentCount, BatchSize);
                 var p = new RenderParams(personMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.On, receiveShadows = false };
-                Graphics.RenderMeshInstanced(p, personMesh, 0, agentMatrices, n);
+                Graphics.RenderMeshInstanced(p, personMesh, 0, agentMatrices, healthyAgentCount);
+            }
+            Material sickMat = effects != null ? effects.SickMaterial : null;
+            if (sickAgentCount > 0 && personMesh != null && (sickMat != null || personMat != null))
+            {
+                var p = new RenderParams(sickMat != null ? sickMat : personMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.On, receiveShadows = false };
+                Graphics.RenderMeshInstanced(p, personMesh, 0, sickAgentMatrices, sickAgentCount);
+            }
+            if (effects != null)
+            {
+                float cx = sceneryReady ? (cityMinX + cityMaxX) * 0.5f : 0f;
+                float cz = sceneryReady ? (cityMinZ + cityMaxZ) * 0.5f : 0f;
+                float radius = sceneryReady ? Mathf.Max(cityMaxX - cityMinX, cityMaxZ - cityMinZ) * 0.5f : 120f;
+                effects.Draw(dt, LastSummary.Tick, buildings, Math.Min(buildingCount, MaxBuildings), LastSummary.StormActive != 0,
+                    cx, cz, radius, buildingMesh, sphereMesh, ringMesh, drawBounds);
             }
             if (SelectedBuildingId != 0 && ringMesh != null && highlightMat != null)
             {
@@ -456,11 +487,25 @@ namespace WorldSim.Rendering
                 }
             }
             int aLim = Math.Min(agentCount, BatchSize);
+            healthyAgentCount = 0;
+            sickAgentCount = 0;
             for (int i = 0; i < aLim; i++)
             {
                 var a = agents[i];
                 // Capsule mesh is 2 m tall centred on its origin: lift it by half its height so residents stand on the ground, not in it.
-                agentMatrices[i] = Matrix4x4.TRS(new Vector3(a.EastM, AgentHalfHeight, a.NorthM), Quaternion.identity, new Vector3(0.7f, AgentHalfHeight, 0.7f));
+                var m = Matrix4x4.TRS(new Vector3(a.EastM, AgentHalfHeight, a.NorthM), Quaternion.identity, new Vector3(0.7f, AgentHalfHeight, 0.7f));
+                // Sick residents (the sim caps an ill resident's health at 55) are split out and drawn with the sick tint.
+                if (a.Health < RegionEffects.SickHealth) sickAgentMatrices[sickAgentCount++] = m;
+                else agentMatrices[healthyAgentCount++] = m;
+            }
+            if (effects != null)
+            {
+                for (int page = 0; page < MaxEffectPages; page++)
+                {
+                    int n = region.FillEvents(effects.LastSeq, effectEvents);
+                    effects.Ingest(effectEvents, n, LastSummary.Tick);
+                    if (n < effectEvents.Length) break;
+                }
             }
         }
 
@@ -636,6 +681,8 @@ namespace WorldSim.Rendering
         public void Dispose()
         {
             Unload();
+            effects?.Dispose();
+            effects = null;
         }
     }
 }
