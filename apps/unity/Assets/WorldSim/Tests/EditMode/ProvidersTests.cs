@@ -112,6 +112,17 @@ namespace WorldSim.Tests.EditMode
         }
 
         [Test]
+        public void FailedGroundAlignmentRetriesThenFallsBackInsteadOfShowingUnalignedTiles()
+        {
+            Assert.That(CesiumEarthBackdrop.MaxAlignAttempts, Is.GreaterThanOrEqualTo(2));
+            for (int failures = 1; failures < CesiumEarthBackdrop.MaxAlignAttempts; failures++)
+                Assert.That(CesiumEarthBackdrop.AlignFailureIsFinal(failures), Is.False, "retry after failure " + failures);
+            Assert.That(CesiumEarthBackdrop.AlignFailureIsFinal(CesiumEarthBackdrop.MaxAlignAttempts), Is.True);
+            // Unaligned tiles are never primary: tilesReady stays false until a sample succeeds.
+            Assert.That(CesiumEarthBackdrop.ResolveCityView(true, true, true, false, false), Is.EqualTo(CityViewMode.ProceduralFallback));
+        }
+
+        [Test]
         public void CityViewPolicyMakesPhotorealTilesPrimaryOnlyWhenEveryConditionHolds()
         {
             Assert.That(CesiumEarthBackdrop.ResolveCityView(true, true, true, false, true), Is.EqualTo(CityViewMode.PhotorealisticTiles));

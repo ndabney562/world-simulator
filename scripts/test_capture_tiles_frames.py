@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for capture_tiles_frames.py: stale Unity files are cleared and stalls end."""
 
+import os
 import sys
 import tempfile
 import time
@@ -35,10 +36,37 @@ class ClearStaleTempTest(unittest.TestCase):
     def test_detects_unity_running_on_this_project(self):
         ps = ("/Applications/Unity/Hub/Editor/6000.3.26f1/Unity.app/Contents/MacOS/Unity "
               "-projectPath " + str(ctf.PROJECT) + " -executeMethod X\n")
-        self.assertTrue(ctf.project_open_elsewhere(ctf.PROJECT, ps))
-        self.assertFalse(ctf.project_open_elsewhere(ctf.PROJECT, "/bin/zsh\n"))
+        self.assertTrue(ctf.project_open_elsewhere(ctf.PROJECT, ps, holders=[]))
+        self.assertFalse(ctf.project_open_elsewhere(ctf.PROJECT, "/bin/zsh\n", holders=[]))
         other = ps.replace(str(ctf.PROJECT), "/elsewhere/unity")
-        self.assertFalse(ctf.project_open_elsewhere(ctf.PROJECT, other))
+        self.assertFalse(ctf.project_open_elsewhere(ctf.PROJECT, other, holders=[]))
+
+    def test_project_path_with_spaces_is_detected(self):
+        with tempfile.TemporaryDirectory() as d:
+            project = Path(d) / "My Projects" / "World Sim" / "unity"
+            project.mkdir(parents=True)
+            ps = ("/Applications/Unity/Hub/Editor/6000.3.26f1/Unity.app/Contents/MacOS/Unity "
+                  "-projectPath " + str(project.resolve()) + " -logFile /tmp/x.log\n")
+            self.assertTrue(ctf.project_open_elsewhere(project, ps, holders=[]))
+            sibling = ps.replace(str(project.resolve()), str(project.resolve()) + "2")
+            self.assertFalse(ctf.project_open_elsewhere(project, sibling, holders=[]))
+
+    def test_relative_project_path_counts_as_open(self):
+        ps = "/Applications/Unity/Hub/Editor/x/Unity.app/Contents/MacOS/Unity -projectPath apps/unity\n"
+        self.assertTrue(ctf.project_open_elsewhere(ctf.PROJECT, ps, holders=[]))
+
+    def test_lockfile_holder_means_open(self):
+        self.assertTrue(ctf.project_open_elsewhere(ctf.PROJECT, "", holders=[4242]))
+
+    def test_lsof_finds_a_process_holding_the_lockfile(self):
+        with tempfile.TemporaryDirectory() as d:
+            project = Path(d) / "with space" / "unity"
+            (project / "Temp").mkdir(parents=True)
+            lock = project / "Temp" / "UnityLockfile"
+            lock.touch()
+            self.assertEqual(ctf.lock_holders(project), [])
+            with open(lock):
+                self.assertIn(os.getpid(), ctf.lock_holders(project))
 
 
 class WatchdogTest(unittest.TestCase):

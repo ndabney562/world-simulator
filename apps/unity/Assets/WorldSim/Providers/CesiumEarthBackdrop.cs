@@ -33,6 +33,15 @@ namespace WorldSim.Providers
         /// platform supports Cesium, the backdrop is streaming, Google tiles are selected and have
         /// not failed, and the first view has loaded; otherwise the procedural city is shown.
         /// </summary>
+        /// <summary>Ground-height samples tried before the tiles are reported unavailable.</summary>
+        public const int MaxAlignAttempts = 3;
+
+        /// <summary>
+        /// After a failed ground-height sample: false = keep the procedural city and retry,
+        /// true = give up and fall back for good. Tiles never become primary unaligned.
+        /// </summary>
+        public static bool AlignFailureIsFinal(int failuresSoFar) => failuresSoFar >= MaxAlignAttempts;
+
         public static CityViewMode ResolveCityView(bool supported, bool backdropEnabled, bool googleSelected, bool tilesUnavailable, bool tilesReady)
         {
             return supported && backdropEnabled && googleSelected && !tilesUnavailable && tilesReady
@@ -67,6 +76,7 @@ namespace WorldSim.Providers
         bool fallbackActivated;
         bool failureSubscribed;
         System.Threading.Tasks.Task<CesiumSampleHeightResult> alignTask;
+        int alignFailures;
 #endif
 
         public bool IsSupported =>
@@ -181,7 +191,7 @@ namespace WorldSim.Providers
                 CityViewChanged?.Invoke(CityView);
             }
 #if WORLD_SIM_CESIUM && (!UNITY_WEBGL || UNITY_EDITOR)
-            if (newCity) alignTask = null;
+            if (newCity) { alignTask = null; alignFailures = 0; }
 #endif
             OriginLatitude = latitude;
             OriginLongitude = longitude;
@@ -303,13 +313,19 @@ namespace WorldSim.Providers
             if (!alignTask.IsCompleted) return;
             var task = alignTask;
             alignTask = null;
-            if (!task.IsFaulted && !task.IsCanceled && task.Result != null && task.Result.sampleSuccess != null
-                && task.Result.sampleSuccess.Length > 0 && task.Result.sampleSuccess[0])
+            bool aligned = !task.IsFaulted && !task.IsCanceled && task.Result != null && task.Result.sampleSuccess != null
+                && task.Result.sampleSuccess.Length > 0 && task.Result.sampleSuccess[0];
+            if (!aligned)
             {
-                double ground = task.Result.longitudeLatitudeHeightPositions[0].z;
-                OriginHeight = ground;
-                if (georeference != null) georeference.height = ground;
+                // Never show unaligned tiles: residents would float or sink. Retry, then fall back.
+                alignFailures++;
+                if (AlignFailureIsFinal(alignFailures)) ReportTilesUnavailable("ground height unavailable");
+                return;
             }
+            double ground = task.Result.longitudeLatitudeHeightPositions[0].z;
+            OriginHeight = ground;
+            if (georeference != null) georeference.height = ground;
+            alignFailures = 0;
             MarkTilesReady();
         }
 

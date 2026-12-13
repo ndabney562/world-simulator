@@ -27,20 +27,36 @@ UNITY = "/Applications/Unity/Hub/Editor/6000.3.26f1/Unity.app/Contents/MacOS/Uni
 WATCHDOG_EXIT = 124
 
 
-def project_open_elsewhere(project, ps_output=None):
-    """True when a running Unity process has this project open."""
+def lock_holders(project):
+    """PIDs holding Temp/UnityLockfile open (Unity keeps it open while it has the project)."""
+    lock = Path(project) / "Temp" / "UnityLockfile"
+    if not lock.exists():
+        return []
+    out = subprocess.run(["lsof", "-t", "--", str(lock)], capture_output=True, text=True).stdout
+    return [int(pid) for pid in out.split() if pid.isdigit()]
+
+
+def project_open_elsewhere(project, ps_output=None, holders=None):
+    """True when a running Unity may have this project open. Errs on the side of "open".
+
+    The lockfile owner is the reliable check. As a second check, ps lines are matched against
+    the whole project path (ps does not quote arguments, so paths may contain spaces); a Unity
+    started with a relative -projectPath cannot be resolved and counts as open.
+    """
+    if holders is None:
+        holders = lock_holders(project)
+    if holders:
+        return True
     if ps_output is None:
         ps_output = subprocess.run(["ps", "-axo", "args"], capture_output=True, text=True).stdout
     target = str(Path(project).resolve())
     for line in ps_output.splitlines():
-        if "Unity.app/Contents/MacOS/Unity" not in line or "-projectPath" not in line:
+        if "Unity.app/Contents/MacOS/Unity" not in line or "-projectPath " not in line:
             continue
-        parts = line.split()
-        try:
-            path = parts[parts.index("-projectPath") + 1]
-        except (ValueError, IndexError):
-            continue
-        if str(Path(path).resolve()) == target or str((REPO / path).resolve()) == target:
+        arg = line.split("-projectPath ", 1)[1]
+        if arg.startswith(target) and (len(arg) == len(target) or arg[len(target)] in " /"):
+            return True
+        if not arg.startswith("/"):
             return True
     return False
 

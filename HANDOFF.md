@@ -8,7 +8,7 @@
 - **In progress:** Nothing open.
 - **Next step (exact):** Course Correction Step 3 per the course-correction plan. Follow-ups: residents are near-invisible at the default tiles camera height, so pick a closer street camera; `scripts/test-receipt.sh` covers only the native half of PROJECT.md's test command, so run Unity EditMode by hand before merging.
 - **Blockers:** None.
-- **Last test result:** 2026-12-13 (Claude, Step 2 branch): 119/119 Unity EditMode; 78/78 Python, 4/4 web, check_unity_project and check_docs pass. Previous: 114/114 Unity EditMode tests (incl. `OpticalScaleMathMatchesPhysicalFrustumWidthAndSpanFormatting`, `LogarithmicScaleSliderCrossfadesAcrossAllScales`) run by Claude on PR #206 head `31caa68`; all 7 CI checks passed (2026-12-12). StepScaleTransitions calibration checked by hand per tier (city, Earth, solar, galaxy, universe, micro): clamped windows give native scale 1.0 inside the tier and a stored `tierOpticalScale` outside, and boundary crossings re-enter `SetScaleLogMeters`. No findings.
+- **Last test result:** 2026-12-13 (Claude, Step 2 branch): 120/120 Unity EditMode; 82/82 Python, 4/4 web, check_unity_project and check_docs pass. Previous: 114/114 Unity EditMode tests (incl. `OpticalScaleMathMatchesPhysicalFrustumWidthAndSpanFormatting`, `LogarithmicScaleSliderCrossfadesAcrossAllScales`) run by Claude on PR #206 head `31caa68`; all 7 CI checks passed (2026-12-12). StepScaleTransitions calibration checked by hand per tier (city, Earth, solar, galaxy, universe, micro): clamped windows give native scale 1.0 inside the tier and a stored `tierOpticalScale` outside, and boundary crossings re-enter `SetScaleLogMeters`. No findings.
 - **Last commit hash:** 3398a64 (main).
 - **Model + timestamp:** Claude (Opus), 2026-12-13.
 
