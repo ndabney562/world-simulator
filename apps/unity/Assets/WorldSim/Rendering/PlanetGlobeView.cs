@@ -14,6 +14,8 @@ namespace WorldSim.Rendering
         public const float GlobeRadius = 40f;
         const int MaxCities = 16;
         const int MaxCorridorDots = 128;
+        const int MaxCorridors = 32;
+        const int DotsPerCorridor = 6;
 
         static readonly int HazardCountId = Shader.PropertyToID("_HazardCount");
         static readonly int HazardPointsId = Shader.PropertyToID("_HazardPoints");
@@ -22,6 +24,9 @@ namespace WorldSim.Rendering
         NativePlanet planet;
         readonly PlanetCity[] cities = new PlanetCity[MaxCities];
         readonly PlanetEvent[] events = new PlanetEvent[16];
+        readonly PlanetOutbreak[] outbreak = new PlanetOutbreak[MaxCities];
+        readonly PlanetCorridor[] corridors = new PlanetCorridor[MaxCorridors];
+        int corridorLinks;
         readonly Vector3[] cityPositions = new Vector3[MaxCities];
         readonly Vector3[] cityNormals = new Vector3[MaxCities];
         readonly Vector4[] hazardPoints = new Vector4[MaxCities];
@@ -35,8 +40,8 @@ namespace WorldSim.Rendering
         readonly Matrix4x4[] normalMatrices = new Matrix4x4[MaxCities];
         readonly Matrix4x4[] crisisMatrices = new Matrix4x4[MaxCities];
         readonly Matrix4x4[] corridorMatrices = new Matrix4x4[MaxCorridorDots];
-        readonly Matrix4x4[] normalFlightMatrices = new Matrix4x4[MaxCities];
-        readonly Matrix4x4[] crisisFlightMatrices = new Matrix4x4[MaxCities];
+        readonly Matrix4x4[] normalFlightMatrices = new Matrix4x4[MaxCorridors];
+        readonly Matrix4x4[] crisisFlightMatrices = new Matrix4x4[MaxCorridors];
         readonly Matrix4x4[] hazardZoneMatrices = new Matrix4x4[MaxCities];
         readonly Matrix4x4[] globeMatrix = new Matrix4x4[1];
         readonly Matrix4x4[] atmosphereMatrix = new Matrix4x4[1];
@@ -52,6 +57,13 @@ namespace WorldSim.Rendering
         public int InfectedCityCount { get; private set; }
         public int CrisisCityCount { get; private set; }
         public float CureProgressPct { get; private set; }
+        /// <summary>World-status meter and outbreak totals from the Rust core.</summary>
+        public PlanetStatus Status { get; private set; }
+        /// <summary>Cities with a disaster still unfolding.</summary>
+        public int DisasterCityCount { get; private set; }
+        /// <summary>Corridors an outbreak is crossing right now (one end infected, the other not).</summary>
+        public int SpreadingCorridorCount { get; private set; }
+        public PlanetOutbreak GetOutbreak(int index) => outbreak[index];
 
         public PlanetCity GetCity(int index) => cities[index];
         public PlanetEvent GetEvent(int index) => events[index];
@@ -91,6 +103,7 @@ namespace WorldSim.Rendering
             InfectedCityCount = 0;
             CrisisCityCount = 0;
             CureProgressPct = 0f;
+            corridorLinks = planet.FillCorridors(corridors);
             globeMatrix[0] = Matrix4x4.TRS(Vector3.zero, Quaternion.Euler(0f, -90f, 0f), Vector3.one * (GlobeRadius * 2f));
             atmosphereMatrix[0] = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, Vector3.one * (GlobeRadius * 2.09f));
             cloudMatrix[0] = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, Vector3.one * (GlobeRadius * 2.04f));
@@ -120,7 +133,8 @@ namespace WorldSim.Rendering
             pulseTimer = 0f;
             dayAccumulator = 0f;
             flightPhase = cloudYaw = hazardPulsePhase = 0f;
-            InfectedCityCount = CrisisCityCount = 0;
+            InfectedCityCount = CrisisCityCount = DisasterCityCount = SpreadingCorridorCount = 0;
+            Status = default;
             CureProgressPct = 0f;
         }
 
@@ -334,15 +348,20 @@ namespace WorldSim.Rendering
             LastSummary = planet.Summary();
             CityCount = planet.FillCities(cities);
             EventCount = planet.FillEvents(0, events);
+            Status = planet.Status();
+            planet.FillOutbreak(outbreak);
             playableCount = normalCount = crisisCount = corridorCount = hazardUniformCount = 0;
             InfectedCityCount = 0;
             CrisisCityCount = 0;
+            DisasterCityCount = 0;
 
             for (int i = 0; i < CityCount; i++)
             {
                 var c = cities[i];
+                bool disaster = outbreak[i].DisasterKind != 0;
                 if (c.PandemicActive != 0) InfectedCityCount++;
-                if (c.PandemicActive != 0 || c.OrderScore <= -20) CrisisCityCount++;
+                if (disaster) DisasterCityCount++;
+                if (c.PandemicActive != 0 || disaster || c.OrderScore <= -20) CrisisCityCount++;
                 Vector3 normal = LatLonNormal(c.LatDeg, c.LonDeg);
                 cityNormals[i] = normal;
                 float beaconSize = (c.PlayableTile != 0 ? 1.15f : 0.78f) + Mathf.Clamp((float)c.Population / 40_000_000f, 0.0f, 0.35f);
@@ -351,13 +370,13 @@ namespace WorldSim.Rendering
                 cityPositions[i] = center;
                 Matrix4x4 m = Matrix4x4.TRS(center, rot, Vector3.one * beaconSize);
 
-                if ((c.PandemicActive != 0 || c.OrderScore <= -15) && hazardUniformCount < MaxCities)
+                if ((c.PandemicActive != 0 || disaster || c.OrderScore <= -15) && hazardUniformCount < MaxCities)
                 {
-                    float sev = c.PandemicActive != 0 ? 1.0f : Mathf.Clamp01((-c.OrderScore - 15f) / 45f + 0.35f);
+                    float sev = c.PandemicActive != 0 || disaster ? 1.0f : Mathf.Clamp01((-c.OrderScore - 15f) / 45f + 0.35f);
                     hazardPoints[hazardUniformCount++] = new Vector4(normal.x, normal.y, normal.z, sev);
                 }
 
-                if (c.PandemicActive != 0 || c.OrderScore <= -20)
+                if (c.PandemicActive != 0 || disaster || c.OrderScore <= -20)
                 {
                     if (crisisCount < MaxCities) crisisMatrices[crisisCount++] = m;
                 }
@@ -371,15 +390,15 @@ namespace WorldSim.Rendering
                 }
             }
 
-            // Connect playable hubs and major trade routes with dotted great-circle arcs.
-            for (int i = 0; i < CityCount && corridorCount + 8 <= MaxCorridorDots; i++)
+            // Draw every real trade corridor (the roads an outbreak and refugees travel) as a dotted great-circle arc.
+            for (int k = 0; k < corridorLinks && corridorCount + DotsPerCorridor <= MaxCorridorDots; k++)
             {
-                int next = (i + 1) % CityCount;
-                Vector3 a = LatLonNormal(cities[i].LatDeg, cities[i].LonDeg);
-                Vector3 b = LatLonNormal(cities[next].LatDeg, cities[next].LonDeg);
-                for (int s = 1; s <= 7; s++)
+                int ia = (int)corridors[k].FromCity - 1, ib = (int)corridors[k].ToCity - 1;
+                if (ia < 0 || ib < 0 || ia >= CityCount || ib >= CityCount) continue;
+                Vector3 a = cityNormals[ia], b = cityNormals[ib];
+                for (int d = 1; d <= DotsPerCorridor; d++)
                 {
-                    float t = s / 8f;
+                    float t = d / (DotsPerCorridor + 1f);
                     Vector3 arc = Vector3.Slerp(a, b, t).normalized * (GlobeRadius + 0.6f + Mathf.Sin(t * Mathf.PI) * 2.4f);
                     corridorMatrices[corridorCount++] = Matrix4x4.TRS(arc, Quaternion.identity, Vector3.one * 0.55f);
                 }
@@ -407,29 +426,40 @@ namespace WorldSim.Rendering
 
         void UpdateDynamicOverlayMatrices()
         {
-            normalFlightCount = crisisFlightCount = hazardZoneCount = 0;
+            normalFlightCount = crisisFlightCount = hazardZoneCount = SpreadingCorridorCount = 0;
             if (CityCount <= 0) return;
 
             for (int i = 0; i < CityCount && i < MaxCities; i++)
             {
                 var c = cities[i];
-                if (c.PandemicActive != 0 || c.OrderScore <= -15)
+                bool disaster = outbreak[i].DisasterKind != 0;
+                if (c.PandemicActive != 0 || disaster || c.OrderScore <= -15)
                 {
                     Vector3 n = cityNormals[i];
                     Quaternion rot = Quaternion.FromToRotation(Vector3.up, n);
-                    float pulse = 4.6f + 1.8f * (0.5f + 0.5f * Mathf.Sin(hazardPulsePhase + i * 0.9f));
+                    float prevalence = c.Population == 0 ? 0f : (float)((double)outbreak[i].Infected / c.Population);
+                    // The ring grows with how much of the city is sick: a seeded city is small, a swamped one is wide.
+                    float baseSize = 3.2f + 3.6f * Mathf.Clamp01(Mathf.Sqrt(prevalence) * 4f) + (disaster ? 1.4f : 0f);
+                    float pulse = baseSize + 1.4f * (0.5f + 0.5f * Mathf.Sin(hazardPulsePhase + i * 0.9f));
                     hazardZoneMatrices[hazardZoneCount++] = Matrix4x4.TRS(n * (GlobeRadius + 0.45f), rot, Vector3.one * pulse);
                 }
-                if (CityCount > 1)
-                {
-                    int next = (i + 1) % CityCount;
-                    float t = Mathf.Repeat(flightPhase + i * 0.17f, 1f);
-                    Vector3 arc = Vector3.Slerp(cityNormals[i], cityNormals[next], t).normalized * (GlobeRadius + 0.7f + Mathf.Sin(t * Mathf.PI) * 2.8f);
-                    bool crisisArc = c.PandemicActive != 0 || cities[next].PandemicActive != 0 || c.OrderScore <= -20 || cities[next].OrderScore <= -20;
-                    Matrix4x4 fm = Matrix4x4.TRS(arc, Quaternion.identity, Vector3.one * (crisisArc ? 0.95f : 0.78f));
-                    if (crisisArc) crisisFlightMatrices[crisisFlightCount++] = fm;
-                    else normalFlightMatrices[normalFlightCount++] = fm;
-                }
+            }
+            // One traveller per corridor. Where an outbreak is crossing it the dot runs from the sick city to the
+            // healthy one in red and grows; the player can watch the plague choose its next victim.
+            for (int k = 0; k < corridorLinks && k < MaxCorridors; k++)
+            {
+                int ia = (int)corridors[k].FromCity - 1, ib = (int)corridors[k].ToCity - 1;
+                if (ia < 0 || ib < 0 || ia >= CityCount || ib >= CityCount) continue;
+                bool aSick = cities[ia].PandemicActive != 0, bSick = cities[ib].PandemicActive != 0;
+                bool crossing = aSick != bSick;
+                int from = bSick && !aSick ? ib : ia, to = from == ia ? ib : ia;
+                float t = Mathf.Repeat(flightPhase + k * 0.173f, 1f);
+                Vector3 arc = Vector3.Slerp(cityNormals[from], cityNormals[to], t).normalized * (GlobeRadius + 0.7f + Mathf.Sin(t * Mathf.PI) * 2.8f);
+                bool crisisArc = aSick || bSick || cities[ia].OrderScore <= -20 || cities[ib].OrderScore <= -20;
+                Matrix4x4 fm = Matrix4x4.TRS(arc, Quaternion.identity, Vector3.one * (crossing ? 1.25f : crisisArc ? 0.95f : 0.78f));
+                if (crisisArc) crisisFlightMatrices[crisisFlightCount++] = fm;
+                else normalFlightMatrices[normalFlightCount++] = fm;
+                if (crossing) SpreadingCorridorCount++;
             }
         }
 

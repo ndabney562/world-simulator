@@ -45,3 +45,4 @@ One file per decision: `NNNN-short-title.md`, with Status (Proposed / Accepted /
 | [0039](0039-faith-and-daily-goals.md) | Resident faith and daily goals (GP-004) | Accepted |
 | [0040](0040-delete-toy-world-and-old-formats.md) | Delete the toy world, old save formats and old ABI versions | Accepted |
 | [0041](0041-secular-global-world-simulator.md) | Secular, multi-city real-Earth world simulator | Accepted |
+| [0042](0042-outbreak-and-disaster-engine.md) | Outbreak and disaster engine with a world-status meter | Accepted |

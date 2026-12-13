@@ -1,7 +1,7 @@
 //! Integration tests for L4–L6 continuous globe `PlanetSimulation`.
 
 use ws_sim::SimTime;
-use ws_sim::planet::{PlanetIntervention, PlanetSimulation};
+use ws_sim::planet::{DisasterKind, PlanetIntervention, PlanetSimulation, WorldStatus};
 
 #[test]
 fn ten_year_warp_is_deterministic_and_conserves_population() {
@@ -72,5 +72,178 @@ fn pandemic_corridor_spread_aid_heatwave_and_goals_work_causally() {
     assert!(sim.snapshot().temp_anomaly_mdeg_c <= 1000);
     assert!(sim.goals()[3].completed); // Climate Stabilized
     assert!(sim.goals()[0].completed); // Global Stability
+    sim.assert_conservation().unwrap();
+}
+
+#[test]
+fn outbreak_counts_infected_and_dead_and_sweeps_cities_then_burns_out() {
+    let mut sim = PlanetSimulation::new(42, SimTime::EPOCH);
+    assert_eq!(sim.snapshot().world_status, WorldStatus::Stable);
+    assert_eq!(sim.snapshot().total_infected, 0);
+
+    let root = sim.apply(PlanetIntervention::Pandemic {
+        origin_city: 2,
+        duration_days: 30,
+    });
+    let start = sim.snapshot();
+    assert!(start.total_infected > 0, "patient zero is a real count");
+    assert_eq!(start.world_status, WorldStatus::Alert);
+
+    let mut peak_infected = start.total_infected;
+    let mut peak_cities = 1;
+    for _ in 0..120 {
+        sim.step_days(1);
+        let s = sim.snapshot();
+        peak_infected = peak_infected.max(s.total_infected);
+        peak_cities = peak_cities.max(s.active_pandemics);
+        sim.assert_conservation().unwrap();
+    }
+    let end = sim.snapshot();
+    assert!(peak_infected > start.total_infected * 50, "outbreak grows");
+    assert!(
+        peak_cities >= 4,
+        "outbreak reaches several cities, got {peak_cities}"
+    );
+    assert!(end.total_dead > 0);
+    assert_eq!(end.total_infected, 0, "outbreak burns out");
+    assert_eq!(end.world_status, WorldStatus::Stable);
+    let kinds: Vec<_> = sim.consequences(root).iter().map(|e| e.kind).collect();
+    assert!(kinds.contains(&"pandemic_spread"));
+    assert!(kinds.contains(&"pandemic_ended"));
+    // A recovered city is immune, so a burned-out outbreak cannot ping-pong forever.
+    assert!(sim.cities().iter().any(|c| c.immune_days_remaining > 0));
+}
+
+#[test]
+fn outbreak_spread_is_deterministic_and_seed_dependent() {
+    let run = |seed| {
+        let mut sim = PlanetSimulation::new(seed, SimTime::EPOCH);
+        sim.apply(PlanetIntervention::Pandemic {
+            origin_city: 1,
+            duration_days: 30,
+        });
+        sim.step_days(45);
+        (
+            sim.snapshot().state_hash,
+            sim.cities().iter().map(|c| c.infected).collect::<Vec<_>>(),
+        )
+    };
+    assert_eq!(run(7), run(7));
+    assert_ne!(run(7).0, run(8).0);
+}
+
+#[test]
+fn aid_cures_the_infected_but_not_the_dead() {
+    let mut sim = PlanetSimulation::new(42, SimTime::EPOCH);
+    sim.apply(PlanetIntervention::Pandemic {
+        origin_city: 3,
+        duration_days: 60,
+    });
+    sim.step_days(20);
+    let before = sim.snapshot();
+    assert!(before.total_infected > 0 && before.total_dead > 0);
+    sim.apply(PlanetIntervention::GlobalAid { target_city: 0 });
+    let after = sim.snapshot();
+    assert_eq!(after.total_infected, 0);
+    assert_eq!(after.total_dead, before.total_dead);
+    sim.assert_conservation().unwrap();
+}
+
+#[test]
+fn long_unchecked_outbreak_collapses_civilization_and_it_latches() {
+    let mut sim = PlanetSimulation::new(42, SimTime::EPOCH);
+    let root = sim.apply(PlanetIntervention::Pandemic {
+        origin_city: 2,
+        duration_days: 400,
+    });
+    let mut reached = None;
+    for day in 0..400 {
+        sim.step_days(1);
+        if sim.snapshot().world_status == WorldStatus::Collapse {
+            reached = Some(day);
+            break;
+        }
+    }
+    assert!(reached.is_some(), "a 400 day outbreak must end the world");
+    assert!(
+        sim.consequences(root).is_empty()
+            || sim
+                .events()
+                .iter()
+                .any(|e| e.kind == "civilization_collapse")
+    );
+    sim.apply(PlanetIntervention::GlobalAid { target_city: 0 });
+    assert_eq!(
+        sim.snapshot().world_status,
+        WorldStatus::Collapse,
+        "collapse latches"
+    );
+    assert_eq!(
+        sim.events()
+            .iter()
+            .filter(|e| e.kind == "civilization_collapse")
+            .count(),
+        1
+    );
+    sim.assert_conservation().unwrap();
+}
+
+#[test]
+fn disaster_kills_displaces_and_picks_a_kind_from_climate() {
+    let mut sim = PlanetSimulation::new(42, SimTime::EPOCH);
+    let before: Vec<u64> = sim.cities().iter().map(|c| c.population).collect();
+    let climate = sim.cities()[3].climate;
+    let root = sim.apply(PlanetIntervention::Disaster {
+        city: 4,
+        kind: None,
+    });
+    let c = &sim.cities()[3];
+    assert_eq!(c.disaster, Some(DisasterKind::for_climate(climate)));
+    assert!(c.dead > 0 && c.disaster_days_remaining > 0);
+    assert!(c.population < before[3] - c.dead + 1, "refugees leave too");
+    let moved_in: u64 = sim
+        .cities()
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != 3)
+        .map(|(i, c)| c.population.saturating_sub(before[i]))
+        .sum();
+    assert!(moved_in > 0, "survivors flee along a corridor");
+    let kinds: Vec<_> = sim.consequences(root).iter().map(|e| e.kind).collect();
+    assert!(kinds.contains(&"disaster_struck") && kinds.contains(&"disaster_refugees"));
+    assert_eq!(sim.snapshot().active_disasters, 1);
+    assert_eq!(sim.snapshot().world_status, WorldStatus::Alert);
+    sim.assert_conservation().unwrap();
+    sim.step_days(30);
+    assert_eq!(sim.snapshot().active_disasters, 0);
+}
+
+#[test]
+fn earthquake_is_deadlier_than_wildfire_and_refugees_can_carry_an_outbreak() {
+    let toll = |kind| {
+        let mut sim = PlanetSimulation::new(5, SimTime::EPOCH);
+        sim.apply(PlanetIntervention::Disaster {
+            city: 1,
+            kind: Some(kind),
+        });
+        sim.cities()[0].dead
+    };
+    assert!(toll(DisasterKind::Earthquake) > toll(DisasterKind::Wildfire));
+
+    let mut sim = PlanetSimulation::new(5, SimTime::EPOCH);
+    sim.apply(PlanetIntervention::Pandemic {
+        origin_city: 1,
+        duration_days: 30,
+    });
+    sim.apply(PlanetIntervention::Disaster {
+        city: 1,
+        kind: Some(DisasterKind::Flood),
+    });
+    assert!(
+        sim.events()
+            .iter()
+            .any(|e| e.kind == "pandemic_spread" && e.detail.contains("refugees")),
+        "refugees from an infected city seed the destination"
+    );
     sim.assert_conservation().unwrap();
 }

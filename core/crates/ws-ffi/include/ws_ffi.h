@@ -779,6 +779,84 @@ typedef struct {
 } WsPlanetEvent;
 
 /**
+ * World-status meter and outbreak totals for a [`PlanetSimulation`] (additive, ABI unchanged).
+ */
+typedef struct {
+  /**
+   * People infected right now across all cities.
+   */
+  uint64_t total_infected;
+  /**
+   * People lost so far to outbreaks and disasters.
+   */
+  uint64_t total_dead;
+  /**
+   * Living population plus the dead (constant for a run).
+   */
+  uint64_t starting_population;
+  /**
+   * `0` Stable, `1` Alert, `2` Crisis, `3` Collapse (latched).
+   */
+  uint32_t world_status;
+  /**
+   * Cities with an unfolding disaster.
+   */
+  uint32_t active_disasters;
+} WsPlanetStatus;
+
+/**
+ * One city's outbreak and disaster state, parallel to [`ws_planet_fill_cities`] order.
+ */
+typedef struct {
+  /**
+   * 1-based city ID.
+   */
+  uint32_t id;
+  /**
+   * Disaster kind `1..=4` while one is unfolding, else `0`.
+   */
+  uint32_t disaster_kind;
+  /**
+   * People infected in this city.
+   */
+  uint64_t infected;
+  /**
+   * People this city has lost.
+   */
+  uint64_t dead;
+  /**
+   * Remaining disaster aftermath days.
+   */
+  uint32_t disaster_days;
+  /**
+   * Remaining immunity days after an outbreak.
+   */
+  uint32_t immune_days;
+} WsPlanetOutbreak;
+
+/**
+ * One trade corridor, the road an outbreak or a refugee column travels.
+ */
+typedef struct {
+  /**
+   * First city ID.
+   */
+  uint32_t from_city;
+  /**
+   * Second city ID.
+   */
+  uint32_t to_city;
+  /**
+   * Great-circle distance in km.
+   */
+  uint32_t distance_km;
+  /**
+   * Relative daily trade volume index.
+   */
+  uint32_t trade_index;
+} WsPlanetCorridor;
+
+/**
  * Summary metrics for a [`SolarSystemSimulation`].
  */
 typedef struct {
@@ -1184,7 +1262,7 @@ void ws_planet_destroy(WsPlanetHandle *handle);
 WsStatus ws_planet_step_days(WsPlanetHandle *handle, uint32_t days);
 
 /**
- * Applies a planetary intervention (`kind`: 1=Heatwave, 2=Pandemic, 3=GlobalAid, 4=EconomicShock, 5=ClimateAccord).
+ * Applies a planetary intervention (`kind`: 1=Heatwave, 2=Pandemic, 3=GlobalAid, 4=EconomicShock, 5=ClimateAccord, 6=Disaster with `param` 0=auto, 1=Earthquake, 2=Hurricane, 3=Wildfire, 4=Flood).
  *
  * # Safety
  * `out_root_seq` may be null or writable.
@@ -1225,6 +1303,36 @@ WsStatus ws_planet_fill_events(WsPlanetHandle *handle,
                                WsPlanetEvent *out_events,
                                uint32_t capacity,
                                uint32_t *out_written);
+
+/**
+ * Writes the current [`WsPlanetStatus`].
+ *
+ * # Safety
+ * `out_status` must be non-null and writable.
+ */
+WsStatus ws_planet_status(WsPlanetHandle *handle, WsPlanetStatus *out_status);
+
+/**
+ * Copies up to `capacity` per-city outbreak records into `out`.
+ *
+ * # Safety
+ * `out` must point to `capacity` writable [`WsPlanetOutbreak`] slots, and `out_written` must be writable.
+ */
+WsStatus ws_planet_fill_outbreak(WsPlanetHandle *handle,
+                                 WsPlanetOutbreak *out,
+                                 uint32_t capacity,
+                                 uint32_t *out_written);
+
+/**
+ * Copies up to `capacity` corridors into `out`.
+ *
+ * # Safety
+ * `out` must point to `capacity` writable [`WsPlanetCorridor`] slots, and `out_written` must be writable.
+ */
+WsStatus ws_planet_fill_corridors(WsPlanetHandle *handle,
+                                  WsPlanetCorridor *out,
+                                  uint32_t capacity,
+                                  uint32_t *out_written);
 
 /**
  * Creates a new [`WsSolarHandle`].

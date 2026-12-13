@@ -38,6 +38,52 @@ namespace WorldSim.Tests.EditMode
             Assert.That(events[0].KindText(), Is.Not.Empty);
         }
 
+        [Test]
+        public void NativePlanetReportsOutbreakToll_Disasters_AndRealCorridors()
+        {
+            using var planet = NativePlanet.Create(42UL, 0L);
+            Assert.That(planet.Status().WorldStatus, Is.EqualTo(0u));
+            Assert.That(planet.Status().StartingPopulation, Is.GreaterThan(0UL));
+
+            var corridors = new PlanetCorridor[32];
+            Assert.That(planet.FillCorridors(corridors), Is.EqualTo(18));
+            Assert.That(corridors[0].FromCity, Is.Not.EqualTo(corridors[0].ToCity));
+
+            Assert.That(planet.Apply(2, 2, 30), Is.GreaterThan(0UL));
+            Assert.That(planet.Apply(PlanetStatusRules.ApplyDisaster, 4, (int)PlanetStatusRules.DisasterKindAuto), Is.GreaterThan(0UL));
+            planet.StepDays(12);
+            var status = planet.Status();
+            Assert.That(status.TotalInfected, Is.GreaterThan(0UL));
+            Assert.That(status.TotalDead, Is.GreaterThan(0UL));
+            Assert.That(status.WorldStatus, Is.GreaterThanOrEqualTo(1u));
+            Assert.That(status.ActiveDisasters, Is.EqualTo(1u));
+
+            var rows = new PlanetOutbreak[16];
+            Assert.That(planet.FillOutbreak(rows), Is.EqualTo(12));
+            Assert.That(rows[3].Id, Is.EqualTo(4u));
+            Assert.That(rows[3].DisasterKind, Is.InRange(1u, 4u));
+            ulong infected = 0;
+            for (int i = 0; i < 12; i++) infected += rows[i].Infected;
+            Assert.That(infected, Is.EqualTo(status.TotalInfected));
+        }
+
+        [Test]
+        public void PlanetStatusTextReadsLikeAGameMeter()
+        {
+            var calm = new PlanetStatus { StartingPopulation = 100_000_000UL };
+            Assert.That(WorldSim.UI.PlanetStatusText.Meter(calm, 7), Is.EqualTo("WORLD STABLE · Day 7"));
+            Assert.That(WorldSim.UI.PlanetStatusText.FillPercent(calm), Is.EqualTo(4f));
+
+            var bad = new PlanetStatus { TotalInfected = 2_500_000UL, TotalDead = 120_000UL, StartingPopulation = 100_000_000UL, WorldStatus = 2, ActiveDisasters = 1 };
+            Assert.That(WorldSim.UI.PlanetStatusText.Toll(bad, 5, 1, 2),
+                Is.EqualTo("2.5M infected in 5 cities · 120K dead (0.120%) · 1 disaster · 2 routes carrying it"));
+            Assert.That(WorldSim.UI.PlanetStatusText.FillPercent(bad), Is.EqualTo(24f).Within(0.01f));
+
+            var lost = new PlanetStatus { TotalDead = 600_000UL, StartingPopulation = 100_000_000UL, WorldStatus = 3 };
+            Assert.That(WorldSim.UI.PlanetStatusText.FillPercent(lost), Is.EqualTo(100f));
+            Assert.That(lost.StatusText, Is.EqualTo("Collapse"));
+        }
+
         [UnityTest]
         public IEnumerator SliceDemoSwitchesBetweenBayRidgePlanetGlobeAndTokyo()
         {
