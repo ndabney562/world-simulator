@@ -247,3 +247,24 @@ fn earthquake_is_deadlier_than_wildfire_and_refugees_can_carry_an_outbreak() {
     );
     sim.assert_conservation().unwrap();
 }
+
+#[test]
+fn deaths_come_out_of_the_infected_and_migration_keeps_infected_within_population() {
+    let mut sim = PlanetSimulation::new(42, SimTime::EPOCH);
+    sim.apply(PlanetIntervention::EconomicShock { origin_city: 2 });
+    sim.apply(PlanetIntervention::Pandemic {
+        origin_city: 2,
+        duration_days: 400,
+    });
+    for _ in 0..400 {
+        sim.step_days(1);
+        sim.assert_conservation().unwrap();
+        for c in sim.cities() {
+            assert!(
+                c.infected <= c.population,
+                "city {} infected > population",
+                c.id
+            );
+        }
+    }
+}
