@@ -268,3 +268,36 @@ fn deaths_come_out_of_the_infected_and_migration_keeps_infected_within_populatio
         }
     }
 }
+
+#[test]
+fn a_recovered_city_resists_reinfection_for_the_full_immunity_window() {
+    let mut sim = PlanetSimulation::new(42, SimTime::EPOCH);
+    sim.apply(PlanetIntervention::Pandemic {
+        origin_city: 1,
+        duration_days: 1,
+    });
+    sim.step_days(1);
+    assert!(sim.events().iter().any(|e| e.kind == "pandemic_ended"));
+    // Burned out today: 150 protected days still ahead, none spent yet.
+    assert_eq!(sim.cities()[0].immune_days_remaining, 150);
+    sim.step_days(149);
+    assert_eq!(
+        sim.cities()[0].immune_days_remaining,
+        1,
+        "still protected on day 150"
+    );
+    sim.step_days(1);
+    assert_eq!(sim.cities()[0].immune_days_remaining, 0);
+}
+
+#[test]
+fn an_out_of_range_disaster_city_names_the_city_it_actually_hits() {
+    let mut sim = PlanetSimulation::new(42, SimTime::EPOCH);
+    let root = sim.apply(PlanetIntervention::Disaster {
+        city: 99,
+        kind: Some(DisasterKind::Earthquake),
+    });
+    let root_event = sim.events().iter().find(|e| e.seq == root).unwrap();
+    assert_eq!(root_event.subject, u64::from(sim.cities()[0].id));
+    assert!(sim.cities()[0].dead > 0);
+}

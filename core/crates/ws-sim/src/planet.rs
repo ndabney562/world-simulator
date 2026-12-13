@@ -10,6 +10,12 @@ use ws_time::SimTime;
 const DAY_US: i64 = 86_400_000_000;
 /// A new outbreak (or a spread) infects one resident in this many.
 const SEED_DIVISOR: u64 = 20_000;
+
+/// Residents infected when an outbreak is seeded: a sliver of the city, at least one, never more
+/// than live there.
+fn seed_count(population: u64) -> u64 {
+    (population / SEED_DIVISOR).max(1).min(population)
+}
 /// Daily logistic growth of an outbreak, percent of the infected, scaled by the susceptible share.
 const GROWTH_PCT: u128 = 18;
 /// Same, while a disaster has broken the city's water and shelter.
@@ -18,7 +24,7 @@ const GROWTH_DISASTER_PCT: u128 = 27;
 const LETHALITY_PER_MILLE: u64 = 4;
 /// Days a freshly seeded outbreak lasts.
 const SPREAD_DURATION_DAYS: u32 = 30;
-/// Days a recovered city resists reinfection.
+/// Days after burning out that a recovered city resists reinfection.
 const IMMUNITY_DAYS: u32 = 150;
 /// Floor and ceiling of the daily chance, in parts per million, that a corridor carries the outbreak.
 const SPREAD_BASE_PPM: u64 = 60_000;
@@ -601,19 +607,20 @@ impl PlanetSimulation {
 
     /// Applies a planetary-scale intervention and returns the root event sequence number.
     pub fn apply(&mut self, intervention: PlanetIntervention) -> u64 {
+        // City subjects name the city the intervention actually hits (out-of-range ids fall back to
+        // the first city in `city_idx`), so the root event and its consequences agree.
+        let resolved = |id: u32| u64::from(self.cities[self.city_idx(id)].id);
         let (kind, subject) = match intervention {
             PlanetIntervention::GlobalHeatwave { .. } => ("global_heatwave", 0),
             PlanetIntervention::Pandemic { origin_city, .. } => {
-                ("pandemic_started", u64::from(origin_city.max(1)))
+                ("pandemic_started", resolved(origin_city))
             }
             PlanetIntervention::GlobalAid { target_city } => ("global_aid", u64::from(target_city)),
             PlanetIntervention::EconomicShock { origin_city } => {
-                ("economic_shock", u64::from(origin_city.max(1)))
+                ("economic_shock", resolved(origin_city))
             }
             PlanetIntervention::ClimateAccord => ("climate_accord", 0),
-            PlanetIntervention::Disaster { city, .. } => {
-                ("disaster_struck", u64::from(city.max(1)))
-            }
+            PlanetIntervention::Disaster { city, .. } => ("disaster_struck", resolved(city)),
         };
         let root_seq = self.push_event(kind, subject, None, format!("{intervention:?}"));
 
@@ -660,7 +667,7 @@ impl PlanetSimulation {
                     self.cities[idx].pandemic_days_remaining.max(dur);
                 self.cities[idx].pandemic_root = Some(root_seq);
                 self.cities[idx].order_score = (self.cities[idx].order_score - 16).clamp(-100, 100);
-                let seeded = (self.cities[idx].population / SEED_DIVISOR).max(1);
+                let seeded = seed_count(self.cities[idx].population);
                 self.cities[idx].infected = self.cities[idx].infected.max(seeded);
                 self.push_event(
                     "pandemic_outbreak",
@@ -1086,6 +1093,7 @@ impl PlanetSimulation {
                 ended.push((idx, c.infected, c.pandemic_root));
             }
         }
+        let just_recovered: Vec<usize> = ended.iter().map(|e| e.0).collect();
         for (idx, _, root) in ended {
             let c = &mut self.cities[idx];
             c.pandemic_days_remaining = 0;
@@ -1130,7 +1138,7 @@ impl PlanetSimulation {
             if self.cities[dst].infected > 0 || self.cities[dst].immune_days_remaining > 0 {
                 continue;
             }
-            let seeded = (self.cities[dst].population / SEED_DIVISOR).max(1);
+            let seeded = seed_count(self.cities[dst].population);
             let d = &mut self.cities[dst];
             d.infected = seeded;
             d.pandemic_days_remaining = SPREAD_DURATION_DAYS;
@@ -1145,6 +1153,13 @@ impl PlanetSimulation {
                 format!("spread from {from_name} to {to_name}"),
             );
         }
+        // A day of immunity passes (after today's spread checks) for every city except those that burned out today, so a
+        // recovered city resists reinfection for the next IMMUNITY_DAYS days, not one fewer.
+        for (i, c) in self.cities.iter_mut().enumerate() {
+            if !just_recovered.contains(&i) {
+                c.immune_days_remaining = c.immune_days_remaining.saturating_sub(1);
+            }
+        }
         self.check_collapse();
     }
 
@@ -1152,7 +1167,6 @@ impl PlanetSimulation {
     fn step_disasters(&mut self) {
         for c in &mut self.cities {
             c.disaster_days_remaining = c.disaster_days_remaining.saturating_sub(1);
-            c.immune_days_remaining = c.immune_days_remaining.saturating_sub(1);
         }
     }
 
@@ -1213,8 +1227,8 @@ impl PlanetSimulation {
                 best = Some(o);
             }
         }
-        if let Some(to) = best {
-            let displaced = (pop / 200).min(5_000);
+        let displaced = (pop / 200).min(5_000);
+        if let Some(to) = best.filter(|_| displaced > 0) {
             let carries = self.cities[idx].infected > 0
                 && self.cities[to].infected == 0
                 && self.cities[to].immune_days_remaining == 0;
@@ -1226,8 +1240,8 @@ impl PlanetSimulation {
                 Some(root_seq),
                 format!("{displaced} flee {name} for {to_name}"),
             );
-            if carries && displaced > 0 {
-                let seeded = (self.cities[to].population / SEED_DIVISOR).max(1);
+            if carries {
+                let seeded = seed_count(self.cities[to].population);
                 let root = self.cities[idx].pandemic_root;
                 let t = &mut self.cities[to];
                 t.infected = seeded;
@@ -1263,5 +1277,41 @@ impl PlanetSimulation {
             detail,
         });
         seq
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seeding_never_infects_more_than_live_in_the_city() {
+        assert_eq!(seed_count(0), 0);
+        assert_eq!(seed_count(1), 1);
+        assert_eq!(seed_count(19_999), 1);
+        assert_eq!(seed_count(40_000), 2);
+
+        let mut sim = PlanetSimulation::new(42, SimTime::EPOCH);
+        sim.cities[0].population = 0;
+        sim.apply(PlanetIntervention::Pandemic {
+            origin_city: 1,
+            duration_days: 30,
+        });
+        assert_eq!(sim.cities[0].infected, 0);
+    }
+
+    #[test]
+    fn a_disaster_that_displaces_nobody_logs_no_refugees() {
+        let mut sim = PlanetSimulation::new(42, SimTime::EPOCH);
+        sim.cities[3].population = 150; // after the toll, fewer than 200 live: nobody flees
+        let root = sim.apply(PlanetIntervention::Disaster {
+            city: 4,
+            kind: Some(DisasterKind::Flood),
+        });
+        assert!(
+            sim.consequences(root)
+                .iter()
+                .all(|e| e.kind != "disaster_refugees")
+        );
     }
 }
