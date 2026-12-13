@@ -6,13 +6,13 @@
   - `SliceDemo` / `RegionRenderer`: hide procedural massing, ground, roads, props and Global City scenery while tiles are primary; residents, bars and weather still draw.
   - Frame capture: `scripts/capture_tiles_frames.py` runs `TilesFrameCapture` in batch mode (the GUI editor stops ticking while the Mac is locked; `WORLD_SIM_STREAM_TILES_IN_BATCH=1` lets only that run stream), first moving a stale `Temp/UnityLockfile` and backup scenes to the Trash, and kills Unity after 10 min with no log lines or a 30 min cap (exit 124). Frames of Bay Ridge, Soho and Shibuya, checked by eye 2026-12-13: real tiles, no procedural overlay; small unstreamed edge gaps at the frame corners.
 - **In progress:** Nothing open.
-- **Next step (exact):** Course Correction Step 3 per the course-correction plan. Follow-ups: residents are near-invisible at the default tiles camera height, so pick a closer street camera; `scripts/test-receipt.sh` covers only the native half of PROJECT.md's test command, so run Unity EditMode by hand before merging.
+- **Next step (exact):** Finish Course Correction Step 3 (CesiumJS + Google Photorealistic 3D Tiles in the web preview) on branch `claude/cc-step3-web-tiles` (worktree `.worktrees/cc-step3`). Done: `apps/unity/Assets/WebGLTemplates/Desktop/tiles-sync.js` (Unity ENU to ECEF pose maths, fov, message validation) + `tests/web/tiles-sync.test.cjs` (6 tests). Left: `tiles.html` iframe (CesiumJS 1.148.1 from jsDelivr, no widgets, globe off, Google tileset with on-screen credits, samples ground height, posts ready/unavailable) under a transparent Unity canvas; `Assets/Plugins/WebGL/TilesBridge.jslib` (Available/Begin/Pose + alpha-clear override); C# `WebTilesBridge` + CesiumEarthBackdrop WebGL path (`WebTilesStatus` handler) + SliceDemo pose push and transparent camera clear; closer street camera so residents show; ion token via build-time `tiles-config.js` (env `WORLD_SIM_WEB_ION_TOKEN`) or localStorage paste, never in a URL; notices (CesiumJS Apache-2.0, Google attribution); switch CI and PROJECT.md to `node --test tests/web/*.test.cjs`; build web, verify NYC + one other city in the browser pane; PR, codex-review, run Unity EditMode by hand, merge. Publishing a token on gh-pages is Noah's call.
 - **Blockers:** None.
 - **Last test result:** 2026-12-13 (Claude, Step 2 branch): 120/120 Unity EditMode; 82/82 Python, 4/4 web, check_unity_project and check_docs pass. Previous: 114/114 Unity EditMode tests (incl. `OpticalScaleMathMatchesPhysicalFrustumWidthAndSpanFormatting`, `LogarithmicScaleSliderCrossfadesAcrossAllScales`) run by Claude on PR #206 head `31caa68`; all 7 CI checks passed (2026-12-12). StepScaleTransitions calibration checked by hand per tier (city, Earth, solar, galaxy, universe, micro): clamped windows give native scale 1.0 inside the tier and a stored `tierOpticalScale` outside, and boundary crossings re-enter `SetScaleLogMeters`. No findings.
 - **Last commit hash:** 3398a64 (main).
-- **Model + timestamp:** Claude (Opus), 2026-12-13.
+- **Model + timestamp:** Claude (Opus), 2026-12-13 (Step 3 started; handed off after compaction).
 
 <!-- hivemind:auto -->
-- **Last commit hash:** 28ead93
-- **Model + timestamp:** claude / 2026-12-13T09:14:02-0500
+- **Last commit hash:** 73b62e1
+- **Model + timestamp:** claude / 2026-12-13T12:47:03-0500
 <!-- /hivemind:auto -->
