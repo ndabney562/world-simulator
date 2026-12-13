@@ -9,7 +9,7 @@ body{margin:0;background:#121820;color:#e8edf3;font:15px system-ui}header{paddin
 </head>
 <body>
 <header><strong>World Simulator · desktop preview</strong><span id="status" role="status">Loading…</span><progress id="progress" max="1" value="0"></progress><button id="download" disabled>Download save</button><button id="upload" disabled>Import save</button><button id="tiles-key" title="Paste a Cesium ion token to show photorealistic Google 3D Tiles">3D tiles key</button><a href="THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener">Credits &amp; notices</a></header>
-<div id="stage"><iframe id="tiles-frame" title="Photorealistic city tiles" aria-hidden="true" tabindex="-1" sandbox="allow-scripts allow-same-origin"></iframe><canvas id="unity-canvas" width="1280" height="800" tabindex="0" aria-label="World Simulator game"></canvas></div>
+<div id="stage"><iframe id="tiles-frame" title="Photorealistic city tiles" aria-hidden="true" tabindex="-1"></iframe><canvas id="unity-canvas" width="1280" height="800" tabindex="0" aria-label="World Simulator game"></canvas></div>
 <footer>Desktop browsers first. Use Save before leaving. Browser storage can be cleared; download a backup to keep your world.</footer>
 <section id="fault" hidden role="alert"><h1>The world stopped</h1><p>An unrecoverable error stopped this session. Reload to start again, then use Load to restore your last saved world. Unsaved progress may be lost.</p><button id="reload">Reload World</button></section>
 <script src="tiles-config.js"></script>

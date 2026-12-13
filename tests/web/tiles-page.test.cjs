@@ -57,19 +57,26 @@ test('Pose posts only to the same origin once the page reported ready', () => {
   assert.equal(frame.style.visibility, 'hidden');
 });
 
-test('transparent clear touches only colour clears of the default framebuffer', () => {
+test('transparent clear skips only the default framebuffer\'s alpha-only colour clear', () => {
   const calls = [];
-  const gl = {COLOR_BUFFER_BIT: 0x4000, clear: m => calls.push(['clear', m]), clearColor: (...c) => calls.push(['color', ...c]), bindFramebuffer: () => {}};
+  const gl = {COLOR_BUFFER_BIT: 0x4000, clear: m => calls.push(['clear', m]), colorMask: (...c) => calls.push(['mask', ...c]), bindFramebuffer: () => {}};
   const plugin = loadPlugin({GLctx: gl, document: {getElementById: () => null}});
   plugin.WorldSimTilesTransparentClear(1);
-  gl.clearColor(0.2, 0.3, 0.4, 1);
   calls.length = 0;
+  gl.colorMask(false, false, false, true);
+  gl.clear(0x4000); // Unity's end-of-frame alpha=1 clear: skipped
+  assert.deepEqual(calls, [['mask', false, false, false, true]]);
+  calls.length = 0;
+  gl.colorMask(true, true, true, true);
+  gl.clear(0x4000); // a normal colour clear: untouched
+  assert.deepEqual(calls, [['mask', true, true, true, true], ['clear', 0x4000]]);
+  calls.length = 0;
+  gl.bindFramebuffer(36009, {}); // an offscreen target: even an alpha-only clear is untouched
+  gl.colorMask(false, false, false, true);
   gl.clear(0x4000);
-  assert.deepEqual(calls, [['color', 0, 0, 0, 0], ['clear', 0x4000], ['color', 0.2, 0.3, 0.4, 1]]);
-  calls.length = 0;
-  gl.clear(0x100); // depth only: untouched
-  assert.deepEqual(calls, [['clear', 0x100]]);
-  plugin.WorldSimTilesTransparentClear(0);
+  assert.deepEqual(calls, [['mask', false, false, false, true], ['clear', 0x4000]]);
+  gl.bindFramebuffer(36009, null);
+  plugin.WorldSimTilesTransparentClear(0); // off: the opaque clear runs again
   calls.length = 0;
   gl.clear(0x4000);
   assert.deepEqual(calls, [['clear', 0x4000]]);

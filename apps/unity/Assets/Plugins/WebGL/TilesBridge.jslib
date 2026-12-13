@@ -46,22 +46,23 @@ mergeInto(LibraryManager.library, {
     state.frame.contentWindow.postMessage({type: 'pose', visible: visible !== 0, position: [px, py, pz],
       forward: [fx, fy, fz], up: [ux, uy, uz], fov: fov, aspect: aspect}, location.origin);
   },
-  /* Alpha-only clear: while the page draws the tiles behind the canvas, a clear of the default
-   * framebuffer must leave the colour transparent (0,0,0,0) so the tiles show through. Other
-   * framebuffers and the previous clear colour are untouched. */
+  /* Unity's WebGL backend ends every frame with an alpha-only clear (colorMask 0,0,0,1; clearColor a=1;
+   * clear COLOR) of the default framebuffer, which forces the canvas opaque. While the page draws the
+   * tiles behind the canvas, that one clear is skipped so the alpha Unity rendered (0 where nothing was
+   * drawn, 1 on residents, blended on the HUD) survives and the tiles show through. Nothing else is touched. */
   WorldSimTilesTransparentClear: function(enable) {
     var gl = typeof GLctx !== 'undefined' ? GLctx : null;
     if (!gl) return;
     if (!gl.__worldsimClear) {
-      var orig = {clear: gl.clear.bind(gl), clearColor: gl.clearColor.bind(gl), bind: gl.bindFramebuffer.bind(gl)};
-      var last = [0, 0, 0, 0], bound = null;
+      var orig = {clear: gl.clear.bind(gl), colorMask: gl.colorMask.bind(gl), bind: gl.bindFramebuffer.bind(gl)};
+      var mask = [true, true, true, true], bound = null;
       gl.__worldsimClear = {enabled: false};
-      gl.clearColor = function(r, g, b, a) { last = [r, g, b, a]; orig.clearColor(r, g, b, a); };
+      gl.colorMask = function(r, g, b, a) { mask = [r, g, b, a]; orig.colorMask(r, g, b, a); };
       gl.bindFramebuffer = function(target, fb) { bound = fb; orig.bind(target, fb); };
-      gl.clear = function(mask) {
-        if (gl.__worldsimClear.enabled && bound === null && (mask & gl.COLOR_BUFFER_BIT)) {
-          orig.clearColor(0, 0, 0, 0); orig.clear(mask); orig.clearColor(last[0], last[1], last[2], last[3]);
-        } else orig.clear(mask);
+      gl.clear = function(m) {
+        var alphaOnly = !mask[0] && !mask[1] && !mask[2] && mask[3];
+        if (gl.__worldsimClear.enabled && bound === null && alphaOnly && (m & gl.COLOR_BUFFER_BIT)) return;
+        orig.clear(m);
       };
     }
     gl.__worldsimClear.enabled = enable !== 0;
