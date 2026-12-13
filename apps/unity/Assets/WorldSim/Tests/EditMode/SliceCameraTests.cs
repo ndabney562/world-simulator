@@ -162,6 +162,22 @@ namespace WorldSim.Tests.EditMode
             finally {Object.DestroyImmediate(go);}
         }
         [Test]
+        public void ExitStreetRestoresNormalZoomLimitsAndNearClipWithoutMovingTheCamera()
+        {
+            var orbit=StreetRig(out var go,out var camera);
+            try
+            {
+                orbit.EnterStreet(Vector3.zero,0);Vector3 target=orbit.Target;float distance=orbit.Distance;
+                orbit.ExitStreet();
+                Assert.That(orbit.StreetMode,Is.False);Assert.That(orbit.StreetFollowing,Is.False);
+                Assert.That(camera.nearClipPlane,Is.EqualTo(SliceCamera.OverviewNearClip));
+                Assert.That(orbit.Target,Is.EqualTo(target));Assert.That(orbit.Distance,Is.EqualTo(distance));
+                orbit.Zoom(100);Assert.That(orbit.Distance,Is.GreaterThan(SliceCamera.StreetMaxDistance),"zoom can leave the street range again");
+                Assert.That(SliceCamera.StreetMinDistance,Is.GreaterThan(5.5f),"street zoom must not trigger the microscopic scale switch");
+            }
+            finally {Object.DestroyImmediate(go);}
+        }
+        [Test]
         public void StreetCameraNeverDescendsBelowTheGroundAndKeepsEnoughInterestRadius()
         {
             var orbit=StreetRig(out var go,out var camera);

@@ -20,8 +20,8 @@ namespace WorldSim.Rendering
         public float MinPitch { get; set; }=8;
         public float FitDistance { get; private set; }
         public bool IsDefaultView => defaultView;
-        /// <summary>Street-level pose constants (metres, degrees). The camera orbits a resident at head height.</summary>
-        public const float StreetDistance=11,StreetMinDistance=4,StreetMaxDistance=40,StreetPitch=12,StreetEyeHeight=1.1f,StreetNearClip=0.3f,OverviewNearClip=0.05f;
+        /// <summary>Street-level pose constants (metres, degrees). The 6 m minimum stays above the 5.5 m microscopic-zoom switch. The camera orbits a resident at head height.</summary>
+        public const float StreetDistance=11,StreetMinDistance=6,StreetMaxDistance=40,StreetPitch=12,StreetEyeHeight=1.1f,StreetNearClip=0.3f,OverviewNearClip=0.05f;
         /// <summary>True while the camera is a close street-level orbit; <see cref="Reset"/> returns to the overview.</summary>
         public bool StreetMode { get; private set; }
         /// <summary>True while the street camera keeps a resident centred; any pan hands the camera to the player.</summary>
@@ -71,6 +71,12 @@ namespace WorldSim.Rendering
             if(!Finite(target.x)||!Finite(target.y)||!Finite(target.z)||!Finite(distance)||!Finite(yaw)||!Finite(pitch)) throw new ArgumentException("Nonfinite camera pose.");
             Target=new Vector3(Mathf.Clamp(target.x,bounds.center.x-600,bounds.center.x+600),Mathf.Clamp(target.y,0.05f,30),Mathf.Clamp(target.z,bounds.center.z-600,bounds.center.z+600));
             Distance=Mathf.Clamp(distance,MinimumDistance,MaximumDistance);Yaw=Mathf.Repeat(yaw,360);Pitch=Mathf.Clamp(pitch,MinPitch,85);defaultView=false;revision++;Apply();
+        }
+        /// <summary>Leave street mode without moving: normal zoom limits and near clip return (used when the scale tier changes).</summary>
+        public void ExitStreet()
+        {
+            if(!StreetMode&&!StreetFollowing) return;
+            StreetMode=false;StreetFollowing=false;revision++;Apply();
         }
         /// <summary>Street-level camera on a resident: low orbit at head height, tight near clip so real tiles do not clip.</summary>
         public void EnterStreet(Vector3 foot,float yaw)

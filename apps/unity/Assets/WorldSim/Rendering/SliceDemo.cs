@@ -1293,6 +1293,8 @@ namespace WorldSim.Rendering
             host.SetScale(scale);
             if(streetRequested) notice=scale==0?"Paused: resume x1 for nearby detail.":scale>10?"Select x1 or x10 for nearby detail.":"Waiting for a local walker…";
         }
+        /// <summary>Leaves the street camera for good (tier change): clears follow state, the street zoom limits and the street ground.</summary>
+        void LeaveStreet() {streetRequested=false;streetFollowId=0;orbit?.ExitStreet();earthBackdrop?.RestoreOriginGround();}
         public void ResetView() {streetRequested=false;streetFollowId=0;notice="";earthBackdrop?.RestoreOriginGround();orbit?.Reset();}
         public void StepScaleTransitions(bool bypassCooldown=false)
         {
@@ -1439,6 +1441,7 @@ namespace WorldSim.Rendering
         public bool SwitchToRegion(string resourceName,string displayName)
         {
             if(host==null) return false;
+            LeaveStreet();
             tierOpticalScale=1.0;
             bool wasInSubMode=InGlobalRegion||InPlanetGlobe||InSolarSystem||InCosmicScale;
             cosmicView?.Unload();
@@ -1471,6 +1474,7 @@ namespace WorldSim.Rendering
         }
         public void ReturnToBayRidge()
         {
+            LeaveStreet();
             tierOpticalScale=1.0;
             cosmicView?.Unload();
             solarSystem?.Unload();
@@ -1488,6 +1492,7 @@ namespace WorldSim.Rendering
         public void SwitchToPlanetGlobe()
         {
             if(host==null) return;
+            LeaveStreet();
             tierOpticalScale=1.0;
             bool wasInSubMode=InGlobalRegion||InPlanetGlobe||InSolarSystem||InCosmicScale;
             cosmicView?.Unload();
@@ -1539,6 +1544,7 @@ namespace WorldSim.Rendering
         public void SwitchToSolarSystem()
         {
             if(host==null) return;
+            LeaveStreet();
             tierOpticalScale=1.0;
             bool wasInSubMode=InGlobalRegion||InPlanetGlobe||InSolarSystem||InCosmicScale;
             cosmicView?.Unload();
@@ -1560,6 +1566,7 @@ namespace WorldSim.Rendering
         public void SwitchToCosmic(CosmicTier tier)
         {
             if(host==null||tier==CosmicTier.None) return;
+            LeaveStreet();
             tierOpticalScale=1.0;
             bool wasInSubMode=InGlobalRegion||InPlanetGlobe||InSolarSystem||InCosmicScale;
             regionRenderer?.Unload();
