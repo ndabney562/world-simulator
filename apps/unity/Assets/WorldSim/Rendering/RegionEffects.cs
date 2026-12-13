@@ -7,7 +7,9 @@ namespace WorldSim.Rendering
 {
     /// <summary>
     /// City-tier visuals for every region intervention: outbreak spores over the target building and sick-tinted
-    /// residents, aid glow, calm and disrupt rings, power-outage darkening, and a storm front with rain.
+    /// residents, aid glow, calm and disrupt rings, power-outage darkening, and storm clouds over the city (the
+    /// rain itself is SliceDemo's weather particles). Works the same over the procedural city and photoreal tiles,
+    /// since both share the region's east/north metres (ADR 0043).
     /// Presentation only: reads the region's committed events and summary, never writes simulation state.
     /// Fixed arrays, no per-frame allocation, well inside the iPhone 16 Pro instance budget (about 200 instances).
     /// </summary>
@@ -25,7 +27,7 @@ namespace WorldSim.Rendering
         public const int MaxActive = 8;
         /// <summary>Residents below this health read as sick.</summary>
         public const uint SickHealth = 60;
-        const int Sparks = 6, RainStreaks = 90, Clouds = 4;
+        const int Sparks = 6, Clouds = 4;
 
         readonly Active[] active = new Active[MaxActive];
         public int ActiveCount { get; private set; }
@@ -39,9 +41,10 @@ namespace WorldSim.Rendering
         readonly int[] ringCount = new int[6], sparkCount = new int[6];
         readonly Matrix4x4[] outageBoxes = new Matrix4x4[MaxActive], outageLamps = new Matrix4x4[MaxActive];
         int outageCount;
-        readonly Matrix4x4[] clouds = new Matrix4x4[Clouds], rain = new Matrix4x4[RainStreaks];
+        readonly Matrix4x4[] clouds = new Matrix4x4[Clouds];
+        ulong lastSeq;
         readonly Material[] ringMat = new Material[6], sparkMat = new Material[6];
-        Material outageMat, outageLampMat, cloudMat, rainMat, sickMat;
+        Material outageMat, outageLampMat, cloudMat, sickMat;
         float clock;
 
         public RegionEffects()
@@ -62,7 +65,6 @@ namespace WorldSim.Rendering
             outageMat = ProceduralSpaceVisuals.CreateTransparentUnlitMaterial("Region outage dark", new Color(0.02f, 0.02f, 0.05f, 0.62f), true);
             outageLampMat = ProceduralSpaceVisuals.CreateUnlitMaterial("Region outage lamp", new Color(1f, 0.75f, 0.1f), true);
             cloudMat = ProceduralSpaceVisuals.CreateTransparentUnlitMaterial("Region storm cloud", new Color(0.16f, 0.18f, 0.24f, 0.78f), true);
-            rainMat = ProceduralSpaceVisuals.CreateTransparentUnlitMaterial("Region rain", new Color(0.7f, 0.82f, 1f, 0.5f), true);
             sickMat = ProceduralSpaceVisuals.CreateUnlitMaterial("Region sick resident", new Color(0.55f, 0.85f, 0.2f), true);
         }
 
@@ -103,13 +105,24 @@ namespace WorldSim.Rendering
             return age >= life ? 0f : 1f - (float)age / life;
         }
 
-        /// <summary>Rebuilds the active list from the committed events (oldest first). Pure given its inputs.</summary>
-        public void Rebuild(RegionEvent[] events, int eventCount, ulong nowTick)
+        /// <summary>Forgets every effect, for a city change.</summary>
+        public void Reset()
         {
             ActiveCount = 0;
+            lastSeq = 0;
+        }
+
+        /// <summary>
+        /// Takes in the newest committed events (oldest first; already-seen sequence numbers are skipped, so an
+        /// outage outlives the 16-event window) and drops effects that have faded by <paramref name="nowTick"/>.
+        /// </summary>
+        public void Ingest(RegionEvent[] events, int eventCount, ulong nowTick)
+        {
             for (int i = 0; i < eventCount && i < events.Length; i++)
             {
                 var e = events[i];
+                if (e.Seq <= lastSeq && lastSeq != 0) continue;
+                lastSeq = e.Seq;
                 string kindText = e.KindText();
                 if (kindText == "power_restored")
                 {
@@ -126,6 +139,8 @@ namespace WorldSim.Rendering
                 if (ActiveCount == MaxActive) Remove(0);
                 active[ActiveCount++] = new Active { Kind = kind, Building = e.Subject, StartTick = e.Tick };
             }
+            for (int a = ActiveCount - 1; a >= 0; a--)
+                if (Strength(active[a].Kind, active[a].StartTick, nowTick) <= 0f) Remove(a);
         }
 
         void Remove(int index)
@@ -185,7 +200,7 @@ namespace WorldSim.Rendering
                 if (sphere != null) Submit(outageLampMat, sphere, outageLamps, outageCount, bounds);
             }
             StormVisible = storm;
-            if (storm && sphere != null && box != null)
+            if (storm && sphere != null)
             {
                 float span = Mathf.Max(radius, 60f);
                 for (int c = 0; c < Clouds; c++)
@@ -194,15 +209,6 @@ namespace WorldSim.Rendering
                     clouds[c] = Matrix4x4.TRS(new Vector3(centerE + drift * span * 1.6f, 70f + c * 5f, centerN + (c - 1.5f) * span * 0.4f), Quaternion.identity, new Vector3(span * 0.9f, 14f, span * 0.6f));
                 }
                 Submit(cloudMat, sphere, clouds, Clouds, bounds);
-                for (int i = 0; i < RainStreaks; i++)
-                {
-                    uint hsh = (uint)(i * 2654435761u);
-                    float x = centerE + ((hsh & 1023) / 1023f - 0.5f) * span * 1.8f;
-                    float z = centerN + (((hsh >> 10) & 1023) / 1023f - 0.5f) * span * 1.8f;
-                    float fall = Mathf.Repeat(clock * 1.6f + (hsh >> 20) / 4095f, 1f);
-                    rain[i] = Matrix4x4.TRS(new Vector3(x, 60f * (1f - fall) + 2f, z), Quaternion.identity, new Vector3(0.12f, 5f, 0.12f));
-                }
-                Submit(rainMat, box, rain, RainStreaks, bounds);
             }
         }
 
@@ -216,9 +222,20 @@ namespace WorldSim.Rendering
 
         public void Dispose()
         {
-            foreach (var m in ringMat) if (m != null) UnityEngine.Object.Destroy(m);
-            foreach (var m in sparkMat) if (m != null) UnityEngine.Object.Destroy(m);
-            foreach (var m in new[] { outageMat, outageLampMat, cloudMat, rainMat, sickMat }) if (m != null) UnityEngine.Object.Destroy(m);
+            foreach (var m in ringMat) DestroyMaterial(m);
+            foreach (var m in sparkMat) DestroyMaterial(m);
+            DestroyMaterial(outageMat);
+            DestroyMaterial(outageLampMat);
+            DestroyMaterial(cloudMat);
+            DestroyMaterial(sickMat);
+        }
+
+        /// <summary>Destroys a runtime material in play mode and in EditMode tests alike.</summary>
+        internal static void DestroyMaterial(Material m)
+        {
+            if (m == null) return;
+            if (Application.isPlaying) UnityEngine.Object.Destroy(m);
+            else UnityEngine.Object.DestroyImmediate(m);
         }
     }
 }
