@@ -144,6 +144,9 @@ namespace WorldSim.Rendering
 
         bool Seen(ulong seq) => lastSeq != 0 && seq <= lastSeq;
 
+        /// <summary>The newest sequence number taken in (0 before any): the cursor for draining every unseen event.</summary>
+        public ulong LastSeq => lastSeq;
+
         void Accept(ulong seq, ulong tick, ulong subject, string kindText, ulong nowTick)
         {
             lastSeq = seq;

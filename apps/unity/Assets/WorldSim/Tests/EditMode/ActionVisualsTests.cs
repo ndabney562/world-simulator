@@ -85,6 +85,32 @@ namespace WorldSim.Tests.EditMode
         }
 
         [Test]
+        public void RegionAidOnABigBuildingStartsAnEffectPastTheHudWindow()
+        {
+            using var renderer = new RegionRenderer();
+            Assert.That(renderer.LoadCity("jp-tokyo-shibuya", "Shibuya, Tokyo", 71449UL, 0L), Is.True);
+            bool crowded = false;
+            for (int i = 0; i < 64 && !crowded; i++)
+            {
+                ulong building = renderer.CycleTargetBuilding();
+                ulong root = renderer.ApplyIntervention(3, building, 0);
+                Assert.That(root, Is.GreaterThan(0UL));
+                ulong newest = renderer.GetEvent(renderer.EventCount - 1).Seq;
+                if (newest - root < 16) continue;
+                // The root aid_delivered event is already out of the 16-event HUD window here.
+                crowded = true;
+                bool aid = false;
+                for (int a = 0; a < renderer.Effects.ActiveCount; a++)
+                {
+                    var fx = renderer.Effects.GetActive(a);
+                    aid |= fx.Kind == RegionEffects.Kind.Aid && fx.Building == building;
+                }
+                Assert.That(aid, Is.True, "Aid on a building with 16+ residents still starts its effect.");
+            }
+            Assert.That(crowded, Is.True, "Shibuya has a building whose aid emits 16+ follow-up events.");
+        }
+
+        [Test]
         public void RegionRendererShowsInterventionsAndDrawsEffectsZeroGc()
         {
             using var renderer = new RegionRenderer();

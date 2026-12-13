@@ -27,6 +27,10 @@ namespace WorldSim.Rendering
         readonly RegionAgent[] agents = new RegionAgent[MaxAgents];
         readonly RegionGoal[] goals = new RegionGoal[8];
         readonly RegionEvent[] events = new RegionEvent[16];
+        // Effects drain every unseen event in pages, apart from the HUD's newest-16 window, so an action's root
+        // event is never lost behind its own follow-ups (aid emits one resident_aided per resident).
+        readonly RegionEvent[] effectEvents = new RegionEvent[64];
+        const int MaxEffectPages = 8;
         readonly Matrix4x4[][] bucketMatrices =
         {
             new Matrix4x4[MaxBuildings],
@@ -494,7 +498,15 @@ namespace WorldSim.Rendering
                 if (a.Health < RegionEffects.SickHealth) sickAgentMatrices[sickAgentCount++] = m;
                 else agentMatrices[healthyAgentCount++] = m;
             }
-            effects?.Ingest(events, EventCount, LastSummary.Tick);
+            if (effects != null)
+            {
+                for (int page = 0; page < MaxEffectPages; page++)
+                {
+                    int n = region.FillEvents(effects.LastSeq, effectEvents);
+                    effects.Ingest(effectEvents, n, LastSummary.Tick);
+                    if (n < effectEvents.Length) break;
+                }
+            }
         }
 
         void BuildCityScenery()

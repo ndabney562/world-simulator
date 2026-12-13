@@ -25,6 +25,9 @@ namespace WorldSim.Rendering
         GlobeEffects effects;
         readonly PlanetCity[] cities = new PlanetCity[MaxCities];
         readonly PlanetEvent[] events = new PlanetEvent[16];
+        // Effects drain every unseen event in pages, apart from the HUD's newest-16 window (see RegionRenderer).
+        readonly PlanetEvent[] effectEvents = new PlanetEvent[64];
+        const int MaxEffectPages = 8;
         readonly PlanetOutbreak[] outbreak = new PlanetOutbreak[MaxCities];
         readonly PlanetCorridor[] corridors = new PlanetCorridor[MaxCorridors];
         int corridorLinks;
@@ -358,7 +361,15 @@ namespace WorldSim.Rendering
             EventCount = planet.FillEvents(0, events);
             Status = planet.Status();
             planet.FillOutbreak(outbreak);
-            effects?.Ingest(events, EventCount, LastSummary.Day);
+            if (effects != null)
+            {
+                for (int page = 0; page < MaxEffectPages; page++)
+                {
+                    int n = planet.FillEvents(effects.LastSeq, effectEvents);
+                    effects.Ingest(effectEvents, n, LastSummary.Day);
+                    if (n < effectEvents.Length) break;
+                }
+            }
             playableCount = normalCount = crisisCount = corridorCount = hazardUniformCount = 0;
             InfectedCityCount = 0;
             CrisisCityCount = 0;

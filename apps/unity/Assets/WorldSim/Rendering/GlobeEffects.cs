@@ -64,6 +64,9 @@ namespace WorldSim.Rendering
             heatMat = ProceduralSpaceVisuals.CreateTransparentUnlitMaterial("Globe heat shimmer", new Color(1f, 0.55f, 0.15f, 0.45f), true);
         }
 
+        /// <summary>The newest sequence number taken in (0 before any): the cursor for draining every unseen event.</summary>
+        public ulong LastSeq => lastSeq;
+
         /// <summary>Forgets everything, for a new world.</summary>
         public void Reset()
         {
