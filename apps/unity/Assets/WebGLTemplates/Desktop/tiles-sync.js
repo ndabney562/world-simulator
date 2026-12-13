@@ -64,7 +64,16 @@
     return {lat: msg.lat, lon: msg.lon};
   }
 
-  const api = {geodeticToEcef, enuBasis, unityDirToEcef, unityPointToEcef, cesiumFov, parsePose, parseOrigin};
+  /** A token pasted by the player (localStorage) wins over the build-time default, so a dead embedded token can be replaced. */
+  function pickToken(pasted, buildTime) {
+    const clean = v => (typeof v === 'string' && v.trim()) ? v.trim() : '';
+    return clean(pasted) || clean(buildTime);
+  }
+
+  /** Consecutive tile failures (no success between) after which streaming is treated as lost. */
+  const MAX_CONSECUTIVE_TILE_FAILURES = 8;
+
+  const api = {pickToken, MAX_CONSECUTIVE_TILE_FAILURES, geodeticToEcef, enuBasis, unityDirToEcef, unityPointToEcef, cesiumFov, parsePose, parseOrigin};
   root.WorldSimTilesSync = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(globalThis);

@@ -22,13 +22,12 @@ html,body,#cesium{margin:0;width:100%;height:100%;overflow:hidden;background:#9f
   var sync = globalThis.WorldSimTilesSync;
   var STORAGE_KEY = 'worldsim.ionToken';
   var LOAD_TIMEOUT_MS = 60000, MAX_SAMPLE_TRIES = 3;
-  var viewer = null, tileset = null, origin = null, groundHeight = 0, ready = false, generation = 0, failed = false;
+  var viewer = null, tileset = null, origin = null, groundHeight = 0, ready = false, generation = 0, failed = false, tileFailures = 0;
 
   function token() {
-    var cfg = globalThis.WORLD_SIM_TILES_CONFIG && globalThis.WORLD_SIM_TILES_CONFIG.ionToken;
-    if (typeof cfg === 'string' && cfg.trim()) return cfg.trim();
-    try { var saved = localStorage.getItem(STORAGE_KEY); if (saved && saved.trim()) return saved.trim(); } catch (e) {}
-    return '';
+    var saved = '';
+    try { saved = localStorage.getItem(STORAGE_KEY); } catch (e) {}
+    return sync.pickToken(saved, globalThis.WORLD_SIM_TILES_CONFIG && globalThis.WORLD_SIM_TILES_CONFIG.ionToken);
   }
   function post(message) { if (window.parent !== window) window.parent.postMessage(message, location.origin); }
   function unavailable(reason) {
@@ -57,7 +56,11 @@ html,body,#cesium{margin:0;width:100%;height:100%;overflow:hidden;background:#9f
       tileset = await Cesium.createGooglePhotorealistic3DTileset({onlyUsingWithGoogleGeocoder: true});
     } catch (e) { return unavailable('tileset-' + (e && e.statusCode ? e.statusCode : 'failed')); }
     scene.primitives.add(tileset);
-    tileset.tileFailed.addEventListener(function(e) { if (!ready) console.warn('tile failed', e && e.message); });
+    // Streaming that dies after the first view (offline, quota) must hand the city back to the procedural view.
+    tileset.tileLoad.addEventListener(function() { tileFailures = 0; });
+    tileset.tileFailed.addEventListener(function() {
+      if (++tileFailures >= sync.MAX_CONSECUTIVE_TILE_FAILURES) unavailable('streaming');
+    });
     post({type: 'tiles-status', status: 'loaded'});
     if (origin) align();
   }

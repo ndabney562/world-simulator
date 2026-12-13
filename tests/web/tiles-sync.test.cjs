@@ -55,3 +55,11 @@ test('parsePose and parseOrigin reject malformed messages', () => {
   assert.equal(s.parseOrigin({type: 'origin', lat: 91, lon: 0}), null);
   assert.equal(s.parseOrigin({type: 'origin', lat: '40', lon: 0}), null);
 });
+
+test('a pasted token beats the build-time token, and blanks are ignored', () => {
+  assert.equal(s.pickToken(' pasted ', 'built'), 'pasted');
+  assert.equal(s.pickToken('', 'built'), 'built');
+  assert.equal(s.pickToken(null, ' built '), 'built');
+  assert.equal(s.pickToken('  ', undefined), '');
+  assert.ok(s.MAX_CONSECUTIVE_TILE_FAILURES >= 3);
+});

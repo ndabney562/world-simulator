@@ -23,6 +23,8 @@ test('tiles page pins CesiumJS, credits Google on screen and keeps the token out
   assert.doesNotMatch(html, /[?&](token|key|access_token)=/i);
   assert.doesNotMatch(html, /console\.(log|info|warn)\([^)]*(key|token)/i);
   assert.match(html, /event\.origin !== location\.origin/);
+  assert.match(html, /tileset\.tileFailed\.addEventListener[\s\S]*unavailable\('streaming'\)/, 'late streaming failure falls back');
+  assert.match(html, /tileLoad\.addEventListener\(function\(\) \{ tileFailures = 0/);
 });
 
 test('the page puts the iframe under a transparent, input-owning canvas', () => {
