@@ -21,10 +21,13 @@ namespace WorldSim.EditorTools
         const string Key = "WorldSim.TilesFrameCapture.Step";
         const double TimeoutSeconds = 180.0;
         const double SettleSeconds = 12.0;
+        const double StreetSettleSeconds = 40.0;
+        const double StreetTimeoutSeconds = 90.0;
         static readonly (string id, string name)[] Cities = { ("", "Bay Ridge, NYC"), ("gb-london-soho", "Soho, London"), ("jp-tokyo-shibuya", "Shibuya, Tokyo") };
 
-        static double phaseStart, readyAt;
+        static double phaseStart, readyAt, streetAt;
         static int city;
+        static bool streetPhase;
 
         static TilesFrameCapture()
         {
@@ -87,15 +90,47 @@ namespace WorldSim.EditorTools
             if (readyAt <= 0) { readyAt = now; return; }
             if (now - readyAt < SettleSeconds) return;
 
-            string file = Path.Combine(OutputDir(), "tiles-" + city + "-" + Cities[city].name.Split(',')[0].Replace(' ', '-').ToLowerInvariant() + ".png");
-            Save(Camera.main, file);
-            Debug.Log("[TilesFrameCapture] saved " + file + " (" + demo.ScaleLabel + ", view " + demo.CityView + ")");
+            string slug = Cities[city].name.Split(',')[0].Replace(' ', '-').ToLowerInvariant();
+            if (!streetPhase)
+            {
+                string overview = Path.Combine(OutputDir(), "tiles-" + city + "-" + slug + ".png");
+                Save(Camera.main, overview);
+                Debug.Log("[TilesFrameCapture] saved " + overview + " (" + demo.ScaleLabel + ", view " + demo.CityView + ")");
+                // Street level: orbit-follow a resident at head height, then wait for the tiles around the camera to stream.
+                demo.SetSpeed(1);
+                demo.RequestStreetView();
+                streetPhase = true;
+                streetAt = 0;
+                phaseStart = now;
+                return;
+            }
+            if (!demo.StreetFollowing)
+            {
+                if (now - lastBeat < 0.1) Debug.Log("[TilesFrameCapture] street wait: " + StreetDiagnostics(demo));
+                if (now - phaseStart > StreetTimeoutSeconds) Finish(6, "no resident to follow for " + Cities[city].name + " (" + StreetDiagnostics(demo) + ")");
+                return;
+            }
+            if (streetAt <= 0) { streetAt = now; return; }
+            if (now - streetAt < StreetSettleSeconds) return;
+            string street = Path.Combine(OutputDir(), "street-" + city + "-" + slug + ".png");
+            Save(Camera.main, street);
+            Debug.Log("[TilesFrameCapture] saved " + street + " (resident " + demo.StreetFollowId + ", near " + Camera.main.nearClipPlane + ", dist " + demo.Orbit.Distance + ")");
+            demo.ResetView();
+            streetPhase = false;
 
             city++;
             if (city >= Cities.Length) { Finish(0, "captured " + Cities.Length + " frames"); return; }
             demo.SwitchToRegion(Cities[city].id, Cities[city].name);
             phaseStart = now;
             readyAt = 0;
+        }
+
+        static string StreetDiagnostics(SliceDemo demo)
+        {
+            var f = demo.CurrentFrame;
+            int outdoor = 0;
+            if (f != null) for (int i = 0; i < f.Population; i++) if (f.Residents[i].Location == 1) outdoor++;
+            return "requested=" + demo.WaitingForStreet + " scale=" + (f != null ? f.Scale : 0u) + " pop=" + (f != null ? f.Population : 0) + " outdoor=" + outdoor + " region=" + demo.InGlobalRegion + " primary=" + demo.TilesArePrimary;
         }
 
         static void Save(Camera cam, string file)

@@ -42,6 +42,39 @@ namespace WorldSim.Providers
         /// </summary>
         public static bool AlignFailureIsFinal(int failuresSoFar) => failuresSoFar >= MaxAlignAttempts;
 
+        /// <summary>Street camera: re-sample the ground once the followed resident has moved this far (metres).</summary>
+        public const double StreetRealignMinMoveMeters = 6.0;
+        /// <summary>Street camera: a re-aligned ground more than this far (metres) from the origin ground is a bad sample.</summary>
+        public const double StreetGroundMaxOffsetMeters = 60.0;
+        /// <summary>Street camera: tiles glide to a new ground height at most this fast (m/s), so a car roof or a kerb never pops the view.</summary>
+        public const double StreetGroundGlideMetersPerSecond = 6.0;
+
+        /// <summary>True when the street camera should sample the tiles' ground under the resident again.</summary>
+        public static bool StreetRealignNeeded(bool aligned, double lastEast, double lastNorth, double east, double north)
+        {
+            if (!aligned) return true;
+            double de = east - lastEast, dn = north - lastNorth;
+            return de * de + dn * dn >= StreetRealignMinMoveMeters * StreetRealignMinMoveMeters;
+        }
+
+        /// <summary>Same 3-try rule as the origin alignment: after this many failed samples the street view keeps the origin ground.</summary>
+        public static bool StreetAlignFailureIsFinal(int failuresSoFar) => failuresSoFar >= MaxAlignAttempts;
+
+        /// <summary>A sampled street ground is used only when finite and within <see cref="StreetGroundMaxOffsetMeters"/> of the origin ground.</summary>
+        public static bool StreetGroundPlausible(double sampledHeight, double originHeight)
+            => !double.IsNaN(sampledHeight) && !double.IsInfinity(sampledHeight) && Math.Abs(sampledHeight - originHeight) <= StreetGroundMaxOffsetMeters;
+
+        /// <summary>One glide step of the georeference height toward its target.</summary>
+        public static double GlideHeight(double current, double target, double dt)
+        {
+            double max = StreetGroundGlideMetersPerSecond * Math.Max(0.0, dt);
+            double d = target - current;
+            return Math.Abs(d) <= max ? target : current + Math.Sign(d) * max;
+        }
+
+        /// <summary>True once the street camera has put local y = 0 on the ground under its resident.</summary>
+        public bool StreetGroundAligned { get; private set; }
+
         public static CityViewMode ResolveCityView(bool supported, bool backdropEnabled, bool googleSelected, bool tilesUnavailable, bool tilesReady)
         {
             return supported && backdropEnabled && googleSelected && !tilesUnavailable && tilesReady
@@ -77,6 +110,9 @@ namespace WorldSim.Providers
         bool failureSubscribed;
         System.Threading.Tasks.Task<CesiumSampleHeightResult> alignTask;
         int alignFailures;
+        System.Threading.Tasks.Task<CesiumSampleHeightResult> streetTask;
+        double streetTaskEast, streetTaskNorth, streetLastEast, streetLastNorth, streetTargetHeight;
+        int streetFailures;
 #endif
 
         public bool IsSupported =>
@@ -182,6 +218,7 @@ namespace WorldSim.Providers
 
         public void SetOrigin(double latitude, double longitude, double ellipsoidalHeight)
         {
+            RestoreOriginGround();
             bool newCity = SurfaceDistanceMeters(OriginLatitude, OriginLongitude, latitude, longitude) > OriginResetDistanceMeters;
             // Same city with tiles already aligned: keep the sampled ground height.
             if (!newCity && TilesReady) ellipsoidalHeight = OriginHeight;
@@ -202,6 +239,37 @@ namespace WorldSim.Providers
             georeference.longitude = longitude;
             georeference.height = ellipsoidalHeight;
 #endif
+        }
+
+        /// <summary>
+        /// Street camera: the origin height can be a rooftop, so sample the tiles under the followed
+        /// resident and move the georeference there; local y = 0 then sits on the street they stand on.
+        /// Never changes whether the tiles are primary: a failed sample keeps the origin ground.
+        /// </summary>
+        public void AlignGroundNear(double eastM, double northM)
+        {
+#if WORLD_SIM_CESIUM && (!UNITY_WEBGL || UNITY_EDITOR)
+            if (!TilesReady || georeference == null || googlePhotorealisticTileset == null || streetTask != null) return;
+            if (StreetAlignFailureIsFinal(streetFailures)) return;
+            if (!StreetRealignNeeded(StreetGroundAligned, streetLastEast, streetLastNorth, eastM, northM)) return;
+            double3 ecef = georeference.TransformUnityPositionToEarthCenteredEarthFixed(new double3(eastM, 0.0, northM));
+            double3 llh = georeference.ellipsoid.CenteredFixedToLongitudeLatitudeHeight(ecef);
+            streetTaskEast = eastM;
+            streetTaskNorth = northM;
+            streetTask = googlePhotorealisticTileset.SampleHeightMostDetailed(new double3(llh.x, llh.y, OriginHeight));
+#endif
+        }
+
+        /// <summary>Overview camera: put local y = 0 back on the origin ground.</summary>
+        public void RestoreOriginGround()
+        {
+#if WORLD_SIM_CESIUM && (!UNITY_WEBGL || UNITY_EDITOR)
+            streetTask = null;
+            streetFailures = 0;
+            if (StreetGroundAligned && georeference != null) georeference.height = OriginHeight;
+            streetTargetHeight = OriginHeight;
+#endif
+            StreetGroundAligned = false;
         }
 
         public void SetBackdropEnabled(bool enabled)
@@ -299,8 +367,32 @@ namespace WorldSim.Providers
         /// height at the origin and moves the georeference there so local y = 0 sits on the
         /// photoreal street (residents and labels stand on it), then marks the tiles ready.
         /// </summary>
+        void StepStreetAlign()
+        {
+            if (georeference == null) return;
+            if (streetTask != null && streetTask.IsCompleted)
+            {
+                var task = streetTask;
+                streetTask = null;
+                bool ok = !task.IsFaulted && !task.IsCanceled && task.Result != null && task.Result.sampleSuccess != null
+                    && task.Result.sampleSuccess.Length > 0 && task.Result.sampleSuccess[0]
+                    && StreetGroundPlausible(task.Result.longitudeLatitudeHeightPositions[0].z, OriginHeight);
+                if (ok)
+                {
+                    streetTargetHeight = task.Result.longitudeLatitudeHeightPositions[0].z;
+                    streetLastEast = streetTaskEast;
+                    streetLastNorth = streetTaskNorth;
+                    StreetGroundAligned = true;
+                    streetFailures = 0;
+                }
+                else streetFailures++;
+            }
+            if (StreetGroundAligned) georeference.height = GlideHeight(georeference.height, streetTargetHeight, Time.unscaledDeltaTime);
+        }
+
         void Update()
         {
+            StepStreetAlign();
             if (TilesReady || fallbackActivated || !BackdropEnabled || googlePhotorealisticTileset == null) return;
             if (!googlePhotorealisticTileset.isActiveAndEnabled) return;
             if (alignTask == null)

@@ -97,6 +97,106 @@ namespace WorldSim.Tests.EditMode
             finally {Object.DestroyImmediate(go);}
             yield return new ExitPlayMode();
         }
+        static SliceCamera StreetRig(out GameObject go,out Camera camera)
+        {
+            go=new GameObject("Street camera test");camera=go.AddComponent<Camera>();camera.aspect=16f/9;
+            return new SliceCamera(camera,new Bounds(Vector3.zero,new Vector3(100,30,100)));
+        }
+        [Test]
+        public void StreetModeSitsLowOnTheResidentWithATightNearClip()
+        {
+            var orbit=StreetRig(out var go,out var camera);
+            try
+            {
+                Vector3 foot=new Vector3(12,2.5f,-7);
+                Assert.That(orbit.StreetMode,Is.False);Assert.That(camera.nearClipPlane,Is.EqualTo(SliceCamera.OverviewNearClip));
+                orbit.EnterStreet(foot,40);
+                Assert.That(orbit.StreetMode,Is.True);Assert.That(orbit.StreetFollowing,Is.True);
+                Assert.That(orbit.Distance,Is.EqualTo(SliceCamera.StreetDistance));Assert.That(orbit.Pitch,Is.EqualTo(SliceCamera.StreetPitch));
+                Assert.That(orbit.Target.y,Is.EqualTo(foot.y+SliceCamera.StreetEyeHeight).Within(0.001f));
+                Assert.That(camera.nearClipPlane,Is.EqualTo(SliceCamera.StreetNearClip));
+                Assert.That(camera.nearClipPlane,Is.GreaterThan(SliceCamera.OverviewNearClip));
+                Assert.That(camera.nearClipPlane,Is.LessThan(SliceCamera.StreetMinDistance));
+                float above=camera.transform.position.y-foot.y;
+                Assert.That(above,Is.InRange(1f,6f),"street camera must be low, but above the ground");
+                Vector3 view=camera.WorldToViewportPoint(foot+Vector3.up*0.85f);
+                Assert.That(view.z,Is.GreaterThan(camera.nearClipPlane));Assert.That(view.x,Is.InRange(0.3f,0.7f));Assert.That(view.y,Is.InRange(0.2f,0.8f));
+                // The resident's 1.7 m body fills a readable share of the frame height.
+                float head=camera.WorldToViewportPoint(foot+Vector3.up*1.7f).y,feet=camera.WorldToViewportPoint(foot).y;
+                Assert.That(head-feet,Is.GreaterThan(0.08f));
+            }
+            finally {Object.DestroyImmediate(go);}
+        }
+        [Test]
+        public void StreetFollowKeepsTheResidentCentredOnTheirOwnGroundHeightUntilThePlayerPans()
+        {
+            var orbit=StreetRig(out var go,out var camera);
+            try
+            {
+                orbit.EnterStreet(new Vector3(0,0,0),10);float yaw=orbit.Yaw,distance=orbit.Distance;
+                orbit.FollowStreet(new Vector3(6,1.2f,9));
+                Assert.That(orbit.Target.x,Is.EqualTo(6).Within(0.001f));Assert.That(orbit.Target.z,Is.EqualTo(9).Within(0.001f));
+                Assert.That(orbit.Target.y,Is.EqualTo(1.2f+SliceCamera.StreetEyeHeight).Within(0.001f),"follows slope, not a fixed height");
+                Assert.That(orbit.Yaw,Is.EqualTo(yaw));Assert.That(orbit.Distance,Is.EqualTo(distance));
+                orbit.Orbit(new Vector2(40,0));Assert.That(orbit.StreetFollowing,Is.True,"orbiting keeps following");
+                orbit.Pan(new Vector2(30,0));Assert.That(orbit.StreetFollowing,Is.False,"panning is walking away");
+                Vector3 kept=orbit.Target;orbit.FollowStreet(new Vector3(50,0,50));Assert.That(orbit.Target,Is.EqualTo(kept));
+                Assert.That(orbit.StreetMode,Is.True);
+            }
+            finally {Object.DestroyImmediate(go);}
+        }
+        [Test]
+        public void StreetZoomStaysCloseAndResetReturnsToTheOverview()
+        {
+            var orbit=StreetRig(out var go,out var camera);
+            try
+            {
+                orbit.EnterStreet(Vector3.zero,0);
+                orbit.Zoom(1000);Assert.That(orbit.Distance,Is.EqualTo(SliceCamera.StreetMaxDistance));
+                orbit.Zoom(0.0001f);Assert.That(orbit.Distance,Is.EqualTo(SliceCamera.StreetMinDistance));
+                orbit.Reset();
+                Assert.That(orbit.StreetMode,Is.False);Assert.That(orbit.StreetFollowing,Is.False);Assert.That(orbit.IsDefaultView,Is.True);
+                Assert.That(camera.nearClipPlane,Is.EqualTo(SliceCamera.OverviewNearClip));Assert.That(orbit.Distance,Is.GreaterThan(SliceCamera.StreetMaxDistance));
+                orbit.Interest(out _,out double radius);Assert.That(radius,Is.Zero,"overview latch is back");
+            }
+            finally {Object.DestroyImmediate(go);}
+        }
+        [Test]
+        public void StreetCameraNeverDescendsBelowTheGroundAndKeepsEnoughInterestRadius()
+        {
+            var orbit=StreetRig(out var go,out var camera);
+            try
+            {
+                orbit.EnterStreet(Vector3.zero,0);orbit.Orbit(new Vector2(0,1000));
+                Assert.That(orbit.Pitch,Is.GreaterThanOrEqualTo(orbit.MinPitch));
+                Assert.That(camera.transform.position.y,Is.GreaterThan(0.5f));
+                orbit.Interest(out var target,out double radius);Assert.That(radius,Is.InRange(20,80));Assert.That(target,Is.EqualTo(orbit.Target));
+            }
+            finally {Object.DestroyImmediate(go);}
+        }
+        [Test]
+        public void PickStreetResidentPrefersWalkersThenNearestAndIgnoresIndoorResidents()
+        {
+            var list=new[]
+            {
+                new SliceResident{Id=1,Foot=new Vector3(1,0,0),Activity=2,Location=1},
+                new SliceResident{Id=2,Foot=new Vector3(30,0,0),Activity=1,Location=1},
+                new SliceResident{Id=3,Foot=new Vector3(2,0,0),Activity=1,Location=0},
+                new SliceResident{Id=4,Foot=new Vector3(10,0,0),Activity=1,Location=1},
+            };
+            Assert.That(SliceDemo.PickStreetResident(list,list.Length,Vector3.zero,out var pick),Is.True);Assert.That(pick.Id,Is.EqualTo(4UL));
+            Assert.That(SliceDemo.PickStreetResident(list,list.Length,new Vector3(40,0,0),out pick),Is.True);Assert.That(pick.Id,Is.EqualTo(2UL));
+            list[1].Activity=2;list[3].Activity=2;Assert.That(SliceDemo.PickStreetResident(list,list.Length,Vector3.zero,out pick),Is.True);Assert.That(pick.Id,Is.EqualTo(1UL),"no walkers: nearest outdoor resident");
+            Assert.That(SliceDemo.PickStreetResident(list,0,Vector3.zero,out _),Is.False);
+            list[0].Location=0;list[1].Location=0;list[3].Location=0;Assert.That(SliceDemo.PickStreetResident(list,list.Length,Vector3.zero,out _),Is.False);
+        }
+        [Test]
+        public void GlobalCityResidentsStandOnTheGroundNotInIt()
+        {
+            // Capsule mesh is 2 m tall around its origin: centre minus half-extent must be the ground (y = 0).
+            var m=Matrix4x4.TRS(new Vector3(0,RegionRenderer.AgentHalfHeight,0),Quaternion.identity,new Vector3(0.7f,RegionRenderer.AgentHalfHeight,0.7f));
+            Assert.That(m.MultiplyPoint3x4(new Vector3(0,-1,0)).y,Is.EqualTo(0f).Within(0.0001f));
+        }
         [Test]
         public void EaseToWithYawAndPitchInterpolatesSmoothlyToTargetAngles()
         {
