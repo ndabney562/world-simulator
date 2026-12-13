@@ -22,6 +22,7 @@ namespace WorldSim.Rendering
         static readonly int TimeSecId = Shader.PropertyToID("_TimeSec");
 
         NativePlanet planet;
+        GlobeEffects effects;
         readonly PlanetCity[] cities = new PlanetCity[MaxCities];
         readonly PlanetEvent[] events = new PlanetEvent[16];
         readonly PlanetOutbreak[] outbreak = new PlanetOutbreak[MaxCities];
@@ -50,6 +51,8 @@ namespace WorldSim.Rendering
         float dayAccumulator, flightPhase, cloudYaw, hazardPulsePhase;
 
         public bool Active => planet != null;
+        /// <summary>Globe-tier action visuals (ADR 0043); null until the first load.</summary>
+        public GlobeEffects Effects => effects;
         public PlanetSummary LastSummary { get; private set; }
         public int CityCount { get; private set; }
         public int EventCount { get; private set; }
@@ -104,6 +107,8 @@ namespace WorldSim.Rendering
             CrisisCityCount = 0;
             CureProgressPct = 0f;
             corridorLinks = planet.FillCorridors(corridors);
+            effects ??= new GlobeEffects();
+            effects.Reset();
             globeMatrix[0] = Matrix4x4.TRS(Vector3.zero, Quaternion.Euler(0f, -90f, 0f), Vector3.one * (GlobeRadius * 2f));
             atmosphereMatrix[0] = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, Vector3.one * (GlobeRadius * 2.09f));
             cloudMatrix[0] = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, Vector3.one * (GlobeRadius * 2.04f));
@@ -136,6 +141,7 @@ namespace WorldSim.Rendering
             InfectedCityCount = CrisisCityCount = DisasterCityCount = SpreadingCorridorCount = 0;
             Status = default;
             CureProgressPct = 0f;
+            effects?.Reset();
         }
 
         public void FocusCity(uint cityId)
@@ -310,6 +316,8 @@ namespace WorldSim.Rendering
                     Graphics.RenderMeshInstanced(p, beaconMesh, 0, crisisMatrices, crisisCount);
                 }
             }
+            effects?.Draw(dt, LastSummary.Day, CityCount, cities, outbreak, cityNormals, GlobeRadius,
+                ringMesh, globeMesh, markerMesh, drawBounds);
             if (ringMesh != null && highlightMat != null)
             {
                 for (int i = 0; i < CityCount; i++)
@@ -350,6 +358,7 @@ namespace WorldSim.Rendering
             EventCount = planet.FillEvents(0, events);
             Status = planet.Status();
             planet.FillOutbreak(outbreak);
+            effects?.Ingest(events, EventCount, LastSummary.Day);
             playableCount = normalCount = crisisCount = corridorCount = hazardUniformCount = 0;
             InfectedCityCount = 0;
             CrisisCityCount = 0;
@@ -466,6 +475,8 @@ namespace WorldSim.Rendering
         public void Dispose()
         {
             Unload();
+            effects?.Dispose();
+            effects = null;
         }
     }
 }

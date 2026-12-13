@@ -83,17 +83,19 @@ namespace WorldSim.Rendering
             for (int i = 0; i < eventCount && i < events.Length; i++)
             {
                 var e = events[i];
+                // Seen events are skipped before their kind is decoded, so a steady window allocates nothing.
                 if (lastSeq != 0 && e.Seq <= lastSeq) continue;
-                lastSeq = e.Seq;
                 IngestOne(e.Seq, e.Day, e.Subject, e.CauseSeq, e.KindText());
             }
             for (int f = FlowCount - 1; f >= 0; f--)
                 if (nowDay >= flows[f].StartDay + FlowDays) RemoveFlow(f);
         }
 
-        /// <summary>One event, by its fields (the testable core of <see cref="Ingest"/>).</summary>
+        /// <summary>One event, by its fields (the testable core of <see cref="Ingest"/>); a seen sequence number is ignored.</summary>
         public void IngestOne(ulong seq, ulong day, ulong subject, ulong causeSeq, string kind)
         {
+            if (lastSeq != 0 && seq <= lastSeq) return;
+            lastSeq = seq;
             switch (kind)
             {
                 case "disaster_struck":

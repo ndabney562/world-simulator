@@ -121,26 +121,46 @@ namespace WorldSim.Rendering
             for (int i = 0; i < eventCount && i < events.Length; i++)
             {
                 var e = events[i];
-                if (e.Seq <= lastSeq && lastSeq != 0) continue;
-                lastSeq = e.Seq;
-                string kindText = e.KindText();
-                if (kindText == "power_restored")
-                {
-                    for (int a = 0; a < ActiveCount; a++)
-                        if (active[a].Kind == Kind.Outage && active[a].Building == e.Subject) { Remove(a); break; }
-                    continue;
-                }
-                Kind kind = Classify(kindText);
-                if (kind == Kind.None) continue;
-                // A new effect on the same building and kind replaces the old one.
-                for (int a = 0; a < ActiveCount; a++)
-                    if (active[a].Kind == kind && active[a].Building == e.Subject) { Remove(a); break; }
-                if (Strength(kind, e.Tick, nowTick) <= 0f) continue;
-                if (ActiveCount == MaxActive) Remove(0);
-                active[ActiveCount++] = new Active { Kind = kind, Building = e.Subject, StartTick = e.Tick };
+                // Seen events are skipped before their kind is decoded, so a steady window allocates nothing.
+                if (Seen(e.Seq)) continue;
+                Accept(e.Seq, e.Tick, e.Subject, e.KindText(), nowTick);
             }
+            Prune(nowTick);
+        }
+
+        /// <summary>One event, by its fields (the testable core of <see cref="Ingest"/>); a seen sequence number is ignored.</summary>
+        public void IngestOne(ulong seq, ulong tick, ulong subject, string kind, ulong nowTick)
+        {
+            if (Seen(seq)) return;
+            Accept(seq, tick, subject, kind, nowTick);
+        }
+
+        /// <summary>Drops effects that have faded by <paramref name="nowTick"/>.</summary>
+        public void Prune(ulong nowTick)
+        {
             for (int a = ActiveCount - 1; a >= 0; a--)
                 if (Strength(active[a].Kind, active[a].StartTick, nowTick) <= 0f) Remove(a);
+        }
+
+        bool Seen(ulong seq) => lastSeq != 0 && seq <= lastSeq;
+
+        void Accept(ulong seq, ulong tick, ulong subject, string kindText, ulong nowTick)
+        {
+            lastSeq = seq;
+            if (kindText == "power_restored")
+            {
+                for (int a = 0; a < ActiveCount; a++)
+                    if (active[a].Kind == Kind.Outage && active[a].Building == subject) { Remove(a); break; }
+                return;
+            }
+            Kind kind = Classify(kindText);
+            if (kind == Kind.None) return;
+            // A new effect on the same building and kind replaces the old one.
+            for (int a = 0; a < ActiveCount; a++)
+                if (active[a].Kind == kind && active[a].Building == subject) { Remove(a); break; }
+            if (Strength(kind, tick, nowTick) <= 0f) return;
+            if (ActiveCount == MaxActive) Remove(0);
+            active[ActiveCount++] = new Active { Kind = kind, Building = subject, StartTick = tick };
         }
 
         void Remove(int index)

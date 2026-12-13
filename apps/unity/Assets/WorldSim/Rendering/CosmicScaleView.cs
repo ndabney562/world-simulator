@@ -59,6 +59,25 @@ namespace WorldSim.Rendering
         float animTime;
 
         public CosmicTier Tier { get; private set; }
+
+        /// <summary>
+        /// Share of people infected (0..1) in the world or city the player zoomed in from; the micro tier shows
+        /// more virus particles the higher it is (ADR 0043). Set by SliceDemo before the scale switch.
+        /// </summary>
+        public float InfectionPrevalence { get; set; }
+
+        /// <summary>Virus particles the micro tier draws right now.</summary>
+        public int VisibleViruses => VisibleVirusCount(InfectionPrevalence);
+
+        /// <summary>
+        /// Virus particles for an infected share <paramref name="prevalence"/>: 4 with no outbreak, rising with the
+        /// square root so early spread is visible, and all 36 once 5% of people are sick. Pure.
+        /// </summary>
+        public static int VisibleVirusCount(float prevalence)
+        {
+            float p = Mathf.Clamp01(float.IsNaN(prevalence) ? 0f : prevalence * 20f);
+            return Mathf.Clamp(4 + Mathf.RoundToInt(32f * Mathf.Sqrt(p)), 4, VirusCount);
+        }
         public bool Active => Tier != CosmicTier.None;
         public string DisplayName => Tier == CosmicTier.MicroPathogen ? "Pathogen & Cells (100 nm)" : Tier == CosmicTier.MilkyWay ? "Milky Way Galaxy" : Tier == CosmicTier.ObservableUniverse ? "Observable Universe" : "";
 
@@ -176,7 +195,8 @@ namespace WorldSim.Rendering
                     cellMatrices[i] = Matrix4x4.TRS(p, spin * cellRot[i], new Vector3(s, s * 0.34f, s));
                 }
                 int sIdx = 0;
-                for (int i = 0; i < VirusCount; i++)
+                int shown = VisibleViruses;
+                for (int i = 0; i < shown; i++)
                 {
                     Vector3 p = spin * virusBase[i];
                     float s = virusScale[i];
@@ -245,9 +265,10 @@ namespace WorldSim.Rendering
                 if (armMat != null)
                 {
                     var vp = new RenderParams(armMat) { worldBounds = drawBounds, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
-                    Graphics.RenderMeshInstanced(vp, sphereMesh, 0, virusMatrices, VirusCount);
+                    int shown = VisibleViruses;
+                    Graphics.RenderMeshInstanced(vp, sphereMesh, 0, virusMatrices, shown);
                     if (barMesh != null)
-                        Graphics.RenderMeshInstanced(vp, barMesh, 0, virusSpikeMatrices, VirusSpikeCount);
+                        Graphics.RenderMeshInstanced(vp, barMesh, 0, virusSpikeMatrices, shown * SpikesPerVirus);
                 }
             }
             else if (Tier == CosmicTier.MilkyWay)
