@@ -71,7 +71,7 @@ namespace WorldSim.UI
         /// <summary>Select or deselect Inspire whisper; the next resident tap casts it.</summary>
         public void ToggleInspire() {if(demo!=null&&demo.InSolarSystem) {demo.ApplySolarIntervention(3,-2000);return;} if(demo!=null&&demo.InPlanetGlobe) {demo.ApplyPlanetIntervention(5,0);return;} if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(5,0);return;} Toggle(Power.Inspire);}
         /// <summary>Select or deselect Dread whisper; the next resident tap casts it.</summary>
-        public void ToggleDread() {if(demo!=null&&demo.InSolarSystem) {demo.ApplySolarIntervention(3,2000);return;} if(demo!=null&&demo.InPlanetGlobe) {demo.ApplyPlanetIntervention(4,0);return;} if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(6,0);return;} Toggle(Power.Dread);}
+        public void ToggleDread() {if(demo!=null&&demo.InSolarSystem) {demo.ApplySolarIntervention(3,2000);return;} if(demo!=null&&demo.InPlanetGlobe) {demo.ApplyPlanetIntervention(PlanetStatusRules.ApplyDisaster,(int)PlanetStatusRules.DisasterKindAuto);return;} if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(6,0);return;} Toggle(Power.Dread);}
         /// <summary>Select or deselect gathering; the next featured-building tap casts it.</summary>
         public void ToggleGather() {if(demo!=null&&demo.InSolarSystem) {demo.WarpSolarDays(30);return;} if(demo!=null&&demo.InPlanetGlobe) {demo.WarpPlanetDays(30);return;} if(demo!=null&&demo.InGlobalRegion) {demo.ApplyRegionIntervention(4,60);return;} Toggle(Power.Gather);}
         void Toggle(Power p) {armed=armed==p?Power.None:p;}
@@ -542,7 +542,7 @@ namespace WorldSim.UI
                 if(scaleSolarBtn!=null) scaleSolarBtn.style.backgroundColor=scaleIdx==2?ActiveSpeed:IdleButton;
                 if(scaleIdx==1)
                 {
-                    bless.text="Relief";inspire.text="Lockdown";dread.text="Quake";curse.text="Pandemic";storm.text="Heatwave";gather.text="Warp +30d";
+                    bless.text="Relief";inspire.text="Lockdown";dread.text="Disaster";curse.text="Pandemic";storm.text="Heatwave";gather.text="Warp +30d";
                 }
                 else if(scaleIdx==2)
                 {
@@ -615,11 +615,12 @@ namespace WorldSim.UI
             {
                 var p=demo.ActivePlanet;
                 var s=p.LastSummary;
-                faithMeter.text="Planet Order "+s.GlobalOrder+" · Day "+s.Day;
-                faithFill.style.width=Length.Percent(Mathf.Clamp((s.GlobalOrder+100)*0.5f,4f,100f));
-                faithFill.style.backgroundColor=s.GlobalOrder>=0?Accent:NegativeFaith;
-                faithUnlocks.text=s.CityCount+" cities · "+(s.TotalPopulation/1_000_000.0).ToString("F1",System.Globalization.CultureInfo.InvariantCulture)+"M pop · $"+s.GlobalGdpPerCapita+"/cap";
-                faithSentiment.text="Temp "+(s.TempAnomalyMdegC/1000.0).ToString("+0.00;-0.00;0.00",System.Globalization.CultureInfo.InvariantCulture)+"C · "+p.InfectedCityCount+" infected · "+p.CrisisCityCount+" crisis · Cure "+Mathf.RoundToInt(p.CureProgressPct)+"%";
+                var st=p.Status;
+                faithMeter.text=PlanetStatusText.Meter(st,s.Day);
+                faithFill.style.width=Length.Percent(PlanetStatusText.FillPercent(st));
+                faithFill.style.backgroundColor=st.WorldStatus==0?Accent:NegativeFaith;
+                faithUnlocks.text=PlanetStatusText.Toll(st,p.InfectedCityCount,p.DisasterCityCount,p.SpreadingCorridorCount);
+                faithSentiment.text="Order "+s.GlobalOrder+" · "+(s.TotalPopulation/1_000_000.0).ToString("F1",System.Globalization.CultureInfo.InvariantCulture)+"M alive · Temp "+(s.TempAnomalyMdegC/1000.0).ToString("+0.00;-0.00;0.00",System.Globalization.CultureInfo.InvariantCulture)+"C · Cure "+Mathf.RoundToInt(p.CureProgressPct)+"%";
                 for(int i=0;i<GoalRows;i++) goalLabels[i].style.display=DisplayStyle.None;
             }
             else if(demo.InGlobalRegion&&demo.ActiveRegion!=null)

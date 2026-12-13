@@ -69,8 +69,66 @@ namespace WorldSim.Bridge
         }
     }
 
+    /// <summary>World-status meter and outbreak totals (<c>WsPlanetStatus</c>).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PlanetStatus
+    {
+        public ulong TotalInfected;
+        public ulong TotalDead;
+        public ulong StartingPopulation;
+        /// <summary>0 Stable, 1 Alert, 2 Crisis, 3 Collapse (latched).</summary>
+        public uint WorldStatus;
+        public uint ActiveDisasters;
+
+        /// <summary>Deaths as a fraction of the starting population.</summary>
+        public double DeadFraction => StartingPopulation == 0 ? 0.0 : (double)TotalDead / StartingPopulation;
+        /// <summary>How close civilization is to collapse, 0 to 1 (collapse is 0.5% dead).</summary>
+        public float CollapseProgress => (float)System.Math.Min(1.0, DeadFraction / PlanetStatusRules.CollapseDeadFraction);
+        public string StatusText => WorldStatus switch { 0 => "Stable", 1 => "Alert", 2 => "Crisis", _ => "Collapse" };
+    }
+
+    public static class PlanetStatusRules
+    {
+        /// <summary>Mirrors <c>COLLAPSE_DEAD_BP</c> (50 basis points) in ws-sim.</summary>
+        public const double CollapseDeadFraction = 0.005;
+        public const uint DisasterKindAuto = 0;
+        public const uint ApplyDisaster = 6;
+    }
+
+    /// <summary>Per-city outbreak and disaster state (<c>WsPlanetOutbreak</c>), same order as cities.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PlanetOutbreak
+    {
+        public uint Id;
+        /// <summary>1 Earthquake, 2 Hurricane, 3 Wildfire, 4 Flood while unfolding, else 0.</summary>
+        public uint DisasterKind;
+        public ulong Infected;
+        public ulong Dead;
+        public uint DisasterDays;
+        public uint ImmuneDays;
+    }
+
+    /// <summary>A trade corridor (<c>WsPlanetCorridor</c>): the road an outbreak travels.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PlanetCorridor
+    {
+        public uint FromCity;
+        public uint ToCity;
+        public uint DistanceKm;
+        public uint TradeIndex;
+    }
+
     internal static class NativePlanetMethods
     {
+        [DllImport(NativeMethods.Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "ws_planet_status")]
+        internal static extern uint Status(IntPtr handle, out PlanetStatus status);
+
+        [DllImport(NativeMethods.Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "ws_planet_fill_outbreak")]
+        internal static extern uint FillOutbreak(IntPtr handle, [Out] PlanetOutbreak[] rows, uint capacity, out uint written);
+
+        [DllImport(NativeMethods.Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "ws_planet_fill_corridors")]
+        internal static extern uint FillCorridors(IntPtr handle, [Out] PlanetCorridor[] rows, uint capacity, out uint written);
+
         [DllImport(NativeMethods.Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "ws_planet_create")]
         internal static extern uint Create(ulong seed, long startTimeUs, out IntPtr handle);
 
@@ -132,6 +190,32 @@ namespace WorldSim.Bridge
             uint status = NativePlanetMethods.Summary(handle, out var summary);
             if (status != 0) throw new InvalidOperationException($"ws_planet_summary failed with status {status}");
             return summary;
+        }
+
+        public PlanetStatus Status()
+        {
+            EnsureOpen();
+            uint status = NativePlanetMethods.Status(handle, out var result);
+            if (status != 0) throw new InvalidOperationException($"ws_planet_status failed with status {status}");
+            return result;
+        }
+
+        public int FillOutbreak(PlanetOutbreak[] buffer)
+        {
+            EnsureOpen();
+            if (buffer == null || buffer.Length == 0) return 0;
+            uint status = NativePlanetMethods.FillOutbreak(handle, buffer, (uint)buffer.Length, out uint written);
+            if (status != 0) throw new InvalidOperationException($"ws_planet_fill_outbreak failed with status {status}");
+            return (int)written;
+        }
+
+        public int FillCorridors(PlanetCorridor[] buffer)
+        {
+            EnsureOpen();
+            if (buffer == null || buffer.Length == 0) return 0;
+            uint status = NativePlanetMethods.FillCorridors(handle, buffer, (uint)buffer.Length, out uint written);
+            if (status != 0) throw new InvalidOperationException($"ws_planet_fill_corridors failed with status {status}");
+            return (int)written;
         }
 
         public int FillCities(PlanetCity[] buffer)
