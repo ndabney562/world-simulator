@@ -78,10 +78,14 @@ namespace WorldSim.Providers
         System.Threading.Tasks.Task<CesiumSampleHeightResult> alignTask;
         int alignFailures;
 #endif
+        /// <summary>WebGL: the page (CesiumJS in an iframe) streams the tiles; true once a token was found and the page was asked to begin.</summary>
+        bool webTilesActive;
 
         public bool IsSupported =>
 #if WORLD_SIM_CESIUM && (!UNITY_WEBGL || UNITY_EDITOR)
             true;
+#elif UNITY_WEBGL && !UNITY_EDITOR
+            webTilesActive;
 #else
             false;
 #endif
@@ -121,6 +125,22 @@ namespace WorldSim.Providers
 #endif
             CityViewChanged?.Invoke(CityView);
         }
+        /// <summary>
+        /// WebGL: called by the page (SendMessage) with "ready:&lt;groundHeight&gt;" once the CesiumJS tiles streamed in and
+        /// the ground at the origin was sampled, or "unavailable:&lt;reason&gt;". Malformed payloads are ignored.
+        /// </summary>
+        public void WebTilesStatus(string payload)
+        {
+            if (!WebTilesBridge.TryParseStatus(payload, out bool ready, out double ground, out string reason)) return;
+            if (ready)
+            {
+                if (!webTilesActive) return;
+                OriginHeight = ground;
+                MarkTilesReady();
+            }
+            else ReportTilesUnavailable(reason);
+        }
+
         public double OriginLatitude { get; private set; }
         public double OriginLongitude { get; private set; }
         public double OriginHeight { get; private set; }
@@ -157,7 +177,16 @@ namespace WorldSim.Providers
 
         public void Configure(double latitude, double longitude, double ellipsoidalHeight, bool enableStreaming = true)
         {
-#if !WORLD_SIM_CESIUM || (UNITY_WEBGL && !UNITY_EDITOR)
+#if UNITY_WEBGL && !UNITY_EDITOR
+            OriginLatitude = latitude;
+            OriginLongitude = longitude;
+            OriginHeight = ellipsoidalHeight;
+            HasToken = enableStreaming && WebTilesBridge.Available;
+            webTilesActive = HasToken;
+            BackdropEnabled = HasToken;
+            if (HasToken) WebTilesBridge.Begin(latitude, longitude, gameObject.name);
+            return;
+#elif !WORLD_SIM_CESIUM
             OriginLatitude = latitude;
             OriginLongitude = longitude;
             OriginHeight = ellipsoidalHeight;
@@ -196,6 +225,9 @@ namespace WorldSim.Providers
             OriginLatitude = latitude;
             OriginLongitude = longitude;
             OriginHeight = ellipsoidalHeight;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (newCity && webTilesActive && !TilesUnavailable) WebTilesBridge.Begin(latitude, longitude, gameObject.name);
+#endif
 #if WORLD_SIM_CESIUM && (!UNITY_WEBGL || UNITY_EDITOR)
             EnsureRoot();
             georeference.latitude = latitude;
@@ -206,7 +238,11 @@ namespace WorldSim.Providers
 
         public void SetBackdropEnabled(bool enabled)
         {
-#if !WORLD_SIM_CESIUM || (UNITY_WEBGL && !UNITY_EDITOR)
+#if UNITY_WEBGL && !UNITY_EDITOR
+            bool webWasPrimary = TilesArePrimary;
+            BackdropEnabled = enabled && webTilesActive;
+            if (webWasPrimary != TilesArePrimary) CityViewChanged?.Invoke(CityView);
+#elif !WORLD_SIM_CESIUM
             BackdropEnabled = false;
 #else
             bool wasPrimary = TilesArePrimary;

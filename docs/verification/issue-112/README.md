@@ -10,7 +10,7 @@ Use macOS, Unity 6000.3.26f1 plus its WebGL Support module, Rust 1.97.0 with `ru
 
 ```sh
 scripts/build-desktop-web.sh
-node --test tests/web/page.test.cjs
+node --test tests/web/*.test.cjs
 python3 -m unittest discover -s scripts -p 'test_*.py'
 ```
 

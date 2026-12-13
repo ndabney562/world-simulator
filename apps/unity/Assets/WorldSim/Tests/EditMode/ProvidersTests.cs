@@ -96,6 +96,49 @@ namespace WorldSim.Tests.EditMode
         }
 
         [Test]
+        public void WebTilesStatusParsesReadyAndUnavailableAndRejectsMalformed()
+        {
+            Assert.That(WebTilesBridge.TryParseStatus("ready:-30.25:40.6:-74.0", out bool ready, out double ground, out _), Is.True);
+            Assert.That(ready, Is.True); Assert.That(ground, Is.EqualTo(-30.25).Within(1e-9));
+            Assert.That(WebTilesBridge.TryParseStatus("unavailable:no-token", out ready, out _, out string reason), Is.True);
+            Assert.That(ready, Is.False); Assert.That(reason, Is.EqualTo("no-token"));
+            foreach (string bad in new[] { null, "", "ready", "ready:abc", "ready:NaN", "ready:Infinity", "unavailable", "ok:1" })
+                Assert.That(WebTilesBridge.TryParseStatus(bad, out _, out _, out _), Is.False, "rejects: " + bad);
+        }
+
+        [Test]
+        public void WebTilesStatusHandlerFallsBackOnUnavailableAndIgnoresMalformedOrInactiveReady()
+        {
+            var host = new GameObject("WebTilesStatusTest");
+            try
+            {
+                var backdrop = host.AddComponent<CesiumEarthBackdrop>();
+                backdrop.Configure(40.6221, -74.0302, 0.0, enableStreaming: false);
+                backdrop.WebTilesStatus("ready:12");
+                Assert.That(backdrop.TilesReady, Is.False, "ready is ignored when the page was never asked to stream");
+                backdrop.WebTilesStatus("garbage");
+                Assert.That(backdrop.TilesUnavailable, Is.False);
+                LogAssert.Expect(LogType.Warning, new Regex("unavailable \\(no-token\\)"));
+                backdrop.WebTilesStatus("unavailable:no-token");
+                Assert.That(backdrop.TilesUnavailable, Is.True);
+                Assert.That(backdrop.CityView, Is.EqualTo(CityViewMode.ProceduralFallback));
+            }
+            finally { Object.DestroyImmediate(host); }
+        }
+
+        [Test]
+        public void StreetViewIsCloseAndTilesAreBehindOnlyInTheCityTier()
+        {
+            WebTilesBridge.StreetView(new Vector3(5, 0.85f, 7), out var target, out float distance, out float pitch);
+            Assert.That(target, Is.EqualTo(new Vector3(5, 1.2f, 7)));
+            Assert.That(distance, Is.LessThanOrEqualTo(100f), "close enough that residents are visible");
+            Assert.That(pitch, Is.InRange(10f, 60f));
+            Assert.That(WorldSim.Rendering.SliceDemo.TilesDrawnByPage(true, false), Is.True);
+            Assert.That(WorldSim.Rendering.SliceDemo.TilesDrawnByPage(true, true), Is.False, "space tiers never show city tiles");
+            Assert.That(WorldSim.Rendering.SliceDemo.TilesDrawnByPage(false, false), Is.False);
+        }
+
+        [Test]
         public void DefaultsToGooglePhotorealistic3DTilesAssetId()
         {
             Assert.That(CesiumEarthBackdrop.GooglePhotorealistic3DTilesIonAssetId, Is.EqualTo(2275207L));
