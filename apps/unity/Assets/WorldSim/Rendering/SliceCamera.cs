@@ -20,6 +20,12 @@ namespace WorldSim.Rendering
         public float MinPitch { get; set; }=8;
         public float FitDistance { get; private set; }
         public bool IsDefaultView => defaultView;
+        /// <summary>Street-level pose constants (metres, degrees). The 6 m minimum stays above the 5.5 m microscopic-zoom switch. The camera orbits a resident at head height.</summary>
+        public const float StreetDistance=11,StreetMinDistance=6,StreetMaxDistance=40,StreetPitch=12,StreetEyeHeight=1.1f,StreetNearClip=0.3f,OverviewNearClip=0.05f;
+        /// <summary>True while the camera is a close street-level orbit; <see cref="Reset"/> returns to the overview.</summary>
+        public bool StreetMode { get; private set; }
+        /// <summary>True while the street camera keeps a resident centred; any pan hands the camera to the player.</summary>
+        public bool StreetFollowing { get; private set; }
         /// <summary>Bumped by every pose change; a caller automating the camera detects any other mover by it.</summary>
         public uint Revision => revision;
         Vector3 easeFrom,easeTo;
@@ -35,6 +41,7 @@ namespace WorldSim.Rendering
         /// <summary>Fit all massing corners with margin and reset the overview latch.</summary>
         public void Reset()
         {
+            StreetMode=false;StreetFollowing=false;
             Target=new Vector3(bounds.center.x,0.85f,bounds.center.z);Yaw=25;Pitch=60;defaultView=true;overview=true;
             Fit();revision++;Apply();
         }
@@ -65,6 +72,26 @@ namespace WorldSim.Rendering
             Target=new Vector3(Mathf.Clamp(target.x,bounds.center.x-600,bounds.center.x+600),Mathf.Clamp(target.y,0.05f,30),Mathf.Clamp(target.z,bounds.center.z-600,bounds.center.z+600));
             Distance=Mathf.Clamp(distance,MinimumDistance,MaximumDistance);Yaw=Mathf.Repeat(yaw,360);Pitch=Mathf.Clamp(pitch,MinPitch,85);defaultView=false;revision++;Apply();
         }
+        /// <summary>Leave street mode without moving: normal zoom limits and near clip return (used when the scale tier changes).</summary>
+        public void ExitStreet()
+        {
+            if(!StreetMode&&!StreetFollowing) return;
+            StreetMode=false;StreetFollowing=false;revision++;Apply();
+        }
+        /// <summary>Street-level camera on a resident: low orbit at head height, tight near clip so real tiles do not clip.</summary>
+        public void EnterStreet(Vector3 foot,float yaw)
+        {
+            if(!Finite(foot.x)||!Finite(foot.y)||!Finite(foot.z)||!Finite(yaw)) throw new ArgumentException("Nonfinite street pose.");
+            StreetMode=true;StreetFollowing=true;
+            SetView(new Vector3(foot.x,foot.y+StreetEyeHeight,foot.z),StreetDistance,yaw,StreetPitch);
+        }
+        /// <summary>Keep the street camera centred on a moving resident; zoom and orbit angles stay. No-op once the player pans away.</summary>
+        public void FollowStreet(Vector3 foot)
+        {
+            if(!StreetMode||!StreetFollowing) return;
+            if(!Finite(foot.x)||!Finite(foot.y)||!Finite(foot.z)) throw new ArgumentException("Nonfinite street pose.");
+            SetView(new Vector3(foot.x,foot.y+StreetEyeHeight,foot.z),Distance,Yaw,Pitch);
+        }
         public void Orbit(Vector2 delta)
         {
             if(!Finite(delta.x)||!Finite(delta.y)) throw new ArgumentException("Nonfinite camera drag.");
@@ -73,12 +100,15 @@ namespace WorldSim.Rendering
         public void Zoom(float factor)
         {
             if(!Finite(factor)||factor<=0) throw new ArgumentException("Invalid camera zoom.");
-            if(factor==1) return;SetView(Target,Mathf.Clamp(Distance*factor,MinimumDistance,MaximumDistance),Yaw,Pitch);
+            if(factor==1) return;
+            float max=StreetMode?StreetMaxDistance:MaximumDistance,min=StreetMode?StreetMinDistance:MinimumDistance;
+            SetView(Target,Mathf.Clamp(Distance*factor,min,max),Yaw,Pitch);
         }
         public void Pan(Vector2 pixels)
         {
             if(!Finite(pixels.x)||!Finite(pixels.y)) throw new ArgumentException("Nonfinite camera pan.");
             if(pixels==Vector2.zero) return;
+            StreetFollowing=false;
             Vector3 right=camera.transform.right;right.y=0;right.Normalize();Vector3 forward=camera.transform.forward;forward.y=0;forward.Normalize();
             float metres=2*Distance*Mathf.Tan(camera.fieldOfView*Mathf.Deg2Rad*0.5f)/Mathf.Max(1,camera.pixelHeight);
             SetView(Target-(right*pixels.x+forward*pixels.y)*metres,Distance,Yaw,Pitch);
@@ -141,7 +171,7 @@ namespace WorldSim.Rendering
         void Apply()
         {
             Quaternion rotation=Quaternion.Euler(Pitch,Yaw,0);camera.transform.SetPositionAndRotation(Target+rotation*new Vector3(0,0,-Distance),rotation);
-            camera.nearClipPlane=0.05f;camera.farClipPlane=Mathf.Max(2000,Distance+bounds.extents.magnitude+200);
+            camera.nearClipPlane=StreetMode?StreetNearClip:OverviewNearClip;camera.farClipPlane=Mathf.Max(2000,Distance+bounds.extents.magnitude+200);
         }
         bool GroundCorner(float x,float y,out Vector3 hit)
         {

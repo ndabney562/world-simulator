@@ -57,6 +57,7 @@ namespace WorldSim.Rendering
         bool sceneryReady;
         float stepAccumulator;
 
+        public const float AgentHalfHeight = 0.95f;
         public bool Active => region != null;
         public string ActiveCityName { get; private set; } = "";
         public string ActiveResourceId { get; private set; } = "";
@@ -195,6 +196,30 @@ namespace WorldSim.Rendering
                 }
             }
             return sourceId != 0;
+        }
+
+        /// <summary>Ground position of a published agent (x = east, z = north, y = ground); false once the agent is gone.</summary>
+        public bool TryGetAgentFoot(ulong id, out Vector3 foot)
+        {
+            for (int i = 0; i < agentCount; i++)
+                if (agents[i].Id == id) { foot = new Vector3(agents[i].EastM, 0f, agents[i].NorthM); return true; }
+            foot = default;
+            return false;
+        }
+
+        /// <summary>The agent closest to <paramref name="near"/> (ground distance).</summary>
+        public bool TryNearestAgent(Vector3 near, out ulong id, out Vector3 foot)
+        {
+            id = 0; foot = default;
+            float best = float.MaxValue;
+            bool found = false;
+            for (int i = 0; i < agentCount; i++)
+            {
+                float dx = agents[i].EastM - near.x, dz = agents[i].NorthM - near.z, d = dx * dx + dz * dz;
+                if (d >= best) continue;
+                best = d; id = agents[i].Id; foot = new Vector3(agents[i].EastM, 0f, agents[i].NorthM); found = true;
+            }
+            return found;
         }
 
         public ulong CycleTargetBuilding()
@@ -434,7 +459,8 @@ namespace WorldSim.Rendering
             for (int i = 0; i < aLim; i++)
             {
                 var a = agents[i];
-                agentMatrices[i] = Matrix4x4.TRS(new Vector3(a.EastM, 0f, a.NorthM), Quaternion.identity, Vector3.one);
+                // Capsule mesh is 2 m tall centred on its origin: lift it by half its height so residents stand on the ground, not in it.
+                agentMatrices[i] = Matrix4x4.TRS(new Vector3(a.EastM, AgentHalfHeight, a.NorthM), Quaternion.identity, new Vector3(0.7f, AgentHalfHeight, 0.7f));
             }
         }
 

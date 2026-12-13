@@ -127,6 +127,7 @@ namespace WorldSim.Rendering
         readonly SliceBuilding[] featured=new SliceBuilding[SliceFrame.BuildingCount];
         Bounds drawBounds;
         bool streetRequested,pointerUiCapture,saving;
+        ulong streetFollowId;
         uint regionScale=1;
         string notice="",status="",logPath="";
         StreamWriter log;
@@ -174,6 +175,9 @@ namespace WorldSim.Rendering
         public SliceAdvanceStats LastAdvance { get; private set; }
         public string CalendarText => calendar?.Text??"";
         public bool WaitingForStreet => streetRequested;
+        /// <summary>True while the street-level camera is locked on a resident (iPhone and Mac; tiles or fallback city).</summary>
+        public bool StreetFollowing => orbit!=null&&orbit.StreetMode&&streetFollowId!=0;
+        public ulong StreetFollowId => streetFollowId;
         public const float MinScaleLogM=-7.0f;
         public const float MaxScaleLogM=26.5f;
         public const double CityMetersPerUnit=1.0;
@@ -1060,6 +1064,8 @@ namespace WorldSim.Rendering
             }
             else if(InGlobalRegion)
             {
+                if(streetRequested) TryEnterRegionStreet();
+                FollowStreetResident();
                 if(orbit.TryInterest(Time.realtimeSinceStartupAsDouble,out var regionTarget,out double regionRadius))
                     regionRenderer.SetCamera(regionTarget.x,regionTarget.z,regionRadius);
                 float night=frame.Sky.Supported?Mathf.Clamp01((6f-(float)frame.Sky.ElevationDegrees)/14f):0.25f;
@@ -1074,7 +1080,8 @@ namespace WorldSim.Rendering
             }
             else
             {
-                if(streetRequested) TryFocusStreetResident();
+                if(streetRequested) {if(TilesArePrimary) TryEnterTilesStreet();else TryFocusStreetResident();}
+                FollowStreetResident();
                 if(orbit.TryInterest(Time.realtimeSinceStartupAsDouble,out var target,out double radius)) host.SetCamera(target,radius);
                 LastFillMs=host.Fill(frame,out var stats);LastAdvance=stats;calendar.Apply(frame.Sky);SyncCityBuildingLighting();
                 if(frame.Scale>0) StepTraffic(Time.unscaledDeltaTime*Mathf.Min(frame.Scale,10f));
@@ -1239,6 +1246,20 @@ namespace WorldSim.Rendering
         public void RequestStreetView()
         {
             if(host==null) return;
+            streetFollowId=0;
+            if(InGlobalRegion||TilesArePrimary)
+            {
+                // Real tiles (or a Global City): orbit-follow a resident at head height, no Bay Ridge block assumption.
+                // The core only publishes individual residents near the camera, so a city view first moves in on the busiest block.
+                if(!InGlobalRegion)
+                {
+                    orbit.Reset();
+                    Vector3 prime=host.Geometry.Bounds.center;
+                    foreach(var row in host.Geometry.Buildings) if(row.Bin==3153706) {prime=new Vector3(row.Centroid.x,0,row.Centroid.y);break;}
+                    orbit.SetView(new Vector3(prime.x,0.85f,prime.z),150,25,60);
+                }
+                streetRequested=true;notice=frame.Scale>10&&!InGlobalRegion?"Select x1 or x10 for nearby detail.":"Finding a resident…";return;
+            }
             foreach(var row in host.Geometry.Buildings) if(row.Bin==3153706) {orbit.SetView(new Vector3(row.Centroid.x,0.85f,row.Centroid.y),150,25,60);break;}
             streetRequested=true;notice=frame.Scale==0?"Paused: resume x1 for nearby detail.":frame.Scale>10?"Select x1 or x10 for nearby detail.":"Waiting for a local walker…";
         }
@@ -1263,6 +1284,44 @@ namespace WorldSim.Rendering
             }
             return false;
         }
+        /// <summary>Nearest visible resident to <paramref name="near"/>, walkers first; false when none is out on the street.</summary>
+        public static bool PickStreetResident(SliceResident[] residents,int count,Vector3 near,out SliceResident pick)
+        {
+            pick=default;float best=float.MaxValue;bool found=false,walker=false;
+            for(int i=0;i<count;i++)
+            {
+                var r=residents[i];if(r.Location!=1) continue;
+                bool w=r.Activity==1;float d=(r.Foot-near).sqrMagnitude;
+                if(found&&((walker&&!w)||(walker==w&&d>=best))) continue;
+                pick=r;best=d;found=true;walker=w;
+            }
+            return found;
+        }
+        bool TryEnterTilesStreet()
+        {
+            if(frame.Scale>10) return false;
+            if(!PickStreetResident(frame.Residents,frame.Population,orbit.Target,out var r)) return false;
+            streetFollowId=r.Id;orbit.EnterStreet(r.Foot,orbit.Yaw);
+            streetRequested=false;notice="Street view: resident "+r.Id+" · drag to orbit, pinch to zoom, Overview to leave";return true;
+        }
+        bool TryEnterRegionStreet()
+        {
+            if(!regionRenderer.TryNearestAgent(orbit.Target,out ulong id,out Vector3 foot)) return false;
+            streetFollowId=id;orbit.EnterStreet(foot,orbit.Yaw);
+            streetRequested=false;notice=regionRenderer.ActiveCityName+" · street view: resident "+id+" · Overview to leave";return true;
+        }
+        /// <summary>Keeps the street camera on its resident, at the resident's own ground height; picks another walker if they go indoors.</summary>
+        void FollowStreetResident()
+        {
+            if(streetFollowId==0) return;
+            if(!orbit.StreetMode) {streetFollowId=0;return;}
+            if(!orbit.StreetFollowing) {streetFollowId=0;return;}
+            Vector3 foot=default;bool found=false;
+            if(InGlobalRegion) found=regionRenderer.TryGetAgentFoot(streetFollowId,out foot);
+            else for(int i=0;i<frame.Population;i++) if(frame.Residents[i].Id==streetFollowId) {found=frame.Residents[i].Location==1;foot=frame.Residents[i].Foot;break;}
+            if(found) {orbit.FollowStreet(foot);if(TilesArePrimary) earthBackdrop.AlignGroundNear(foot.x,foot.z);}
+            else {streetFollowId=0;streetRequested=true;notice="Resident went indoors; finding another…";}
+        }
         public void SetSpeed(uint scale)
         {
             if(host==null) throw new InvalidOperationException("No real slice.");
@@ -1270,7 +1329,9 @@ namespace WorldSim.Rendering
             host.SetScale(scale);
             if(streetRequested) notice=scale==0?"Paused: resume x1 for nearby detail.":scale>10?"Select x1 or x10 for nearby detail.":"Waiting for a local walker…";
         }
-        public void ResetView() {streetRequested=false;notice="";orbit?.Reset();}
+        /// <summary>Leaves the street camera for good (tier change): clears follow state, the street zoom limits and the street ground.</summary>
+        void LeaveStreet() {streetRequested=false;streetFollowId=0;orbit?.ExitStreet();earthBackdrop?.RestoreOriginGround();}
+        public void ResetView() {streetRequested=false;streetFollowId=0;notice="";earthBackdrop?.RestoreOriginGround();orbit?.Reset();}
         public void StepScaleTransitions(bool bypassCooldown=false)
         {
             if(orbit==null) return;
@@ -1416,6 +1477,7 @@ namespace WorldSim.Rendering
         public bool SwitchToRegion(string resourceName,string displayName)
         {
             if(host==null) return false;
+            LeaveStreet();
             tierOpticalScale=1.0;
             bool wasInSubMode=InGlobalRegion||InPlanetGlobe||InSolarSystem||InCosmicScale;
             cosmicView?.Unload();
@@ -1448,6 +1510,7 @@ namespace WorldSim.Rendering
         }
         public void ReturnToBayRidge()
         {
+            LeaveStreet();
             tierOpticalScale=1.0;
             cosmicView?.Unload();
             solarSystem?.Unload();
@@ -1465,6 +1528,7 @@ namespace WorldSim.Rendering
         public void SwitchToPlanetGlobe()
         {
             if(host==null) return;
+            LeaveStreet();
             tierOpticalScale=1.0;
             bool wasInSubMode=InGlobalRegion||InPlanetGlobe||InSolarSystem||InCosmicScale;
             cosmicView?.Unload();
@@ -1516,6 +1580,7 @@ namespace WorldSim.Rendering
         public void SwitchToSolarSystem()
         {
             if(host==null) return;
+            LeaveStreet();
             tierOpticalScale=1.0;
             bool wasInSubMode=InGlobalRegion||InPlanetGlobe||InSolarSystem||InCosmicScale;
             cosmicView?.Unload();
@@ -1537,6 +1602,7 @@ namespace WorldSim.Rendering
         public void SwitchToCosmic(CosmicTier tier)
         {
             if(host==null||tier==CosmicTier.None) return;
+            LeaveStreet();
             tierOpticalScale=1.0;
             bool wasInSubMode=InGlobalRegion||InPlanetGlobe||InSolarSystem||InCosmicScale;
             regionRenderer?.Unload();
