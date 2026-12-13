@@ -25,8 +25,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - name: Fatal-trap quarantine and browser-storage acknowledgment
-        run: node --test tests/web/page.test.cjs
+      - name: Fatal-trap quarantine, browser-storage acknowledgment and tiles page contracts
+        run: node --test tests/web/*.test.cjs
       - name: Release harness syntax (does not run Unity)
         run: |
           node --check tests/web/release/compatibility.cjs

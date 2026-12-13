@@ -50,6 +50,13 @@
       }, {capture:true, passive:false});
     });
   }
+  /** Stores a pasted ion token in this browser's localStorage and reloads; never in a URL, never logged. */
+  function setTilesKey(host, value) {
+    if(typeof value !== 'string' || !value.trim()) return false;
+    try { host.localStorage.setItem('worldsim.ionToken', value.trim()); } catch(error) { return false; }
+    host.location.reload();
+    return true;
+  }
   function start(create) {
     const canvas = document.getElementById('unity-canvas');
     const status = document.getElementById('status');
@@ -66,6 +73,8 @@
     });
     const reload = document.getElementById('reload');
     reload.onclick = function() { location.reload(); };
+    const tilesKey = document.getElementById('tiles-key');
+    if(tilesKey) tilesKey.onclick = function() { setTilesKey(root, root.prompt('Paste a Cesium ion token (kept in this browser only):')); };
     quarantineInput(window, state.isFailed, reload, function() { location.reload(); });
     function send(method) {
       if(instance && !state.isFailed()) state.guard(function() { instance.SendMessage('Real Block Demo', method); })();
@@ -80,6 +89,6 @@
       }).catch(state.fail);
     } catch(error) { state.fail(error); }
   }
-  root.WorldSimPage = {boundary: boundary, quarantineInput: quarantineInput, start: start};
+  root.WorldSimPage = {boundary: boundary, quarantineInput: quarantineInput, start: start, setTilesKey: setTilesKey};
   if(typeof module !== 'undefined') module.exports = root.WorldSimPage;
 })(globalThis);
