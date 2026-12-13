@@ -7,6 +7,8 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+using System.Text.RegularExpressions;
 using WorldSim.Providers;
 
 namespace WorldSim.Tests.EditMode
@@ -102,6 +104,113 @@ namespace WorldSim.Tests.EditMode
             {
                 var backdrop = host.AddComponent<CesiumEarthBackdrop>();
                 Assert.That(backdrop.UseGooglePhotorealistic3DTiles, Is.True);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
+
+        [Test]
+        public void FailedGroundAlignmentRetriesThenFallsBackInsteadOfShowingUnalignedTiles()
+        {
+            Assert.That(CesiumEarthBackdrop.MaxAlignAttempts, Is.GreaterThanOrEqualTo(2));
+            for (int failures = 1; failures < CesiumEarthBackdrop.MaxAlignAttempts; failures++)
+                Assert.That(CesiumEarthBackdrop.AlignFailureIsFinal(failures), Is.False, "retry after failure " + failures);
+            Assert.That(CesiumEarthBackdrop.AlignFailureIsFinal(CesiumEarthBackdrop.MaxAlignAttempts), Is.True);
+            // Unaligned tiles are never primary: tilesReady stays false until a sample succeeds.
+            Assert.That(CesiumEarthBackdrop.ResolveCityView(true, true, true, false, false), Is.EqualTo(CityViewMode.ProceduralFallback));
+        }
+
+        [Test]
+        public void CityViewPolicyMakesPhotorealTilesPrimaryOnlyWhenEveryConditionHolds()
+        {
+            Assert.That(CesiumEarthBackdrop.ResolveCityView(true, true, true, false, true), Is.EqualTo(CityViewMode.PhotorealisticTiles));
+            // Each missing condition falls back to the procedural city.
+            Assert.That(CesiumEarthBackdrop.ResolveCityView(false, true, true, false, true), Is.EqualTo(CityViewMode.ProceduralFallback), "unsupported platform (WebGL)");
+            Assert.That(CesiumEarthBackdrop.ResolveCityView(true, false, true, false, true), Is.EqualTo(CityViewMode.ProceduralFallback), "no token / offline");
+            Assert.That(CesiumEarthBackdrop.ResolveCityView(true, true, false, false, true), Is.EqualTo(CityViewMode.ProceduralFallback), "Google tiles not selected");
+            Assert.That(CesiumEarthBackdrop.ResolveCityView(true, true, true, true, true), Is.EqualTo(CityViewMode.ProceduralFallback), "tiles failed to load");
+            Assert.That(CesiumEarthBackdrop.ResolveCityView(true, true, true, false, false), Is.EqualTo(CityViewMode.ProceduralFallback), "tiles still streaming");
+        }
+
+        [Test]
+        public void NoTokenOrOfflineConfigureShowsProceduralFallback()
+        {
+            var host = new GameObject("CityViewNoTokenTest");
+            try
+            {
+                var backdrop = host.AddComponent<CesiumEarthBackdrop>();
+                backdrop.Configure(40.622079256973, -74.030160593242, 0.0, enableStreaming: false);
+                Assert.That(backdrop.BackdropEnabled, Is.False);
+                Assert.That(backdrop.CityView, Is.EqualTo(CityViewMode.ProceduralFallback));
+                Assert.That(backdrop.TilesArePrimary, Is.False);
+                backdrop.MarkTilesReady();
+                Assert.That(backdrop.TilesArePrimary, Is.False, "ready tiles never win while streaming is off");
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
+
+        [Test]
+        public void TilesBecomePrimaryWhenLoadedAndFallBackForGoodOnFailure()
+        {
+            var host = new GameObject("CityViewFallbackTest");
+            try
+            {
+                var backdrop = host.AddComponent<CesiumEarthBackdrop>();
+                backdrop.Configure(40.622079256973, -74.030160593242, 0.0, enableStreaming: false);
+                int changes = 0;
+                CityViewMode last = backdrop.CityView;
+                backdrop.CityViewChanged += m => { changes++; last = m; };
+                backdrop.SetBackdropEnabled(true);
+                backdrop.MarkTilesReady();
+#if WORLD_SIM_CESIUM
+                Assert.That(backdrop.CityView, Is.EqualTo(CityViewMode.PhotorealisticTiles));
+                Assert.That(last, Is.EqualTo(CityViewMode.PhotorealisticTiles));
+                Assert.That(changes, Is.GreaterThanOrEqualTo(1));
+#else
+                Assert.That(backdrop.CityView, Is.EqualTo(CityViewMode.ProceduralFallback));
+#endif
+                LogAssert.Expect(LogType.Warning, new Regex("Google Photorealistic 3D Tiles unavailable \\(HTTP 403\\)"));
+                backdrop.ReportTilesUnavailable("HTTP 403");
+                Assert.That(backdrop.TilesUnavailable, Is.True);
+                Assert.That(backdrop.UseGooglePhotorealistic3DTiles, Is.False);
+                Assert.That(backdrop.CityView, Is.EqualTo(CityViewMode.ProceduralFallback));
+                Assert.That(last, Is.EqualTo(CityViewMode.ProceduralFallback));
+                backdrop.MarkTilesReady();
+                Assert.That(backdrop.TilesArePrimary, Is.False, "failure is sticky for the session");
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
+
+        [Test]
+        public void MovingToAnotherCityRestreamsButSmallMovesKeepAlignedGround()
+        {
+            Assert.That(CesiumEarthBackdrop.SurfaceDistanceMeters(40.6221, -74.0302, 35.6762, 139.6503), Is.GreaterThan(10_000_000.0));
+            Assert.That(CesiumEarthBackdrop.SurfaceDistanceMeters(40.6221, -74.0302, 40.6230, -74.0302), Is.LessThan(CesiumEarthBackdrop.OriginResetDistanceMeters));
+            var host = new GameObject("CityViewOriginTest");
+            try
+            {
+                var backdrop = host.AddComponent<CesiumEarthBackdrop>();
+                backdrop.Configure(40.622079256973, -74.030160593242, -30.0, enableStreaming: false);
+                backdrop.SetBackdropEnabled(true);
+                backdrop.MarkTilesReady();
+                Assert.That(backdrop.TilesReady, Is.True);
+
+                backdrop.SetOrigin(40.6230, -74.0302, 0.0);
+                Assert.That(backdrop.TilesReady, Is.True, "same city keeps streamed tiles");
+                Assert.That(backdrop.OriginHeight, Is.EqualTo(-30.0).Within(1e-9), "same city keeps the aligned ground height");
+
+                backdrop.SetOrigin(35.6762, 139.6503, 0.0);
+                Assert.That(backdrop.TilesReady, Is.False, "a new city shows the procedural city until its tiles load");
+                Assert.That(backdrop.CityView, Is.EqualTo(CityViewMode.ProceduralFallback));
+                Assert.That(backdrop.OriginHeight, Is.EqualTo(0.0).Within(1e-9));
             }
             finally
             {

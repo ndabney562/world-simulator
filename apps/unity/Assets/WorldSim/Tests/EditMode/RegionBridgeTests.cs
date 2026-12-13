@@ -5,6 +5,7 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using WorldSim.Bridge;
+using WorldSim.Providers;
 using WorldSim.Rendering;
 
 namespace WorldSim.Tests.EditMode
@@ -37,6 +38,51 @@ namespace WorldSim.Tests.EditMode
 
             demo.ReturnToBayRidge();
             Assert.That(demo.InGlobalRegion, Is.False);
+            yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
+        public IEnumerator PhotorealTilesReplaceProceduralCityInNycAndGlobalCitiesWithFallback()
+        {
+            yield return new EnterPlayMode();
+            var loading = EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/WorldSim/Scenes/RealBlock.unity", new LoadSceneParameters(LoadSceneMode.Single));
+            while (!loading.isDone) yield return null;
+            var demo = Object.FindFirstObjectByType<SliceDemo>();
+            Assert.That(demo, Is.Not.Null);
+            for (int i = 0; i < 3; i++) yield return null;
+            var backdrop = demo.EarthBackdrop;
+            Assert.That(backdrop, Is.Not.Null);
+            var massing = GameObject.Find("Native real block massing");
+            var ground = GameObject.Find("Presentation ground plane");
+            Assert.That(massing, Is.Not.Null);
+            Assert.That(ground, Is.Not.Null);
+
+            // Batch mode never streams: the procedural city is the fallback view.
+            Assert.That(demo.CityView, Is.EqualTo(CityViewMode.ProceduralFallback));
+            Assert.That(massing.activeSelf && ground.activeSelf, Is.True);
+
+            // Tiles stream and load over NYC: they become the primary view.
+            backdrop.SetBackdropEnabled(true);
+            backdrop.MarkTilesReady();
+            Assert.That(demo.TilesArePrimary, Is.True);
+            Assert.That(massing.activeSelf || ground.activeSelf, Is.False);
+            demo.DrawInstances();
+
+            // A Global City: procedural placeholder until its tiles load, then tiles.
+            Assert.That(demo.SwitchToRegion("jp-tokyo-shibuya", "Shibuya, Tokyo"), Is.True);
+            Assert.That(demo.TilesArePrimary, Is.False);
+            Assert.That(demo.ActiveRegion.ProceduralSceneryHidden, Is.False);
+            backdrop.MarkTilesReady();
+            Assert.That(demo.ActiveRegion.ProceduralSceneryHidden, Is.True);
+            demo.DrawInstances();
+
+            // Tiles fail (bad token, offline): the procedural city comes back everywhere.
+            LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex("Google Photorealistic 3D Tiles unavailable"));
+            backdrop.ReportTilesUnavailable("HTTP 403");
+            Assert.That(demo.ActiveRegion.ProceduralSceneryHidden, Is.False);
+            demo.ReturnToBayRidge();
+            Assert.That(demo.CityView, Is.EqualTo(CityViewMode.ProceduralFallback));
+            Assert.That(massing.activeSelf && ground.activeSelf, Is.True);
             yield return new ExitPlayMode();
         }
 
