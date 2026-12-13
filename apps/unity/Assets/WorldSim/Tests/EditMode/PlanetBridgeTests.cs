@@ -79,6 +79,8 @@ namespace WorldSim.Tests.EditMode
                 Is.EqualTo("2.5M infected in 5 cities · 120K dead (0.120%) · 1 disaster · 2 routes carrying it"));
             Assert.That(WorldSim.UI.PlanetStatusText.FillPercent(bad), Is.EqualTo(24f).Within(0.01f));
 
+            Assert.That(WorldSim.UI.PlanetStatusText.Toll(bad, 1, 0, 0), Does.Contain("infected in 1 city ·"));
+
             var lost = new PlanetStatus { TotalDead = 600_000UL, StartingPopulation = 100_000_000UL, WorldStatus = 3 };
             Assert.That(WorldSim.UI.PlanetStatusText.FillPercent(lost), Is.EqualTo(100f));
             Assert.That(lost.StatusText, Is.EqualTo("Collapse"));

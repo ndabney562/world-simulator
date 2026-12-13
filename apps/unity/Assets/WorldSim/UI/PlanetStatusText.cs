@@ -21,7 +21,7 @@ namespace WorldSim.UI
         /// <summary>The toll line: who is sick, who is dead, how far the world is from collapse.</summary>
         public static string Toll(PlanetStatus s, int infectedCities, int disasterCities, int spreadingCorridors)
         {
-            string text = Short(s.TotalInfected) + " infected in " + infectedCities + " cities · "
+            string text = Short(s.TotalInfected) + " infected in " + infectedCities + (infectedCities == 1 ? " city" : " cities") + " · "
                 + Short(s.TotalDead) + " dead (" + (s.DeadFraction * 100.0).ToString("0.000", CultureInfo.InvariantCulture) + "%)";
             if (disasterCities > 0) text += " · " + disasterCities + " disaster" + (disasterCities == 1 ? "" : "s");
             if (spreadingCorridors > 0) text += " · " + spreadingCorridors + " route" + (spreadingCorridors == 1 ? "" : "s") + " carrying it";
