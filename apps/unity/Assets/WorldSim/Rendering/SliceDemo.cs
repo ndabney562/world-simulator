@@ -149,6 +149,15 @@ namespace WorldSim.Rendering
         void ApplyCityView()
         {
             bool procedural=!TilesArePrimary;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            // Course Correction Step 3: photoreal tiles make residents tiny from the overview, so move in to the street once.
+            if(!procedural&&InCityTier&&!webStreetApplied&&orbit!=null&&orbit.IsDefaultView)
+            {
+                WebTilesBridge.StreetView(orbit.Target,out var viewTarget,out float viewDistance,out float viewPitch);
+                orbit.SetView(viewTarget,viewDistance,orbit.Yaw,viewPitch);webStreetApplied=true;
+            }
+            if(procedural) webStreetApplied=false;
+#endif
             if(regionRenderer!=null) regionRenderer.ProceduralSceneryHidden=!procedural;
             if(!InCityTier) return;
             if(staticRoot!=null) staticRoot.SetActive(procedural);
@@ -996,6 +1005,33 @@ namespace WorldSim.Rendering
                 notice="Tap the person to return to their details.";
                 if(applied) Cast?.Invoke(inspection.Id,consequenceRoot);return true;
             } catch(Exception error) {Debug.LogWarning("Illness action failed: "+error.Message);notice="That curse couldn't be cast right now.";return false;}
+        }
+        bool webStreetApplied,tilesBehind;
+        CameraClearFlags tilesSavedClear;Color tilesSavedBackground;
+        /// <summary>Whether the page draws the photoreal tiles behind the (then transparent) canvas this frame.</summary>
+        public static bool TilesDrawnByPage(bool tilesArePrimary,bool inSpaceTier) => tilesArePrimary&&!inSpaceTier;
+        /// <summary>Browser build: push Unity's camera to the tiles page every frame and clear transparent while it shows.</summary>
+        void LateUpdate()
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if(host==null||sceneCamera==null||earthBackdrop==null||!earthBackdrop.HasToken) return;
+            bool behind=TilesDrawnByPage(TilesArePrimary,InPlanetGlobe||InSolarSystem||InCosmicScale);
+            if(behind&&!tilesBehind)
+            {
+                tilesSavedClear=sceneCamera.clearFlags;tilesSavedBackground=sceneCamera.backgroundColor;
+                WebTilesBridge.SetTransparentClear(true);
+            }
+            else if(!behind&&tilesBehind)
+            {
+                WebTilesBridge.SetTransparentClear(false);
+                // Space tiers set their own solid background; only undo what the tiles set.
+                if(sceneCamera.clearFlags==CameraClearFlags.SolidColor&&sceneCamera.backgroundColor.a==0f)
+                {sceneCamera.clearFlags=tilesSavedClear;sceneCamera.backgroundColor=tilesSavedBackground;}
+            }
+            tilesBehind=behind;
+            if(behind){sceneCamera.clearFlags=CameraClearFlags.SolidColor;sceneCamera.backgroundColor=new Color(0f,0f,0f,0f);}
+            WebTilesBridge.SendPose(sceneCamera,behind);
+#endif
         }
         void Update()
         {

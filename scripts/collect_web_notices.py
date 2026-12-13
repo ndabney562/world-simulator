@@ -15,7 +15,12 @@ def collect(output):
                 'it is not a declaration that Unity or datasets are MIT licensed.\n\n'
                 'Building footprints: NYC Office of Technology and Innovation, NYC Open Data.\n'
                 'Tax lot data: PLUTO, NYC Department of City Planning, NYC Open Data.\n'
-                'Dataset versions: footprints snapshot 2026-10-18; PLUTO 26v2. No endorsement implied.\n']
+                'Dataset versions: footprints snapshot 2026-10-18; PLUTO 26v2. No endorsement implied.\n\n'
+                'Photorealistic 3D city tiles (when a Cesium ion token is configured): Google Photorealistic 3D Tiles, '
+                'delivered through Cesium ion and shown with their on-screen attribution. Data © Google and its '
+                'data providers; subject to the Google Maps Platform Terms of Service. CesiumJS 1.148.1 '
+                '(Apache-2.0, Copyright 2011-2024 Cesium GS, Inc.) is loaded from cdn.jsdelivr.net at run time; '
+                'its licence: https://github.com/CesiumGS/cesium/blob/main/LICENSE.md\n']
     sections.append((ROOT / 'LICENSE').read_text())
     meta = json.loads(subprocess.check_output(['cargo', '+1.97.0', 'metadata', '--manifest-path',
                       str(ROOT / 'core/Cargo.toml'), '--locked', '--offline', '--format-version', '1'], text=True))
