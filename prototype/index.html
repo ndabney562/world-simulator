@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>World Simulator · unified zoom prototype</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/Widgets/widgets.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="earth"></div>
+<canvas id="space"></canvas>
+<div id="labels"></div>
+
+<header class="glass" id="search-bar">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+  <input id="search" type="search" placeholder="Fly to any place on Earth" autocomplete="off" spellcheck="false">
+</header>
+
+<div id="readout" class="glass">
+  <div id="scale-main">10<sup>2</sup> m</div>
+  <div id="scale-sub">100 m across</div>
+  <div id="scale-ref"></div>
+</div>
+
+<nav id="ruler" class="glass" aria-label="Scale">
+  <div id="ruler-track"></div>
+  <div id="ruler-thumb"></div>
+</nav>
+
+<div id="credits"></div>
+<div id="toast" class="glass"></div>
+
+<script src="../tiles-config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/Cesium.js"></script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
