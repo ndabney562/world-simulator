@@ -3,6 +3,8 @@
 // SWITCH_M from Earth's centre; past that a three.js space view takes over with the camera at
 // the same Earth-fixed position, so the Earth dot, Moon and Sun sit where Cesium drew them.
 import * as THREE from 'three';
+import {loadSim} from './sim.js';
+import {initPlague, spaceLayer} from './plague.js';
 
 const C = globalThis.Cesium;
 const AU = 1.495978707e11, LY = 9.4607e15, R_EARTH = 6371000;
@@ -65,10 +67,17 @@ C.Ion.defaultAccessToken = ionToken;
 const viewer = new C.Viewer('earth', {
   baseLayer: false, baseLayerPicker: false, geocoder: false, homeButton: false, sceneModePicker: false,
   navigationHelpButton: false, animation: false, timeline: false, fullscreenButton: false, infoBox: false,
-  selectionIndicator: false, globe: false, creditContainer: document.getElementById('credits'),
+  selectionIndicator: false, creditContainer: document.getElementById('credits'),
   contextOptions: {webgl: {alpha: false}},
 });
 const scene = viewer.scene, ccam = viewer.camera;
+// Offline fallback Earth (Natural Earth II, bundled with Cesium) until photoreal tiles load, and
+// for good when there is no key or they fail; hidden once the Google tiles are on screen.
+C.TileMapServiceImageryProvider.fromUrl(C.buildModuleUrl('Assets/Textures/NaturalEarthII'))
+  .then(p => { scene.imageryLayers.addImageryProvider(p); }).catch(e => console.error(e));
+scene.globe.baseColor = C.Color.fromCssColorString('#0b1a2e');
+scene.globe.depthTestAgainstTerrain = false;
+scene.globe.enableLighting = false;
 scene.skyAtmosphere.show = true;
 scene.fog.enabled = true;
 scene.highDynamicRange = false;
@@ -85,6 +94,7 @@ let tileset = null;
     tileset = await C.createGooglePhotorealistic3DTileset({onlyUsingWithGoogleGeocoder: true});
     tileset.maximumScreenSpaceError = 12;
     scene.primitives.add(tileset);
+    tileset.initialTilesLoaded.addEventListener(() => { scene.globe.show = false; });
   } catch (e) { toast('3D tiles failed to load.', 6000); console.error(e); }
 })();
 ccam.setView({destination: C.Cartesian3.fromDegrees(-74.0262, 40.6330, 260),
@@ -243,7 +253,7 @@ const sky = cloud(5000, new THREE.Vector3(), () => { const u = rnd() * 2 - 1, t 
 sky.frustumCulled = false;
 
 // Space camera state: zoom centre moves Earth -> Sun -> galactic centre -> universe as you zoom out.
-const space = {active: false, L: 9.7, targetL: 9.7, dir: new THREE.Vector3(0, 0, -1), up: new THREE.Vector3(0, 0, 1)};
+const space = {active: false, L: 9.7, targetL: 9.7, dir: new THREE.Vector3(0, 0, -1), up: new THREE.Vector3(0, 0, 1), aim: new THREE.Vector3()};
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 function zoomCentre(L) {
   const c = new THREE.Vector3().lerp(sunPos, smooth(10.2, 12.4, L));
@@ -256,18 +266,19 @@ const LforDist = d => Math.log10(2 * d * Math.tan(hfovRad() / 2));
 
 function enterSpace() {
   const p = ccam.positionWC, d = ccam.directionWC, u = ccam.upWC;
+  // Start from Cesium's exact pose (position, direction, up) so the first space frame matches
+  // the last Earth frame; space.aim then eases the zoom centre onto Earth's centre (no snap).
   space.dir.set(d.x, d.y, d.z).normalize(); space.up.set(u.x, u.y, u.z).normalize();
-  // Point at Earth's centre so the zoom-out is centred on the planet.
-  const toEarth = new THREE.Vector3(-p.x, -p.y, -p.z).normalize();
-  space.dir.copy(toEarth);
   scam.fov = THREE.MathUtils.radToDeg(ccam.frustum.fovy || ccam.frustum.fov);
   scam.updateProjectionMatrix();
-  space.L = space.targetL = LforDist(C.Cartesian3.magnitude(p));
+  const dist = C.Cartesian3.magnitude(p);
+  space.L = LforDist(dist); space.targetL = Math.max(space.L, LforDist(SWITCH_M) + 0.12);
+  space.aim.set(p.x, p.y, p.z).addScaledVector(space.dir, dist).sub(zoomCentre(space.L));
   space.active = true; document.body.classList.add('space');
 }
 function exitSpace() {
   space.active = false; document.body.classList.remove('space');
-  const d = distForL(space.L) * 0.98, pos = space.dir.clone().multiplyScalar(-d);
+  const d = distForL(space.L) * 0.98, pos = space.aim.clone().addScaledVector(space.dir, -d);
   ccam.setView({destination: new C.Cartesian3(pos.x, pos.y, pos.z), orientation: {direction: new C.Cartesian3(space.dir.x, space.dir.y, space.dir.z), up: new C.Cartesian3(space.up.x, space.up.y, space.up.z)}});
 }
 
@@ -293,6 +304,18 @@ canvas.addEventListener('pointermove', e => {
     space.up.copy(new THREE.Vector3().crossVectors(right.applyAxisAngle(space.up, dx), space.dir)).normalize();
   }
 });
+const ray = new THREE.Raycaster();
+canvas.addEventListener('click', e => {
+  if (!plague || !plague.armed || moved > 6) return;
+  ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), scam);
+  const hit = ray.intersectObject(earth)[0];
+  if (!hit) { toast('Tap on the Earth itself, or zoom in.'); return; }
+  const g = C.Cartographic.fromCartesian(new C.Cartesian3(hit.point.x, hit.point.y, hit.point.z));
+  plague.castAt(C.Math.toDegrees(g.latitude), C.Math.toDegrees(g.longitude));
+});
+let moved = 0;
+canvas.addEventListener('pointerdown', () => { moved = 0; }, true);
+canvas.addEventListener('pointermove', e => { if (e.buttons) moved += Math.abs(e.movementX) + Math.abs(e.movementY); }, true);
 const endPtr = e => { pinch.delete(e.pointerId); if (!pinch.size) drag = null; };
 canvas.addEventListener('pointerup', endPtr); canvas.addEventListener('pointercancel', endPtr);
 
@@ -304,8 +327,12 @@ earthEl.addEventListener('wheel', e => { if (e.deltaY > 0 && nearLimit()) { ente
 earthEl.addEventListener('touchmove', e => {
   if (e.touches.length !== 2) return; const [a, b] = e.touches; const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
   const prev = earthPinch.get('d'); earthPinch.set('d', d);
-  if (prev && d < prev - 2 && nearLimit()) enterSpace();
+  if (!prev) return;
+  if (space.active) space.targetL = Math.min(MAX_L, space.targetL + Math.log10(prev / d) * 1.6); // the same gesture carries on in space
+  else if (d < prev - 2 && (earthPinch.get('far') || nearLimit())) enterSpace();
 }, {capture: true, passive: true});
+// Decide at the start of the gesture: Cesium can move the camera on the first pinch frame, before touchmove sees it.
+earthEl.addEventListener('touchstart', () => { if (!earthPinch.has('far')) earthPinch.set('far', nearLimit()); }, {capture: true, passive: true});
 earthEl.addEventListener('touchend', () => earthPinch.clear(), {capture: true});
 
 // ---------- fly to a scale (ruler) ----------
@@ -347,7 +374,8 @@ function drawLabels(L, camPos) {
 // ---------- frame loop ----------
 let lastT = performance.now();
 function frame(t) {
-  const dt = Math.min(0.05, (t - lastT) / 1000); lastT = t;
+  const rawDt = Math.min(0.5, (t - lastT) / 1000), dt = Math.min(0.05, rawDt); lastT = t;
+  if (plague) plague.tick();
   if (space.active) {
     space.L += (space.targetL - space.L) * (1 - Math.exp(-dt * 7));
     if (flight && Math.abs(space.L - flight.L) < 0.05) flight = null;
@@ -356,7 +384,8 @@ function frame(t) {
       if (want !== null) flyToL(want); else updateReadout(LforDist(SWITCH_M));
       requestAnimationFrame(frame); return;
     }
-    const dist = distForL(space.L), centre = zoomCentre(space.L);
+    space.aim.multiplyScalar(Math.exp(-rawDt * 2.2));
+    const dist = distForL(space.L), centre = zoomCentre(space.L).add(space.aim);
     const camPos = centre.clone().addScaledVector(space.dir, -dist);
     scam.position.copy(camPos); scam.up.copy(space.up); scam.lookAt(centre);
     scam.near = Math.max(1, dist * 1e-6); scam.far = dist * 1e5; scam.updateProjectionMatrix();
@@ -370,6 +399,7 @@ function frame(t) {
     gal.material.opacity = 0.55 * smooth(18.6, 19.8, space.L);
     localGroup.material.opacity = smooth(22, 22.8, space.L);
     web.material.opacity = 0.6 * smooth(23.8, 25, space.L);
+    if (plague) plagueSpace(plague.snapshot, dist, space.L);
     renderer.render(sscene, scam);
     drawLabels(space.L, camPos);
     updateReadout(space.L);
@@ -379,5 +409,15 @@ function frame(t) {
   }
   requestAnimationFrame(frame);
 }
+// ---------- plague layer (Rust planet sim via WebAssembly) ----------
+let plague = null;
+const plagueSpace = spaceLayer(THREE, sscene, C);
+loadSim(undefined, 20261213).then(sim => {
+  const names = {}; for (const c of sim.snapshot().cities) names[c.id] = sim.cityName(c.id);
+  plague = initPlague({C, viewer, sim, toast, cityNames: names});
+  const spacePose = () => { const dist = distForL(space.L), c = zoomCentre(space.L).add(space.aim); return {p: c.clone().addScaledVector(space.dir, -dist).toArray(), d: space.dir.toArray()}; };
+  globalThis.worldSim = {spacePose, sim, plague, space, flyToL, enterSpace, exitSpace, viewer, scam}; // for tests and debugging
+}).catch(err => { console.error(err); toast('Simulation failed to load.', 6000); });
+
 requestAnimationFrame(frame);
 toast('Scroll or pinch to zoom from this street to the edge of the universe.', 4500);

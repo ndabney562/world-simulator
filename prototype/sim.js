@@ -1,0 +1,48 @@
+// Browser side of the Rust planet simulation (ADR 0044): commands in, snapshots out.
+// Loads sim/ws_wasm.wasm (core/crates/ws-wasm) and mirrors its snapshot layout.
+export const HEADER_LEN = 14, CITY_STRIDE = 10, CORRIDOR_STRIDE = 4;
+export const STATUS = ['Stable', 'Alert', 'Crisis', 'Collapse'];
+export const DISASTERS = ['', 'Earthquake', 'Hurricane', 'Wildfire', 'Flood'];
+
+export function parseSnapshot(a) {
+  const h = {
+    day: a[0], population: a[1], infected: a[2], dead: a[3], status: STATUS[a[4]] ?? 'Stable', statusLevel: a[4],
+    order: a[5], pandemics: a[6], disasters: a[7], cityCount: a[8], corridorCount: a[9], eventCount: a[10],
+    goalsDone: a[11], goalsTotal: a[12], tempMdeg: a[13],
+  };
+  const cities = [];
+  for (let i = 0; i < h.cityCount; i++) {
+    const o = HEADER_LEN + i * CITY_STRIDE;
+    cities.push({id: a[o], lat: a[o + 1], lon: a[o + 2], population: a[o + 3], infected: a[o + 4], dead: a[o + 5],
+      disasterDays: a[o + 6], disaster: DISASTERS[a[o + 7]] || '', order: a[o + 8], immuneDays: a[o + 9]});
+  }
+  const corridors = [], base = HEADER_LEN + h.cityCount * CITY_STRIDE;
+  for (let i = 0; i < h.corridorCount; i++) {
+    const o = base + i * CORRIDOR_STRIDE;
+    corridors.push({from: a[o], to: a[o + 1], trade: a[o + 2], carrying: a[o + 3] === 1});
+  }
+  return {...h, cities, corridors};
+}
+
+// bytes: an ArrayBuffer / Uint8Array of ws_wasm.wasm (Node tests), or omitted to fetch it.
+export async function loadSim(bytes, seed = 1) {
+  const src = bytes ?? await (await fetch(new URL('./sim/ws_wasm.wasm', import.meta.url))).arrayBuffer();
+  const {instance} = await WebAssembly.instantiate(src, {});
+  const x = instance.exports, mem = () => x.memory.buffer;
+  const dec = new TextDecoder();
+  x.ws_init(seed >>> 0);
+  let lastEvent = 0;
+  return {
+    engine: 'rust-wasm',
+    reset(s = seed) { x.ws_init(s >>> 0); lastEvent = 0; },
+    castOutbreak: (lat, lon) => x.ws_cast_outbreak(lat, lon),
+    disaster: (lat, lon, kind = 0) => x.ws_disaster(lat, lon, kind),
+    aid: (lat, lon) => x.ws_aid(lat, lon),
+    step: days => x.ws_step(days >>> 0),
+    snapshot() { const n = x.ws_snapshot(); return parseSnapshot(new Float64Array(mem(), x.ws_snapshot_ptr(), n)); },
+    event(i) { const n = x.ws_event(i >>> 0); if (!n) return null; const [day, kind, subject, ...rest] = dec.decode(new Uint8Array(mem(), x.ws_text_ptr(), n)).split('|'); return {day: +day, kind, subject: +subject, detail: rest.join('|')}; },
+    newEvents(count) { const out = []; for (; lastEvent < count; lastEvent++) { const e = this.event(lastEvent); if (e) out.push(e); } return out; },
+    cityName(id) { const n = x.ws_city_name(id >>> 0); return n ? dec.decode(new Uint8Array(mem(), x.ws_text_ptr(), n)) : ''; },
+    hash: () => (BigInt(x.ws_hash_hi()) << 32n) | BigInt(x.ws_hash_lo()),
+  };
+}
