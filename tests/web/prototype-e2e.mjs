@@ -456,7 +456,10 @@ async function crowdFigures(page, phone) {
     const dist = id => (s.footOf(id, p), Cesium.Cartesian3.distance(cam, p));
     const drawn = new Set([...f.full, ...f.simple, me]);
     const icons = s.onScreen().filter(o => !drawn.has(o.id)).map(o => s.iconOf(o.id));
-    return {full: f.full.map(dist), simple: f.simple.map(dist), pooled: f.pooled, ms: f.ms, budget: s.budget,
+    // Each shown figure part's real colour, read back from Cesium: none may be left plain white.
+    const ps = worldSim.viewer.scene.primitives; let white = 0;
+    for (let i = 0; i < ps.length; i++) { const q = ps.get(i); if (!q._name || !q.show || q._name === 'shadow') continue; const at = q.getGeometryInstanceAttributes(q._name); if (!at || (at.color[0] === 255 && at.color[1] === 255 && at.color[2] === 255)) white++; }
+    return {full: f.full.map(dist), simple: f.simple.map(dist), pooled: f.pooled, ms: f.ms, budget: s.budget, uncoloured: white,
       hidden: [...f.full, ...f.simple].every(id => s.iconOf(id).rgba[3] === 0),
       icons: icons.length, white: icons.filter(i => i.rgba && i.rgba[3] > 0 && i.rgba[0] > 0.95 && i.rgba[1] > 0.95 && i.rgba[2] > 0.95 && i.look !== 'well').length,
       invisible: icons.filter(i => !i.rgba || i.rgba[3] === 0).length};
@@ -471,6 +474,7 @@ async function crowdFigures(page, phone) {
   t(c.full.every(d => d < 45 / 0.85) && c.simple.every(d => d < 140 / 0.85) && Math.max(0, ...c.full) <= Math.min(Infinity, ...c.simple) + 8,
     'full figures stand nearest, simple ones further out, nobody past the range');
   t(c.hidden, 'a resident drawn as a figure has no flat icon over them');
+  t(c.uncoloured === 0, `every figure on screen wears its colours, none plain white (${c.uncoloured} white parts)`);
   t(c.invisible === 0 && c.white === 0, `everyone further keeps a tinted icon, none flat white (${c.icons} icons)`);
   t(c.ms < (phone ? 12 : 8), `the figures cost little per frame (${c.ms.toFixed(2)} ms in software rendering)`);
   return ok;
