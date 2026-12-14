@@ -8,6 +8,8 @@ import {initPlague, spaceLayer} from './plague.js';
 import {initStreets} from './streets.js';
 import {initMicro} from './micro.js';
 import {initPersonFigure} from './person-figure.js';
+import {initFx} from './fx.js';
+import {initSfx, muteButton} from './sfx.js';
 import {fmtWidth, MICRO_MIN_L, PERSON_MAX_L} from './micro-rules.js';
 import {PATHOGEN_INFO, stopLFor} from './pathogen-rules.js';
 import {nearestStop, RAIL_DRAG_PX} from './hud-rules.js';
@@ -438,7 +440,8 @@ function drawLabels(L, camPos) {
 let lastT = performance.now();
 function frame(t) {
   const rawDt = Math.min(0.5, (t - lastT) / 1000), dt = Math.min(0.05, rawDt); lastT = t;
-  if (plague) plague.tick();
+  if (plague) plague.tick(fx?.hold()); // a hit-stop holds the sim clock for a beat
+  fx?.frame(rawDt, space.active ? 'space' : micro?.active ? 'micro' : 'earth');
   if (space.active) {
     space.L += (space.targetL - space.L) * (1 - Math.exp(-dt * 7));
     if (flight && Math.abs(space.L - flight.L) < 0.05) flight = null;
@@ -483,7 +486,8 @@ function frame(t) {
   requestAnimationFrame(frame);
 }
 // ---------- plague layer (Rust planet sim via WebAssembly) ----------
-let plague = null, streets = null, micro = null, figure = null;
+let plague = null, streets = null, micro = null, figure = null, fx = null;
+const sfx = initSfx({button: muteButton()}); // synthesized sound (ADR 0049): starts on the first tap
 const plagueSpace = spaceLayer(THREE, sscene, C);
 loadSim(undefined, 20261213).then(sim => {
   const names = {}; for (const c of sim.snapshot().cities) names[c.id] = sim.cityName(c.id);
@@ -508,7 +512,10 @@ loadSim(undefined, 20261213).then(sim => {
     else flyToL(micro.active ? currentL - 1 : -4.2);
   });
   const spacePose = () => { const dist = distForL(space.L), c = zoomCentre(space.L).add(space.aim); return {p: c.clone().addScaledVector(space.dir, -dist).toArray(), d: space.dir.toArray()}; };
-  globalThis.worldSim = {spacePose, collision, sim, plague, streets, micro, get figure() { return figure; }, space, flyToL, enterSpace, exitSpace, viewer, scam}; // for tests and debugging
+  // Every cast reacts (ADR 0049 item 2): impact, mark, shake, hit-stop, sound, numbers, spread.
+  fx = initFx({C, viewer, sfx, streets, plague, phone: PHONE});
+  plague.onReset(() => fx.clear());
+  globalThis.worldSim = {spacePose, collision, sim, plague, streets, micro, fx, sfx, get figure() { return figure; }, space, flyToL, enterSpace, exitSpace, viewer, scam}; // for tests and debugging
 }).catch(err => { console.error(err); toast('Simulation failed to load.', 6000); });
 
 requestAnimationFrame(frame);
@@ -545,9 +552,11 @@ document.getElementById('gameover-again').addEventListener('click', () => { game
 document.getElementById('gameover-look').addEventListener('click', () => { gameover.hidden = true; });
 
 // After a cast from close in, pull back so the player sees it spread instead of a red street.
-function onCast(power, lat, lon) {
+function onCast(power, lat, lon, cityId) {
   document.body.classList.remove('first-run');
+  fx?.cast(power, lat, lon, cityId, plague.snapshot);
   if (space.active || ccam.positionCartographic.height > 2.5e6) return;
+  if (power !== 'outbreak' && streets?.active && streets.area?.id === cityId) return; // stay in the street and watch it react
   micro?.leavePerson();
   const h = power === 'outbreak' ? 9e6 : 1.8e6;
   setTimeout(() => ccam.flyTo({destination: C.Cartesian3.fromDegrees(lon, lat - 8 * h / 9e6, h), orientation: {heading: 0, pitch: C.Math.toRadians(-80), roll: 0}, duration: 2.6}), 700);
