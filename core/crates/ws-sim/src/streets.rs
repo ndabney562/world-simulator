@@ -909,8 +909,8 @@ impl StreetSimulation {
         h
     }
 
-    /// One resident's card as `name|age|job|health|activity|home street|destination street`
-    /// (streets as indices into the graph's street names).
+    /// One resident's card as `name|age|job|health|activity|home street|destination street|sex`
+    /// (streets as indices into the graph's street names; sex `female` or `male`, from the given name).
     #[must_use]
     pub fn describe(&self, id: u32) -> Option<String> {
         let r = self.residents.get(id as usize)?;
@@ -936,7 +936,7 @@ impl StreetSimulation {
             _ => activity,
         };
         Some(format!(
-            "{}|{}|{}|{}|{}|{}|{}",
+            "{}|{}|{}|{}|{}|{}|{}|{}",
             self.name_of(r),
             r.age,
             names::JOBS[r.job as usize],
@@ -944,6 +944,11 @@ impl StreetSimulation {
             activity,
             self.graph.street_at(r.home),
             self.graph.street_at(r.destination()),
+            if names::is_female(r.given) {
+                "female"
+            } else {
+                "male"
+            },
         ))
     }
 }

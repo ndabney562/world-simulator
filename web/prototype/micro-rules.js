@@ -96,8 +96,32 @@ const SHIRTS = [0x2f6fe0, 0xd93a3a, 0xffd23f, 0x8a4fd8, 0x1fb5c4, 0xff5a8a, 0xee
 const TROUSERS = [0x1d2547, 0x151b31, 0x3a2a1c, 0x2e3b6b];
 const SKINS = [0xf1c7a8, 0xd9a07a, 0xa86b45, 0x6e4329, 0xe8b48f];
 const mix = (a, b, t) => [16, 8, 0].reduce((c, sh) => c | Math.round(((a >> sh) & 255) * (1 - t) + ((b >> sh) & 255) * t) << sh, 0);
-export function figureColours(id, health, fleeing = false) {
-  let c = {shirt: SHIRTS[id % SHIRTS.length], trousers: TROUSERS[(id >> 3) % TROUSERS.length], skin: SKINS[(id * 7) % SKINS.length], hair: 0x2a1d16};
+// A resident's starting shirt (an index into SHIRTS): an integer hash of their id, so the colours
+// are well mixed (with `id % 8` every eighth resident wore the same blue).
+export function shirtOf(id) {
+  let h = (id + 0x9e37) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b); h = Math.imul(h ^ (h >>> 16), 0x45d9f3b);
+  return ((h ^ (h >>> 16)) >>> 0) % SHIRTS.length;
+}
+// Residents standing this close wear different shirts.
+export const NEIGHBOUR_M = 4;
+// Gives everyone in `people` ([{id, p: {x, y, z}}], nearest the camera first) a shirt no one
+// within `near` metres before them wears, kept in `shirts` (Map id -> index) so it stays put: the
+// nearer resident keeps theirs and the further one changes. Returns `shirts`.
+export function mixShirts(people, shirts = new Map(), near = NEIGHBOUR_M) {
+  const n2 = near * near, d2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z - b.z) ** 2;
+  for (let i = 0; i < people.length; i++) {
+    const me = people[i], taken = new Set();
+    for (let j = 0; j < i; j++) if (d2(me.p, people[j].p) < n2) taken.add(shirts.get(people[j].id));
+    let s = shirts.get(me.id) ?? shirtOf(me.id);
+    if (taken.has(s)) for (let k = 1; k < SHIRTS.length; k++) { const t = (s + k * 3) % SHIRTS.length; if (!taken.has(t)) { s = t; break; } }
+    shirts.set(me.id, s);
+  }
+  return shirts;
+}
+
+export function figureColours(id, health, fleeing = false, shirt = shirtOf(id)) {
+  let c = {shirt: SHIRTS[shirt % SHIRTS.length], trousers: TROUSERS[(id >> 3) % TROUSERS.length], skin: SKINS[(id * 7) % SKINS.length], hair: 0x2a1d16};
   if (health === 1) c = {...c, shirt: ARCADE.sick, skin: mix(c.skin, 0x9bbf6a, 0.4)};
   if (fleeing && health !== 2) c = {...c, shirt: ARCADE.fleeing};
   if (health === 2) c = Object.fromEntries(Object.entries(c).map(([k, v]) => [k, mix(v, 0x8c8f94, 0.85)]));

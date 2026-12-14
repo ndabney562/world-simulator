@@ -5,7 +5,7 @@
 // sick residents, the dead, people fleeing, damaged spots. Tap a resident to meet them.
 import {STREET_HEADER_LEN, RESIDENT_STRIDE} from './sim.js';
 import {areaNear, conditionsFor, sameConditions, samplePlan, cleanHeights, fillHeights, lookOf, pixelHeight, bannerText, cardOf, toLatLon, PERSON_M} from './streets-rules.js';
-import {figureTiers, crowdBudget, figureColours, ARCADE} from './micro-rules.js';
+import {figureTiers, crowdBudget, figureColours, shirtOf, mixShirts, ARCADE} from './micro-rules.js';
 
 const DAMAGE_COLORS = ['#7a5a3a', '#6b4a2b', '#5a6b7d', '#2b1a10', '#2f6fb5']; // by disaster kind
 const TAP_PX = 30;           // a tap this close (CSS px) to a resident picks them
@@ -16,12 +16,15 @@ const MAX_STEP_MS = 250;
 // (Arcade) style: a white body with a chunky navy outline, tinted per resident by the billboard's
 // colour (their shirt, or the sick / fleeing / dead colour), so the far crowd matches the 3D figures.
 const hex = n => `#${n.toString(16).padStart(6, '0')}`;
-function personImage(lying) {
+function personImage(lying, female = false) {
   const c = document.createElement('canvas'), w = lying ? 96 : 40, h = lying ? 30 : 96, g = c.getContext('2d');
   c.width = w; c.height = h;
   g.fillStyle = '#fff'; g.strokeStyle = hex(ARCADE.navy); g.lineWidth = 5; g.lineJoin = 'round';
   g.beginPath();
-  if (lying) { g.arc(14, 15, 10, 0, 7); g.roundRect(28, 6, 64, 18, 8); }
+  if (female) { // long hair and a flared dress, so women read as women even as a few pixels
+    if (lying) { g.ellipse(16, 15, 14, 11, 0, 0, 7); g.moveTo(30, 9); g.lineTo(70, 3); g.lineTo(70, 27); g.lineTo(30, 21); g.closePath(); g.roundRect(68, 9, 26, 12, 5); }
+    else { g.ellipse(20, 16, 12, 14, 0, 0, 7); g.moveTo(13, 30); g.lineTo(27, 30); g.lineTo(37, 72); g.lineTo(3, 72); g.closePath(); g.roundRect(10, 68, 20, 25, 6); }
+  } else if (lying) { g.arc(14, 15, 10, 0, 7); g.roundRect(28, 6, 64, 18, 8); }
   else { g.arc(20, 14, 11, 0, 7); g.roundRect(6, 28, 28, 64, 11); }
   g.stroke(); g.fill();
   return c;
@@ -49,12 +52,14 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     meta: document.getElementById('resident-meta'), rows: document.getElementById('resident-rows'),
     note: document.getElementById('resident-note'),
   };
-  const standing = personImage(false), lying = personImage(true);
-  const images = {well: standing, sick: standing, fleeing: standing, dead: lying};
+  const icons = female => { const standing = personImage(false, female), lying = personImage(true, female); return {well: standing, sick: standing, fleeing: standing, dead: lying}; };
+  const imagesBy = {male: icons(false), female: icons(true)};
   // A resident's icon colour: their shirt when well, else the status colour.
-  const iconColour = (id, look) => { const n = look === 'well' ? figureColours(id, 0).shirt : ARCADE[look]; return C.Color.fromBytes((n >> 16) & 255, (n >> 8) & 255, n & 255, 255); };
+  const iconColour = (id, look) => { const n = look === 'well' ? figureColours(id, 0, false, shirt(id)).shirt : ARCADE[look]; return C.Color.fromBytes((n >> 16) & 255, (n >> 8) & 255, n & 255, 255); };
   const budget = crowdBudget(!!phone);
   let tiers = new Map(), exclude = () => [];
+  let shirts = new Map(); // id -> shirt index, once a resident has been drawn as a figure (mixShirts)
+  const shirt = id => shirts.get(id) ?? shirtOf(id);
   const ring = ringImage();
   const people = scene.primitives.add(new C.BillboardCollection({scene}));
   const marks = scene.primitives.add(new C.BillboardCollection({scene}));
@@ -111,8 +116,12 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     S.loading = null; S.area = area; S.graph = graph; S.heights = heights; S.cond = null;
     const n = sim.streets.snapshot().residents;
     S.bbs = [];
-    for (let i = 0; i < n; i++) S.bbs.push(people.add({id: {resident: i}, show: false, image: images.well, verticalOrigin: C.VerticalOrigin.BOTTOM,
-      eyeOffset: new C.Cartesian3(0, 0, -1.5), width: 8, height: 18}));
+    for (let i = 0; i < n; i++) {
+      const sex = sim.streets.resident(i)?.sex === 'female' ? 'female' : 'male'; // fixed for life: read once
+      const b = people.add({id: {resident: i}, show: false, image: imagesBy[sex].well, verticalOrigin: C.VerticalOrigin.BOTTOM,
+        eyeOffset: new C.Cartesian3(0, 0, -1.5), width: 8, height: 18});
+      b._sex = sex; S.bbs.push(b);
+    }
     S.selRing = people.add({show: false, image: ring, verticalOrigin: C.VerticalOrigin.CENTER, width: 40, height: 40, eyeOffset: new C.Cartesian3(0, 0, -1)});
     if (!S.credited) { viewer.creditDisplay.addStaticCredit(osm); S.credited = true; }
     ui.banner.textContent = bannerText(area, n);
@@ -124,7 +133,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     S.loading = null;
     if (!S.area) return;
     closeCard();
-    people.removeAll(); marks.removeAll(); S.bbs = []; S.selRing = null; tiers = new Map();
+    people.removeAll(); marks.removeAll(); S.bbs = []; S.selRing = null; tiers = new Map(); shirts = new Map();
     for (const e of S.damageEnts) viewer.entities.remove(e);
     S.damageEnts = []; S.damageKey = '';
     if (S.credited) { viewer.creditDisplay.removeStaticCredit(osm); S.credited = false; }
@@ -249,13 +258,18 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
       // Up close the followed resident is drawn at true size, not clamped, and not pulled toward the eye.
       const px = followed ? PERSON_M / (2 * Math.max(0.1, dist) * Math.tan(fovy / 2)) * cssH : pixelHeight(PERSON_M, dist, fovy, cssH);
       if (b._eye !== followed) { b._eye = followed; b.eyeOffset = followed ? NO_EYE : EYE; }
-      if (b._look !== look) { b._look = look; b.image = images[look]; b._tint = null; }
+      if (b._look !== look) { b._look = look; b.image = imagesBy[b._sex][look]; b._tint = null; }
       if (look === 'dead') { b.width = px; b.height = px * 0.31; } else { b.height = px; b.width = px * 0.42; }
       b.show = true;
     }
     // Who is near enough for a 3D figure (person-figure.js draws them after this update). The
     // followed resident and they lose their flat icon, which keeps its place so taps still find them.
     tiers = figureTiers(cands, budget, tiers);
+    // Figures standing next to each other wear different shirts (the followed resident first, then nearest out).
+    const drawn = [...tiers.keys()].map(id => ({id, d: cands.find(c => c.id === id).dist}));
+    if (S.follow >= 0 && S.bbs[S.follow]?.show) drawn.push({id: S.follow, d: -1});
+    drawn.sort((a, b) => a.d - b.d);
+    mixShirts(drawn.map(({id}) => ({id, p: S.bbs[id].position})), shirts);
     for (let i = 0; i < n; i++) {
       const b = S.bbs[i]; if (!b.show) continue;
       const tint = i === S.follow || tiers.has(i) ? 'none' : b._look;
@@ -297,8 +311,12 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     // Feet of resident `id` (Earth-fixed, on the ground) into `out`; false when not drawn.
     footOf(id, out) { const b = S.bbs[id]; if (!b || !b.show) return false; C.Cartesian3.clone(b.position, out); return true; },
     lookOf(id) { return S.bbs[id]?._look ?? null; },
+    // 'female' or 'male' (from the Rust card, read once per street); null for no such resident.
+    sexOf(id) { return S.bbs[id]?._sex ?? null; },
+    // Resident `id`'s shirt (an index into the palette): neighbours wear different ones.
+    shirtOf: shirt,
     // A resident's flat icon (for tests): shown, its colour (alpha 0 while a 3D figure stands there).
-    iconOf(id) { const b = S.bbs[id]; return b ? {shown: b.show, look: b._look, rgba: b.color ? [b.color.red, b.color.green, b.color.blue, b.color.alpha] : null} : null; },
+    iconOf(id) { const b = S.bbs[id]; return b ? {shown: b.show, look: b._look, sex: b._sex, rgba: b.color ? [b.color.red, b.color.green, b.color.blue, b.color.alpha] : null} : null; },
     // Nearby residents drawn as 3D figures: Map id -> 'full' | 'simple' (streets picks, person-figure draws).
     tiers: () => tiers, budget,
     // Primitives the ground sampling must look through (the 3D figures).

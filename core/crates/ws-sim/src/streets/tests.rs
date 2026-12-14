@@ -299,7 +299,7 @@ fn residents_have_names_ages_and_jobs_from_their_city() {
     let s = StreetSimulation::new(2, grid(), 40, 1).unwrap();
     let card = s.describe(0).unwrap();
     let fields: Vec<&str> = card.split('|').collect();
-    assert_eq!(fields.len(), 7, "{card}");
+    assert_eq!(fields.len(), 8, "{card}");
     let age: u8 = fields[1].parse().unwrap();
     assert!((6..=88).contains(&age));
     assert!(s.describe(40).is_none());
@@ -314,6 +314,14 @@ fn residents_have_names_ages_and_jobs_from_their_city() {
                 .unwrap()
         )
     );
+    // Sex follows the given name, and a street has both.
+    assert_eq!(fields[7] == "female", names::is_female(r.given), "{card}");
+    let sexes: Vec<bool> = s
+        .residents()
+        .iter()
+        .map(|r| names::is_female(r.given))
+        .collect();
+    assert!(sexes.contains(&true) && sexes.contains(&false));
     let ages: Vec<u8> = s.residents().iter().map(|r| r.age).collect();
     assert!(ages.iter().any(|&a| a < 18) && ages.iter().any(|&a| a > 30));
     for r in s.residents() {
