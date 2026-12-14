@@ -80,9 +80,20 @@ export function initPersonFigure({C, viewer, streets}) {
         const key = p._name === 'shadow' ? 'shadow' : parts.find(q => q[0] === p._name)[3];
         const hex = key === 'shoe' ? shoe : key === 'shadow' ? ARCADE.navy : c[key];
         const col = C.Color.fromBytes((hex >> 16) & 255, (hex >> 8) & 255, hex & 255, key === 'shadow' ? 110 : 255);
-        const set = () => { const a = p.getGeometryInstanceAttributes(p._name); if (a) a.color = C.ColorGeometryInstanceAttribute.toValue(col); };
-        if (p.ready) set(); else p.readyPromise ? p.readyPromise.then(set) : setTimeout(set, 0);
+        p._colour = col; p._coloured = false;
       }
+      paint();
+    }
+    // A new primitive has no attributes until Cesium has built it (its first render), so colours
+    // wait here and are applied on the first frame the part is ready (else it would draw white).
+    function paint() {
+      let left = 0;
+      for (const p of prims) {
+        if (p._coloured || !p._colour) continue;
+        const a = p.ready ? p.getGeometryInstanceAttributes(p._name) : null;
+        if (a) { a.color = C.ColorGeometryInstanceAttribute.toValue(p._colour); p._coloured = true; } else left++;
+      }
+      return left;
     }
     function show(on) { if (F.shown !== on) { F.shown = on; for (const p of prims) p.show = on; } }
     // Poses the figure for resident `id` standing at their feet this frame; false when not drawn.
@@ -90,7 +101,7 @@ export function initPersonFigure({C, viewer, streets}) {
       if (!streets.footOf(id, F.foot)) { show(false); return false; }
       if (id !== F.id) { F.id = id; F.last = null; F.fwd = null; F.phase = 0; F.speed = 0; F.health = -1; }
       const health = streets.healthOf(id), fleeing = streets.lookOf?.(id) === 'fleeing';
-      if (health !== F.health || fleeing !== F.fleeing) { F.health = health; F.fleeing = fleeing; setColours(); }
+      if (health !== F.health || fleeing !== F.fleeing) { F.health = health; F.fleeing = fleeing; setColours(); } else paint();
       C.Ellipsoid.WGS84.geodeticSurfaceNormal(F.foot, U);
       // Heading and stride from the distance actually walked since the last frame.
       let moved = 0;
@@ -139,7 +150,7 @@ export function initPersonFigure({C, viewer, streets}) {
       }
       show(true); return true;
     }
-    return {F, draw, show, prims};
+    return {F, draw, show, prims, uncoloured: () => prims.filter(p => !p._coloured).length};
   }
 
   // ---- the followed person, and the crowd's pools of figures ----
@@ -194,7 +205,8 @@ export function initPersonFigure({C, viewer, streets}) {
   return {
     frame, get shown() { return person.F.shown; }, get pose() { return {phase: person.F.phase, speed: person.F.speed, health: person.F.health}; },
     // Who is drawn as which figure this frame, how many figures exist, and what the frame cost (for tests).
-    get crowd() { return {full: [...stats.full], simple: [...stats.simple], pooled: {full: pools.full.length, simple: pools.simple.length}, ms: stats.ms}; },
+    get crowd() { return {full: [...stats.full], simple: [...stats.simple], pooled: {full: pools.full.length, simple: pools.simple.length}, ms: stats.ms,
+      uncoloured: [person, ...held.values()].filter(f => f.F.shown).reduce((n, f) => n + f.uncoloured(), 0)}; },
     // Every figure primitive (the street's ground sampling looks through them).
     primitives: () => [person, ...pools.full, ...pools.simple].flatMap(f => f.prims),
   };
