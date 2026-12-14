@@ -37,7 +37,9 @@ export function initSaves({sim, plague, goals, storage = globalThis.localStorage
   function resume() {
     const env = saved();
     if (!env) return false;
-    const r = plague.resume(fromBase64(env.data));
+    let bytes;
+    try { bytes = fromBase64(env.data); } catch (e) { clear(); toast(MESSAGES.unreadable); return false; }
+    const r = plague.resume(bytes);
     if (r.error) { clear(); toast(MESSAGES[r.error]); return false; }
     const s = sim.snapshot();
     last = {day: s.day, events: s.eventCount, at: Date.now()};
