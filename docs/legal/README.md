@@ -9,3 +9,7 @@ Unity 6000.3.26f1 Player WebGL/IL2CPP third-party notices (removed in ADR 0044 (
 Checked 2026-10-28: [Unity's current Editor terms](https://unity.com/legal/editor-terms-of-service/software) permit Unity 6 runtime distribution subject to eligibility and compliance; the free Personal tier has a $200,000 trailing-12-month Total Finances threshold. This is a developer eligibility condition, not a fee charged to friends. Noah must confirm his applicable tier before publication. No new terms are accepted, subscription purchased or account changed by this work.
 
 Release review must check attribution visibility, any packages without collected license text, original-code authorship, and the version-specific engine notices. A collection script does not certify legal compliance. Native iPhone distribution and device gates remain separate.
+
+## Data: world places (ADR 0050)
+
+The planet board (`data/places/places.tsv`) is derived from [Natural Earth](https://www.naturalearthdata.com/) populated places and admin-0 countries, which are in the public domain ([terms of use](https://www.naturalearthdata.com/about/terms-of-use/)). No attribution is required; the source is credited in [data/places/README.md](../../data/places/README.md).

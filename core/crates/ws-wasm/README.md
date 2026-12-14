@@ -15,17 +15,24 @@ WebAssembly boundary for the web front end (ADR 0044). The browser loads
 - **Invariants:** commands are coarse (one per player action, one per stepped
   batch of days); no per-entity calls. The same seed and command sequence give
   the same state hash as the native core. A tap anywhere on Earth resolves to
-  the nearest modeled city by great-circle distance (the planet tier models 12
-  cities today; finer seeding is a follow-up, ADR 0044).
+  the nearest of the 3,000 real places by great-circle distance (on open ocean
+  the nearest coast or island; ADR 0050).
 - **Unsafe:** only `#[unsafe(no_mangle)]` on exports; no raw pointer
   dereferences. Pointers handed to JavaScript point into buffers this crate owns.
 
-Snapshot layout (`ws_snapshot`, all `f64`): a header of `HEADER_LEN` values,
-then `CITY_STRIDE` values per city, then `CORRIDOR_STRIDE` per corridor. See
-`src/lib.rs` for the field order; `web/prototype/sim.js` mirrors it.
+Snapshot layout (`ws_snapshot`, all `f64`, ADR 0050): a header of `HEADER_LEN`
+(20) values, then `PLACE_STRIDE` (6) per place (people, infected, dead, disaster
+days, flags, pathogen; flags: disaster kind in bits 0-2, `FLAG_IMMUNE` 8,
+`FLAG_REACHED` 16), then `FLIGHT_STRIDE` (3) per recent air spread (day, from,
+to). The static place table (`ws_places` / `ws_places_ptr`,
+`PLACE_INFO_STRIDE` 6: lat, lon, metro, country, continent, climate) is read
+once; names come from `ws_place_name(id)` (alias `ws_city_name`) and
+`ws_country_name(index)`, and `ws_nearest_place(lat, lon)` is the cast lookup.
+See `src/lib.rs` for the field order; `web/prototype/sim.js` mirrors it. Saves
+are format version 2 (a cast's place is a u16); older saves are refused.
 
 Campaign (ADR 0045): `ws_campaign_start(side)` (1 Order, 2 Disorder),
-`ws_campaign_end()`, `ws_campaign_cast(power, lat, lon)` (returns the city id or
+`ws_campaign_end()`, `ws_campaign_cast(power, lat, lon)` (returns the place id or
 a negative error: -1 finished, -2 wrong side, -3 no points, -4 no campaign,
 -5 bad power) and `ws_campaign_state()` / `ws_campaign_state_ptr()` (13 `f64`,
 all zero when no campaign runs; field order in `src/lib.rs`, mirrored by

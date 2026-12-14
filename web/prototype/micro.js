@@ -6,7 +6,7 @@
 // Aid sends. Drawing never changes the sim.
 import {PERSON_RANGE, MICRO_MIN_L, UM, CELL_R_UM, ANTIBODY_UM, MIN_VIRION_PX, MIN_ANTIBODY_PX,
   LForRange, rangeForL, pickResident, shownSize, focusBlend, layers, palette, infoLine, smooth, figureColours, shirtOf, ARCADE} from './micro-rules.js';
-import {PATHOGEN_INFO, minLFor, nearestCity, hostKey, hostShares, cityPathogen} from './pathogen-rules.js';
+import {PATHOGEN_INFO, minLFor, hostKey, hostShares, cityPathogen} from './pathogen-rules.js';
 import {MICRO_HEADER_LEN, VIRION_STRIDE, ANTIBODY_STRIDE} from './sim.js';
 import {horizontalFov} from './view-math.js';
 import {conditionsFor} from './streets-rules.js';
@@ -313,14 +313,14 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   }
 
   // ---------- the micro view ----------
-  const cityOf = id => plague.snapshot?.cities.find(k => k.id === id);
+  const cityOf = id => plague.snapshot?.place(id); // a place on the planet board (ADR 0050)
   function hostConditions() {
     if (M.virtual) {
       const ppm = conditionsFor(cityOf(V.city)).infectedPpm;
       return {health: V.health === 1 && ppm === 0 ? 0 : V.health, ppm, city: V.city}; // a sick host recovers when the outbreak is gone
     }
-    const a = streets.area, city = cityOf(a?.id);
-    return {health: streets.healthOf(P.id), ppm: conditionsFor(city).infectedPpm, city: a?.id ?? 0};
+    const place = streets.place, city = cityOf(place);
+    return {health: streets.healthOf(P.id), ppm: conditionsFor(city).infectedPpm, city: place || 0};
   }
   function setPathogen(name) {
     M.pathogen = name; M.minL = minLFor(name);
@@ -334,13 +334,13 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     sim.micro.open(M.virtual ? V.id : P.id, c.health, c.ppm, c.city, undefined, PATHOGEN_INFO[name].tag);
     M.lastCond = `${c.health}|${c.ppm}|${c.city}`; M.shown = []; M.focusIdx = -1;
   }
-  // No living street here (a city without street data, or open country): meet a plausible resident of the nearest modelled city,
-  // picked by Rust from that city's infected and dead shares, and show the same Person, Cell and Virus stops.
+  // No living street here (a town without street data, or open country): meet a plausible resident of the nearest real place,
+  // picked by Rust from that place's infected and dead shares, and show the same Person, Cell and Virus stops.
   function enterVirtual(L, instant) {
-    const cities = plague.snapshot?.cities; if (!cities?.length) { toast('The planet simulation is still loading.'); return; }
-    const cp = viewer.camera.positionCartographic, near = nearestCity(cities, C.Math.toDegrees(cp.latitude), C.Math.toDegrees(cp.longitude));
-    const share = hostShares(near.city), pick = sim.micro.pick(hostKey(near.city.id, V.picks++), share.infectedPpm, share.deadPpm);
-    Object.assign(V, {id: pick.resident, health: pick.health, female: pick.female, city: near.city.id, name: cityName(near.city.id)});
+    if (!plague.snapshot?.placeCount) { toast('The planet simulation is still loading.'); return; }
+    const cp = viewer.camera.positionCartographic, id = sim.nearestPlace(C.Math.toDegrees(cp.latitude), C.Math.toDegrees(cp.longitude)), near = cityOf(id);
+    const share = hostShares(near), pick = sim.micro.pick(hostKey(id, V.picks++), share.infectedPpm, share.deadPpm);
+    Object.assign(V, {id: pick.resident, health: pick.health, female: pick.female, city: id, name: cityName(id)});
     M.virtual = true;
     open();
     M.active = true; M.top = PERSON_TOP_L; M.L = PERSON_TOP_L; M.targetL = Math.max(M.minL, Math.min(L, PERSON_TOP_L));

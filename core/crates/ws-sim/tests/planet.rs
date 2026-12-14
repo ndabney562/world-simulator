@@ -95,6 +95,14 @@ fn aid_treats_the_target_and_the_places_around_it_only() {
     );
 }
 
+/// The browser build reports the same fresh-planet hashes (tests/web/planet-wasm.test.cjs).
+#[test]
+fn fresh_planet_hashes_match_the_browser() {
+    let hash = |seed| PlanetSimulation::new(seed, SimTime::EPOCH).state_hash();
+    assert_eq!(hash(1), 4_944_433_665_854_951_489);
+    assert_eq!(hash(9), 1_503_254_016_848_478_403);
+}
+
 /// The day tick must stay cheap enough for an iPhone frame budget (measured, printed).
 #[test]
 #[allow(clippy::disallowed_methods)] // times the test on the host; never simulation logic

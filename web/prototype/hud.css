@@ -36,6 +36,9 @@ body.hud #speed::before{content:"Speed ";font-weight:500;opacity:.7}
 #status.open #st-more svg{transform:rotate(180deg)}
 body.hud .st-nums{margin-top:4px}
 body.hud .st-nums small{white-space:nowrap}
+/* places reached gets its own row, so "1,240 places · 96 countries · 6 continents" never runs out of the panel (ADR 0050) */
+body.hud .st-nums{flex-wrap:wrap}
+body.hud .st-nums div:last-child{flex-basis:100%;display:flex;align-items:baseline;gap:5px}
 body.hud #st-feed{display:none}
 body.hud #status.open #st-feed{display:block;max-height:58px}
 body.hud #st-feed:empty::before{content:none}

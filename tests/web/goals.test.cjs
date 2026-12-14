@@ -27,7 +27,7 @@ test('an Order campaign starts with 5 points and only Aid', async () => {
   assert.equal(g.dayLimit, 365);
   assert.deepEqual(g.costs, {outbreak: 3, disaster: 2, aid: 2});
   assert.deepEqual(sim.campaignCast('outbreak', ...LAGOS), {error: 'wrong-side'});
-  assert.ok(sim.campaignCast('aid', ...LAGOS).city > 0);
+  assert.ok(sim.campaignCast('aid', ...LAGOS).place > 0);
   assert.equal(sim.goals().points, 3);
 });
 

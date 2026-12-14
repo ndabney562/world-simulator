@@ -486,13 +486,12 @@ function frame(t) {
 let plague = null, streets = null, micro = null, figure = null;
 const plagueSpace = spaceLayer(THREE, sscene, C);
 loadSim(undefined, 20261213).then(sim => {
-  const names = {}; for (const c of sim.snapshot().cities) names[c.id] = sim.cityName(c.id);
-  plague = initPlague({C, viewer, sim, toast, cityNames: names, onCast, onCollapse});
+  plague = initPlague({C, viewer, sim, toast, onCast, onCollapse});
   while (pendingPlague.length) pendingPlague.shift()(plague);
   // Living streets (#221): residents of the city under the camera, on the tiles' ground.
   streets = initStreets({C, viewer, sim, plague, toast, tileset: () => tileset, wantsTiles: () => !!ionToken});
   // Micro scales (#227, ADR 0046): follow one resident, then dive into their cells.
-  micro = initMicro({THREE, renderer, C, viewer, sim, streets, plague, toast, cityName: id => names[id] || `City ${id}`});
+  micro = initMicro({THREE, renderer, C, viewer, sim, streets, plague, toast, cityName: id => sim.placeName(id) || `Place ${id}`});
   // The deepest ruler stop is named for what lives there (ADR 0048): Virus, Bacterium, Fungus or Prion.
   micro.onPathogen(name => {
     const m = LANDMARKS[0], i = PATHOGEN_INFO[name]; m.name = m.key = i.label; m.L = stopLFor(name);
@@ -538,7 +537,7 @@ const gameover = document.getElementById('gameover');
 function onCollapse(s) {
   if (globalThis.worldSim?.sim?.goals?.()) return; // a campaign shows its own ending (goals.js)
   const fmtN = n => Math.round(n).toLocaleString();
-  document.getElementById('gameover-text').textContent = `Day ${s.day}: ${fmtN(s.dead)} people died. The outbreak reached ${plague.reached} of ${s.cities.length} cities.`;
+  document.getElementById('gameover-text').textContent = `Day ${s.day}: ${fmtN(s.dead)} people died. The outbreak reached ${fmtN(s.placesReached)} places in ${s.countriesReached} countries on ${s.continentsReached} continents.`;
   gameover.hidden = false; document.getElementById('gameover-again').focus();
 }
 document.getElementById('gameover-again').addEventListener('click', () => { gameover.hidden = true; plague.reset(); toast('New world. Pick a power below.'); });
