@@ -11,7 +11,7 @@ import {initPersonFigure} from './person-figure.js';
 import {fmtWidth, MICRO_MIN_L, PERSON_MAX_L} from './micro-rules.js';
 import {PATHOGEN_INFO, stopLFor} from './pathogen-rules.js';
 import {nearestStop, RAIL_DRAG_PX} from './hud-rules.js';
-import {horizontalFov, heightForWidth} from './view-math.js';
+import {horizontalFov, heightForWidth, collisionQueryDue} from './view-math.js';
 
 const C = globalThis.Cesium;
 const AU = 1.495978707e11, LY = 9.4607e15, R_EARTH = 6371000;
@@ -115,10 +115,29 @@ let tileset = null;
       tileset.cacheBytes = 160 * 2 ** 20; tileset.maximumCacheOverflowBytes = 96 * 2 ** 20;
       tileset.dynamicScreenSpaceError = true;
     }
+    throttleCollision(tileset);
     scene.primitives.add(tileset);
     tileset.initialTilesLoaded.addEventListener(() => { scene.globe.show = false; });
   } catch (e) { toast('3D tiles failed to load.', 6000); console.error(e); }
 })();
+// Camera collision with the photoreal tiles, throttled (view-math.js collisionQueryDue): Cesium
+// asks for the ground under the camera on every moving frame, and each ask reads tile geometry
+// back from the GPU. Other height asks (clamped entities) pass straight through.
+const collision = {at: -1e9, h: undefined, p: new C.Cartesian3(), n: 0, real: 0, ms: 0};
+function throttleCollision(ts) {
+  const getHeight = ts.getHeight.bind(ts);
+  ts.getHeight = (carto, sc) => {
+    if (carto !== ccam.positionCartographic) return getHeight(carto, sc);
+    collision.n++;
+    const now = performance.now(), moved = C.Cartesian3.distance(ccam.positionWC, collision.p);
+    const cached = collision.h !== undefined && collision.at > 0;
+    if (!collisionQueryDue({following: !!micro?.following || !!micro?.active, age: now - collision.at, moved, clearance: carto.height - (collision.h ?? -1e9), cached}))
+      return micro?.following || micro?.active ? undefined : collision.h;
+    collision.real++; collision.at = now; C.Cartesian3.clone(ccam.positionWC, collision.p);
+    collision.h = getHeight(carto, sc); collision.ms += performance.now() - now; // ms: cost of the real asks, for tests/web/perf-profile.mjs
+    return collision.h;
+  };
+}
 ccam.setView({destination: C.Cartesian3.fromDegrees(-74.0262, 40.6330, 260),
   orientation: {heading: C.Math.toRadians(35), pitch: C.Math.toRadians(-28), roll: 0}});
 
@@ -489,7 +508,7 @@ loadSim(undefined, 20261213).then(sim => {
     else flyToL(micro.active ? currentL - 1 : -4.2);
   });
   const spacePose = () => { const dist = distForL(space.L), c = zoomCentre(space.L).add(space.aim); return {p: c.clone().addScaledVector(space.dir, -dist).toArray(), d: space.dir.toArray()}; };
-  globalThis.worldSim = {spacePose, sim, plague, streets, micro, get figure() { return figure; }, space, flyToL, enterSpace, exitSpace, viewer, scam}; // for tests and debugging
+  globalThis.worldSim = {spacePose, collision, sim, plague, streets, micro, get figure() { return figure; }, space, flyToL, enterSpace, exitSpace, viewer, scam}; // for tests and debugging
 }).catch(err => { console.error(err); toast('Simulation failed to load.', 6000); });
 
 requestAnimationFrame(frame);

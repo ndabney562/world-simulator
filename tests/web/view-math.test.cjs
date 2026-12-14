@@ -15,3 +15,28 @@ test('portrait: a ruler flight shows the requested width across the screen', asy
   assert.ok(Math.abs(seen - 1e6) < 1, `sees ${seen} m`);
   assert.ok(horizontalFov(fov, aspect) < fov);
 });
+
+test('camera collision: never asks while the game drives the camera', async () => {
+  const {collisionQueryDue} = await load();
+  assert.equal(collisionQueryDue({following: true, age: 1e9, moved: 100, clearance: 1, cached: false}), false);
+});
+
+test('camera collision: asks once when nothing is cached', async () => {
+  const {collisionQueryDue} = await load();
+  assert.equal(collisionQueryDue({following: false, age: 0, moved: 0, clearance: 1e6, cached: false}), true);
+});
+
+test('camera collision: near the ground at most 30 times a second, and only when moving', async () => {
+  const {collisionQueryDue} = await load();
+  const q = (age, moved) => collisionQueryDue({following: false, age, moved, clearance: 5, cached: true});
+  assert.equal(q(16, 3), false);
+  assert.equal(q(34, 3), true);
+  assert.equal(q(500, 0.1), false);
+});
+
+test('camera collision: high up at most 10 times a second', async () => {
+  const {collisionQueryDue} = await load();
+  const q = age => collisionQueryDue({following: false, age, moved: 50, clearance: 300, cached: true});
+  assert.equal(q(50), false);
+  assert.equal(q(101), true);
+});
