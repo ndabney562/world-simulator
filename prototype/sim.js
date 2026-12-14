@@ -43,6 +43,7 @@ export async function loadSim(bytes, seed = 1) {
     event(i) { const n = x.ws_event(i >>> 0); if (!n) return null; const [day, kind, subject, ...rest] = dec.decode(new Uint8Array(mem(), x.ws_text_ptr(), n)).split('|'); return {day: +day, kind, subject: +subject, detail: rest.join('|')}; },
     newEvents(count) { const out = []; for (; lastEvent < count; lastEvent++) { const e = this.event(lastEvent); if (e) out.push(e); } return out; },
     cityName(id) { const n = x.ws_city_name(id >>> 0); return n ? dec.decode(new Uint8Array(mem(), x.ws_text_ptr(), n)) : ''; },
-    hash: () => (BigInt(x.ws_hash_hi()) << 32n) | BigInt(x.ws_hash_lo()),
+    // i32 exports arrive signed: make both halves unsigned before joining them into the u64.
+    hash: () => (BigInt(x.ws_hash_hi() >>> 0) << 32n) | BigInt(x.ws_hash_lo() >>> 0),
   };
 }
