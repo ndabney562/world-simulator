@@ -79,7 +79,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     if (first) return first;
     // Too slow (a phone on a slow link): start with what the tiles on screen already know
     // (or the ellipsoid), and move everyone onto the exact ground when it arrives.
-    exact.then(late => { const h = late && build(late); if (h && S.area === area) S.heights = h; });
+    exact.then(late => { const h = late && build(late); if (h && S.area === area) { S.heights = h; S.damageKey = ''; } }); // damage marks rebuild on the new ground
     return build(carto.map(c => scene.sampleHeight(c, [people, marks]))) || none;
   }
 
