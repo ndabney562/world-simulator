@@ -7,6 +7,8 @@
 
 use std::cell::RefCell;
 
+pub mod streets;
+
 use ws_sim::SimTime;
 use ws_sim::planet::{DisasterKind, PlanetIntervention, PlanetSimulation};
 
