@@ -884,13 +884,95 @@ async function lookPerson(browser, url) {
   }
 }
 
+// Saves (ADR 0047): play a campaign, reload, Continue lands on the same day with the same counts;
+// a save from another version is dropped with a message.
+const worldState = page => page.evaluate(() => { const s = worldSim.sim.snapshot(); return JSON.stringify({day: s.day, events: s.eventCount, hash: worldSim.sim.hash().toString(), reached: worldSim.plague.reached, cities: s.cities.map(c => [c.infected, c.dead]), goals: worldSim.sim.goals()}); });
+async function saves(browser, url) {
+  for (const [name, opts] of [['desktop', {viewport: {width: 1280, height: 800}}], ['iPhone', {viewport: {width: 402, height: 874}, deviceScaleFactor: 2, isMobile: true, hasTouch: true}]]) {
+    const ctx = await browser.newContext(opts); let page = await ctx.newPage();
+    const tap = sel => opts.hasTouch ? page.tap(sel, {timeout: 120000}) : page.click(sel, {timeout: 120000});
+    const errors = await ready(page, url, {side: null, keepWelcome: true});
+    check(await page.isVisible('#goals-picker') && await page.isHidden('#goals-picker-continue'), `${name}: a first visit has nothing to continue`);
+    await tap('#goals-picker [data-side="disorder"]');
+    await page.evaluate(() => { const p = worldSim.plague; p.arm('outbreak'); p.castAt(35.66, 139.7); p.setRate(0); worldSim.sim.step(20); p.refresh(); });
+    await page.waitForTimeout(2600); // the autosave poll runs every second
+    check(await page.evaluate(() => localStorage.getItem('worldsim.save') !== null), `${name}: the game autosaves after a few days`);
+    await page.evaluate(() => { worldSim.sim.step(2); worldSim.plague.refresh(); }); // too few days for a poll save: the page-hide save must catch it
+    const before = await worldState(page);
+    await page.goto(page.url(), {waitUntil: 'load'});
+    await page.waitForFunction(() => globalThis.worldSim && worldSim.plague && worldSim.goals && worldSim.saves, null, {timeout: 60000});
+    check(await page.isVisible('#goals-picker') && await page.isVisible('#goals-picker-continue'), `${name}: the side picker offers Continue after a reload`);
+    const label = await page.textContent('#goals-picker-continue');
+    check(/Disorder/.test(label) && /day 22/.test(label), `${name}: Continue says where you were ("${label}")`);
+    await page.screenshot({path: path.join(out, `saves-${name}-picker.png`)});
+    await page.evaluate(() => worldSim.plague.setRate(0));
+    await tap('#goals-picker-continue');
+    await page.waitForFunction(() => document.body.dataset.campaign === 'disorder', null, {timeout: 120000});
+    const after = await worldState(page);
+    check(after === before, `${name}: Continue resumes the same day, counts and points${after === before ? '' : ` (${before} vs ${after})`}`);
+    check(await page.isHidden('#goals-picker') && await page.isVisible('#goals'), `${name}: the campaign panel is back`);
+    const infected = await page.evaluate(() => worldSim.plague.snapshot.infected);
+    check(infected > 0, `${name}: the outbreak is drawn again (${infected} sick)`);
+    await page.evaluate(() => worldSim.plague.setRate(1));
+    await page.waitForTimeout(2500);
+    check(await page.evaluate(() => worldSim.sim.snapshot().day) > JSON.parse(before).day, `${name}: the resumed game keeps running`);
+    // The next checks plant bad saves, so leave this game's own save behind first and plant them from a world that has none.
+    await page.evaluate(() => worldSim.saves.saveNow(true));
+    await page.close();
+    page = await ctx.newPage();
+    errors.push(...await ready(page, url, {side: null, keepWelcome: true}));
+    // A save from another version (the page's own format) is dropped with a message.
+    await page.evaluate(() => localStorage.setItem('worldsim.save', JSON.stringify({v: 99, data: 'AA==', mode: 'order', day: 1})));
+    await page.goto(page.url(), {waitUntil: 'load'});
+    await page.waitForFunction(() => globalThis.worldSim && worldSim.saves, null, {timeout: 60000});
+    check(await page.isHidden('#goals-picker-continue') && await page.evaluate(() => localStorage.getItem('worldsim.save') === null), `${name}: an unreadable save is removed`);
+    check(/older version/.test(await page.textContent('#toast')), `${name}: and the player is told`);
+    // A save the simulation refuses (older rules): Continue says so and starts fresh.
+    const other = await ctx.newPage();
+    errors.push(...await ready(other, url, {side: 'order'}));
+    await other.evaluate(() => { worldSim.plague.setRate(0); worldSim.sim.step(5); worldSim.plague.refresh(); worldSim.saves.saveNow(true); });
+    await other.close();
+    await page.evaluate(() => {
+      const env = JSON.parse(localStorage.getItem('worldsim.save')), raw = atob(env.data);
+      env.data = btoa(raw.slice(0, 4) + String.fromCharCode(0) + raw.slice(5)); // format version 0
+      localStorage.setItem('worldsim.save', JSON.stringify(env));
+    });
+    await page.goto(page.url(), {waitUntil: 'load'});
+    await page.waitForFunction(() => globalThis.worldSim && worldSim.saves, null, {timeout: 60000});
+    check(await page.isVisible('#goals-picker-continue'), `${name}: a readable envelope still shows Continue`);
+    await tap('#goals-picker-continue');
+    await page.waitForFunction(() => /older version/.test(document.querySelector('#toast')?.textContent || ''), null, {timeout: 20000}).catch(() => {});
+    check(/older version/.test(await page.textContent('#toast')) && await page.isVisible('#goals-picker') && await page.isHidden('#goals-picker-continue') && await page.evaluate(() => localStorage.getItem('worldsim.save') === null), `${name}: a save the simulation refuses is dropped and the player starts fresh`);
+    check(await page.evaluate(() => worldSim.sim.goals() === null && worldSim.sim.snapshot().day === 0), `${name}: the refused load left a fresh world`);
+    // Damaged base64 in an otherwise readable envelope: dropped with a message, not a silent failure.
+    await page.evaluate(() => localStorage.setItem('worldsim.save', JSON.stringify({v: 1, at: 0, mode: 'order', day: 1, played: 1, limit: 365, data: '***not base64***'})));
+    await page.goto(page.url(), {waitUntil: 'load'});
+    await page.waitForFunction(() => globalThis.worldSim && worldSim.saves, null, {timeout: 60000});
+    await tap('#goals-picker-continue');
+    await page.waitForFunction(() => /damaged/.test(document.querySelector('#toast')?.textContent || ''), null, {timeout: 20000}).catch(() => {});
+    check(/damaged/.test(await page.textContent('#toast')) && await page.evaluate(() => localStorage.getItem('worldsim.save') === null), `${name}: damaged save data is dropped with a message`);
+    // A cast on day 0 saved on page hide: Continue still restarts the clock.
+    await tap('#goals-picker [data-side="disorder"]');
+    await page.evaluate(() => { const p = worldSim.plague; p.arm('outbreak'); p.castAt(51.5, -0.1); p.setRate(0); worldSim.saves.saveNow(true); });
+    check(await page.evaluate(() => worldSim.sim.snapshot().day) === 0, `${name}: the cast was saved on day 0`);
+    await page.goto(page.url(), {waitUntil: 'load'});
+    await page.waitForFunction(() => globalThis.worldSim && worldSim.saves, null, {timeout: 60000});
+    await tap('#goals-picker-continue');
+    await page.waitForFunction(() => document.body.dataset.campaign === 'disorder', null, {timeout: 120000});
+    await page.waitForTimeout(3000);
+    check(await page.evaluate(() => worldSim.sim.snapshot().day) > 0, `${name}: a resumed day-0 outbreak starts spreading again`);
+    check(errors.length === 0, `${name}: no page errors with saves${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await ctx.close();
+  }
+}
+
 const srv = process.argv[2] ? null : await serve();
 const url = process.argv[2] || `http://127.0.0.1:${srv.address().port}/prototype/`;
 console.log(`testing ${url}\nscreenshots: ${out}`);
 const browser = await chromium.launch({args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']});
 try {
   // E2E_ONLY=name,name runs just those parts (e.g. E2E_ONLY=livingStreets).
-  const parts = {firstRunIphone, desktop, iphonePinch, iphoneSafari: (b, u) => iphoneSafari(u), campaign, livingStreets, microScales, microEverywhere, microSlowFrames, perfBudget, hudLayout, lookArcade, lookPerson};
+  const parts = {firstRunIphone, desktop, iphonePinch, iphoneSafari: (b, u) => iphoneSafari(u), campaign, livingStreets, microScales, microEverywhere, microSlowFrames, perfBudget, hudLayout, lookArcade, lookPerson, saves};
   const only = process.env.E2E_ONLY?.split(',');
   for (const [name, run] of Object.entries(parts)) if (!only || only.includes(name)) await run(browser, url);
 } finally { await browser.close(); srv?.close(); }

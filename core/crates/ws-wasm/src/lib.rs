@@ -8,8 +8,10 @@
 use std::cell::RefCell;
 
 pub mod micro;
+pub mod save;
 pub mod streets;
 
+use save::{LoadFailure, Op, Save};
 use ws_sim::SimTime;
 use ws_sim::campaign::{Campaign, MAX_POINTS, Power, Side};
 use ws_sim::pathogen::Pathogen;
@@ -71,6 +73,11 @@ pub struct Session {
     snapshot: Vec<f64>,
     campaign_state: Vec<f64>,
     text: Vec<u8>,
+    /// Every command so far: the save is this plus the seed (ADR 0047).
+    log: Vec<Op>,
+    /// Encoded save written by [`Session::write_save`], and the buffer a load is read from.
+    save_buf: Vec<u8>,
+    load_buf: Vec<u8>,
 }
 
 impl Session {
@@ -84,6 +91,9 @@ impl Session {
             snapshot: Vec::new(),
             campaign_state: Vec::new(),
             text: Vec::new(),
+            log: Vec::new(),
+            save_buf: Vec::new(),
+            load_buf: Vec::new(),
         }
     }
 
@@ -91,6 +101,40 @@ impl Session {
     #[must_use]
     pub fn sim(&self) -> &PlanetSimulation {
         &self.sim
+    }
+
+    /// Applies a power to a city, through the campaign rules when one runs, and records it.
+    /// Returns the refusal code (`-(CastError as i32)`) on failure.
+    fn do_cast(&mut self, power: Power, city: u32, kind: u32) -> Result<(), i32> {
+        match self.campaign.as_mut() {
+            Some(c) => c
+                .cast(&mut self.sim, power, city)
+                .map(|_| ())
+                .map_err(|e| -(e as i32))?,
+            None => {
+                self.sim.apply(match power {
+                    Power::Outbreak => PlanetIntervention::PandemicOf {
+                        origin_city: city,
+                        duration_days: OUTBREAK_DAYS,
+                        pathogen: Pathogen::from_tag(kind),
+                    },
+                    Power::Disaster => PlanetIntervention::Disaster {
+                        city,
+                        kind: DisasterKind::from_tag(kind),
+                    },
+                    Power::Aid => PlanetIntervention::GlobalAid { target_city: city },
+                });
+            }
+        }
+        save::push(
+            &mut self.log,
+            Op::Cast {
+                power: power as u8,
+                city: city as u8,
+                kind: kind as u8,
+            },
+        );
+        Ok(())
     }
 
     /// Casts an outbreak at a point; returns the city it seeds. While a campaign runs this goes
@@ -103,43 +147,28 @@ impl Session {
     /// 3 prion; ADR 0048). A running campaign always casts the virus, whose numbers its balance
     /// is tuned for.
     pub fn cast_outbreak_of(&mut self, lat: f64, lon: f64, pathogen: u32) -> u32 {
-        if self.campaign.is_some() {
-            return self.campaign_cast(Power::Outbreak as u32, lat, lon).max(0) as u32;
-        }
         let (city, _) = nearest_city(&self.sim, lat, lon);
-        self.sim.apply(PlanetIntervention::PandemicOf {
-            origin_city: city,
-            duration_days: OUTBREAK_DAYS,
-            pathogen: Pathogen::from_tag(pathogen),
-        });
-        city
+        // The tag rides in the cast's `kind` slot (saved with it); a campaign always casts the virus.
+        let pathogen = if self.campaign.is_some() { 0 } else { pathogen };
+        self.do_cast(Power::Outbreak, city, pathogen)
+            .map_or(0, |()| city)
     }
 
     /// Strikes a disaster at a point (`kind` 1..=4, anything else picks by climate).
     /// While a campaign runs this goes through its rules (climate picks the kind) and returns 0
     /// when refused.
     pub fn disaster(&mut self, lat: f64, lon: f64, kind: u32) -> u32 {
-        if self.campaign.is_some() {
-            return self.campaign_cast(Power::Disaster as u32, lat, lon).max(0) as u32;
-        }
         let (city, _) = nearest_city(&self.sim, lat, lon);
-        self.sim.apply(PlanetIntervention::Disaster {
-            city,
-            kind: DisasterKind::from_tag(kind),
-        });
-        city
+        let kind = if self.campaign.is_some() { 0 } else { kind };
+        self.do_cast(Power::Disaster, city, kind)
+            .map_or(0, |()| city)
     }
 
     /// Sends aid to the city nearest a point. While a campaign runs this goes through its rules
     /// and returns 0 when refused.
     pub fn aid(&mut self, lat: f64, lon: f64) -> u32 {
-        if self.campaign.is_some() {
-            return self.campaign_cast(Power::Aid as u32, lat, lon).max(0) as u32;
-        }
         let (city, _) = nearest_city(&self.sim, lat, lon);
-        self.sim
-            .apply(PlanetIntervention::GlobalAid { target_city: city });
-        city
+        self.do_cast(Power::Aid, city, 0).map_or(0, |()| city)
     }
 
     /// Days of Aid still acting in `city` (micro scales, ADR 0046): [`ws_sim::micro::AID_DAYS`]
@@ -162,6 +191,7 @@ impl Session {
             Some(c) => c.step_days(&mut self.sim, days),
             None => self.sim.step_days(days),
         }
+        save::push(&mut self.log, Op::Step(days));
     }
 
     /// Starts a campaign for side tag `side` (1 Order, 2 Disorder) on the current planet.
@@ -170,13 +200,17 @@ impl Session {
         let Some(side) = Side::from_tag(side) else {
             return false;
         };
+        let tag = side as u8;
         self.campaign = Some(Campaign::new(self.seed, side, &self.sim));
+        save::push(&mut self.log, Op::Start(tag));
         true
     }
 
     /// Ends the campaign; the planet keeps running as a sandbox.
     pub fn campaign_end(&mut self) {
-        self.campaign = None;
+        if self.campaign.take().is_some() {
+            save::push(&mut self.log, Op::End);
+        }
     }
 
     /// The running campaign, if any.
@@ -189,16 +223,16 @@ impl Session {
     /// nearest a point. Returns the city id, or a negative refusal: `-(CastError as i32)`,
     /// [`CAST_NO_CAMPAIGN`] or [`CAST_BAD_POWER`].
     pub fn campaign_cast(&mut self, power: u32, lat: f64, lon: f64) -> i32 {
-        let Some(campaign) = self.campaign.as_mut() else {
+        if self.campaign.is_none() {
             return CAST_NO_CAMPAIGN;
-        };
+        }
         let Some(power) = Power::from_tag(power) else {
             return CAST_BAD_POWER;
         };
         let (city, _) = nearest_city(&self.sim, lat, lon);
-        match campaign.cast(&mut self.sim, power, city) {
-            Ok(_) => city as i32,
-            Err(e) => -(e as i32),
+        match self.do_cast(power, city, 0) {
+            Ok(()) => city as i32,
+            Err(code) => code,
         }
     }
 
@@ -291,6 +325,116 @@ impl Session {
 }
 
 impl Session {
+    /// Seed this planet runs on.
+    #[must_use]
+    pub fn seed(&self) -> u64 {
+        self.seed
+    }
+
+    /// A digest of the campaign (side, outcome, points, cure and clocks); 0 with no campaign.
+    fn campaign_fingerprint(&self) -> u64 {
+        let Some(c) = self.campaign.as_ref() else {
+            return 0;
+        };
+        let parts = [
+            c.side() as u64,
+            c.outcome() as u64,
+            u64::from(c.points()),
+            u64::from(c.cure_permille()),
+            c.days_played(&self.sim),
+            c.next_hazard_day(),
+            c.days_to_next_point(),
+            c.days_to_eradication().unwrap_or(u64::MAX),
+        ];
+        parts.iter().fold(0xcbf2_9ce4_8422_2325, |h, p| {
+            (h ^ p).wrapping_mul(0x0000_0100_0000_01b3).rotate_left(5)
+        }) | 1
+    }
+
+    /// The save of the current state (ADR 0047).
+    #[must_use]
+    pub fn save(&self) -> Save {
+        let snap = self.sim.snapshot();
+        Save {
+            seed: self.seed,
+            day: snap.day,
+            hash: snap.state_hash,
+            campaign: self.campaign_fingerprint(),
+            ops: self.log.clone(),
+        }
+    }
+
+    /// Writes the encoded save and returns its length. Read it at [`ws_save_ptr`].
+    pub fn write_save(&mut self) -> usize {
+        self.save_buf = self.save().encode();
+        self.save_buf.len()
+    }
+
+    /// Replays a save on a fresh planet and, only if it lands on the recorded day and hash,
+    /// makes it this session. On failure the session is untouched.
+    ///
+    /// # Errors
+    /// [`LoadFailure`] when the bytes are not a save, are from another version, or do not
+    /// replay to the recorded state.
+    pub fn load(&mut self, bytes: &[u8]) -> Result<(), LoadFailure> {
+        let save = Save::decode(bytes)?;
+        // Only steps move the clock: a save whose steps do not add up to its day is damaged, and
+        // checking before the replay keeps a forged huge step from running.
+        let steps: u64 = save
+            .ops
+            .iter()
+            .map(|op| {
+                if let Op::Step(n) = op {
+                    u64::from(*n)
+                } else {
+                    0
+                }
+            })
+            .sum();
+        if steps != save.day {
+            return Err(LoadFailure::Mismatch);
+        }
+        let mut fresh = Session::new(save.seed);
+        for op in &save.ops {
+            match *op {
+                Op::Step(days) => {
+                    let mut left = days;
+                    while left > 0 {
+                        let n = left.min(3_650);
+                        fresh.step(n);
+                        left -= n;
+                    }
+                }
+                Op::Start(side) => {
+                    if !fresh.campaign_start(u32::from(side)) {
+                        return Err(LoadFailure::Mismatch);
+                    }
+                }
+                Op::End => fresh.campaign_end(),
+                Op::Cast { power, city, kind } => {
+                    let power = Power::from_tag(u32::from(power)).ok_or(LoadFailure::Mismatch)?;
+                    let known = fresh.sim.cities().iter().any(|c| c.id == u32::from(city));
+                    if !known
+                        || fresh
+                            .do_cast(power, u32::from(city), u32::from(kind))
+                            .is_err()
+                    {
+                        return Err(LoadFailure::Mismatch);
+                    }
+                }
+            }
+        }
+        let snap = fresh.sim.snapshot();
+        if snap.day != save.day
+            || snap.state_hash != save.hash
+            || fresh.campaign_fingerprint() != save.campaign
+        {
+            return Err(LoadFailure::Mismatch);
+        }
+        *self = fresh;
+        Ok(())
+    }
+
     /// Writes the name of city `id` as UTF-8; returns its length, or 0 for an unknown id.
     pub fn write_city_name(&mut self, id: u32) -> usize {
         self.text.clear();
@@ -405,6 +549,44 @@ pub extern "C" fn ws_campaign_state() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn ws_campaign_state_ptr() -> *const f64 {
     with(|s| s.campaign_state.as_ptr())
+}
+
+/// Writes the save of the current state; returns its length in bytes. Read it at
+/// [`ws_save_ptr`].
+#[unsafe(no_mangle)]
+pub extern "C" fn ws_save() -> u32 {
+    with(|s| s.write_save() as u32)
+}
+
+/// Address of the encoded save written by the last [`ws_save`].
+#[unsafe(no_mangle)]
+pub extern "C" fn ws_save_ptr() -> *const u8 {
+    with(|s| s.save_buf.as_ptr())
+}
+
+/// Reserves `len` bytes for a save to load and returns their address; write the save there,
+/// then call [`ws_load`].
+#[unsafe(no_mangle)]
+pub extern "C" fn ws_load_input(len: u32) -> *mut u8 {
+    with(|s| {
+        s.load_buf.clear();
+        s.load_buf.resize(len as usize, 0);
+        s.load_buf.as_mut_ptr()
+    })
+}
+
+/// Loads the save written at [`ws_load_input`]: 0 on success, or a negative refusal
+/// (-1 not a save, -2 another version, -3 does not replay to its recorded state). A refused
+/// load leaves the running game untouched.
+#[unsafe(no_mangle)]
+pub extern "C" fn ws_load() -> i32 {
+    with(|s| {
+        let bytes = std::mem::take(&mut s.load_buf);
+        match s.load(&bytes) {
+            Ok(()) => 0,
+            Err(e) => e as i32,
+        }
+    })
 }
 
 /// Low 32 bits of the deterministic state hash.
@@ -546,6 +728,153 @@ mod tests {
         assert_eq!(s.write_campaign_state()[1], 2.0);
         s.campaign_end();
         assert_eq!(s.write_campaign_state()[0], 0.0);
+    }
+
+    fn state(s: &Session) -> (u64, u64, usize, Vec<f64>) {
+        let snap = s.sim().snapshot();
+        let goals = s.campaign().map_or(vec![], |c| {
+            vec![
+                f64::from(c.points()),
+                f64::from(c.cure_permille()),
+                c.days_played(s.sim()) as f64,
+            ]
+        });
+        (snap.state_hash, snap.day, s.sim().events().len(), goals)
+    }
+
+    #[test]
+    fn a_saved_campaign_loads_to_the_same_state_and_plays_on_the_same() {
+        let mut a = Session::new(21);
+        a.campaign_start(2);
+        a.cast_outbreak(35.66, 139.70);
+        a.step(40);
+        a.disaster(35.66, 139.70, 0);
+        a.step(17);
+        let bytes = {
+            a.write_save();
+            a.save_buf.clone()
+        };
+        let mut b = Session::new(1);
+        b.load(&bytes).unwrap();
+        assert_eq!(state(&a), state(&b));
+        assert_eq!(b.seed(), 21);
+        // Both keep playing the same afterwards, including new casts, and save again.
+        for s in [&mut a, &mut b] {
+            s.cast_outbreak(51.5, -0.1);
+            s.step(60);
+        }
+        assert_eq!(state(&a), state(&b));
+        assert_eq!(a.save(), b.save());
+    }
+
+    #[test]
+    fn a_saved_sandbox_and_an_ended_campaign_load_too() {
+        let mut a = Session::new(4);
+        a.cast_outbreak(6.5, 3.4);
+        a.disaster(-33.9, 151.2, 3);
+        a.step(25);
+        a.campaign_start(1);
+        a.aid(6.5, 3.4);
+        a.step(9);
+        a.campaign_end();
+        a.step(30);
+        let mut b = Session::new(1);
+        b.write_save();
+        a.write_save();
+        b.load(&a.save_buf.clone()).unwrap();
+        assert_eq!(state(&a), state(&b));
+        assert!(b.campaign().is_none());
+    }
+
+    #[test]
+    fn a_pathogen_choice_is_part_of_the_save() {
+        let mut a = Session::new(12);
+        a.cast_outbreak_of(35.66, 139.70, 3);
+        a.step(30);
+        let mut b = Session::new(1);
+        b.load(&a.save().encode()).unwrap();
+        assert_eq!(state(&a), state(&b));
+        let mut virus = Session::new(12);
+        virus.cast_outbreak_of(35.66, 139.70, 0);
+        virus.step(30);
+        assert_ne!(
+            state(&a).0,
+            state(&virus).0,
+            "the pathogen changes the world"
+        );
+    }
+
+    #[test]
+    fn a_refused_load_changes_nothing() {
+        let mut a = Session::new(8);
+        a.cast_outbreak(6.5, 3.4);
+        a.step(5);
+        let before = state(&a);
+        a.write_save();
+        let good = a.save_buf.clone();
+        assert_eq!(a.load(&[1, 2, 3]), Err(LoadFailure::Format));
+        let mut old = good.clone();
+        old[4] = 0;
+        assert_eq!(a.load(&old), Err(LoadFailure::Version));
+        // A tampered hash is caught by the replay check.
+        let mut bad = good.clone();
+        bad[14] ^= 0xFF;
+        assert_eq!(a.load(&bad), Err(LoadFailure::Mismatch));
+        // A cast the rules would refuse (Order cannot outbreak) is a mismatch, not a panic.
+        let forged = Save {
+            seed: 8,
+            day: 0,
+            hash: 0,
+            campaign: 0,
+            ops: vec![
+                Op::Start(1),
+                Op::Cast {
+                    power: 1,
+                    city: 1,
+                    kind: 0,
+                },
+            ],
+        };
+        assert_eq!(a.load(&forged.encode()), Err(LoadFailure::Mismatch));
+        assert_eq!(state(&a), before);
+        assert!(a.load(&good).is_ok());
+    }
+
+    #[test]
+    fn a_forged_huge_step_or_side_is_refused_without_running() {
+        let huge = Save {
+            seed: 1,
+            day: 5,
+            hash: 0,
+            campaign: 0,
+            ops: vec![Op::Step(u32::MAX)],
+        };
+        let mut s = Session::new(1);
+        assert_eq!(s.load(&huge.encode()), Err(LoadFailure::Mismatch));
+        // Flip the campaign side in an Order save: the planet hash still matches, the campaign does not.
+        let mut a = Session::new(3);
+        a.campaign_start(1);
+        let mut forged = a.save();
+        forged.ops[0] = Op::Start(2);
+        assert_eq!(s.load(&forged.encode()), Err(LoadFailure::Mismatch));
+        assert!(s.load(&a.save().encode()).is_ok());
+    }
+
+    #[test]
+    fn refused_casts_are_not_saved() {
+        let mut a = Session::new(2);
+        a.campaign_start(1);
+        a.aid(6.5, 3.4);
+        a.aid(6.5, 3.4);
+        assert_eq!(a.aid(6.5, 3.4), 0, "out of points");
+        a.cast_outbreak(6.5, 3.4);
+        let casts = a
+            .save()
+            .ops
+            .iter()
+            .filter(|o| matches!(o, Op::Cast { .. }))
+            .count();
+        assert_eq!(casts, 2);
     }
 
     #[test]
