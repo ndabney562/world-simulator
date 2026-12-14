@@ -17,6 +17,7 @@ const AU = 1.495978707e11, LY = 9.4607e15, R_EARTH = 6371000;
 const SWITCH_M = 2.0e9;            // camera distance from Earth's centre where space takes over
 const MIN_L = MICRO_MIN_L, MAX_L = 27.0; // log10 of the visible width, metres (a virion to the universe)
 const EARTH_MIN_L = 0.3;           // Cesium alone goes no closer; below is person mode and the micro view
+const PHONE = !!globalThis.matchMedia?.('(pointer: coarse)').matches; // an iPhone: smaller tile cache, coarser tiles
 const toast = (msg, ms = 2600) => { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), ms); };
 
 // ---------- scale landmarks (ruler + readout) ----------
@@ -60,7 +61,8 @@ for (const m of LANDMARKS) {
 // + and − step one power of ten; no gesture needed to discover zoom.
 document.getElementById('zoom-in').addEventListener('click', () => flyToL(currentL - 1));
 document.getElementById('zoom-out').addEventListener('click', () => flyToL(currentL + 1));
-function rulerThumb(L) { thumb.style.top = `calc(12px + (100% - 24px) * ${(RULER_TOP - L) / (RULER_TOP - RULER_BOTTOM)})`; for (const m of LANDMARKS) m.el.classList.toggle('near', Math.abs(m.L - L) < 0.35); }
+let thumbL = NaN;
+function rulerThumb(L) { if (L === thumbL) return; thumbL = L; thumb.style.top = `calc(12px + (100% - 24px) * ${(RULER_TOP - L) / (RULER_TOP - RULER_BOTTOM)})`; for (const m of LANDMARKS) m.el.classList.toggle('near', Math.abs(m.L - L) < 0.35); }
 (() => { // drag the ruler to scrub the zoom; a tap flies to the nearest named stop
   const ruler = document.getElementById('ruler-bar'); let press = null;
   const Lat = y => { const r = track.getBoundingClientRect(); return RULER_TOP - ((y - r.top) / r.height) * (RULER_TOP - RULER_BOTTOM); };
@@ -108,7 +110,11 @@ let tileset = null;
   if (!ionToken) { toast('No 3D tiles key: Earth needs the Cesium ion key.', 6000); return; }
   try {
     tileset = await C.createGooglePhotorealistic3DTileset({onlyUsingWithGoogleGeocoder: true});
-    tileset.maximumScreenSpaceError = 12;
+    tileset.maximumScreenSpaceError = PHONE ? 16 : 12;
+    if (PHONE) { // an iPhone tab dies near 1 GB: keep the tile cache small, and coarser tiles toward the horizon
+      tileset.cacheBytes = 160 * 2 ** 20; tileset.maximumCacheOverflowBytes = 96 * 2 ** 20;
+      tileset.dynamicScreenSpaceError = true;
+    }
     scene.primitives.add(tileset);
     tileset.initialTilesLoaded.addEventListener(() => { scene.globe.show = false; });
   } catch (e) { toast('3D tiles failed to load.', 6000); console.error(e); }
@@ -118,11 +124,15 @@ ccam.setView({destination: C.Cartesian3.fromDegrees(-74.0262, 40.6330, 260),
 
 // Visible width at the screen centre: distance to what the centre ray hits, else the height.
 let centreDist = 300, lastPick = 0;
+const pickedAt = new C.Cartesian3(), pickedDir = new C.Cartesian3();
 function earthVisibleWidth(now) {
   const h = ccam.positionCartographic.height;
   const centreFromEarth = C.Cartesian3.magnitude(ccam.positionWC);
-  if (now - lastPick > 200) {
-    lastPick = now;
+  // pickPosition reads the depth buffer back (a GPU stall on a phone): 5 times a second while the
+  // camera moves, once a second while it is still.
+  const moving = !C.Cartesian3.equalsEpsilon(ccam.positionWC, pickedAt, 0, 1e-3) || !C.Cartesian3.equalsEpsilon(ccam.directionWC, pickedDir, 1e-6, 0);
+  if (now - lastPick > (moving ? 200 : 1000)) {
+    lastPick = now; C.Cartesian3.clone(ccam.positionWC, pickedAt); C.Cartesian3.clone(ccam.directionWC, pickedDir);
     let d = null;
     if (h < 2e6 && scene.pickPositionSupported) {
       const p = scene.pickPosition(new C.Cartesian2(scene.canvas.clientWidth / 2, scene.canvas.clientHeight / 2));
@@ -291,9 +301,11 @@ function enterSpace() {
   space.L = LforDist(dist); space.targetL = Math.max(space.L, LforDist(SWITCH_M) + 0.12);
   space.aim.set(p.x, p.y, p.z).addScaledVector(space.dir, dist).sub(zoomCentre(space.L));
   space.active = true; document.body.classList.add('space');
+  viewer.useDefaultRenderLoop = false; // Cesium's canvas is hidden in space: stop drawing the globe and tiles under it
 }
 function exitSpace() {
   space.active = false; document.body.classList.remove('space');
+  viewer.useDefaultRenderLoop = true;
   const d = distForL(space.L) * 0.98, pos = space.aim.clone().addScaledVector(space.dir, -d);
   ccam.setView({destination: new C.Cartesian3(pos.x, pos.y, pos.z), orientation: {direction: new C.Cartesian3(space.dir.x, space.dir.y, space.dir.z), up: new C.Cartesian3(space.up.x, space.up.y, space.up.z)}});
 }
@@ -397,9 +409,9 @@ function drawLabels(L, camPos) {
     if (vis) {
       tmp.copy(o.pos).project(scam);
       vis = tmp.z < 1 && Math.abs(tmp.x) < 1.05 && Math.abs(tmp.y) < 1.05 && camPos.distanceTo(o.pos) > o.r * 1.5;
-      if (vis) { o.el.style.left = `${(tmp.x + 1) / 2 * innerWidth}px`; o.el.style.top = `${(1 - tmp.y) / 2 * innerHeight}px`; }
+      if (vis) { const x = Math.round((tmp.x + 1) / 2 * innerWidth), y = Math.round((1 - tmp.y) / 2 * innerHeight); if (x !== o.x) { o.x = x; o.el.style.left = `${x}px`; } if (y !== o.y) { o.y = y; o.el.style.top = `${y}px`; } }
     }
-    o.el.style.opacity = vis ? 1 : 0;
+    if (o.vis !== vis) { o.vis = vis; o.el.style.opacity = vis ? 1 : 0; } // only on a change: no DOM writes while hidden
   }
 }
 
@@ -465,6 +477,7 @@ loadSim(undefined, 20261213).then(sim => {
   streets.onClose(() => micro.leavePerson());
   figure = initPersonFigure({C, viewer, streets});
   streets.excludeFromGround(() => figure.primitives());
+  streets.figureProbe(id => figure.isDrawn(id));
   document.getElementById('resident-zoom').addEventListener('click', () => {
     const id = streets.selected; if (id < 0) return;
     if (micro.person !== id) { micro.leavePerson(); micro.enterPerson(id); micro.goDown(EARTH_MIN_L); }

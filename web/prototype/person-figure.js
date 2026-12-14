@@ -107,7 +107,7 @@ export function initPersonFigure({C, viewer, streets}) {
         const col = C.Color.fromBytes((hex >> 16) & 255, (hex >> 8) & 255, hex & 255, key === 'shadow' ? 110 : 255);
         p._colour = col; p._coloured = false;
       }
-      paint();
+      return paint();
     }
     // A new primitive has no attributes until Cesium has built it (its first render), so colours
     // wait here and are applied on the first frame the part is ready (else it would draw white).
@@ -126,7 +126,9 @@ export function initPersonFigure({C, viewer, streets}) {
       if (!streets.footOf(id, F.foot)) { show(false); return false; }
       if (id !== F.id) { F.id = id; F.last = null; F.fwd = null; F.phase = 0; F.speed = 0; F.health = -1; }
       const health = streets.healthOf(id), fleeing = streets.lookOf?.(id) === 'fleeing', shirt = streets.shirtOf ? streets.shirtOf(id) : undefined;
-      if (health !== F.health || fleeing !== F.fleeing || shirt !== F.shirt) { F.health = health; F.fleeing = fleeing; F.shirt = shirt; setColours(); } else paint();
+      // A figure shows only once every part has its colours (a part Cesium has not built yet would flash white).
+      const left = health !== F.health || fleeing !== F.fleeing || shirt !== F.shirt ? (F.health = health, F.fleeing = fleeing, F.shirt = shirt, setColours()) : paint();
+      F.painted = left === 0;
       C.Ellipsoid.WGS84.geodeticSurfaceNormal(F.foot, U);
       // Heading and stride from the distance actually walked since the last frame.
       let moved = 0;
@@ -159,7 +161,7 @@ export function initPersonFigure({C, viewer, streets}) {
           limb('skirt', along(hip, spine, 0.12), dir(0, 0, -1, next()), 0.42);
         }
         for (const [side, sx] of [['L', -1], ['R', 1]]) limb('leg' + side, at(sx * BODY.hipW, 0, hipZ, next()), dir(0, Math.sin(P['leg' + side]), -Math.cos(P['leg' + side]), next()), BODY.thigh + BODY.shin);
-        show(true); return true;
+        show(F.painted); return F.painted;
       }
       if (female) limb('skirt', along(hip, spine, 0.1), dir(0, 0, -1, next()), 0.4);
       else place('pelvis', hip, dir(0, 0, 1, next()));
@@ -180,7 +182,7 @@ export function initPersonFigure({C, viewer, streets}) {
         const wrist = limb('forearm' + side, elbowP, fore, BODY.forearm);
         place('hand' + side, along(wrist, dir(0, Math.sin(arm + P.elbow), -Math.cos(arm + P.elbow), next()), 0.05), dir(0, 0, 1, next()));
       }
-      show(true); return true;
+      show(F.painted); return F.painted;
     }
     return {F, draw, show, prims, uncoloured: () => prims.filter(p => !p._coloured).length};
   }
@@ -240,7 +242,7 @@ export function initPersonFigure({C, viewer, streets}) {
     stats.ms = performance.now() - t0;
   }
   return {
-    frame, get shown() { return person.F.shown; }, get pose() { return {phase: person.F.phase, speed: person.F.speed, health: person.F.health}; },
+    frame, isDrawn: id => held.get(id)?.F.shown === true, get shown() { return person.F.shown; }, get pose() { return {phase: person.F.phase, speed: person.F.speed, health: person.F.health}; },
     // Who is drawn as which figure this frame, how many figures exist, and what the frame cost (for tests).
     get sex() { return person.F.sex; },
     // Each drawn figure's sex, by resident id (for tests).

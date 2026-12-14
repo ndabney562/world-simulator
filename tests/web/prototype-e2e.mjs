@@ -494,6 +494,45 @@ async function crowdFigures(page, phone) {
   t(c.ms < (phone ? 12 : 8), `the figures cost little per frame (${c.ms.toFixed(2)} ms in software rendering)`);
   return ok;
 }
+// Lag guards (perf-glitch): measured by counts, not frame times (the CI machine renders with software GL).
+//  - in space Cesium draws nothing (its canvas is hidden; it used to redraw the globe and tiles under it),
+//  - in the Person view the page's own code (streets, figures, HUD) does not allocate wildly per frame (printed),
+//  - a still HUD writes nothing to the DOM, and the flat icon stays until a figure is really drawn.
+async function perfBudget(browser, url) {
+  for (const [name, opts] of [['iPhone', {viewport: {width: 402, height: 874}, deviceScaleFactor: 3, isMobile: true, hasTouch: true}], ['desktop', {viewport: {width: 1280, height: 800}}]]) {
+    const ctx = await browser.newContext(opts), page = await ctx.newPage();
+    const cdp = await ctx.newCDPSession(page);
+    const errors = await ready(page, url);
+    await page.waitForFunction(() => worldSim.streets?.active && worldSim.micro, null, {timeout: 30000}).catch(() => {});
+    await page.evaluate(() => { window.__renders = 0; worldSim.viewer.scene.postRender.addEventListener(() => window.__renders++); });
+    const renders = async ms => { const r0 = await page.evaluate(() => window.__renders); await page.waitForTimeout(ms); return (await page.evaluate(() => window.__renders)) - r0; };
+    check(await renders(2500) > 0, `${name}: Cesium draws on Earth`);
+    await page.evaluate(() => worldSim.flyToL(10, true));
+    await page.waitForTimeout(1500);
+    check(await page.evaluate(() => worldSim.space.active && !worldSim.viewer.useDefaultRenderLoop), `${name}: space stops Cesium's render loop`);
+    check(await renders(3000) === 0, `${name}: Cesium draws nothing while the space view covers it`);
+    await page.evaluate(() => worldSim.exitSpace());
+    check(await page.evaluate(() => worldSim.viewer.useDefaultRenderLoop), `${name}: leaving space restarts Cesium`);
+    // Person view: bytes the page's own code allocates per frame (sampling heap profiler), DOM writes of a still HUD.
+    await page.evaluate(() => { worldSim.micro.leavePerson(); worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(-74.0255, 40.6300, 300), orientation: {heading: 0, pitch: Cesium.Math.toRadians(-35), roll: 0}}); worldSim.micro.enterPerson(0); });
+    await page.waitForTimeout(3000);
+    await page.evaluate(() => { window.__frames = 0; const f = () => { window.__frames++; requestAnimationFrame(f); }; requestAnimationFrame(f); window.__mut = 0; window.__mo = new MutationObserver(r => { window.__mut += r.filter(m => m.target.id === 'next').length; }); __mo.observe(document.getElementById('next'), {attributes: true}); });
+    await cdp.send('HeapProfiler.enable');
+    await cdp.send('HeapProfiler.startSampling', {samplingInterval: 128, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true});
+    await page.waitForTimeout(4000);
+    const prof = (await cdp.send('HeapProfiler.stopSampling')).profile;
+    const [frames, nextWrites] = await page.evaluate(() => [window.__frames, window.__mut]);
+    let bytes = 0; const own = {};
+    (function walk(n) { const u = n.callFrame.url; if (n.selfSize && /\/prototype\/(streets|person-figure|hud|app|micro-rules|streets-rules|view-math|hud-rules)\.js/.test(u)) { bytes += n.selfSize; const k = `${n.callFrame.functionName || '(anon)'}@${u.split('/').pop()}:${n.callFrame.lineNumber}`; own[k] = (own[k] || 0) + n.selfSize; } n.children.forEach(walk); })(prof.head);
+    const perFrame = bytes / Math.max(1, frames);
+    console.log(`     person view: ${frames} frames, page code allocated ${(perFrame / 1024).toFixed(2)} KB/frame; top ${Object.entries(own).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${k} ${(v / 1024).toFixed(0)}K`).join(', ')}`);
+    check(perFrame < 256 * 1024, `${name}: the Person view's own code allocates under 256 KB per frame (${(perFrame / 1024).toFixed(2)} KB; a runaway, not a budget: the sampler is coarse on a loaded machine)`);
+    check(nextWrites === 0, `${name}: a still HUD does not rewrite the next-step hint (${nextWrites} writes in 4 s)`);
+    check(errors.length === 0, `${name}: no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await ctx.close();
+  }
+}
+
 async function microScales(browser, url) {
   const page = await browser.newPage({viewport: {width: 1280, height: 800}});
   const errors = await ready(page, url);
@@ -748,7 +787,7 @@ console.log(`testing ${url}\nscreenshots: ${out}`);
 const browser = await chromium.launch({args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']});
 try {
   // E2E_ONLY=name,name runs just those parts (e.g. E2E_ONLY=livingStreets).
-  const parts = {firstRunIphone, desktop, iphonePinch, iphoneSafari: (b, u) => iphoneSafari(u), campaign, livingStreets, microScales, microSlowFrames, hudLayout, lookArcade, lookPerson};
+  const parts = {firstRunIphone, desktop, iphonePinch, iphoneSafari: (b, u) => iphoneSafari(u), campaign, livingStreets, microScales, microSlowFrames, perfBudget, hudLayout, lookArcade, lookPerson};
   const only = process.env.E2E_ONLY?.split(',');
   for (const [name, run] of Object.entries(parts)) if (!only || only.includes(name)) await run(browser, url);
 } finally { await browser.close(); srv?.close(); }
