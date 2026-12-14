@@ -327,8 +327,7 @@ impl Campaign {
             None,
             format!("the world strikes {name} with {what}"),
         );
-        let seq = sim.apply(intervention(power, city));
-        let _ = (root, seq);
+        sim.apply_caused_by(intervention(power, city), Some(root));
         let (lo, hi) = HAZARD_GAP_DAYS;
         let mut gap = lo + (roll >> 32) % (hi - lo + 1);
         if day - self.start_day >= ESCALATE_DAY {
@@ -359,8 +358,10 @@ impl Campaign {
                     None,
                     format!("responders treat the sick in {name}"),
                 );
-                let _ = root;
-                sim.apply(PlanetIntervention::GlobalAid { target_city: city });
+                sim.apply_caused_by(
+                    PlanetIntervention::GlobalAid { target_city: city },
+                    Some(root),
+                );
             }
         }
         if let Some(clean) = self.clean_days.as_mut() {
@@ -372,13 +373,13 @@ impl Campaign {
                 + CURE_PER_CITY_PERMILLE * infected_cities)
                 .min(1_000);
             if self.cure_permille == 1_000 {
-                sim.record_event(
+                let root = sim.record_event(
                     "cure_deployed",
                     0,
                     None,
                     "a cure reaches every city".to_owned(),
                 );
-                sim.apply(PlanetIntervention::GlobalAid { target_city: 0 });
+                sim.apply_caused_by(PlanetIntervention::GlobalAid { target_city: 0 }, Some(root));
             }
         }
     }
@@ -643,6 +644,40 @@ mod tests {
             "run should end well before day 800, ended {ended}"
         );
         assert_eq!(c.days_played(&sim), ended);
+    }
+
+    #[test]
+    fn campaign_events_lead_to_the_interventions_they_trigger() {
+        let mut sim = PlanetSimulation::new(7, SimTime::EPOCH);
+        let mut order = Campaign::new(7, Side::Order, &sim);
+        order.step_days(&mut sim, FIRST_HAZARD_DAY as u32);
+        let strike = sim
+            .events()
+            .iter()
+            .find(|e| e.kind == "world_strikes")
+            .unwrap()
+            .seq;
+        let kinds: Vec<_> = sim.consequences(strike).iter().map(|e| e.kind).collect();
+        assert!(
+            kinds.contains(&"pandemic_started") || kinds.contains(&"disaster_struck"),
+            "world_strikes should lead to its intervention, got {kinds:?}"
+        );
+
+        let mut sim = PlanetSimulation::new(7, SimTime::EPOCH);
+        let mut chaos = Campaign::new(7, Side::Disorder, &sim);
+        chaos.cast(&mut sim, Power::Outbreak, 1).unwrap();
+        chaos.step_days(&mut sim, RESPONSE_EVERY_DAYS as u32);
+        let resp = sim
+            .events()
+            .iter()
+            .find(|e| e.kind == "responders_deployed")
+            .unwrap()
+            .seq;
+        let kinds: Vec<_> = sim.consequences(resp).iter().map(|e| e.kind).collect();
+        assert!(
+            kinds.contains(&"global_aid"),
+            "responders should lead to aid, got {kinds:?}"
+        );
     }
 
     #[test]
