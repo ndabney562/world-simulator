@@ -15,10 +15,7 @@ def tree(files):
 
 
 BASE = {
-    "core/crates/ws-ffi/src/lib.rs": "pub const ABI_VERSION: u32 = 9;\n",
     "core/crates/ws-persist/src/header.rs": "pub const FORMAT_VERSION: u32 = 5;\n",
-    "core/crates/ws-ffi/README.md": "Current ABI: **9** here.\n## Transport (introduced in ABI7)\n",
-    "apps/unity/README.md": "Current ABI: **9**.\n## Real block (current ABI9)\n",
     "core/crates/ws-persist/README.md": "Current save format: **5**.\n",
 }
 
@@ -33,14 +30,6 @@ class CheckVersions(unittest.TestCase):
 
     def test_consistent_tree_passes(self):
         self.assertEqual(self.errors(), [])
-
-    def test_stale_current_abi_claim_fails(self):
-        errors = self.errors(**{"apps__unity__README.md": "Current ABI: **9**.\n## Real block (current ABI7)\n"})
-        self.assertEqual(errors, ["apps/unity/README.md:2: says ABI 7, code has 9"])
-
-    def test_stale_current_abi_is_claim_fails(self):
-        errors = self.errors(**{"core__crates__ws-ffi__README.md": "Current ABI: **9** here.\nCurrent ABI is6. The current ABI is9.\n"})
-        self.assertEqual(errors, ["core/crates/ws-ffi/README.md:2: says ABI 6, code has 9"])
 
     def test_stale_writer_format_claim_fails(self):
         errors = self.errors(**{"core__crates__ws-persist__README.md": "Current save format: **5**.\nWriters always write format 3.\n"})

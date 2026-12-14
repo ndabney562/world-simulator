@@ -3,8 +3,8 @@
 - **Repo URL:** https://github.com/ndabney562/world-simulator
 - **Branch:** One branch per feature (`claude/<issue>-<slug>`), one PR per feature.
 - **Merging:** the implementer squash-merges its own PR once latest-head CI is green, the review in [human-approval-gates](docs/process/human-approval-gates.md#standing-delegation-2026-10-29) is clean and no Blocker or Major finding is open (standing delegation 2026-10-29; Noah reconfirmed it in chat 2026-11-05). Noah keeps cost, credentials, licences and data, Apple and device actions, repository settings, irreversible actions, test weakening and stage exit.
-- **Test command:** `sh scripts/build-native-macos.sh`, then with Unity closed: `/Applications/Unity/Hub/Editor/6000.3.26f1/Unity.app/Contents/MacOS/Unity -batchmode -projectPath apps/unity -runTests -testPlatform EditMode -testResults "$PWD/TestResults-EditMode.xml" -logFile -`; Rust: `cd core && cargo test --locked`; static: `python3 scripts/check_unity_project.py && python3 scripts/check_docs.py`; scripts and web: `python3 -m unittest discover -s scripts -p 'test_*.py' && node --test tests/web/*.test.cjs` (both also run in CI).
-- **Stack:** Rust core (`core/`, ws-* crates, FFI via ws-ffi) + Unity 6000.3.26f1 (URP, UI Toolkit) targeting iPhone 16 Pro and desktop browser; Python check scripts.
+- **Test command:** Rust: `cd core && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings && cargo fmt --check`; docs: `python3 scripts/check_docs.py`; scripts and web: `python3 -m unittest discover -s scripts -p 'test_*.py' && node --test tests/web/*.test.cjs`; browser end to end: `NODE_PATH=$(npm root -g) node tests/web/prototype-e2e.mjs` (all but the last also run in CI).
+- **Stack:** Rust core (`core/`, ws-* crates; `ws-wasm` is the only crate the browser loads) + web front end in `web/prototype/` (CesiumJS, three.js; ADR 0044) for the desktop browser and Safari on iPhone 16 Pro; Python check scripts. Unity and the native bridge (`ws-ffi`) were removed (ADR 0044, removal amendment).
 
 AGENTS.md and the GitHub issues remain canonical; this file is the short summary.
 

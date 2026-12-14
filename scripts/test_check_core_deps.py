@@ -30,7 +30,7 @@ class CheckCoreDepsTest(unittest.TestCase):
             ("ws-world", [dep("ws-math")]),
             ("ws-agents", [dep("ws-world"), dep("ws-math")]),
             ("ws-sim", [dep("ws-agents"), dep("ws-world")]),
-            ("ws-ffi", [dep("ws-sim")]),
+            ("ws-cli", [dep("ws-sim")]),
         )
         self.assertEqual(check_core_deps.check(md), [])
 
@@ -40,8 +40,8 @@ class CheckCoreDepsTest(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertIn("ws-math (layer 0) -> ws-sim (layer 3)", errors[0])
 
-    def test_sim_depending_on_ffi_fails(self):
-        md = metadata(("ws-sim", [dep("ws-ffi")]), ("ws-ffi", []))
+    def test_sim_depending_on_host_fails(self):
+        md = metadata(("ws-sim", [dep("ws-cli")]), ("ws-cli", []))
         self.assertEqual(len(check_core_deps.check(md)), 1)
 
     def test_persist_sits_above_sim(self):

@@ -1,0 +1,6 @@
+# Unity was removed (ADR 0044, removal amendment). A local apps/unity/ may still
+# hold Noah's untracked files (editor state, logs, a Cesium ion token); keep all
+# of it out of git now that apps/unity/.gitignore is gone.
+/apps/unity/
+/TestResults-EditMode.xml
+/unity-*.log

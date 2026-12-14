@@ -53,7 +53,7 @@ After2 seconds warmup per scale, each scale runs for10 seconds, uncapped to meas
 
 Worker throughput was9.999 and999.917 physical ticks/s respectively. At100× the measured mean native step was0.0047ms, maximum0.0457ms. Assertions require at least60 completed frames/s and worker throughput within98–102% of the requested rate. The backend is explicitly **toy**, with30 residents and5 buildings; the real slice's maximum population is30.
 
-Evidence: [raw per-frame CSV, gzip](editor-frames.csv.gz), [summary](editor-summary.json), [rendered image](editor-100x.png), [full Editor test result](unity-editmode.xml). The CSV identifies backend, population, scale, wall time, tick, frame/fill/worker/fenced-render timing. Reproduce with the full EditMode command in the [Unity README](../../../apps/unity/README.md), with graphics enabled and no competing CPU benchmark.
+Evidence: [raw per-frame CSV, gzip](editor-frames.csv.gz), [summary](editor-summary.json), [rendered image](editor-100x.png), [full Editor test result](unity-editmode.xml). The CSV identifies backend, population, scale, wall time, tick, frame/fill/worker/fenced-render timing. Reproduce with the full EditMode command in the Unity README (removed in ADR 0044 (removal amendment), see git history), with graphics enabled and no competing CPU benchmark.
 
 ## Real-slice core CPU headroom
 

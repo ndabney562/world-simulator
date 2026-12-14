@@ -53,7 +53,7 @@ Five god powers run through the authoritative Rust simulation core and surface i
 
 ## Architecture
 
-Rust owns authoritative world state, determinism, and format-5 persistence; Unity renders the slice, handles camera/input, and plays procedural audio over the C ABI v12 bridge (`ws-ffi`).
+Rust owns authoritative world state, determinism, and format-5 persistence. The web front end (`web/prototype/`, CesiumJS and three.js) renders, handles camera and input, and loads the Rust simulation through WebAssembly (`ws-wasm`). The earlier Unity client and its C bridge (`ws-ffi`) were removed ([ADR 0044](docs/adr/0044-web-front-end-and-wasm-sim.md)).
 
 ## Status and verification
 
