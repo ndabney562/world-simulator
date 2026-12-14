@@ -450,12 +450,15 @@ document.getElementById('welcome-explore').addEventListener('click', () => {
 });
 document.getElementById('help').addEventListener('click', showWelcome);
 addEventListener('keydown', e => { if (e.key === 'Escape') { if (!welcome.hidden) closeWelcome(); else if (plague?.armed) plague.arm(null); } });
-if (!welcomed) showWelcome(); else toast('Pick a power below, then tap a place.', 3500);
+// With no ?side= the campaign side picker (goals.js, ADR 0045) opens first and shows this guide on "Just explore".
+const pickerFirst = !new URLSearchParams(location.search).has('side');
+if (!pickerFirst) { if (!welcomed) showWelcome(); else toast('Pick a power below, then tap a place.', 3500); }
 const pendingPlague = [];
 function whenPlague(fn) { if (plague) fn(plague); else pendingPlague.push(fn); }
 
 const gameover = document.getElementById('gameover');
 function onCollapse(s) {
+  if (globalThis.worldSim?.sim?.goals?.()) return; // a campaign shows its own ending (goals.js)
   const fmtN = n => Math.round(n).toLocaleString();
   document.getElementById('gameover-text').textContent = `Day ${s.day}: ${fmtN(s.dead)} people died. The outbreak reached ${plague.reached} of ${s.cities.length} cities.`;
   gameover.hidden = false; document.getElementById('gameover-again').focus();

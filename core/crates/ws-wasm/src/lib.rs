@@ -8,6 +8,7 @@
 use std::cell::RefCell;
 
 use ws_sim::SimTime;
+use ws_sim::campaign::{Campaign, MAX_POINTS, Power, Side};
 use ws_sim::planet::{DisasterKind, PlanetIntervention, PlanetSimulation};
 
 /// Snapshot header values, in order:
@@ -23,6 +24,15 @@ pub const CITY_STRIDE: usize = 10;
 pub const CORRIDOR_STRIDE: usize = 4;
 /// Outbreak length for a cast, in days (the planet tier's pandemic duration).
 pub const OUTBREAK_DAYS: u32 = 120;
+/// Campaign state values, in order (all 0 when no campaign runs, ADR 0045):
+/// side (0 none, 1 Order, 2 Disorder), outcome (0 playing, 1 won, 2 lost), points, max points,
+/// days to next point, cure permille, day limit, days played, next hazard day (Order),
+/// days to eradication (Disorder, -1 when not counting down), outbreak cost, disaster cost, aid cost.
+pub const CAMPAIGN_LEN: usize = 13;
+/// [`Session::campaign_cast`] refusal: no campaign is running.
+pub const CAST_NO_CAMPAIGN: i32 = -4;
+/// [`Session::campaign_cast`] refusal: unknown power tag.
+pub const CAST_BAD_POWER: i32 = -5;
 
 /// Great-circle distance between two points in kilometres.
 #[must_use]
@@ -50,8 +60,11 @@ pub fn nearest_city(sim: &PlanetSimulation, lat: f64, lon: f64) -> (u32, f64) {
 /// One page's simulation plus its output buffers.
 #[derive(Debug)]
 pub struct Session {
+    seed: u64,
     sim: PlanetSimulation,
+    campaign: Option<Campaign>,
     snapshot: Vec<f64>,
+    campaign_state: Vec<f64>,
     text: Vec<u8>,
 }
 
@@ -60,8 +73,11 @@ impl Session {
     #[must_use]
     pub fn new(seed: u64) -> Self {
         Self {
+            seed,
             sim: PlanetSimulation::new(seed, SimTime::EPOCH),
+            campaign: None,
             snapshot: Vec::new(),
+            campaign_state: Vec::new(),
             text: Vec::new(),
         }
     }
@@ -72,8 +88,12 @@ impl Session {
         &self.sim
     }
 
-    /// Casts an outbreak at a point; returns the city it seeds.
+    /// Casts an outbreak at a point; returns the city it seeds. While a campaign runs this goes
+    /// through its rules and returns 0 when refused.
     pub fn cast_outbreak(&mut self, lat: f64, lon: f64) -> u32 {
+        if self.campaign.is_some() {
+            return self.campaign_cast(Power::Outbreak as u32, lat, lon).max(0) as u32;
+        }
         let (city, _) = nearest_city(&self.sim, lat, lon);
         self.sim.apply(PlanetIntervention::Pandemic {
             origin_city: city,
@@ -83,7 +103,12 @@ impl Session {
     }
 
     /// Strikes a disaster at a point (`kind` 1..=4, anything else picks by climate).
+    /// While a campaign runs this goes through its rules (climate picks the kind) and returns 0
+    /// when refused.
     pub fn disaster(&mut self, lat: f64, lon: f64, kind: u32) -> u32 {
+        if self.campaign.is_some() {
+            return self.campaign_cast(Power::Disaster as u32, lat, lon).max(0) as u32;
+        }
         let (city, _) = nearest_city(&self.sim, lat, lon);
         self.sim.apply(PlanetIntervention::Disaster {
             city,
@@ -92,8 +117,12 @@ impl Session {
         city
     }
 
-    /// Sends aid to the city nearest a point.
+    /// Sends aid to the city nearest a point. While a campaign runs this goes through its rules
+    /// and returns 0 when refused.
     pub fn aid(&mut self, lat: f64, lon: f64) -> u32 {
+        if self.campaign.is_some() {
+            return self.campaign_cast(Power::Aid as u32, lat, lon).max(0) as u32;
+        }
         let (city, _) = nearest_city(&self.sim, lat, lon);
         self.sim
             .apply(PlanetIntervention::GlobalAid { target_city: city });
@@ -102,7 +131,74 @@ impl Session {
 
     /// Advances `days` simulated days (capped at 3650 per call).
     pub fn step(&mut self, days: u32) {
-        self.sim.step_days(days.min(3_650));
+        let days = days.min(3_650);
+        match self.campaign.as_mut() {
+            Some(c) => c.step_days(&mut self.sim, days),
+            None => self.sim.step_days(days),
+        }
+    }
+
+    /// Starts a campaign for side tag `side` (1 Order, 2 Disorder) on the current planet.
+    /// Returns false for an unknown side.
+    pub fn campaign_start(&mut self, side: u32) -> bool {
+        let Some(side) = Side::from_tag(side) else {
+            return false;
+        };
+        self.campaign = Some(Campaign::new(self.seed, side, &self.sim));
+        true
+    }
+
+    /// Ends the campaign; the planet keeps running as a sandbox.
+    pub fn campaign_end(&mut self) {
+        self.campaign = None;
+    }
+
+    /// The running campaign, if any.
+    #[must_use]
+    pub fn campaign(&self) -> Option<&Campaign> {
+        self.campaign.as_ref()
+    }
+
+    /// Spends campaign points on power tag `power` (1 Outbreak, 2 Disaster, 3 Aid) at the city
+    /// nearest a point. Returns the city id, or a negative refusal: `-(CastError as i32)`,
+    /// [`CAST_NO_CAMPAIGN`] or [`CAST_BAD_POWER`].
+    pub fn campaign_cast(&mut self, power: u32, lat: f64, lon: f64) -> i32 {
+        let Some(campaign) = self.campaign.as_mut() else {
+            return CAST_NO_CAMPAIGN;
+        };
+        let Some(power) = Power::from_tag(power) else {
+            return CAST_BAD_POWER;
+        };
+        let (city, _) = nearest_city(&self.sim, lat, lon);
+        match campaign.cast(&mut self.sim, power, city) {
+            Ok(_) => city as i32,
+            Err(e) => -(e as i32),
+        }
+    }
+
+    /// Writes the campaign state buffer ([`CAMPAIGN_LEN`] values) and returns it.
+    pub fn write_campaign_state(&mut self) -> &[f64] {
+        let out = &mut self.campaign_state;
+        out.clear();
+        match self.campaign.as_ref() {
+            None => out.resize(CAMPAIGN_LEN, 0.0),
+            Some(c) => out.extend_from_slice(&[
+                f64::from(c.side() as u8),
+                f64::from(c.outcome() as u8),
+                f64::from(c.points()),
+                f64::from(MAX_POINTS),
+                c.days_to_next_point() as f64,
+                f64::from(c.cure_permille()),
+                c.day_limit() as f64,
+                c.days_played(&self.sim) as f64,
+                c.next_hazard_day() as f64,
+                c.days_to_eradication().map_or(-1.0, |d| d as f64),
+                f64::from(Power::Outbreak.cost()),
+                f64::from(Power::Disaster.cost()),
+                f64::from(Power::Aid.cost()),
+            ]),
+        }
+        &self.campaign_state
     }
 
     /// Writes the snapshot buffer and returns it.
@@ -246,6 +342,37 @@ pub extern "C" fn ws_city_name(id: u32) -> u32 {
     with(|s| s.write_city_name(id) as u32)
 }
 
+/// Starts a campaign (`side` 1 Order, 2 Disorder); returns 1, or 0 for an unknown side.
+#[unsafe(no_mangle)]
+pub extern "C" fn ws_campaign_start(side: u32) -> u32 {
+    with(|s| u32::from(s.campaign_start(side)))
+}
+
+/// Ends the campaign and returns to the sandbox.
+#[unsafe(no_mangle)]
+pub extern "C" fn ws_campaign_end() {
+    with(Session::campaign_end);
+}
+
+/// Casts a campaign power at a point; returns the city id or a negative refusal code.
+#[unsafe(no_mangle)]
+pub extern "C" fn ws_campaign_cast(power: u32, lat: f64, lon: f64) -> i32 {
+    with(|s| s.campaign_cast(power, lat, lon))
+}
+
+/// Writes the campaign state; returns its length in `f64` values. Read it at
+/// [`ws_campaign_state_ptr`].
+#[unsafe(no_mangle)]
+pub extern "C" fn ws_campaign_state() -> u32 {
+    with(|s| s.write_campaign_state().len() as u32)
+}
+
+/// Address of the campaign state buffer written by the last [`ws_campaign_state`].
+#[unsafe(no_mangle)]
+pub extern "C" fn ws_campaign_state_ptr() -> *const f64 {
+    with(|s| s.campaign_state.as_ptr())
+}
+
 /// Low 32 bits of the deterministic state hash.
 #[unsafe(no_mangle)]
 pub extern "C" fn ws_hash_lo() -> u32 {
@@ -261,6 +388,7 @@ pub extern "C" fn ws_hash_hi() -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ws_sim::campaign::CastError;
 
     #[test]
     fn a_tap_near_a_city_seeds_that_city() {
@@ -331,6 +459,59 @@ mod tests {
             s.sim().snapshot().state_hash
         };
         assert_eq!(run(), run());
+    }
+
+    #[test]
+    fn no_campaign_means_a_zero_state_and_refused_campaign_casts() {
+        let mut s = Session::new(4);
+        assert_eq!(s.write_campaign_state(), &[0.0; CAMPAIGN_LEN]);
+        assert_eq!(s.campaign_cast(3, 0.0, 0.0), CAST_NO_CAMPAIGN);
+        assert!(!s.campaign_start(9));
+        assert!(s.campaign().is_none());
+    }
+
+    #[test]
+    fn a_campaign_spends_points_and_refuses_the_wrong_side() {
+        let mut s = Session::new(5);
+        assert!(s.campaign_start(1));
+        let st = s.write_campaign_state().to_vec();
+        assert_eq!(st.len(), CAMPAIGN_LEN);
+        assert_eq!(&st[..4], &[1.0, 0.0, 5.0, 9.0]);
+        assert_eq!(&st[10..], &[3.0, 2.0, 2.0]);
+        assert_eq!(s.campaign_cast(1, 6.5, 3.4), -(CastError::WrongSide as i32));
+        assert_eq!(s.campaign_cast(7, 6.5, 3.4), CAST_BAD_POWER);
+        let lagos = s.campaign_cast(3, 6.5, 3.4);
+        assert!(lagos > 0);
+        assert_eq!(s.write_campaign_state()[2], 3.0);
+        s.aid(6.5, 3.4);
+        assert_eq!(s.write_campaign_state()[2], 1.0);
+        // The free export goes through the rules too: 1 point left, aid costs 2.
+        assert_eq!(s.aid(6.5, 3.4), 0);
+        assert_eq!(s.campaign_cast(3, 6.5, 3.4), -(CastError::NoPoints as i32));
+    }
+
+    #[test]
+    fn stepping_a_campaign_earns_points_and_runs_the_hazards() {
+        let mut s = Session::new(6);
+        s.campaign_start(1);
+        s.step(12);
+        let st = s.write_campaign_state().to_vec();
+        assert_eq!(st[2], 6.0, "one point per 12 days");
+        assert_eq!(st[7], 12.0);
+        let strikes = (0..s.sim().events().len())
+            .filter(|&i| s.sim().events()[i].kind == "world_strikes")
+            .count();
+        assert_eq!(strikes, 1, "first hazard on day 6");
+    }
+
+    #[test]
+    fn idle_order_loses_and_the_state_says_so() {
+        let mut s = Session::new(11);
+        s.campaign_start(1);
+        s.step(365);
+        assert_eq!(s.write_campaign_state()[1], 2.0);
+        s.campaign_end();
+        assert_eq!(s.write_campaign_state()[0], 0.0);
     }
 
     #[test]

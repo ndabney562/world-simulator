@@ -23,3 +23,11 @@ WebAssembly boundary for the web front end (ADR 0044). The browser loads
 Snapshot layout (`ws_snapshot`, all `f64`): a header of `HEADER_LEN` values,
 then `CITY_STRIDE` values per city, then `CORRIDOR_STRIDE` per corridor. See
 `src/lib.rs` for the field order; `web/prototype/sim.js` mirrors it.
+
+Campaign (ADR 0045): `ws_campaign_start(side)` (1 Order, 2 Disorder),
+`ws_campaign_end()`, `ws_campaign_cast(power, lat, lon)` (returns the city id or
+a negative error: -1 finished, -2 wrong side, -3 no points, -4 no campaign,
+-5 bad power) and `ws_campaign_state()` / `ws_campaign_state_ptr()` (13 `f64`,
+all zero when no campaign runs; field order in `src/lib.rs`, mirrored by
+`parseCampaign` in `web/prototype/sim.js`). While a campaign runs, `ws_step` and
+the sandbox cast exports go through it, so its rules cannot be skipped.

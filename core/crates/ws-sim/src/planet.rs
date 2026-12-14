@@ -607,6 +607,17 @@ impl PlanetSimulation {
 
     /// Applies a planetary-scale intervention and returns the root event sequence number.
     pub fn apply(&mut self, intervention: PlanetIntervention) -> u64 {
+        self.apply_caused_by(intervention, None)
+    }
+
+    /// Applies an intervention whose root event is caused by `cause_seq` (an event raised by a
+    /// layer above, such as the campaign's `world_strikes`), so `consequences(cause_seq)` reaches
+    /// the intervention. Returns the intervention's root sequence number.
+    pub fn apply_caused_by(
+        &mut self,
+        intervention: PlanetIntervention,
+        cause_seq: Option<u64>,
+    ) -> u64 {
         // City subjects name the city the intervention actually hits (out-of-range ids fall back to
         // the first city in `city_idx`), so the root event and its consequences agree.
         let resolved = |id: u32| u64::from(self.cities[self.city_idx(id)].id);
@@ -622,7 +633,7 @@ impl PlanetSimulation {
             PlanetIntervention::ClimateAccord => ("climate_accord", 0),
             PlanetIntervention::Disaster { city, .. } => ("disaster_struck", resolved(city)),
         };
-        let root_seq = self.push_event(kind, subject, None, format!("{intervention:?}"));
+        let root_seq = self.push_event(kind, subject, cause_seq, format!("{intervention:?}"));
 
         match intervention {
             PlanetIntervention::GlobalHeatwave {
@@ -1257,6 +1268,18 @@ impl PlanetSimulation {
             }
         }
         self.check_collapse();
+    }
+
+    /// Records a causal event raised by a layer above the planet (the campaign rules, ADR 0045)
+    /// in the same log, so the feed and provenance see it. Returns its sequence number.
+    pub fn record_event(
+        &mut self,
+        kind: &'static str,
+        subject: u64,
+        cause_seq: Option<u64>,
+        detail: String,
+    ) -> u64 {
+        self.push_event(kind, subject, cause_seq, detail)
     }
 
     fn push_event(

@@ -27,11 +27,14 @@ function serve() {
   return new Promise(r => srv.listen(0, '127.0.0.1', () => r(srv)));
 }
 
-async function ready(page, url, {keepWelcome = false} = {}) {
+// side: the campaign side to open with (ADR 0045); 'explore' skips the side picker, null shows it.
+// keepWelcome: leave the first-run guide open (it shows on a first visit in explore mode).
+async function ready(page, url, {side = 'explore', keepWelcome = false} = {}) {
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  await page.goto(url, {waitUntil: 'load'});
-  await page.waitForFunction(() => globalThis.worldSim && worldSim.plague, null, {timeout: 60000});
+  const u = new URL(url); if (side) u.searchParams.set('side', side);
+  await page.goto(u.href, {waitUntil: 'load'});
+  await page.waitForFunction(() => globalThis.worldSim && worldSim.plague && worldSim.goals, null, {timeout: 60000});
   if (!keepWelcome && await page.locator('#welcome').isVisible()) await page.click('#welcome-explore');
   return errors;
 }
@@ -215,6 +218,54 @@ async function iphoneSafari(url) {
   await browser.close();
 }
 
+async function campaign(browser, url) {
+  // Campaign mode (ADR 0045): pick a side, spend points, reach an ending, replay.
+  const page = await browser.newPage({viewport: {width: 1280, height: 800}});
+  const errors = await ready(page, url, {side: null, keepWelcome: true});
+  check(await page.isVisible('#goals-picker') && await page.isHidden('#welcome'), 'the side picker opens on a fresh visit, without the free-play guide over it');
+  await page.waitForTimeout(1500);
+  await page.screenshot({path: path.join(out, 'goals-picker.png')});
+  await page.click('#goals-picker [data-side="disorder"]');
+  check(await page.isHidden('#goals-picker') && await page.isVisible('#goals'), 'picking Disorder shows the goals panel');
+  check(await page.isHidden('#powers button[data-power="aid"]'), 'Disorder has no Aid button');
+  check((await page.textContent('#powers button[data-power="outbreak"] .goals-cost')).trim() === '3 pts', 'Outbreak shows its point cost');
+  await page.evaluate(() => worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(-40, 25, 1.5e7)}));
+  await page.waitForTimeout(2000);
+  await page.click('#powers button[data-power="outbreak"]');
+  await page.mouse.click(640, 400);
+  await page.waitForTimeout(600);
+  const g1 = await page.evaluate(() => worldSim.sim.goals());
+  check(g1.points === 2 && (await page.evaluate(() => worldSim.plague.snapshot.infected)) > 0, `an outbreak costs 3 points (${g1.points} left)`);
+  check(await page.isDisabled('#powers button[data-power="outbreak"]'), 'Outbreak greys out when points are short');
+  await page.waitForTimeout(2500);
+  await page.screenshot({path: path.join(out, 'goals-disorder.png')});
+  await page.evaluate(() => { worldSim.sim.step(800); });
+  await page.waitForSelector('#goals-end:not([hidden])', {timeout: 5000}).catch(() => {});
+  const g2 = await page.evaluate(() => worldSim.sim.goals());
+  check(g2.outcome !== 'playing' && await page.isVisible('#goals-end'), `the run ends and says how (${g2.outcome}: ${await page.textContent('#goals-end-title')})`);
+  await page.waitForTimeout(800);
+  await page.screenshot({path: path.join(out, 'goals-end.png')});
+  await page.click('#goals-replay'); await page.waitForTimeout(300);
+  await page.waitForFunction(() => globalThis.worldSim && worldSim.goals && worldSim.goals.side, null, {timeout: 60000});
+  const g3 = await page.evaluate(() => worldSim.sim.goals());
+  check(g3.side === 'disorder' && g3.points === 5 && g3.outcome === 'playing', 'Play again starts a fresh run on the same side');
+  check(errors.length === 0, `no page errors in campaign mode${errors.length ? ': ' + errors.join(' | ') : ''}`);
+  await page.close();
+  // Order on a phone: time runs without a cast and the HUD still fits.
+  const ctx = await browser.newContext({viewport: {width: 402, height: 874}, deviceScaleFactor: 3, isMobile: true, hasTouch: true});
+  const phone = await ctx.newPage();
+  const perrors = await ready(phone, url, {side: 'order'});
+  await phone.waitForTimeout(5000);
+  const g4 = await phone.evaluate(() => worldSim.sim.goals());
+  check(g4.side === 'order' && g4.daysPlayed > 3, `Order: the clock runs before any cast (day ${g4.daysPlayed})`);
+  check(await phone.isHidden('#powers button[data-power="outbreak"]') && await phone.isVisible('#powers button[data-power="aid"]'), 'Order has only the Aid button');
+  const ov = await boxOverlaps(phone, ['#search-bar', '#status', '#powers', '#readout', '#ruler', '#toast.show']);
+  check(ov.length === 0, `the goals panel does not overlap the HUD or the zoom ruler on iPhone size${ov.length ? ': ' + ov.join(', ') : ''}`);
+  await phone.screenshot({path: path.join(out, 'goals-order-iphone.png')});
+  check(perrors.length === 0, `no page errors in Order on iPhone size${perrors.length ? ': ' + perrors.join(' | ') : ''}`);
+  await ctx.close();
+}
+
 const srv = process.argv[2] ? null : await serve();
 const url = process.argv[2] || `http://127.0.0.1:${srv.address().port}/prototype/`;
 console.log(`testing ${url}\nscreenshots: ${out}`);
@@ -224,6 +275,7 @@ try {
   await desktop(browser, url);
   await iphonePinch(browser, url);
   await iphoneSafari(url);
+  await campaign(browser, url);
 } finally { await browser.close(); srv?.close(); }
 console.log(failures.length ? `\n${failures.length} failure(s)` : '\nall checks passed');
 process.exit(failures.length ? 1 : 0);
