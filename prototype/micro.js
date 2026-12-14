@@ -259,7 +259,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
 
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v3 = new THREE.Vector3(), s3 = new THREE.Vector3(), col = new THREE.Color(), bg = new THREE.Color(), tmpC = new THREE.Color();
   const look = new THREE.Vector3(0, 0, 1);
-  // dt eases the camera; simDt (the real frame time) steps the sim, so a slow phone still runs it at speed.
+  // dt (the real frame time, up to 0.5 s) eases the camera and simDt steps the sim, so a slow phone runs both at speed.
   function microFrame(dt, t, simDt = dt) {
     M.L += (M.targetL - M.L) * (1 - Math.exp(-dt * 6));
     if (M.targetL > M.top && M.L > M.top - 0.03) { exit(true); return null; }
