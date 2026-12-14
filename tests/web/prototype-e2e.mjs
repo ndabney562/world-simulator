@@ -27,14 +27,78 @@ function serve() {
   return new Promise(r => srv.listen(0, '127.0.0.1', () => r(srv)));
 }
 
-async function ready(page, url) {
+async function ready(page, url, {keepWelcome = false} = {}) {
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.goto(url, {waitUntil: 'load'});
   await page.waitForFunction(() => globalThis.worldSim && worldSim.plague, null, {timeout: 60000});
+  if (!keepWelcome && await page.locator('#welcome').isVisible()) await page.click('#welcome-explore');
   return errors;
 }
-const L = page => page.evaluate(() => parseFloat(document.querySelector('#scale-main').textContent.replace('10', '')));
+const L = page => page.evaluate(() => parseFloat(document.querySelector('#readout').dataset.l));
+const boxOverlaps = async (page, sels) => {
+  const boxes = await page.evaluate(s => Object.fromEntries(s.map(q => { const el = document.querySelector(q); if (!el || el.hidden || !el.getClientRects().length) return [q, null]; const r = el.getBoundingClientRect(); return [q, [r.left, r.top, r.right, r.bottom]]; })), sels);
+  const keys = Object.keys(boxes).filter(k => boxes[k]); const out = [];
+  for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) { const [a, b] = [boxes[keys[i]], boxes[keys[j]]]; if (a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]) out.push(`${keys[i]}/${keys[j]}`); }
+  return out;
+};
+
+async function firstRunIphone(browser, url) {
+  // A first-time player on an iPhone 16 Pro: welcome, guided first outbreak, plain-word HUD, game over.
+  const ctx = await browser.newContext({viewport: {width: 402, height: 874}, deviceScaleFactor: 2, isMobile: true, hasTouch: true});
+  const page = await ctx.newPage();
+  const errors = await ready(page, url, {keepWelcome: true});
+  check(await page.locator('#welcome').isVisible(), 'first visit shows the welcome sheet');
+  check((await page.locator('#welcome .steps li').count()) === 3, 'welcome explains the three steps');
+  await page.screenshot({path: path.join(out, 'ux-1-welcome.png')});
+  await page.tap('#welcome-start');
+  check(!(await page.locator('#welcome').isVisible()), 'Start closes the welcome sheet');
+  check(await page.evaluate(() => worldSim.plague.armed) === 'outbreak', 'Start arms Outbreak');
+  check(await page.locator('#hint').isVisible() && (await page.locator('#hint-text').innerText()).length > 40, 'the armed power explains itself in the hint bar');
+  let ov = await boxOverlaps(page, ['#search-bar', '#status', '#hint', '#powers', '#readout', '#ruler']);
+  check(ov.length === 0, `HUD with the hint bar does not overlap on iPhone${ov.length ? ': ' + ov.join(', ') : ''}`);
+  const ref = await page.locator('#scale-ref').innerText();
+  check(ref.length > 2 && !/^10/.test(ref), `the readout leads with a plain name ("${ref}")`);
+  check(await page.locator('.mark.key').count() >= 6, 'the zoom ruler names its stops');
+  await page.screenshot({path: path.join(out, 'ux-2-armed.png')});
+  await page.locator('#hint-cancel').tap();
+  check(await page.evaluate(() => worldSim.plague.armed) === null && !(await page.locator('#hint').isVisible()), 'Cancel disarms and hides the hint');
+  await page.tap('#powers button[data-power="outbreak"]');
+  const h0 = await page.evaluate(() => worldSim.viewer.camera.positionCartographic.height);
+  await page.touchscreen.tap(180, 500);
+  await page.waitForTimeout(500);
+  check((await page.evaluate(() => worldSim.plague.snapshot)).infected > 0, 'a tap on the street casts the outbreak');
+  check(await page.locator('#toast.show').isVisible(), 'the cast is confirmed on screen');
+  await page.screenshot({path: path.join(out, 'ux-3-cast.png')});
+  await page.waitForTimeout(4500);
+  const h1 = await page.evaluate(() => worldSim.viewer.camera.positionCartographic.height);
+  check(h1 > Math.max(1e6, h0 * 10), `after a close-in cast the camera pulls back to show the spread (${Math.round(h0)} m -> ${Math.round(h1 / 1000)} km)`);
+  await page.screenshot({path: path.join(out, 'ux-4-spread.png')});
+  const zl0 = await L(page); await page.tap('#zoom-out'); await page.waitForTimeout(2500);
+  check(await L(page) > zl0 + 0.5, 'the − button zooms out');
+  // Run the world to collapse: the game-over sheet appears and Play again resets it.
+  await page.evaluate(() => worldSim.sim.step(400)); await page.waitForTimeout(1500);
+  check(await page.locator('#gameover').isVisible(), 'collapse shows the game-over sheet');
+  await page.screenshot({path: path.join(out, 'ux-5-gameover.png')});
+  await page.tap('#gameover-again'); await page.waitForTimeout(300);
+  const s = await page.evaluate(() => worldSim.plague.snapshot);
+  check(s.day === 0 && s.infected === 0 && s.dead === 0 && !(await page.locator('#gameover').isVisible()), 'Play again starts a fresh world');
+  // "Cities hit" counts cities the outbreak reached: a disaster alone does not count, and Aid curing a city does not erase it.
+  const hit = () => page.locator('#st-cities').innerText();
+  await page.evaluate(() => { worldSim.plague.arm('disaster'); worldSim.plague.castAt(48.86, 2.35); });
+  check(await hit() === '0/12', `a disaster alone does not count as a city hit (${await hit()})`);
+  await page.evaluate(() => { worldSim.plague.arm('outbreak'); worldSim.plague.castAt(35.66, 139.70); worldSim.plague.arm('aid'); worldSim.plague.castAt(35.66, 139.70); });
+  check(await hit() === '1/12', `a city cured by Aid still counts as reached (${await hit()})`);
+  await page.evaluate(() => worldSim.plague.reset());
+  check(await hit() === '0/12', 'Play again clears the cities-hit count');
+  await page.tap('#help');
+  check(await page.locator('#welcome').isVisible(), 'the ? button reopens the guide');
+  await page.tap('#welcome-explore');
+  await page.reload({waitUntil: 'load'}); await page.waitForFunction(() => globalThis.worldSim && worldSim.plague, null, {timeout: 60000});
+  check(!(await page.locator('#welcome').isVisible()), 'the welcome sheet does not return after the first visit');
+  check(errors.length === 0, `no page errors in the first-run flow${errors.length ? ': ' + errors.join(' | ') : ''}`);
+  await ctx.close();
+}
 
 async function desktop(browser, url) {
   const page = await browser.newPage({viewport: {width: 1280, height: 800}});
@@ -111,7 +175,7 @@ async function iphonePinch(browser, url) {
     await page.waitForTimeout(700);
   };
   const L0 = await L(page);
-  await pinch(120, 20); await pinch(120, 20);
+  await pinch(120, 20); await pinch(120, 20); await pinch(120, 20); // three: each moves ~0.05 at street level
   const L1 = await L(page);
   check(L1 > L0 + 0.1, `pinch-in on the Earth zooms out (10^${L0} -> 10^${L1})`);
   // Pinch from near the hand-off distance carries on into space.
@@ -124,9 +188,7 @@ async function iphonePinch(browser, url) {
   await pinch(30, 120); await pinch(30, 120);
   check(await L(page) < Ls1, 'pinch-out in space zooms back in');
   // HUD panels must not overlap at phone size.
-  const boxes = await page.evaluate(() => Object.fromEntries(['#search-bar', '#status', '#powers', '#readout', '#ruler'].map(s => { const r = document.querySelector(s).getBoundingClientRect(); return [s, [r.left, r.top, r.right, r.bottom]]; })));
-  const keys = Object.keys(boxes); let overlap = [];
-  for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) { const [a, b] = [boxes[keys[i]], boxes[keys[j]]]; if (a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]) overlap.push(`${keys[i]}/${keys[j]}`); }
+  const overlap = await boxOverlaps(page, ['#search-bar', '#status', '#powers', '#readout', '#ruler']);
   check(overlap.length === 0, `HUD panels do not overlap on iPhone size${overlap.length ? ': ' + overlap.join(', ') : ''}`);
   await page.screenshot({path: path.join(out, 'iphone-space.png')});
   check(errors.length === 0, `no page errors on iPhone size${errors.length ? ': ' + errors.join(' | ') : ''}`);
@@ -158,6 +220,7 @@ const url = process.argv[2] || `http://127.0.0.1:${srv.address().port}/prototype
 console.log(`testing ${url}\nscreenshots: ${out}`);
 const browser = await chromium.launch({args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']});
 try {
+  await firstRunIphone(browser, url);
   await desktop(browser, url);
   await iphonePinch(browser, url);
   await iphoneSafari(url);
