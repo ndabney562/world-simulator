@@ -69,8 +69,10 @@ const median = v => { const s = [...v].sort((a, b) => a - b), m = s.length >> 1;
 // awning. A sample more than `wide` metres from the area's median (a roof or a hole) or more than
 // `tol` metres from the median of its `k` nearest good neighbours is replaced by that local
 // median. Missing samples (undefined, NaN) stay missing. Returns null when nothing usable was sampled.
+export const GROUND_MIN = -500, GROUND_MAX = 6000;
 export function cleanHeights(points, heights, {k = 8, tol = 2.5, wide = 35} = {}) {
-  const ok = heights.map(h => typeof h === 'number' && isFinite(h));
+  // Street level lies between the Dead Sea shore and the highest town, above the ellipsoid.
+  const ok = heights.map(h => typeof h === 'number' && isFinite(h) && h > GROUND_MIN && h < GROUND_MAX);
   const valid = heights.filter((h, i) => ok[i]);
   if (!valid.length) return null;
   const mid = median(valid);
