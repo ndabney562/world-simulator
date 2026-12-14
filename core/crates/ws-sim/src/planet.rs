@@ -1259,6 +1259,18 @@ impl PlanetSimulation {
         self.check_collapse();
     }
 
+    /// Records a causal event raised by a layer above the planet (the campaign rules, ADR 0045)
+    /// in the same log, so the feed and provenance see it. Returns its sequence number.
+    pub fn record_event(
+        &mut self,
+        kind: &'static str,
+        subject: u64,
+        cause_seq: Option<u64>,
+        detail: String,
+    ) -> u64 {
+        self.push_event(kind, subject, cause_seq, detail)
+    }
+
     fn push_event(
         &mut self,
         kind: &'static str,
