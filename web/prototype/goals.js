@@ -35,7 +35,7 @@ export function initGoals({sim, plague}) {
       el('h1', {id: 'goals-picker-title'}, 'Choose your side'),
       el('p', {class: 'goals-lede'}, 'You start with 5 points and earn 1 every 12 days. Each power costs points.'),
       el('div', {class: 'goals-sides'}, card('order'), card('disorder')),
-      el('button', {type: 'button', class: 'goals-link', id: 'goals-explore', onclick: () => explore()}, 'Just explore, no goal')));
+      el('button', {type: 'button', class: 'goals-link', id: 'goals-explore', onclick: () => { explore(); guide(); }}, 'Just explore, no goal')));
 
   // ---- goals panel, inside the status card ----
   const pipRow = el('span', {class: 'goals-pips', 'aria-hidden': 'true'});
@@ -74,8 +74,17 @@ export function initGoals({sim, plague}) {
     }
   }
 
+  // The first-run guide (#welcome, app.js) is for free play; a side card already explains itself.
+  const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; };
+  function guide() {
+    const w = document.getElementById('welcome');
+    if (w && store('worldsim.welcomed') !== '1') { w.hidden = false; document.getElementById('welcome-start')?.focus(); }
+  }
   function begin(side) {
     picker.hidden = true; end.hidden = true;
+    const w = document.getElementById('welcome'); if (w) w.hidden = true;
+    const g = document.getElementById('gameover'); if (g) g.hidden = true;
+    store('worldsim.welcomed', '1');
     if (!sim.campaignStart(side)) return;
     state.side = side; state.ended = false; state.lastEvent = sim.snapshot().eventCount;
     document.body.dataset.campaign = side;
@@ -102,6 +111,9 @@ export function initGoals({sim, plague}) {
   function update() {
     const goals = state.goals = sim.goals();
     if (!goals) return;
+    // The goals panel makes #status taller; on a phone the zoom ruler sits below it (goals.css).
+    const st = document.getElementById('status');
+    if (st) document.documentElement.style.setProperty('--status-bottom', `${Math.ceil(st.getBoundingClientRect().bottom)}px`);
     const snap = sim.snapshot();
     pipRow.replaceChildren(...pips(goals).map(on => el('b', {class: on ? 'on' : ''})));
     ptsText.textContent = `${goals.points} pts`;

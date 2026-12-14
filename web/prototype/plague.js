@@ -3,7 +3,8 @@
 // Earth once the camera is out in space, so the outbreak stays visible at every zoom.
 import {STATUS} from './sim.js';
 
-const DAY_RATES = [0, 2, 8];               // simulated days per real second: paused, 1x, 4x
+export const DAY_RATES = [0, 1, 4];        // simulated days per real second: paused, 1x, 4x
+const SPEED_LABELS = ['Paused', '1 day per second', '4 days per second'];
 const fmt = n => n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}K` : `${Math.round(n)}`;
 // Discs grow in FIELD_STEPS fixed steps: Cesium builds ground geometry asynchronously, so a radius
 // that changed every sim tick was rebuilt before any build finished and never drew.
@@ -11,7 +12,7 @@ export const FIELD_STEPS = 8;
 export const fieldLevel = (infected, population) => infected > 0 ? Math.max(1, Math.ceil(FIELD_STEPS * Math.sqrt(Math.min(1, infected / Math.max(1, population))))) : 0;
 export const fieldRadiusM = (infected, population) => { const l = fieldLevel(infected, population); return l ? 45e3 + 900e3 * l / FIELD_STEPS : 0; };
 
-export function initPlague({C, viewer, sim, toast, cityNames}) {
+export function initPlague({C, viewer, sim, toast, cityNames, onCast = () => {}, onCollapse = () => {}}) {
   const scene = viewer.scene;
   const ui = {
     dock: document.getElementById('powers'), status: document.getElementById('status'),
@@ -19,8 +20,10 @@ export function initPlague({C, viewer, sim, toast, cityNames}) {
     infected: document.getElementById('st-infected'), dead: document.getElementById('st-dead'),
     cities: document.getElementById('st-cities'), feed: document.getElementById('st-feed'),
     speed: document.getElementById('speed'),
+    hint: document.getElementById('hint'), hintText: document.getElementById('hint-text'),
   };
-  const state = {armed: null, rate: 1, acc: 0, started: false, snap: sim.snapshot(), casts: []};
+  // reached: ids of cities the outbreak has infected this run (deaths from disasters do not count; Aid curing a city does not erase it).
+  const state = {armed: null, rate: 1, acc: 0, started: false, snap: sim.snapshot(), casts: [], reached: new Set()};
   const nameOf = id => cityNames[id] || `City ${id}`;
   // Markers draw over the photoreal tiles (no depth test), so hide the ones behind the planet.
   let occ = null, occFrame = -1;
@@ -81,19 +84,38 @@ export function initPlague({C, viewer, sim, toast, cityNames}) {
   });
 
   // ---- casting ----
+  // Each power says what it does while it is armed, in the hint bar above the dock.
   const POWERS = {
-    outbreak: {verb: 'Outbreak', run: (lat, lon) => sim.castOutbreak(lat, lon)},
-    disaster: {verb: 'Disaster', run: (lat, lon) => sim.disaster(lat, lon, 0)},
-    aid: {verb: 'Aid', run: (lat, lon) => sim.aid(lat, lon)},
+    outbreak: {verb: 'Outbreak', run: (lat, lon) => sim.castOutbreak(lat, lon),
+      hint: 'Tap any place to start a disease there. It travels to other cities along trade and travel routes.'},
+    disaster: {verb: 'Disaster', run: (lat, lon) => sim.disaster(lat, lon, 0),
+      hint: 'Tap a place to strike the nearest city with an earthquake, storm, fire or flood that fits its climate.'},
+    aid: {verb: 'Aid', run: (lat, lon) => sim.aid(lat, lon),
+      hint: 'Tap a place to send doctors and supplies to the nearest city. It cures the outbreak there and calms the streets.'},
   };
+  // Toggling the armed power again (or Cancel, or Escape) disarms it; arm(null) always disarms.
   function arm(name) {
-    state.armed = state.armed === name ? null : name;
-    for (const b of ui.dock.querySelectorAll('button[data-power]')) b.classList.toggle('armed', b.dataset.power === state.armed);
+    state.armed = name && state.armed !== name ? name : null;
+    for (const b of ui.dock.querySelectorAll('button[data-power]')) { const on = b.dataset.power === state.armed; b.classList.toggle('armed', on); b.setAttribute('aria-pressed', String(on)); }
     document.body.classList.toggle('arming', !!state.armed);
-    if (state.armed) toast(`Tap anywhere on Earth to cast ${POWERS[state.armed].verb.toLowerCase()}.`, 3200);
+    ui.hint.hidden = !state.armed;
+    if (state.armed) {
+      ui.hint.dataset.power = state.armed;
+      ui.hintText.innerHTML = '';
+      const b = document.createElement('b'); b.textContent = POWERS[state.armed].verb;
+      ui.hintText.append(b, POWERS[state.armed].hint);
+    }
   }
   ui.dock.addEventListener('click', e => { const b = e.target.closest('button[data-power]'); if (b) arm(b.dataset.power); });
-  ui.speed.addEventListener('click', () => { state.rate = (state.rate + 1) % DAY_RATES.length; ui.speed.textContent = ['❚❚', '1×', '4×'][state.rate]; ui.speed.classList.toggle('paused', state.rate === 0); });
+  document.getElementById('hint-cancel').addEventListener('click', () => arm(null));
+  function showSpeed() {
+    ui.speed.textContent = ['▶︎', '1×', '4×'][state.rate];
+    ui.speed.setAttribute('aria-label', `Speed: ${SPEED_LABELS[state.rate]}. Tap to change.`);
+    ui.speed.title = `${SPEED_LABELS[state.rate]} (tap to change)`;
+    ui.speed.classList.toggle('paused', state.rate === 0);
+  }
+  ui.speed.addEventListener('click', () => { state.rate = (state.rate + 1) % DAY_RATES.length; showSpeed(); });
+  showSpeed();
 
   function castAt(lat, lon) {
     if (!state.armed) return false;
@@ -104,8 +126,9 @@ export function initPlague({C, viewer, sim, toast, cityNames}) {
     markCast(power, lat, lon, cityId, km);
     state.started = true; if (state.rate === 0) ui.speed.click();
     arm(null);
-    toast(km > 60 ? `${POWERS[power].verb} cast · reaches ${nameOf(cityId)} (${km.toLocaleString()} km)` : `${POWERS[power].verb} cast on ${nameOf(cityId)}`);
+    toast(km > 60 ? `${POWERS[power].verb} hits ${nameOf(cityId)}, the nearest city (${km.toLocaleString()} km away)` : `${POWERS[power].verb} hits ${nameOf(cityId)}`, 3600);
     refresh();
+    onCast(power, lat, lon, cityId);
     return true;
   }
   function markCast(power, lat, lon, cityId, km) {
@@ -152,7 +175,9 @@ export function initPlague({C, viewer, sim, toast, cityNames}) {
     ui.day.textContent = `Day ${s.day}`;
     ui.level.textContent = s.status; ui.status.dataset.level = s.statusLevel;
     ui.infected.textContent = fmt(s.infected); ui.dead.textContent = fmt(s.dead);
-    ui.cities.textContent = `${s.cities.filter(c => c.infected > 0).length}/${s.cities.length}`;
+    for (const c of s.cities) if (c.infected > 0) state.reached.add(c.id);
+    ui.cities.textContent = `${state.reached.size}/${s.cities.length}`;
+    if (s.statusLevel === 3 && !state.collapsed) { state.collapsed = true; onCollapse(s); }
     for (const ev of sim.newEvents(s.eventCount).slice(-3)) {
       const li = document.createElement('li'); li.textContent = describe(ev); ui.feed.prepend(li);
       while (ui.feed.children.length > 3) ui.feed.lastChild.remove();
@@ -170,11 +195,21 @@ export function initPlague({C, viewer, sim, toast, cityNames}) {
     const days = Math.floor(state.acc);
     if (days > 0) { state.acc -= days; sim.step(days); refresh(); }
   }
+  // A fresh world: same seed, no casts, clock stopped until the next cast.
+  function reset() {
+    arm(null);
+    sim.reset();
+    for (const c of state.casts) for (const e of c.ents) viewer.entities.remove(e);
+    Object.assign(state, {casts: [], started: false, acc: 0, collapsed: false, reached: new Set()});
+    for (const e of byId.values()) e.level = 0;
+    ui.feed.innerHTML = '';
+    refresh();
+  }
   refresh();
   // Campaign hooks (goals.js): run the clock before any cast, stop it when a campaign ends.
   const setRate = r => { if (state.rate !== r) { state.rate = (r + DAY_RATES.length - 1) % DAY_RATES.length; ui.speed.click(); } };
   const start = () => { state.started = true; if (state.rate === 0) setRate(1); refresh(); };
-  return {tick, castAt, start, setRate, refresh, get armed() { return state.armed; }, get snapshot() { return state.snap; }, STATUS};
+  return {tick, castAt, arm, reset, start, setRate, refresh, get armed() { return state.armed; }, get reached() { return state.reached.size; }, get snapshot() { return state.snap; }, STATUS};
 }
 
 export function greatCircleKm(lat1, lon1, lat2, lon2) {

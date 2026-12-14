@@ -21,18 +21,23 @@
 
 <header class="glass" id="search-bar">
   <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-  <input id="search" type="search" placeholder="Fly to any place on Earth" autocomplete="off" spellcheck="false">
+  <input id="search" type="search" placeholder="Fly to any place on Earth" autocomplete="off" spellcheck="false" enterkeyhint="go" aria-label="Fly to any place on Earth">
+  <button id="help" type="button" aria-label="How to play">?</button>
 </header>
 
-<div id="readout" class="glass">
-  <div id="scale-main">10<sup>2</sup> m</div>
+<div id="readout" class="glass" data-l="2">
+  <div id="scale-ref">City block</div>
   <div id="scale-sub">100 m across</div>
-  <div id="scale-ref"></div>
+  <div id="scale-main">10<sup>2</sup> m</div>
 </div>
 
-<nav id="ruler" class="glass" aria-label="Scale">
-  <div id="ruler-track"></div>
-  <div id="ruler-thumb"></div>
+<nav id="ruler" aria-label="Zoom">
+  <button id="zoom-out" class="zbtn glass" type="button" aria-label="Zoom out">−</button>
+  <div id="ruler-bar" class="glass">
+    <div id="ruler-track"></div>
+    <div id="ruler-thumb"></div>
+  </div>
+  <button id="zoom-in" class="zbtn glass" type="button" aria-label="Zoom in">+</button>
 </nav>
 
 <section id="status" class="glass" data-level="0" aria-live="polite">
@@ -45,11 +50,39 @@
   <ul id="st-feed"></ul>
 </section>
 
+<div id="hint" class="glass" role="status" hidden>
+  <p id="hint-text"></p>
+  <button id="hint-cancel" type="button">Cancel</button>
+</div>
+
 <nav id="powers" class="glass" aria-label="Powers">
-  <button type="button" data-power="outbreak"><span class="ico">🦠</span>Outbreak</button>
-  <button type="button" data-power="disaster"><span class="ico">🌋</span>Disaster</button>
-  <button type="button" data-power="aid"><span class="ico">✚</span>Aid</button>
+  <button type="button" data-power="outbreak" aria-pressed="false"><span class="ico">🦠</span>Outbreak</button>
+  <button type="button" data-power="disaster" aria-pressed="false"><span class="ico">🌋</span>Disaster</button>
+  <button type="button" data-power="aid" aria-pressed="false"><span class="ico">✚</span>Aid</button>
 </nav>
+
+<div id="welcome" class="sheet" role="dialog" aria-modal="true" aria-labelledby="welcome-title" hidden>
+  <div class="card glass">
+    <h1 id="welcome-title">You are watching the real Earth.</h1>
+    <p class="lede">Spread a disease, strike a city, or save it, and see what follows, from one street out to the edge of the universe.</p>
+    <ol class="steps">
+      <li><b>Pick a power</b> at the bottom of the screen.</li>
+      <li><b>Tap a place</b> on the map to use it.</li>
+      <li><b>Watch it spread</b> between cities. Pinch or scroll to zoom anywhere.</li>
+    </ol>
+    <button id="welcome-start" class="primary" type="button">Start an outbreak</button>
+    <button id="welcome-explore" class="secondary" type="button">Look around first</button>
+  </div>
+</div>
+
+<div id="gameover" class="sheet" role="dialog" aria-modal="true" aria-labelledby="gameover-title" hidden>
+  <div class="card glass">
+    <h1 id="gameover-title">Civilization has collapsed.</h1>
+    <p class="lede" id="gameover-text"></p>
+    <button id="gameover-again" class="primary" type="button">Play again</button>
+    <button id="gameover-look" class="secondary" type="button">Keep looking</button>
+  </div>
+</div>
 
 <div id="credits"></div>
 <div id="toast" class="glass"></div>

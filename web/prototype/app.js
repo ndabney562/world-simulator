@@ -16,11 +16,11 @@ const toast = (msg, ms = 2600) => { const t = document.getElementById('toast'); 
 // ---------- scale landmarks (ruler + readout) ----------
 const LANDMARKS = [
   {L: -7.0, name: 'Virus', off: true}, {L: -5.0, name: 'Human cell', off: true}, {L: -3.0, name: 'Grain of sand', off: true},
-  {L: 0.3, name: 'Person'}, {L: 1.6, name: 'Brownstone'}, {L: 2.4, name: 'City block'}, {L: 3.4, name: 'Neighbourhood'},
-  {L: 4.6, name: 'City'}, {L: 6.0, name: 'Country'}, {L: 7.1, name: 'Planet Earth'}, {L: 9.0, name: "Moon's orbit"},
-  {L: 11.5, name: 'Inner planets'}, {L: 13.1, name: 'Solar System'}, {L: 15.0, name: 'Oort Cloud'},
-  {L: 16.6, name: 'Nearest stars'}, {L: 18.5, name: 'Solar neighbourhood'}, {L: 21.0, name: 'Milky Way'},
-  {L: 23.0, name: 'Local Group'}, {L: 24.3, name: 'Laniakea Supercluster'}, {L: 26.9, name: 'Observable Universe'},
+  {L: 0.3, name: 'Person'}, {L: 1.6, name: 'Brownstone'}, {L: 2.4, name: 'City block', key: 'Street'}, {L: 3.4, name: 'Neighbourhood'},
+  {L: 4.6, name: 'City', key: 'City'}, {L: 6.0, name: 'Country'}, {L: 7.1, name: 'Planet Earth', key: 'Earth'}, {L: 9.0, name: "Moon's orbit"},
+  {L: 11.5, name: 'Inner planets'}, {L: 13.1, name: 'Solar System', key: 'Solar System'}, {L: 15.0, name: 'Oort Cloud'},
+  {L: 16.6, name: 'Nearest stars', key: 'Stars'}, {L: 18.5, name: 'Solar neighbourhood'}, {L: 21.0, name: 'Milky Way', key: 'Milky Way'},
+  {L: 23.0, name: 'Local Group'}, {L: 24.3, name: 'Laniakea Supercluster'}, {L: 26.9, name: 'Observable Universe', key: 'Universe'},
 ];
 function fmtWidth(m) {
   if (m < 1000) return `${m < 10 ? m.toFixed(1) : Math.round(m)} m across`;
@@ -32,12 +32,21 @@ function fmtWidth(m) {
   if (ly < 1e9) return `${(ly / 1e6).toFixed(ly < 1e7 ? 1 : 0)} million light-years across`;
   return `${(ly / 1e9).toFixed(1)} billion light-years across`;
 }
+// The readout leads with plain words (the nearest landmark), then the width, then the power of ten.
+let currentL = 2.5, lastReadout = '';
+const readoutEl = document.getElementById('readout');
 function updateReadout(L) {
-  document.getElementById('scale-main').innerHTML = `10<sup>${L.toFixed(1)}</sup> m`;
-  document.getElementById('scale-sub').textContent = fmtWidth(10 ** L);
-  let best = LANDMARKS[0];
-  for (const m of LANDMARKS) if (Math.abs(m.L - L) < Math.abs(best.L - L)) best = m;
-  document.getElementById('scale-ref').textContent = Math.abs(best.L - L) < 0.6 ? best.name : '';
+  currentL = L;
+  let best = LANDMARKS[3];
+  for (const m of LANDMARKS) if (!m.off && Math.abs(m.L - L) < Math.abs(best.L - L)) best = m;
+  const key = `${L.toFixed(1)}|${best.name}`;
+  if (key !== lastReadout) {
+    lastReadout = key;
+    readoutEl.dataset.l = L.toFixed(2);
+    document.getElementById('scale-ref').textContent = Math.abs(best.L - L) < 0.9 ? best.name : `Near ${best.name.replace(/^The /, '')}`;
+    document.getElementById('scale-sub').textContent = fmtWidth(10 ** L);
+    document.getElementById('scale-main').innerHTML = `10<sup>${L.toFixed(1)}</sup> m`;
+  }
   rulerThumb(L);
 }
 
@@ -45,15 +54,19 @@ function updateReadout(L) {
 const RULER_TOP = MAX_L, RULER_BOTTOM = -8;
 const track = document.getElementById('ruler-track'), thumb = document.getElementById('ruler-thumb');
 const yOf = L => `${((RULER_TOP - L) / (RULER_TOP - RULER_BOTTOM)) * 100}%`;
-for (let L = -6; L <= 27; L += 3) { const t = document.createElement('div'); t.className = 'tick'; t.style.top = yOf(L); track.appendChild(t); }
 for (const m of LANDMARKS) {
-  const d = document.createElement('div'); d.className = 'mark' + (m.off ? ' off' : ''); d.dataset.name = m.off ? `${m.name} (coming)` : m.name;
-  d.style.top = yOf(m.L); d.addEventListener('click', e => { e.stopPropagation(); if (m.off) toast('Micro scales are the next build step.'); else flyToL(m.L); });
+  const d = document.createElement('div'); d.className = 'mark' + (m.off ? ' off' : '') + (m.key ? ' key' : '');
+  d.dataset.name = m.key || (m.off ? `${m.name} (coming soon)` : m.name);
+  d.title = m.off ? `${m.name}: coming soon` : `Zoom to ${m.name}`;
+  d.style.top = yOf(m.L); d.addEventListener('click', e => { e.stopPropagation(); if (m.off) toast(`${m.name} scale is coming soon.`); else flyToL(m.L); });
   track.appendChild(d); m.el = d;
 }
-function rulerThumb(L) { thumb.style.top = `calc(14px + (100% - 28px) * ${(RULER_TOP - L) / (RULER_TOP - RULER_BOTTOM)})`; for (const m of LANDMARKS) m.el.classList.toggle('near', Math.abs(m.L - L) < 0.35); }
+// + and − step one power of ten; no gesture needed to discover zoom.
+document.getElementById('zoom-in').addEventListener('click', () => flyToL(currentL - 1));
+document.getElementById('zoom-out').addEventListener('click', () => flyToL(currentL + 1));
+function rulerThumb(L) { thumb.style.top = `calc(12px + (100% - 24px) * ${(RULER_TOP - L) / (RULER_TOP - RULER_BOTTOM)})`; for (const m of LANDMARKS) m.el.classList.toggle('near', Math.abs(m.L - L) < 0.35); }
 (() => { // drag the ruler to scrub the zoom
-  const ruler = document.getElementById('ruler'); let dragging = false;
+  const ruler = document.getElementById('ruler-bar'); let dragging = false;
   const Lat = y => { const r = track.getBoundingClientRect(); return RULER_TOP - ((y - r.top) / r.height) * (RULER_TOP - RULER_BOTTOM); };
   ruler.addEventListener('pointerdown', e => { if (e.target.classList.contains('mark')) return; dragging = true; ruler.setPointerCapture(e.pointerId); flyToL(Lat(e.clientY), true); });
   ruler.addEventListener('pointermove', e => { if (dragging) flyToL(Lat(e.clientY), true); });
@@ -414,10 +427,49 @@ let plague = null;
 const plagueSpace = spaceLayer(THREE, sscene, C);
 loadSim(undefined, 20261213).then(sim => {
   const names = {}; for (const c of sim.snapshot().cities) names[c.id] = sim.cityName(c.id);
-  plague = initPlague({C, viewer, sim, toast, cityNames: names});
+  plague = initPlague({C, viewer, sim, toast, cityNames: names, onCast, onCollapse});
+  while (pendingPlague.length) pendingPlague.shift()(plague);
   const spacePose = () => { const dist = distForL(space.L), c = zoomCentre(space.L).add(space.aim); return {p: c.clone().addScaledVector(space.dir, -dist).toArray(), d: space.dir.toArray()}; };
   globalThis.worldSim = {spacePose, sim, plague, space, flyToL, enterSpace, exitSpace, viewer, scam}; // for tests and debugging
 }).catch(err => { console.error(err); toast('Simulation failed to load.', 6000); });
 
 requestAnimationFrame(frame);
-toast('Scroll or pinch to zoom from this street to the edge of the universe.', 4500);
+
+// ---------- first run: welcome sheet, help, game over ----------
+const welcome = document.getElementById('welcome');
+let welcomed = false; try { welcomed = localStorage.getItem('worldsim.welcomed') === '1'; } catch (e) {}
+function showWelcome() { welcome.hidden = false; document.getElementById('welcome-start').focus(); }
+function closeWelcome() {
+  welcome.hidden = true;
+  try { localStorage.setItem('worldsim.welcomed', '1'); } catch (e) {}
+}
+document.getElementById('welcome-start').addEventListener('click', () => { closeWelcome(); whenPlague(p => p.arm('outbreak')); });
+document.getElementById('welcome-explore').addEventListener('click', () => {
+  closeWelcome(); document.body.classList.add('first-run');
+  toast('Pinch or scroll to zoom. Drag to look around.', 4000);
+});
+document.getElementById('help').addEventListener('click', showWelcome);
+addEventListener('keydown', e => { if (e.key === 'Escape') { if (!welcome.hidden) closeWelcome(); else if (plague?.armed) plague.arm(null); } });
+// With no ?side= the campaign side picker (goals.js, ADR 0045) opens first and shows this guide on "Just explore".
+const pickerFirst = !new URLSearchParams(location.search).has('side');
+if (!pickerFirst) { if (!welcomed) showWelcome(); else toast('Pick a power below, then tap a place.', 3500); }
+const pendingPlague = [];
+function whenPlague(fn) { if (plague) fn(plague); else pendingPlague.push(fn); }
+
+const gameover = document.getElementById('gameover');
+function onCollapse(s) {
+  if (globalThis.worldSim?.sim?.goals?.()) return; // a campaign shows its own ending (goals.js)
+  const fmtN = n => Math.round(n).toLocaleString();
+  document.getElementById('gameover-text').textContent = `Day ${s.day}: ${fmtN(s.dead)} people died. The outbreak reached ${plague.reached} of ${s.cities.length} cities.`;
+  gameover.hidden = false; document.getElementById('gameover-again').focus();
+}
+document.getElementById('gameover-again').addEventListener('click', () => { gameover.hidden = true; plague.reset(); toast('New world. Pick a power below.'); });
+document.getElementById('gameover-look').addEventListener('click', () => { gameover.hidden = true; });
+
+// After a cast from close in, pull back so the player sees it spread instead of a red street.
+function onCast(power, lat, lon) {
+  document.body.classList.remove('first-run');
+  if (space.active || ccam.positionCartographic.height > 2.5e6) return;
+  const h = power === 'outbreak' ? 9e6 : 1.8e6;
+  setTimeout(() => ccam.flyTo({destination: C.Cartesian3.fromDegrees(lon, lat - 8 * h / 9e6, h), orientation: {heading: 0, pitch: C.Math.toRadians(-80), roll: 0}, duration: 2.6}), 700);
+}
