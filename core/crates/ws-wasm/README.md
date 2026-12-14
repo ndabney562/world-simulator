@@ -48,3 +48,16 @@ edge), then 4 per damage mark (east, north, radius, kind).
 `ws_streets_resident(id)` / `ws_streets_text_ptr()` give one resident's card as
 UTF-8, and `ws_streets_hash_lo/hi()` the street state hash. `sim.streets` and
 `parseStreetSnapshot` in `web/prototype/sim.js` mirror the layout.
+
+Micro scales (ADR 0046, #227): `ws_micro_open(resident, seed, health, infected_ppm,
+city)` opens the micro sim for one street resident (health 0 well, 1 sick, 2
+dead; `city` is the planet city id), `ws_micro_conditions(health, infected_ppm,
+city)` sends changes, `ws_micro_step(ms)` advances it and `ws_micro_close()` ends
+it. Aid days come from the planet's own `aid_stabilized` events, never from the
+page. `ws_micro_snapshot()` / `ws_micro_snapshot_ptr()` give a flat `f64`
+buffer: a header of 10 (resident, health, live, bound and neutralising virions,
+antibodies, Aid days left, target virions, elapsed seconds, neutralised so far),
+then 5 per virion (x, y, z in µm, state 0 free 1 bound 2 neutralised, fade),
+then 4 per antibody (x, y, z, hunting). `ws_micro_hash_lo/hi()` give the state
+hash. `sim.micro` and `parseMicroSnapshot` in `web/prototype/sim.js` mirror the
+layout.
