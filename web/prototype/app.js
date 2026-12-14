@@ -457,7 +457,7 @@ function whenPlague(fn) { if (plague) fn(plague); else pendingPlague.push(fn); }
 const gameover = document.getElementById('gameover');
 function onCollapse(s) {
   const fmtN = n => Math.round(n).toLocaleString();
-  document.getElementById('gameover-text').textContent = `Day ${s.day}: ${fmtN(s.dead)} people died. The outbreak reached ${s.cities.filter(c => c.dead > 0 || c.infected > 0).length} of ${s.cities.length} cities.`;
+  document.getElementById('gameover-text').textContent = `Day ${s.day}: ${fmtN(s.dead)} people died. The outbreak reached ${plague.reached} of ${s.cities.length} cities.`;
   gameover.hidden = false; document.getElementById('gameover-again').focus();
 }
 document.getElementById('gameover-again').addEventListener('click', () => { gameover.hidden = true; plague.reset(); toast('New world. Pick a power below.'); });

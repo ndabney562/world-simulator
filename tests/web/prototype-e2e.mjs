@@ -83,6 +83,14 @@ async function firstRunIphone(browser, url) {
   await page.tap('#gameover-again'); await page.waitForTimeout(300);
   const s = await page.evaluate(() => worldSim.plague.snapshot);
   check(s.day === 0 && s.infected === 0 && s.dead === 0 && !(await page.locator('#gameover').isVisible()), 'Play again starts a fresh world');
+  // "Cities hit" counts cities the outbreak reached: a disaster alone does not count, and Aid curing a city does not erase it.
+  const hit = () => page.locator('#st-cities').innerText();
+  await page.evaluate(() => { worldSim.plague.arm('disaster'); worldSim.plague.castAt(48.86, 2.35); });
+  check(await hit() === '0/12', `a disaster alone does not count as a city hit (${await hit()})`);
+  await page.evaluate(() => { worldSim.plague.arm('outbreak'); worldSim.plague.castAt(35.66, 139.70); worldSim.plague.arm('aid'); worldSim.plague.castAt(35.66, 139.70); });
+  check(await hit() === '1/12', `a city cured by Aid still counts as reached (${await hit()})`);
+  await page.evaluate(() => worldSim.plague.reset());
+  check(await hit() === '0/12', 'Play again clears the cities-hit count');
   await page.tap('#help');
   check(await page.locator('#welcome').isVisible(), 'the ? button reopens the guide');
   await page.tap('#welcome-explore');
@@ -167,7 +175,7 @@ async function iphonePinch(browser, url) {
     await page.waitForTimeout(700);
   };
   const L0 = await L(page);
-  await pinch(120, 20); await pinch(120, 20);
+  await pinch(120, 20); await pinch(120, 20); await pinch(120, 20); // three: each moves ~0.05 at street level
   const L1 = await L(page);
   check(L1 > L0 + 0.1, `pinch-in on the Earth zooms out (10^${L0} -> 10^${L1})`);
   // Pinch from near the hand-off distance carries on into space.

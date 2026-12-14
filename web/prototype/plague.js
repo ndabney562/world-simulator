@@ -22,7 +22,8 @@ export function initPlague({C, viewer, sim, toast, cityNames, onCast = () => {},
     speed: document.getElementById('speed'),
     hint: document.getElementById('hint'), hintText: document.getElementById('hint-text'),
   };
-  const state = {armed: null, rate: 1, acc: 0, started: false, snap: sim.snapshot(), casts: []};
+  // reached: ids of cities the outbreak has infected this run (deaths from disasters do not count; Aid curing a city does not erase it).
+  const state = {armed: null, rate: 1, acc: 0, started: false, snap: sim.snapshot(), casts: [], reached: new Set()};
   const nameOf = id => cityNames[id] || `City ${id}`;
   // Markers draw over the photoreal tiles (no depth test), so hide the ones behind the planet.
   let occ = null, occFrame = -1;
@@ -172,7 +173,8 @@ export function initPlague({C, viewer, sim, toast, cityNames, onCast = () => {},
     ui.day.textContent = `Day ${s.day}`;
     ui.level.textContent = s.status; ui.status.dataset.level = s.statusLevel;
     ui.infected.textContent = fmt(s.infected); ui.dead.textContent = fmt(s.dead);
-    ui.cities.textContent = `${s.cities.filter(c => c.infected > 0 || c.dead > 0).length}/${s.cities.length}`;
+    for (const c of s.cities) if (c.infected > 0) state.reached.add(c.id);
+    ui.cities.textContent = `${state.reached.size}/${s.cities.length}`;
     if (s.statusLevel === 3 && !state.collapsed) { state.collapsed = true; onCollapse(s); }
     for (const ev of sim.newEvents(s.eventCount).slice(-3)) {
       const li = document.createElement('li'); li.textContent = describe(ev); ui.feed.prepend(li);
@@ -196,13 +198,13 @@ export function initPlague({C, viewer, sim, toast, cityNames, onCast = () => {},
     arm(null);
     sim.reset();
     for (const c of state.casts) for (const e of c.ents) viewer.entities.remove(e);
-    Object.assign(state, {casts: [], started: false, acc: 0, collapsed: false});
+    Object.assign(state, {casts: [], started: false, acc: 0, collapsed: false, reached: new Set()});
     for (const e of byId.values()) e.level = 0;
     ui.feed.innerHTML = '';
     refresh();
   }
   refresh();
-  return {tick, castAt, arm, reset, get armed() { return state.armed; }, get snapshot() { return state.snap; }, STATUS};
+  return {tick, castAt, arm, reset, get armed() { return state.armed; }, get reached() { return state.reached.size; }, get snapshot() { return state.snap; }, STATUS};
 }
 
 export function greatCircleKm(lat1, lon1, lat2, lon2) {
