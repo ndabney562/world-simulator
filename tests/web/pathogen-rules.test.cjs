@@ -1,4 +1,4 @@
-// Pathogen names, looks and zoom limits (ADR 0047): the pure page side. The spread and lethality
+// Pathogen names, looks and zoom limits (ADR 0048): the pure page side. The spread and lethality
 // numbers are Rust's (core/crates/ws-sim/src/pathogen.rs) and tested there.
 const test = require('node:test');
 const assert = require('node:assert');

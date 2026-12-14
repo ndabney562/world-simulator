@@ -36,8 +36,8 @@ The full loop is in [ai-development-workflow](docs/process/ai-development-workfl
 Unless superseded by an accepted ADR:
 
 - Rust owns authoritative simulation state.
-- The web front end (`web/prototype/`, CesiumJS + three.js, ADR 0044) owns rendering, presentation, input, and platform integration; the Unity client is retired.
-- Communication uses a coarse-grained commands-in / snapshots-out boundary; no per-entity calls across the FFI.
+- The web front end (`web/prototype/`, CesiumJS + three.js, ADR 0044) owns rendering, presentation, input, and platform integration; Unity and `ws-ffi` were removed (ADR 0044).
+- Communication uses a coarse-grained commands-in / snapshots-out boundary; no per-entity calls across the WebAssembly boundary.
 - Visual providers never modify simulation state (ADR 0008).
 - Simulation LOD and rendering LOD are separate concepts.
 - Procedural identity and structural baseline decisions follow Tier 1 determinism requirements (ADR 0010, [25-determinism-policy](docs/architecture/25-determinism-policy.md)).
@@ -50,8 +50,8 @@ Unless superseded by an accepted ADR:
 ## Code rules (Rust core)
 
 - Nothing under `core/` depends on Unity, rendering, platform APIs, or providers. It builds and tests on Linux.
-- Dependency direction: `ws-math`, `ws-time`, `ws-rng` → `ws-world`, `ws-events` → domain crates → `ws-sim` → `ws-persist` → `ws-ffi`, and `ws-sim` → `ws-wasm` ([17-repository-structure](docs/architecture/17-repository-structure.md) §18.2). Crates are created only when an issue needs them.
-- `ws-wasm` is the only crate the browser loads (ADR 0044); it and `ws-ffi` are the only places `unsafe` is expected.
+- Dependency direction: `ws-math`, `ws-time`, `ws-rng` → `ws-world`, `ws-events` → domain crates → `ws-sim` → `ws-persist` → `ws-cli`, and `ws-sim` → `ws-wasm` ([17-repository-structure](docs/architecture/17-repository-structure.md) §18.2). Crates are created only when an issue needs them.
+- `ws-wasm` is the only crate the browser loads (ADR 0044); it is the only place `unsafe` is expected.
 - Simulation logic uses integer simulation time, never the wall clock; iteration order is canonical (no unordered hash-map iteration affecting results); randomness comes from counter-based streams keyed by stable IDs.
 - Each crate has a README stating its responsibility, owned state, emitted event types, and invariants.
 - Dependencies must be free and permissively licensed (ADR 0007).

@@ -623,7 +623,7 @@ async function microScales(browser, url) {
   await ctx.close();
 }
 
-// The micro view anywhere (ADR 0047): over a city without street data, or open sea, the Person stop meets a plausible
+// The micro view anywhere (ADR 0048): over a city without street data, or open sea, the Person stop meets a plausible
 // resident of the nearest modelled city, and Cell and Virus follow, for every pathogen. No stop is a dead end.
 const PATHOGENS = [['virus', 0], ['bacterium', 1], ['fungus', 2], ['prion', 3]];
 const overParis = page => page.evaluate(() => { worldSim.micro.leavePerson(); worldSim.viewer.camera.cancelFlight(); worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(2.35, 48.85, 9000), orientation: {heading: 0, pitch: Cesium.Math.toRadians(-60), roll: 0}}); });

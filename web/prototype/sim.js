@@ -3,7 +3,7 @@
 export const HEADER_LEN = 14, CITY_STRIDE = 11, CORRIDOR_STRIDE = 4;
 export const STATUS = ['Stable', 'Alert', 'Crisis', 'Collapse'];
 export const DISASTERS = ['', 'Earthquake', 'Hurricane', 'Wildfire', 'Flood'];
-export const PATHOGENS = ['virus', 'bacterium', 'fungus', 'prion']; // ws_sim::pathogen tags (ADR 0047)
+export const PATHOGENS = ['virus', 'bacterium', 'fungus', 'prion']; // ws_sim::pathogen tags (ADR 0048)
 
 // Living streets (issue #221): one city's residents and damage. Mirrors ws-wasm/src/streets.rs.
 export const STREET_HEADER_LEN = 10, RESIDENT_STRIDE = 10, DAMAGE_STRIDE = 4;
@@ -119,7 +119,7 @@ export async function loadSim(bytes, seed = 1) {
       open: (resident, health, infectedPpm, city, microSeed = seed, pathogen = 0) => (pathogen
         ? x.ws_micro_open_of(resident >>> 0, microSeed >>> 0, health >>> 0, infectedPpm >>> 0, city >>> 0, pathogen >>> 0)
         : x.ws_micro_open(resident >>> 0, microSeed >>> 0, health >>> 0, infectedPpm >>> 0, city >>> 0)),
-      // A plausible resident for a place without living streets (ADR 0047): {resident, health, female}.
+      // A plausible resident for a place without living streets (ADR 0048): {resident, health, female}.
       pick(key, infectedPpm, deadPpm, microSeed = seed) { const v = x.ws_micro_pick(microSeed >>> 0, key >>> 0, infectedPpm >>> 0, deadPpm >>> 0); const resident = v >>> 2; return {resident, health: v & 3, female: (resident & 1) === 1}; },
       close: () => x.ws_micro_close(),
       conditions: (health, infectedPpm, city) => x.ws_micro_conditions(health >>> 0, infectedPpm >>> 0, city >>> 0),

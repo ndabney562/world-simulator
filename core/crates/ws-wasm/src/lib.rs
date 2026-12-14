@@ -22,7 +22,7 @@ use ws_sim::planet::{DisasterKind, PlanetIntervention, PlanetSimulation};
 pub const HEADER_LEN: usize = 14;
 /// Per city: id, lat, lon, population, infected, dead, disaster days left,
 /// disaster kind (0 = none), order score, immune days left, pathogen tag (0 virus, 1 bacterium,
-/// 2 fungus, 3 prion; ADR 0047).
+/// 2 fungus, 3 prion; ADR 0048).
 pub const CITY_STRIDE: usize = 11;
 /// Per corridor: from city id, to city id, daily trade index, carrying (1 when exactly one
 /// end is infected, so the outbreak can cross it).
@@ -100,7 +100,7 @@ impl Session {
     }
 
     /// Like [`Session::cast_outbreak`] with a chosen pathogen tag (0 virus, 1 bacterium, 2 fungus,
-    /// 3 prion; ADR 0047). A running campaign always casts the virus, whose numbers its balance
+    /// 3 prion; ADR 0048). A running campaign always casts the virus, whose numbers its balance
     /// is tuned for.
     pub fn cast_outbreak_of(&mut self, lat: f64, lon: f64, pathogen: u32) -> u32 {
         if self.campaign.is_some() {

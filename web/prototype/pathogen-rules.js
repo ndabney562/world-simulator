@@ -1,4 +1,4 @@
-// Pathogens (ADR 0047): what the page says and how it draws each kind. The numbers that make them
+// Pathogens (ADR 0048): what the page says and how it draws each kind. The numbers that make them
 // spread and kill differently live in Rust (ws_sim::pathogen); this only names and colours them.
 // Pure, so Node tests cover it.
 export const PATHOGEN_NAMES = ['virus', 'bacterium', 'fungus', 'prion'];

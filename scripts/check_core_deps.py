@@ -8,7 +8,7 @@ Reads `cargo metadata` for the workspace in core/ and fails if:
 2. A workspace crate has a normal or build dependency on a workspace crate
    in the same or a later layer. Direction follows
    docs/architecture/17-repository-structure.md section 18.2:
-   foundation -> world/events -> domain -> ws-sim -> ws-persist -> ws-ffi. Domain crates
+   foundation -> world/events -> domain -> ws-sim -> ws-persist -> hosts. Domain crates
    do not depend on each other; they share ws-world and ws-events types.
 3. A workspace crate depends on ws-testkit other than as a dev-dependency.
 4. A workspace crate depends (of any kind) on a forbidden external crate:
@@ -53,8 +53,7 @@ LAYERS = {
     "ws-persist": 4,
     # Test support: may depend on anything up to ws-persist; used only as a dev-dependency.
     "ws-testkit": 5,
-    # Host adapters: C ABI Unity links and headless CLI
-    "ws-ffi": 6,
+    # Host adapters: headless CLI (the Unity C ABI, ws-ffi, was removed, ADR 0044 (removal amendment))
     "ws-cli": 6,
     # Browser adapter: the WebAssembly module the web front end loads (ADR 0044); ws-sim -> ws-wasm.
     "ws-wasm": 6,

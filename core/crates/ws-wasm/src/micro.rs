@@ -41,7 +41,7 @@ impl MicroSession {
         self.open_of(resident, seed, cond, Pathogen::Virus);
     }
 
-    /// Like [`MicroSession::open`] for a chosen pathogen (ADR 0047).
+    /// Like [`MicroSession::open`] for a chosen pathogen (ADR 0048).
     pub fn open_of(&mut self, resident: u32, seed: u64, cond: MicroConditions, pathogen: Pathogen) {
         self.sim = Some(MicroSimulation::with_pathogen(
             resident, seed, cond, pathogen,
@@ -143,7 +143,7 @@ pub extern "C" fn ws_micro_open(
     with(|s| s.open(resident, u64::from(seed), cond));
 }
 
-/// Like [`ws_micro_open`] for a pathogen (0 virus, 1 bacterium, 2 fungus, 3 prion; ADR 0047).
+/// Like [`ws_micro_open`] for a pathogen (0 virus, 1 bacterium, 2 fungus, 3 prion; ADR 0048).
 #[unsafe(no_mangle)]
 pub extern "C" fn ws_micro_open_of(
     resident: u32,
@@ -164,7 +164,7 @@ pub extern "C" fn ws_micro_open_of(
     });
 }
 
-/// Picks a plausible resident for a place without living streets (ADR 0047), from the nearest
+/// Picks a plausible resident for a place without living streets (ADR 0048), from the nearest
 /// city's infected and dead shares (parts per million): returns `resident << 2 | health`
 /// (health 0 well, 1 sick, 2 dead). `key` says which pick this is (city and count).
 #[unsafe(no_mangle)]

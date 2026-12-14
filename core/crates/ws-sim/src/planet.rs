@@ -80,7 +80,7 @@ pub struct PlanetCity {
     pub disaster: Option<DisasterKind>,
     /// Days of immunity left after an outbreak burned out; the city cannot be reinfected.
     pub immune_days_remaining: u32,
-    /// What the active outbreak is (`Virus` when none; ADR 0047).
+    /// What the active outbreak is (`Virus` when none; ADR 0048).
     pub pathogen: Pathogen,
 }
 
@@ -188,7 +188,7 @@ pub enum PlanetIntervention {
         /// Duration in days.
         duration_days: u32,
     },
-    /// Pandemic outbreak of a chosen [`Pathogen`] (ADR 0047); `Pandemic` is the same with the
+    /// Pandemic outbreak of a chosen [`Pathogen`] (ADR 0048); `Pandemic` is the same with the
     /// virus.
     PandemicOf {
         /// Origin city ID (`1..=12`; defaults to 1 if invalid).

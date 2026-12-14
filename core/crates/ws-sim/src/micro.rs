@@ -46,7 +46,7 @@ pub const CATCH_UM: f64 = 0.4;
 const P_MICRO: Purpose = Purpose::new("ws-sim/micro");
 const P_PICK: Purpose = Purpose::new("ws-sim/micro-host");
 
-/// A plausible resident for a place without a living street (ADR 0047).
+/// A plausible resident for a place without a living street (ADR 0048).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Host {
     /// Resident number, `1..=900_000`; keys the micro sim's draws. Odd numbers are women, even
@@ -215,7 +215,7 @@ impl MicroSimulation {
         Self::with_pathogen(resident, seed, cond, Pathogen::Virus)
     }
 
-    /// Like [`MicroSimulation::new`] for a chosen [`Pathogen`] (ADR 0047): its particles differ in
+    /// Like [`MicroSimulation::new`] for a chosen [`Pathogen`] (ADR 0048): its particles differ in
     /// size, number and speed. The virus is exactly [`MicroSimulation::new`].
     #[must_use]
     pub fn with_pathogen(

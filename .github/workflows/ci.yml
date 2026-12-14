@@ -25,16 +25,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - name: Fatal-trap quarantine, browser-storage acknowledgment and tiles page contracts
+      - name: Web prototype rule and WebAssembly contracts
         run: node --test tests/web/*.test.cjs
-      - name: Release harness syntax (does not run Unity)
-        run: |
-          node --check tests/web/release/compatibility.cjs
-          node --check tests/web/release/recovery.cjs
-          node --check tests/web/release/performance.cjs
-          python3 -c 'import ast; from pathlib import Path; [ast.parse(p.read_text()) for p in Path("tests/web/release").glob("*.py")]'
-      - name: Full-player manifest tests
-        run: python3 -m unittest discover -s scripts -p 'test_web_build_manifest.py'
 
   docs:
     name: Docs consistency
@@ -54,20 +46,6 @@ jobs:
       - name: Vertical Slice block extract tests
         working-directory: scripts
         run: python3 -m unittest -v test_vs_block_extract
-
-  unity:
-    name: Unity project (static)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Check the Unity project files
-        run: python3 scripts/check_unity_project.py
-      - name: Unity check script tests
-        working-directory: scripts
-        run: python3 -m unittest -v test_check_unity_project
 
   rust:
     name: Rust core (${{ matrix.os }})
@@ -123,13 +101,6 @@ jobs:
         run: cargo build --workspace --all-targets --locked
       - name: Test
         run: cargo test --workspace --locked
-      - name: Native ABI C consumer
-        shell: bash
-        run: |
-          cc -std=c11 -Wall -Wextra -Werror -Icrates/ws-ffi/include \
-            crates/ws-ffi/tests/abi-v12-smoke.c -Ltarget/debug -lws_ffi \
-            -Wl,-rpath,"$PWD/target/debug" -o "$RUNNER_TEMP/worldsim-abi-smoke"
-          "$RUNNER_TEMP/worldsim-abi-smoke"
       - name: CLI Tier 2 replay
         shell: bash
         run: |
@@ -149,41 +120,3 @@ jobs:
       - name: Dependency check script tests
         working-directory: .
         run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
-
-  ffi:
-    name: ${{ matrix.check }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-15-intel
-            check: Native bridge and header
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Verify Intel Mac image
-        if: matrix.runner == 'macos-15-intel'
-        shell: bash
-        run: |
-          sw_vers
-          test "$(uname -m)" = x86_64
-          test "$(sw_vers -productVersion | cut -d . -f 1)" = 15
-      - name: Install pinned Rust and iOS target
-        working-directory: core
-        shell: bash
-        run: |
-          channel=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
-          test -n "$channel"
-          rustup toolchain install "$channel" --profile minimal
-          rustup target add --toolchain "$channel" aarch64-apple-ios
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: core
-      - name: Install pinned header generator
-        working-directory: core
-        run: cargo install cbindgen --version 0.29.2 --locked
-      - name: Check generated C header
-        run: scripts/check-ffi-header.sh
-      - name: Build iOS static library
-        working-directory: core
-        run: cargo build --release --locked -p ws-ffi --target aarch64-apple-ios

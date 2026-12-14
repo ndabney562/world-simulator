@@ -462,7 +462,7 @@ loadSim(undefined, 20261213).then(sim => {
   streets = initStreets({C, viewer, sim, plague, toast, tileset: () => tileset, wantsTiles: () => !!ionToken});
   // Micro scales (#227, ADR 0046): follow one resident, then dive into their cells.
   micro = initMicro({THREE, renderer, C, viewer, sim, streets, plague, toast, cityName: id => names[id] || `City ${id}`});
-  // The deepest ruler stop is named for what lives there (ADR 0047): Virus, Bacterium, Fungus or Prion.
+  // The deepest ruler stop is named for what lives there (ADR 0048): Virus, Bacterium, Fungus or Prion.
   micro.onPathogen(name => {
     const m = LANDMARKS[0], i = PATHOGEN_INFO[name]; m.name = m.key = i.label; m.L = stopLFor(name);
     m.el.dataset.name = i.label; m.el.title = `Zoom to ${i.label}`; m.el.style.top = yOf(m.L); rulerThumb(currentL);

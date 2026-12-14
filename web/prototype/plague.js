@@ -94,7 +94,7 @@ export function initPlague({C, viewer, sim, toast, cityNames, onCast = () => {},
     aid: {verb: 'Aid', run: (lat, lon) => sim.aid(lat, lon),
       hint: 'Tap a place to send doctors and supplies to the nearest city. It cures the outbreak there and calms the streets.'},
   };
-  // What an Outbreak spreads (ADR 0047): a campaign always casts the virus its balance is tuned for, so the picker only shows in the sandbox.
+  // What an Outbreak spreads (ADR 0048): a campaign always casts the virus its balance is tuned for, so the picker only shows in the sandbox.
   const canPick = () => state.armed === 'outbreak' && !sim.goals?.();
   for (const n of PATHOGEN_NAMES) {
     const i = PATHOGEN_INFO[n], b = document.createElement('button');

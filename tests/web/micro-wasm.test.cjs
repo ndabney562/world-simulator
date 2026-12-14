@@ -56,7 +56,7 @@ test('aid sends antibodies that neutralise virions', async () => {
   assert.equal(sim.micro.snapshot(), null);
 });
 
-test('a place without streets gets a plausible host from the Rust pick (ADR 0047)', async () => {
+test('a place without streets gets a plausible host from the Rust pick (ADR 0048)', async () => {
   const sim = await load();
   const clean = Array.from({length: 40}, (_, k) => sim.micro.pick(k, 0, 0));
   assert.ok(clean.every(h => h.health === 0), 'a clean city has only well hosts');

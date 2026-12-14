@@ -1,4 +1,4 @@
-//! Pathogens (ADR 0047): the kinds of outbreak a god can cast, each with its own spread and
+//! Pathogens (ADR 0048): the kinds of outbreak a god can cast, each with its own spread and
 //! lethality numbers in the planet sim and its own look at cell scale in the micro sim.
 //!
 //! [`Pathogen::Virus`] is the original plague and its numbers are exactly the planet sim's

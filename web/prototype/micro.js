@@ -152,7 +152,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     o.position.set(Math.cos(a) * rr, Math.sin(a) * rr, ((i % 4) - 1.5) * 2); o.rotation.set(a, i, a * 0.5); focus.add(o); }
 
   const vMat = new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 0.45, emissive: 0x220000});
-  // One instanced mesh per pathogen (ADR 0047), made the first time it is shown: virions, rods with flagella, spores with
+  // One instanced mesh per pathogen (ADR 0048), made the first time it is shown: virions, rods with flagella, spores with
   // hyphae, prion shards. Only the host's pathogen is visible.
   const GEO = {virus: virionGeometry, bacterium: bacteriumGeometry, fungus: fungusGeometry, prion: prionGeometry};
   const kindMesh = {};

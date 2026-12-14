@@ -1,4 +1,4 @@
-# ADR 0047: Other pathogens, and the micro view anywhere on Earth
+# ADR 0048: Other pathogens, and the micro view anywhere on Earth
 
 - Status: Accepted
 - Date: 2026-12-14

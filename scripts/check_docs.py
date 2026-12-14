@@ -5,9 +5,9 @@
 2. The ADR index (docs/adr/README.md) lists every ADR file exactly once,
    lists no missing file, and its status column matches each ADR's
    "Status:" line.
-3. "Current ABI" and "current save format" claims in Markdown under core/
-   and apps/ match ABI_VERSION and FORMAT_VERSION in the code, and the
-   ws-ffi, ws-persist and Unity READMEs each state the current value.
+3. "Current save format" claims in Markdown under core/ match
+   FORMAT_VERSION in the code, and the ws-persist README states the current
+   value. (The C ABI claims went with ws-ffi and Unity, ADR 0044 (removal amendment).)
 
 Uses only the Python standard library. Exits non-zero on any failure.
 """
@@ -81,16 +81,12 @@ def check_adr_index(errors):
         errors.append(f"docs/adr/README.md: {name} is not listed in the index")
 
 
-ABI_CONST = ("core/crates/ws-ffi/src/lib.rs", r"pub const ABI_VERSION: u32 = (\d+);")
 FORMAT_CONST = ("core/crates/ws-persist/src/header.rs", r"pub const FORMAT_VERSION: u32 = (\d+);")
 CLAIMS = [
-    ("ABI", re.compile(r"current ABI(?:\s+is)?:?\s*\**\s*v?(\d+)", re.I)),
     ("format", re.compile(r"current save format(?:\s+is)?:?\s*\**\s*v?(\d+)", re.I)),
     ("format", re.compile(r"writers (?:always )?write format (\d+)", re.I)),
 ]
 REQUIRED = [
-    ("core/crates/ws-ffi/README.md", "ABI", "Current ABI: **{}**"),
-    ("apps/unity/README.md", "ABI", "Current ABI: **{}**"),
     ("core/crates/ws-persist/README.md", "format", "Current save format: **{}**"),
 ]
 
@@ -103,8 +99,8 @@ def constant(root, rel, pattern):
 
 
 def check_versions(errors, root=ROOT):
-    current = {"ABI": constant(root, *ABI_CONST), "format": constant(root, *FORMAT_CONST)}
-    for top in ("core", "apps"):
+    current = {"format": constant(root, *FORMAT_CONST)}
+    for top in ("core",):
         for path in sorted((root / top).rglob("*.md")):
             rel = path.relative_to(root)
             if SKIP_DIRS.intersection(rel.parts):

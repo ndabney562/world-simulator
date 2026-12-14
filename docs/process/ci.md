@@ -9,12 +9,10 @@ Workflow: [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml). It runs 
 | Job | Runs on | What it checks | Status |
 |---|---|---|---|
 | Docs consistency | Linux | `scripts/check_docs.py`: every relative Markdown link resolves; the ADR index lists every ADR exactly once with a matching status. "Current ABI" and "current save format" claims under `core/` and `apps/` match `ABI_VERSION` and `FORMAT_VERSION`, and the ws-ffi, ws-persist and Unity READMEs each state them (`scripts/test_check_docs.py`). Then `scripts/vs_block_extract.py check` (the [block 6049 extract](../../data/vertical-slice/bay-ridge-block-6049/README.md) regenerates byte for byte from its pinned raw snapshot) and its tests (every footprint closed and with a height, every lot with a footprint, the featured buildings present) | Active |
-| Unity project (static) | Linux | `scripts/check_unity_project.py` on `apps/unity/` without the Unity Editor: Unity 6 editor version recorded consistently; only Unity-registry packages; every asset has a `.meta` and GUIDs are unique; scenes and settings are text-serialized; the serialized iOS graphics API list is exactly Metal, independent of the automatic-selection flag; the assembly layout (`WorldSim.Bridge` ← `WorldSim.Rendering`; Editor-only tests); no code in `Providers/`; build scene and render pipeline references resolve; Unity's generated folders are ignored and untracked. Then the script's own tests | Active |
 | Rust core | Linux (x86-64 and ARM64) and macOS 15 (Intel) | In `core/`, with the toolchain pinned in `core/rust-toolchain.toml`: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` (includes the no-wall-clock lint from `core/clippy.toml`), `cargo build --workspace --all-targets --locked`, `cargo test --workspace --locked`; then `scripts/check_core_deps.py` (crate dependency direction, below) and its tests (`python3 -m unittest discover -s scripts -p 'test_*.py'`), including exact VS-002 compiled-building regeneration against the VS-001 extract | Active. There is no skip path: a missing `core/` workspace fails the job |
 | Tier 1 golden tests | Linux (x86-64 and ARM64) and macOS 15 (Intel), inside the Rust core job's `cargo test` | `ws-math` cell IDs, sector membership, and re-expression against `core/crates/ws-math/tests/golden/cell_ids.txt`; `ws-rng` SipHash-2-4 reference vectors and derivation and draw values; `ws-world` procedural IDs against `core/crates/ws-world/tests/golden/ids.txt` (the toy count and target rows were deleted by ADR 0040). VS-002 adds `tests/golden/block_6049.txt` for real-building IDs and integer coordinates/heights/use. Any difference on any platform fails the build | Active (TP-005, TP-006, VS-002) |
 | Tier 2 replay tests | Linux (x86-64 and ARM64) and macOS 15 (Intel), inside `cargo test` | `ws-sim` slice: identical state, event and operation digests for the same seed and operations, including separate-process replay and the `ws-cli` two-process step below. Compared within one platform, never across | Active (TP-006; slice-only since ADR 0040) |
 
-The TP-003 **Native bridge and header** job runs on macOS 15 Intel. It installs the workspace-pinned Rust toolchain and `aarch64-apple-ios`, installs cbindgen 0.29.2 as a build-only tool, verifies `ws_ffi.h` matches regenerated output, and builds the iOS target with `--release --locked`. FFI layout, error, poisoning and older-ABI refusal tests run in all three Rust matrix jobs. A real C consumer of the generated header and library (`abi-v11-smoke.c`) also compiles and runs in all three Rust jobs (layouts, version refusal, UTC/calendar/sky and slice operation semantics). Unity Editor integration/rendering tests remain a local verification step; static checks do not substitute for them.
 
 TP-008 adds `ws-events` fixed-seed ID/reference/query/reconstruction properties and `ws-sim` command/rollback/fault-injection checks to the workspace suite. Since ADR 0040 the `ws-cli` runner is slice-only and the WSJR record/replay tape is deleted. The explicit **CLI Tier 2 replay** CI step runs the same slice script (`crates/ws-cli/tests/fixtures/ci-slice.txt`) in two separate processes and requires byte-identical printed per-tick hashes; **CLI save and load** saves that run and continues the loaded save. `ws-cli` integration tests cover the same two-process agreement, save/load and refusal of the removed toy modes. The standard suite runs every test; no test is ignored (the nightly workflow is gone, see below). No thread-count comparison is claimed while scheduling is single-threaded.
 
@@ -24,9 +22,8 @@ The repository is public, so GitHub-hosted Linux and macOS runners cost nothing 
 
 The [temporary coverage policy](ci-runner-fallback-proposal.md) uses free hosted Linux x86-64, Linux ARM64 and Intel macOS 15. The complete Rust suite, native C consumer, replay/save-load and dependency checks run on all three. Header generation and the cross-compiled iOS archive run on Intel macOS. This policy changes no pins, goldens, tolerances or failure conditions.
 
-`Rust core (macos-15)` is a **historical compatibility name**, now executed by `macos-15-intel`; `Native bridge and header` also keeps its existing identity. Architecture assertions identify actual execution hardware. No repository settings change is needed. There is no hosted macOS ARM64 job during this fallback.
+`Rust core (macos-15)` is a **historical compatibility name**, now executed by `macos-15-intel`; The "Native bridge and header" job was removed with ws-ffi. Architecture assertions identify actual execution hardware. No repository settings change is needed. There is no hosted macOS ARM64 job during this fallback.
 
-**Mandatory before technical merge of native changes:** run `bash scripts/verify-local-apple-silicon.sh` on Apple Silicon, save its entire output, and record the tested commit and `core` Git tree in the PR. The script rejects dirty/untracked core sources and non-Apple-Silicon hosts, then runs the complete pinned Rust/native C/replay/save-load/header/iOS-archive checks. Evidence must match the final native source tree; a later native change invalidates it. Independent review must confirm this evidence alongside latest-head green hosted CI. Unity Editor integration and iPhone acceptance remain separate local/device gates.
 
 Diagnostic evidence: macOS 15/26 ARM jobs repeatedly failed acquisition; both Intel checks passed at `db6c0e4c7d4b261e7e0071a313900000ec42517c` in [40744059494](https://github.com/ndabney562/world-simulator/actions/runs/40744059494). Native ARM Linux passed every core/C/replay/save-load/dependency step at `ada48b52529c6dceaee52bf21b67cd2c509866c9` in [40752189191](https://github.com/ndabney562/world-simulator/actions/runs/40752189191). The fallback is a change in coverage placement, not a claim that Linux ARM64 equals Apple Silicon macOS. Restore hosted Apple Silicon coverage through a reviewed follow-up once capacity is available.
 
@@ -38,7 +35,6 @@ The nightly LOD workflow (`nightly.yml`, #29, #40) ran the toy world's two ignor
 
 ```sh
 python3 scripts/check_docs.py
-python3 scripts/check_unity_project.py
 python3 -m unittest discover -s scripts -p 'test_*.py'
 cd core
 cargo fmt --all --check
@@ -60,7 +56,7 @@ python3 ../scripts/check_core_deps.py
 | 3 Orchestration | `ws-sim` |
 | 4 Persistence | `ws-persist` (builds and reads a `ws-sim` `World`; ADR 0020) |
 | 5 Test support | `ws-testkit` (allowed only as a dev-dependency) |
-| 6 Adapters | `ws-ffi`, `ws-cli` |
+| 6 Adapters | `ws-cli`, `ws-wasm` |
 
 Domain crates do not depend on each other (same-layer edges fail); they share types through `ws-world` and `ws-events`. A workspace crate missing from the table fails the check, so each new crate gets a deliberate place. The script also fails on any dependency (of any kind) on Unity, rendering, windowing, platform-API, or visual-provider crates (`wgpu`, `bevy*`, `winit`, `objc*`, `cesium*`, `web-sys`, `windows*`, and others listed in the script). The table lives in the script and here; change both together.
 
@@ -78,38 +74,18 @@ Each is added by the issue that introduces what it checks.
 
 | Check | Added by |
 |---|---|
-| Unity edit-mode tests in CI, once the Product Owner adds the licence secrets (S-6, below) | Follow-up to TP-002 |
 | Tier 2 replay tests with different thread counts (scheduler remains single-threaded) | When parallel scheduling exists |
 | Expanded provenance and intervention invariants | TP-010 |
-| iOS Unity build (if feasible on free runners) | TP-011 (see [the spike note](../spikes/tp-011-iphone-performance.md); recommendation pending device data) |
 | Nightly Tier 3 drift reports and benchmarks | Follow-up issues when wanted |
 
-## Unity edit-mode tests and S-6
+## Unity edit-mode tests and S-6 (retired)
 
-**Question (S-6, [21-decisions-now-vs-later.md](../architecture/21-decisions-now-vs-later.md)):** can the Unity edit-mode tests run in GitHub Actions on the free Personal licence?
-
-**Answer: yes, but only after the Product Owner adds three repository secrets, so until then they run on the Product Owner's Mac.**
-
-- Unity no longer supports manual (offline file) activation of Personal licences. The free route that works is [GameCI](https://game.ci/docs/github/activation) (`game-ci/unity-test-runner`, MIT licence), which runs the editor in a Docker image on a GitHub-hosted Linux runner. That costs nothing on this public repository (ADR 0007).
-- GameCI needs three Actions secrets: `UNITY_LICENSE` (the contents of the `Unity_lic.ulf` file that Unity Hub writes on the Mac after activating a Personal licence, at `/Library/Application Support/Unity/Unity_lic.ulf`), `UNITY_EMAIL`, and `UNITY_PASSWORD`. Adding a credential is a Product Owner gate ([human-approval-gates.md](human-approval-gates.md), "External services and credentials"); Claude never handles these values.
-- Trade-offs to weigh before approving: the Unity account password is stored as an Actions secret (a Unity account used only for CI limits the exposure); secrets are not passed to workflows from forks, which does not matter while all branches live in this repository; the licence file may need regenerating after it expires or after a major editor upgrade.
-- When the secrets exist, a follow-up issue adds a "Unity edit-mode tests" job pinned to the editor version in `apps/unity/ProjectSettings/ProjectVersion.txt`. It is not added before then, because a job that skips when secrets are missing would report green while checking nothing.
-
-**Local procedure until then (Product Owner's Mac, Unity 6000.3.26f1 with iOS Build Support):**
-
-1. Pull the PR branch and open `apps/unity/` in Unity Hub with the recorded editor version.
-2. Confirm the Console shows no errors or warnings after the import.
-3. Run **Window → General → Test Runner → EditMode → Run All** (or the batch-mode command in [apps/unity/README.md](../../apps/unity/README.md)). Every test must pass.
-4. Switch the build target to iOS (**File → Build Profiles → iOS → Switch Platform**) and confirm it succeeds.
-5. Run `git status`. Commit any files Unity regenerated (for example the rest of `ProjectSettings/` and `Packages/packages-lock.json`) to the PR branch; nothing under `Library/`, `Temp/`, `Logs/`, or `UserSettings/` should appear.
-6. Paste the Console state, the Test Runner result, and the `git status` output into the PR.
-
-The static checks in the "Unity project (static)" job run in CI on every PR regardless.
+Unity was removed from the repository (ADR 0044, removal amendment); there are no Unity checks, licence secrets or local Editor procedure any more. The question and its notes are in git history before the removal commit.
 
 ## Rules
 
 - A red check is fixed by fixing its cause. Weakening, skipping, or deleting a check needs a written justification and Product Owner approval ([testing-policy.md](testing-policy.md), [human-approval-gates.md](human-approval-gates.md)).
-- Branch protection (required checks on `main`) is a repository setting the Product Owner controls. Recommended now that TP-001 has landed: require "Docs consistency", "Rust core (ubuntu-latest)", and "Rust core (macos-15)"; add "Unity project (static)" once TP-002 lands.
+- Branch protection (required checks on `main`) is a repository setting the Product Owner controls. Recommended now that TP-001 has landed: require "Docs consistency", "Rust core (ubuntu-latest)", and "Rust core (macos-15)".
 
 VS-009 advances current consumers to ABI6 under ADR0032, preserving old ABI1–5 layouts/fixtures/consumer sources and behavioral tests. New tests cover bounded chronological actor queries, pure inspection, native failure/publication/fixture rules, strict managed decoding, returning-drag cancellation, scaled mesh picking and actual scene tap-only inspector behavior. Device evidence remains separate.
 
@@ -123,9 +99,7 @@ Issue #53 implements accepted ADR0025 in `ws-persist` (save format 3): version-p
 
 The additive **Browser boundary contracts** job runs a real Wasm-trap scheduling/quarantine check, deferred browser-storage acknowledgment/error tests, and whole-player manifest tests. It does not build Unity, drive a browser, prove IndexedDB durability, or replace native regression checks.
 
-A complete Unity export is a separate local check: `scripts/build-desktop-web.sh` uses Unity 6000.3.26f1 with WebGL Support and Rust 1.97.0 plus `rust-src`. It rebuilds the standard library with the same MVP feature set as the simulator for compatibility with Unity's Binaryen 112. This experimental browser-only command scopes `RUSTC_BOOTSTRAP=1` to `build-std`; native builds retain unwind/poisoning and existing tests. Rust reports three known experimental target-feature warnings on this compatibility path; do not claim a warning-free browser build. It restores serialized settings and collects a full payload manifest and notices.
 
-No Unity cloud licensing secret or new account is configured. Until a free, approved Editor CI setup is verified, require a successful local full-player export and desktop browser evidence in the PR, alongside hosted checks. A green static Unity job is insufficient.
 
 The first ARM Linux run at `2079dc51577bc31de380adb3355c3b80212105b0` acquired a runner and passed its architecture assertion, then exposed five test-buffer declarations hard-coded to signed `i8`. On ARM Linux, C `char` is unsigned; the existing exported functions correctly use `std::ffi::c_char`, so those tests failed to compile. The declarations now use `c_char` and byte comparisons use one-byte representations, retaining the exact existing UTF-8/truncation/sentinel assertions. Production exports, layouts, status codes and test expectations are unchanged.
 

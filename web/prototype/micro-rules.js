@@ -54,7 +54,7 @@ export const focusBlend = L => smooth(-5.3, -6.3, L);
 export const layers = L => ({skin: 1 - smooth(-1.6, -2.6, L), tissue: smooth(-1.4, -2.4, L), cells: smooth(-2.2, -3.0, L)});
 
 // The street's health code (0 well, 1 sick, 2 dead) as the micro view's palette; the pathogen
-// (ADR 0047) sets the particles' colours.
+// (ADR 0048) sets the particles' colours.
 export function palette(health, pathogen = 'virus') {
   const p = PATHOGEN_INFO[pathogen] ?? PATHOGEN_INFO.virus;
   if (health === 2) return {bg: 0x2a2c30, skin: 0x8c8f94, cell: 0x9a9da3, focus: 0xb0b3b8, virion: 0x8d939c, bound: 0x8d939c, antibody: 0x9aa0a8};

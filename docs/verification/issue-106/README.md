@@ -56,9 +56,9 @@ This report documents the local verification and evidence produced for [Issue #1
 ### 4. Interactive Spike Runner & Verification
 
 An automated spike runner was authored in [`tests/web/`](../../../tests/web/):
-- [`tests/web/browser_slice_test.c`](../../../tests/web/browser_slice_test.c): Automated C harness exercising all 7 core contracts.
-- [`tests/web/run_browser_spike.sh`](../../../tests/web/run_browser_spike.sh): Script that builds the WebGL plugin and executes the runner in Node.js.
-- [`tests/web/index.html`](../../../tests/web/index.html): Standalone HTML page with execution log and DOM dashboard.
+- `tests/web/browser_slice_test.c` (removed in ADR 0044 (removal amendment), see git history): Automated C harness exercising all 7 core contracts.
+- `tests/web/run_browser_spike.sh` (removed in ADR 0044 (removal amendment), see git history): Script that builds the WebGL plugin and executes the runner in Node.js.
+- `tests/web/index.html` (removed in ADR 0044 (removal amendment), see git history): Standalone HTML page with execution log and DOM dashboard.
 
 #### Spike Execution Output:
 ```text
