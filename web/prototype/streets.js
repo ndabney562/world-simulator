@@ -266,6 +266,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
       const look = lookOf(a[o + 5], a[o + 6]) || (followed ? ['well', 'sick', 'dead'][a[o + 5]] : null);
       if (!look) { if (b.show) b.show = false; continue; }
       const p = place(a[o + 1], a[o + 2], groundAt(a[o + 7], a[o + 8], a[o + 9]) + 0.05, scratch);
+      if (S.nudge && look !== 'dead') S.nudge(i, p); // fx.js: residents run from an impact (presentation only)
       b.position = p;
       const dist = C.Cartesian3.distance(eye, p); dists[i] = dist;
       if (!followed && dist < near) { const c = candPool[nc] || (candPool[nc] = {id: 0, dist: 0}); c.id = i; c.dist = dist; cands.push(c); nc++; }
@@ -339,6 +340,8 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     excludeFromGround(f) { exclude = f; },
     // person-figure.js: is resident `id`'s 3D figure of this tier on screen? (their flat icon stays until it is)
     figureProbe(f) { S.figureDrawn = f; },
+    // fx.js: f(id, position) may move a resident's drawn position (in place) this frame.
+    nudge(f) { S.nudge = f; },
     healthOf(id) { const a = sim.streets.view(); return id >= 0 && id < a[1] ? a[STREET_HEADER_LEN + id * RESIDENT_STRIDE + 5] : 0; },
     // A line of micro-scale counts under the card.
     setNote(text) { if (ui.note.textContent !== text) { ui.note.textContent = text; ui.note.hidden = !text; } },
