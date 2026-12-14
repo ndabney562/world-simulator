@@ -459,7 +459,13 @@ async function crowdFigures(page, phone) {
     // Each shown figure part's real colour, read back from Cesium: none may be left plain white.
     const ps = worldSim.viewer.scene.primitives; let white = 0;
     for (let i = 0; i < ps.length; i++) { const q = ps.get(i); if (!q._name || !q.show || q._name === 'shadow') continue; const at = q.getGeometryInstanceAttributes(q._name); if (!at || (at.color[0] === 255 && at.color[1] === 255 && at.color[2] === 255)) white++; }
-    return {full: f.full.map(dist), simple: f.simple.map(dist), pooled: f.pooled, ms: f.ms, budget: s.budget, uncoloured: white,
+    // Women and men: each figure's sex is the resident's (from the Rust card), and only women wear a dress.
+    const sexes = worldSim.figure.sexes(), ids = Object.keys(sexes).map(Number);
+    let skirts = 0; for (let i = 0; i < ps.length; i++) { const q = ps.get(i); if (q._name === 'skirt' && q.show) skirts++; }
+    const women = ids.filter(id => sexes[id] === 'female').length + (worldSim.figure.shown && worldSim.figure.sex === 'female' ? 1 : 0);
+    const sex = {women, men: ids.length - ids.filter(id => sexes[id] === 'female').length, skirts,
+      match: ids.every(id => sexes[id] === worldSim.sim.streets.resident(id).sex) && (me < 0 || !worldSim.figure.shown || worldSim.figure.sex === worldSim.sim.streets.resident(me).sex)};
+    return {full: f.full.map(dist), simple: f.simple.map(dist), pooled: f.pooled, ms: f.ms, budget: s.budget, uncoloured: white, sex,
       hidden: [...f.full, ...f.simple].every(id => s.iconOf(id).rgba[3] === 0),
       icons: icons.length, white: icons.filter(i => i.rgba && i.rgba[3] > 0 && i.rgba[0] > 0.95 && i.rgba[1] > 0.95 && i.rgba[2] > 0.95 && i.look !== 'well').length,
       invisible: icons.filter(i => !i.rgba || i.rgba[3] === 0).length};
@@ -476,6 +482,8 @@ async function crowdFigures(page, phone) {
   t(c.hidden, 'a resident drawn as a figure has no flat icon over them');
   t(c.uncoloured === 0, `every figure on screen wears its colours, none plain white (${c.uncoloured} white parts)`);
   t(c.invisible === 0 && c.white === 0, `everyone further keeps a tinted icon, none flat white (${c.icons} icons)`);
+  t(c.sex.match && c.sex.women > 0 && c.sex.men > 0 && c.sex.skirts === c.sex.women,
+    `women and men look different: ${c.sex.women} women in dresses with long hair, ${c.sex.men} men in trousers, each as their card says`);
   t(c.ms < (phone ? 12 : 8), `the figures cost little per frame (${c.ms.toFixed(2)} ms in software rendering)`);
   return ok;
 }

@@ -47,6 +47,8 @@ pub fn goes_out_to_work(job: u8) -> bool {
     job != 2 && job != 3
 }
 
+/// Every city's given names alternate men's and women's: even indices are men's names, odd ones
+/// women's, so a resident's sex follows from their name and the two always agree.
 struct Locale {
     given: &'static [&'static str],
     family: &'static [&'static str],
@@ -364,6 +366,12 @@ pub fn sizes(city: u32) -> (usize, usize) {
     (l.given.len(), l.family.len())
 }
 
+/// Whether the resident with given-name index `given` is a woman (see [`Locale`]).
+#[must_use]
+pub fn is_female(given: u16) -> bool {
+    given % 2 == 1
+}
+
 /// A full name in the city's order (family name first in Tokyo).
 #[must_use]
 pub fn full_name(city: u32, given: u16, family: u16) -> String {
@@ -376,5 +384,47 @@ pub fn full_name(city: u32, given: u16, family: u16) -> String {
         format!("{f} {g}")
     } else {
         format!("{g} {f}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn given_names_alternate_men_and_women_in_every_city() {
+        // Spot checks: index 0 is a man's name and index 1 a woman's, in every city.
+        let men = [
+            "James", "Haruto", "Oliver", "Louis", "Miguel", "Tunde", "Ahmed", "Aarav", "Jack",
+            "José", "Wei Ming", "Jakob",
+        ];
+        let women = [
+            "Maria",
+            "Yui",
+            "Amelia",
+            "Jade",
+            "Helena",
+            "Ngozi",
+            "Fatma",
+            "Ananya",
+            "Charlotte",
+            "Sophia",
+            "Hui Ling",
+            "Nora",
+        ];
+        for city in 0..=20 {
+            let l = locale(city);
+            assert_eq!(l.given.len() % 2, 0, "city {city}: men and women in pairs");
+            assert!(
+                men.contains(&l.given[0]) && !is_female(0),
+                "city {city}: {}",
+                l.given[0]
+            );
+            assert!(
+                women.contains(&l.given[1]) && is_female(1),
+                "city {city}: {}",
+                l.given[1]
+            );
+        }
     }
 }

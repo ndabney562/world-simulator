@@ -9,21 +9,46 @@
 // resident walking out of range frees theirs for the next. Drawing only: it never changes the sim.
 import {BODY, STRIDE_M, walkPose, figureColours, ARCADE} from './micro-rules.js';
 
-const FULL = [ // name, shape, size, colour
-  ['head', 'ell', [0.095, 0.105, 0.12], 'skin'], ['hair', 'ell', [0.1, 0.112, 0.085], 'hair'], ['neck', 'cyl', [0.09, 0.05, 0.05], 'skin'],
-  ['torso', 'ell', [0.19, 0.12, 0.3], 'shirt'], ['pelvis', 'ell', [0.17, 0.11, 0.12], 'trousers'],
-  ['thighL', 'cyl', [BODY.thigh, 0.075, 0.062], 'trousers'], ['thighR', 'cyl', [BODY.thigh, 0.075, 0.062], 'trousers'],
-  ['shinL', 'cyl', [BODY.shin, 0.06, 0.045], 'trousers'], ['shinR', 'cyl', [BODY.shin, 0.06, 0.045], 'trousers'],
+// Women and men differ at a glance: women have long hair down their back, a flared dress in their
+// shirt colour, bare lower legs and narrower shoulders; men short hair, broad shoulders, trousers.
+const LIMBS = [
   ['footL', 'ell', [0.048, 0.11, 0.04], 'shoe'], ['footR', 'ell', [0.048, 0.11, 0.04], 'shoe'],
   ['upperArmL', 'cyl', [BODY.upperArm, 0.052, 0.045], 'shirt'], ['upperArmR', 'cyl', [BODY.upperArm, 0.052, 0.045], 'shirt'],
   ['forearmL', 'cyl', [BODY.forearm, 0.042, 0.034], 'skin'], ['forearmR', 'cyl', [BODY.forearm, 0.042, 0.034], 'skin'],
   ['handL', 'ell', [0.04, 0.045, 0.05], 'skin'], ['handR', 'ell', [0.04, 0.045, 0.05], 'skin'],
 ];
-// Far enough away that arms and knees are a few pixels: four parts, no arms, straight legs.
-const SIMPLE = [
-  ['head', 'ell', [0.11, 0.12, 0.13], 'skin'], ['torso', 'ell', [0.21, 0.13, 0.34], 'shirt'],
-  ['legL', 'cyl', [BODY.thigh + BODY.shin, 0.08, 0.06], 'trousers'], ['legR', 'cyl', [BODY.thigh + BODY.shin, 0.08, 0.06], 'trousers'],
-];
+const FULL = { // name, shape, size, colour
+  male: [
+    ['head', 'ell', [0.095, 0.105, 0.12], 'skin'], ['hair', 'ell', [0.1, 0.112, 0.085], 'hair'], ['neck', 'cyl', [0.09, 0.055, 0.055], 'skin'],
+    ['torso', 'ell', [0.215, 0.13, 0.3], 'shirt'], ['pelvis', 'ell', [0.17, 0.11, 0.12], 'trousers'],
+    ['thighL', 'cyl', [BODY.thigh, 0.075, 0.062], 'trousers'], ['thighR', 'cyl', [BODY.thigh, 0.075, 0.062], 'trousers'],
+    ['shinL', 'cyl', [BODY.shin, 0.06, 0.045], 'trousers'], ['shinR', 'cyl', [BODY.shin, 0.06, 0.045], 'trousers'],
+    ...LIMBS,
+  ],
+  female: [
+    ['head', 'ell', [0.09, 0.1, 0.115], 'skin'], ['hair', 'ell', [0.1, 0.112, 0.09], 'hair'], ['hairLong', 'ell', [0.11, 0.07, 0.19], 'hair'],
+    ['neck', 'cyl', [0.09, 0.045, 0.045], 'skin'], ['torso', 'ell', [0.165, 0.11, 0.29], 'shirt'],
+    ['skirt', 'cyl', [0.4, 0.15, 0.29], 'shirt'], // waist to knee, flaring out to the hem
+    ['thighL', 'cyl', [BODY.thigh, 0.065, 0.055], 'skin'], ['thighR', 'cyl', [BODY.thigh, 0.065, 0.055], 'skin'],
+    ['shinL', 'cyl', [BODY.shin, 0.052, 0.04], 'skin'], ['shinR', 'cyl', [BODY.shin, 0.052, 0.04], 'skin'],
+    ...LIMBS,
+  ],
+};
+// Far enough away that arms and knees are a few pixels: no arms, straight legs (plus hair and
+// dress for women, so the sexes still differ).
+const SIMPLE = {
+  male: [
+    ['head', 'ell', [0.11, 0.12, 0.13], 'skin'], ['torso', 'ell', [0.23, 0.14, 0.34], 'shirt'],
+    ['legL', 'cyl', [BODY.thigh + BODY.shin, 0.08, 0.06], 'trousers'], ['legR', 'cyl', [BODY.thigh + BODY.shin, 0.08, 0.06], 'trousers'],
+  ],
+  female: [
+    ['head', 'ell', [0.105, 0.115, 0.125], 'skin'], ['hairLong', 'ell', [0.125, 0.085, 0.2], 'hair'], ['torso', 'ell', [0.17, 0.12, 0.32], 'shirt'],
+    ['skirt', 'cyl', [0.42, 0.16, 0.31], 'shirt'],
+    ['legL', 'cyl', [BODY.thigh + BODY.shin, 0.065, 0.05], 'skin'], ['legR', 'cyl', [BODY.thigh + BODY.shin, 0.065, 0.05], 'skin'],
+  ],
+};
+// Shoulder width by sex, as a share of BODY.shoulderW.
+const SHOULDERS = {male: 1.12, female: 0.86};
 const SHADOW = [0.34, 0.34, 0.01];
 
 export function initPersonFigure({C, viewer, streets}) {
@@ -59,12 +84,12 @@ export function initPersonFigure({C, viewer, streets}) {
   const along = (from, d, len) => C.Cartesian3.add(from, C.Cartesian3.multiplyByScalar(d, len, t2), next());
 
   // One figure: its primitives and its walking state.
-  function makeFigure(kind) {
-    const parts = kind === 'full' ? FULL : SIMPLE, simple = kind === 'simple';
+  function makeFigure(kind, sex) {
+    const parts = (kind === 'full' ? FULL : SIMPLE)[sex], simple = kind === 'simple', female = sex === 'female';
     const prims = parts.map(([name, shape, size]) => { const p = addPart(name, geometry(shape, size, simple, false), solid, C.Color.WHITE); p._name = name; return p; });
     if (!simple) { const s = addPart('shadow', geometry('ell', SHADOW, false, true), shade, C.Color.WHITE); s._name = 'shadow'; prims.push(s); }
     const byName = Object.fromEntries(prims.map(p => [p._name, p]));
-    const F = {kind, id: -1, health: -1, fleeing: false, foot: new C.Cartesian3(), last: null, fwd: null, phase: 0, speed: 0, shown: false};
+    const F = {kind, sex, id: -1, health: -1, fleeing: false, foot: new C.Cartesian3(), last: null, fwd: null, phase: 0, speed: 0, shown: false};
     // Places part `name` at `centre` with its local z along `zAxis` (and x as close to R as it can be).
     function place(name, centre, zAxis) {
       C.Cartesian3.cross(zAxis, C.Cartesian3.cross(R, zAxis, t2), xA); // R minus its z part
@@ -127,22 +152,29 @@ export function initPersonFigure({C, viewer, streets}) {
       const hip = at(0, 0, hipZ, next());
       if (simple) {
         place('torso', along(hip, spine, 0.3), spine);
-        place('head', along(hip, spine, BODY.head - BODY.hip + 0.05), spine);
+        const headS = along(hip, spine, BODY.head - BODY.hip + 0.05);
+        place('head', headS, spine);
+        if (female) {
+          place('hairLong', C.Cartesian3.add(along(headS, spine, -0.07), C.Cartesian3.multiplyByScalar(Fw, -0.05, t1), next()), spine);
+          limb('skirt', along(hip, spine, 0.12), dir(0, 0, -1, next()), 0.42);
+        }
         for (const [side, sx] of [['L', -1], ['R', 1]]) limb('leg' + side, at(sx * BODY.hipW, 0, hipZ, next()), dir(0, Math.sin(P['leg' + side]), -Math.cos(P['leg' + side]), next()), BODY.thigh + BODY.shin);
         show(true); return true;
       }
-      place('pelvis', hip, dir(0, 0, 1, next()));
+      if (female) limb('skirt', along(hip, spine, 0.1), dir(0, 0, -1, next()), 0.4);
+      else place('pelvis', hip, dir(0, 0, 1, next()));
       place('torso', along(hip, spine, 0.3), spine);
       limb('neck', along(hip, spine, BODY.shoulder - BODY.hip + 0.04), spine, 0.09);
       const headC = along(hip, spine, BODY.head - BODY.hip + 0.06);
       place('head', headC, spine);
       place('hair', C.Cartesian3.add(along(headC, spine, 0.05), C.Cartesian3.multiplyByScalar(Fw, -0.015, t1), next()), spine);
+      if (female) place('hairLong', C.Cartesian3.add(along(headC, spine, -0.07), C.Cartesian3.multiplyByScalar(Fw, -0.05, t1), next()), spine);
       for (const [side, sx] of [['L', -1], ['R', 1]]) {
         const leg = P['leg' + side], knee = P['knee' + side], arm = P['arm' + side];
         const kneeP = limb('thigh' + side, at(sx * BODY.hipW, 0, hipZ, next()), dir(0, Math.sin(leg), -Math.cos(leg), next()), BODY.thigh);
         const ankle = limb('shin' + side, kneeP, dir(0, Math.sin(leg - knee), -Math.cos(leg - knee), next()), BODY.shin);
         place('foot' + side, C.Cartesian3.add(along(ankle, Fw, 0.06), C.Cartesian3.multiplyByScalar(U, -0.01, t1), next()), dir(0, 0, 1, next()));
-        const sh = C.Cartesian3.add(along(hip, spine, BODY.shoulder - BODY.hip - 0.03), C.Cartesian3.multiplyByScalar(R, sx * BODY.shoulderW, t1), next());
+        const sh = C.Cartesian3.add(along(hip, spine, BODY.shoulder - BODY.hip - 0.03), C.Cartesian3.multiplyByScalar(R, sx * BODY.shoulderW * SHOULDERS[sex], t1), next());
         const elbowP = limb('upperArm' + side, sh, dir(sx * 0.12, Math.sin(arm), -Math.cos(arm), next()), BODY.upperArm);
         const fore = dir(sx * 0.06, Math.sin(arm + P.elbow), -Math.cos(arm + P.elbow), next());
         const wrist = limb('forearm' + side, elbowP, fore, BODY.forearm);
@@ -154,8 +186,10 @@ export function initPersonFigure({C, viewer, streets}) {
   }
 
   // ---- the followed person, and the crowd's pools of figures ----
-  const person = makeFigure('full');
-  const pools = {full: [], simple: []};            // created on first need, kept for reuse
+  const people = {male: makeFigure('full', 'male'), female: makeFigure('full', 'female')};
+  let person = people.male;                          // the one drawing the followed resident
+  const sexOf = id => streets.sexOf?.(id) === 'female' ? 'female' : 'male';
+  const pools = {full: {male: [], female: []}, simple: {male: [], female: []}}; // created on first need, kept for reuse
   const held = new Map();                           // resident id -> crowd figure drawing them
   const stats = {full: [], simple: [], ms: 0};
 
@@ -179,7 +213,8 @@ export function initPersonFigure({C, viewer, streets}) {
     for (const [id, kind] of tiers) {
       let fig = held.get(id);
       if (!fig) {
-        fig = pools[kind].find(f => f.F.id < 0 && !held.has(f.F.id)) || (pools[kind].push(makeFigure(kind)), pools[kind][pools[kind].length - 1]);
+        const pool = pools[kind][sexOf(id)];
+        fig = pool.find(f => f.F.id < 0) || (pool.push(makeFigure(kind, sexOf(id))), pool[pool.length - 1]);
         fig.F.id = -2; held.set(id, fig);
       }
       if (fig.draw(id, dt)) stats[kind].push(id);
@@ -190,6 +225,8 @@ export function initPersonFigure({C, viewer, streets}) {
   // Called every frame with the followed resident's id (-1 for none) and whether figures show.
   function frame(id, visible, dt) {
     const t0 = performance.now(); pi = 0;
+    const want = id >= 0 ? people[sexOf(id)] : person;
+    if (want !== person) { person.show(false); person.F.id = -1; person.F.last = null; person = want; }
     if (!visible) { // the micro view covers the street: everyone hides
       person.show(false); if (id < 0) { person.F.id = -1; person.F.last = null; }
       for (const [k, fig] of held) { fig.show(false); fig.F.id = -1; held.delete(k); }
@@ -205,9 +242,13 @@ export function initPersonFigure({C, viewer, streets}) {
   return {
     frame, get shown() { return person.F.shown; }, get pose() { return {phase: person.F.phase, speed: person.F.speed, health: person.F.health}; },
     // Who is drawn as which figure this frame, how many figures exist, and what the frame cost (for tests).
-    get crowd() { return {full: [...stats.full], simple: [...stats.simple], pooled: {full: pools.full.length, simple: pools.simple.length}, ms: stats.ms,
+    get sex() { return person.F.sex; },
+    // Each drawn figure's sex, by resident id (for tests).
+    sexes: () => Object.fromEntries([...held].filter(([, f]) => f.F.shown).map(([id, f]) => [id, f.F.sex])),
+    get crowd() { return {full: [...stats.full], simple: [...stats.simple], ms: stats.ms,
+      pooled: {full: pools.full.male.length + pools.full.female.length, simple: pools.simple.male.length + pools.simple.female.length},
       uncoloured: [person, ...held.values()].filter(f => f.F.shown).reduce((n, f) => n + f.uncoloured(), 0)}; },
     // Every figure primitive (the street's ground sampling looks through them).
-    primitives: () => [person, ...pools.full, ...pools.simple].flatMap(f => f.prims),
+    primitives: () => [people.male, people.female, ...Object.values(pools.full).flat(), ...Object.values(pools.simple).flat()].flatMap(f => f.prims),
   };
 }
