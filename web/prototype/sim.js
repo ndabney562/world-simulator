@@ -22,6 +22,20 @@ export function parseStreetSnapshot(a) {
   return {...h, people, damage};
 }
 
+// Campaign state (ADR 0045), mirroring CAMPAIGN_LEN in core/crates/ws-wasm.
+export const CAMPAIGN_LEN = 13;
+export const SIDES = ['', 'order', 'disorder'];
+export const OUTCOMES = ['playing', 'won', 'lost'];
+export const POWER_TAGS = {outbreak: 1, disaster: 2, aid: 3};
+const POWER_SIDE = {order: 1, disorder: 2};
+export const CAST_ERRORS = {[-1]: 'finished', [-2]: 'wrong-side', [-3]: 'no-points', [-4]: 'no-campaign', [-5]: 'bad-power'};
+export function parseCampaign(a) {
+  if (!a[0]) return null;
+  return {side: SIDES[a[0]], outcome: OUTCOMES[a[1]] ?? 'playing', points: a[2], maxPoints: a[3], daysToNextPoint: a[4],
+    curePermille: a[5], dayLimit: a[6], daysPlayed: a[7], nextHazardDay: a[8], daysToEradication: a[9],
+    costs: {outbreak: a[10], disaster: a[11], aid: a[12]}};
+}
+
 export function parseSnapshot(a) {
   const h = {
     day: a[0], population: a[1], infected: a[2], dead: a[3], status: STATUS[a[4]] ?? 'Stable', statusLevel: a[4],
@@ -57,6 +71,11 @@ export async function loadSim(bytes, seed = 1) {
     disaster: (lat, lon, kind = 0) => x.ws_disaster(lat, lon, kind),
     aid: (lat, lon) => x.ws_aid(lat, lon),
     step: days => x.ws_step(days >>> 0),
+    // Campaign mode (ADR 0045): rules live in Rust; while one runs the casts above obey them too.
+    campaignStart: side => x.ws_campaign_start(POWER_SIDE[side] ?? 0) === 1,
+    campaignEnd: () => x.ws_campaign_end(),
+    campaignCast(power, lat, lon) { const r = x.ws_campaign_cast(POWER_TAGS[power] ?? 0, lat, lon); return r > 0 ? {city: r} : {error: CAST_ERRORS[r] ?? 'refused'}; },
+    goals() { const n = x.ws_campaign_state(); return parseCampaign(new Float64Array(mem(), x.ws_campaign_state_ptr(), n)); },
     snapshot() { const n = x.ws_snapshot(); return parseSnapshot(new Float64Array(mem(), x.ws_snapshot_ptr(), n)); },
     event(i) { const n = x.ws_event(i >>> 0); if (!n) return null; const [day, kind, subject, ...rest] = dec.decode(new Uint8Array(mem(), x.ws_text_ptr(), n)).split('|'); return {day: +day, kind, subject: +subject, detail: rest.join('|')}; },
     newEvents(count) { const out = []; for (; lastEvent < count; lastEvent++) { const e = this.event(lastEvent); if (e) out.push(e); } return out; },

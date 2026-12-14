@@ -285,7 +285,10 @@ mod tests {
         let array = |key: &str| -> Vec<i32> {
             let start = doc.find(&format!("\"{key}\":[")).expect(key) + key.len() + 4;
             let end = start + doc[start..].find(']').expect("array end");
-            doc[start..end].split(',').map(|v| v.parse().expect("int")).collect()
+            doc[start..end]
+                .split(',')
+                .map(|v| v.parse().expect("int"))
+                .collect()
         };
         let (nodes, edges) = (array("nodes"), array("edges"));
         let mut s = StreetSession::default();

@@ -14,6 +14,7 @@
 //! [ADR 0014]: https://github.com/ndabney562/world-simulator/blob/main/docs/adr/0014-time-representation.md
 //! [ADR 0040]: https://github.com/ndabney562/world-simulator/blob/main/docs/adr/0040-delete-toy-world-and-old-formats.md
 
+pub mod campaign;
 mod clock;
 mod environment;
 pub mod planet;
