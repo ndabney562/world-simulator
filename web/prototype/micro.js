@@ -6,7 +6,7 @@
 // Aid sends. Drawing never changes the sim.
 import {PERSON_RANGE, MICRO_MIN_L, UM, CELL_R_UM, ANTIBODY_UM, MIN_VIRION_PX, MIN_ANTIBODY_PX,
   LForRange, rangeForL, pickResident, shownSize, focusBlend, layers, palette, infoLine, smooth, figureColours, shirtOf, ARCADE} from './micro-rules.js';
-import {PATHOGEN_INFO, minLFor, nearestCity, hostKey, cityPathogen} from './pathogen-rules.js';
+import {PATHOGEN_INFO, minLFor, nearestCity, hostKey, hostShares, cityPathogen} from './pathogen-rules.js';
 import {MICRO_HEADER_LEN, VIRION_STRIDE, ANTIBODY_STRIDE} from './sim.js';
 import {horizontalFov} from './view-math.js';
 import {conditionsFor} from './streets-rules.js';
@@ -339,7 +339,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   function enterVirtual(L, instant) {
     const cities = plague.snapshot?.cities; if (!cities?.length) { toast('The planet simulation is still loading.'); return; }
     const cp = viewer.camera.positionCartographic, near = nearestCity(cities, C.Math.toDegrees(cp.latitude), C.Math.toDegrees(cp.longitude));
-    const cond = conditionsFor(near.city), pick = sim.micro.pick(hostKey(near.city.id, V.picks++), cond.infectedPpm, cond.deadPpm);
+    const share = hostShares(near.city), pick = sim.micro.pick(hostKey(near.city.id, V.picks++), share.infectedPpm, share.deadPpm);
     Object.assign(V, {id: pick.resident, health: pick.health, female: pick.female, city: near.city.id, name: cityName(near.city.id)});
     M.virtual = true;
     open();

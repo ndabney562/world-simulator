@@ -43,3 +43,11 @@ export const hostKey = (cityId, nth) => cityId * 1000 + (nth % 1000);
 export const cityPathogen = city => (city && city.infected > 0 ? city.pathogen : 'virus');
 
 export const nounFor = (name, n) => PATHOGEN_INFO[name].noun[n === 1 ? 0 : 1];
+
+// The shares a host pick draws from, parts per million of everyone the city ever had (living plus dead): the planet's
+// `population` is the survivors only, so a share of the survivors would overstate the dead (and hide the healthy).
+export function hostShares(city) {
+  const total = Math.max(1, (city?.population ?? 0) + (city?.dead ?? 0));
+  const ppm = n => Math.min(1e6, Math.max(0, Math.round((n ?? 0) / total * 1e6)));
+  return {infectedPpm: ppm(city?.infected), deadPpm: ppm(city?.dead)};
+}

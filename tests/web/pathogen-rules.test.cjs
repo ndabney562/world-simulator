@@ -44,3 +44,12 @@ test('the info line names what the host carries', async () => {
   assert.notEqual(palette(0, 'prion').virion, palette(0, 'virus').virion);
   assert.equal(palette(2, 'prion').virion, palette(2, 'virus').virion, 'the dead are grey whatever killed them');
 });
+
+test('host shares count the dead among everyone the city had (Codex P2, PR #240)', async () => {
+  const {hostShares} = await rules();
+  // 100 survivors and 100 dead: half the residents are dead, not all of them.
+  assert.deepEqual(hostShares({population: 100, dead: 100, infected: 0}), {infectedPpm: 0, deadPpm: 500000});
+  assert.deepEqual(hostShares({population: 900, dead: 100, infected: 90}), {infectedPpm: 90000, deadPpm: 100000});
+  assert.deepEqual(hostShares({population: 0, dead: 0, infected: 0}), {infectedPpm: 0, deadPpm: 0});
+  assert.deepEqual(hostShares(null), {infectedPpm: 0, deadPpm: 0});
+});
