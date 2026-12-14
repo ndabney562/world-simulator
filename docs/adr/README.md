@@ -52,3 +52,4 @@ One file per decision: `NNNN-short-title.md`, with Status (Proposed / Accepted /
 | [0046](0046-micro-scales.md) | Micro scales: person, cell and virus below the street, with a Rust micro simulation | Accepted |
 | [0047](0047-web-saves-and-campaign-balance.md) | Web saves by command-log replay, and the campaign balance guard | Accepted |
 | [0048](0048-pathogens-and-micro-everywhere.md) | Other pathogens (bacterium, fungus, prion) and the micro view anywhere on Earth | Accepted |
+| [0049](0049-phase-6-real-game.md) | Phase 6: make it a real game (whole Earth, juice, verbs, goal loop, graphics bar) | Accepted |
