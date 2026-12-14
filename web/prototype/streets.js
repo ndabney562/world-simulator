@@ -5,18 +5,21 @@
 // sick residents, the dead, people fleeing, damaged spots. Tap a resident to meet them.
 import {STREET_HEADER_LEN, RESIDENT_STRIDE} from './sim.js';
 import {areaNear, conditionsFor, sameConditions, samplePlan, cleanHeights, fillHeights, lookOf, pixelHeight, bannerText, cardOf, toLatLon, PERSON_M} from './streets-rules.js';
+import {figureTiers, crowdBudget, figureColours, ARCADE} from './micro-rules.js';
 
-const LOOK_COLORS = {well: '#eef3fb', sick: '#3fdc6a', fleeing: '#ff8a1f', dead: '#8d939c'};
 const DAMAGE_COLORS = ['#7a5a3a', '#6b4a2b', '#5a6b7d', '#2b1a10', '#2f6fb5']; // by disaster kind
 const TAP_PX = 30;           // a tap this close (CSS px) to a resident picks them
 const SAMPLE_TIMEOUT_MS = 8000;
 const MAX_STEP_MS = 250;
 
-// A standing person (head and body) or a lying one, drawn once per look into a canvas.
-function personImage(color, lying) {
+// A standing person (head and body) or a lying one, drawn once per pose into a canvas in look B's
+// (Arcade) style: a white body with a chunky navy outline, tinted per resident by the billboard's
+// colour (their shirt, or the sick / fleeing / dead colour), so the far crowd matches the 3D figures.
+const hex = n => `#${n.toString(16).padStart(6, '0')}`;
+function personImage(lying) {
   const c = document.createElement('canvas'), w = lying ? 96 : 40, h = lying ? 30 : 96, g = c.getContext('2d');
   c.width = w; c.height = h;
-  g.fillStyle = color; g.strokeStyle = 'rgba(0,0,0,.75)'; g.lineWidth = 4;
+  g.fillStyle = '#fff'; g.strokeStyle = hex(ARCADE.navy); g.lineWidth = 5; g.lineJoin = 'round';
   g.beginPath();
   if (lying) { g.arc(14, 15, 10, 0, 7); g.roundRect(28, 6, 64, 18, 8); }
   else { g.arc(20, 14, 11, 0, 7); g.roundRect(6, 28, 28, 64, 11); }
@@ -38,7 +41,7 @@ function damageImage(kind) {
   return c;
 }
 
-export function initStreets({C, viewer, sim, plague, toast, tileset = () => null, wantsTiles = () => false}) {
+export function initStreets({C, viewer, sim, plague, toast, tileset = () => null, wantsTiles = () => false, phone = globalThis.matchMedia?.('(pointer: coarse)').matches}) {
   const scene = viewer.scene, cam = viewer.camera;
   const ui = {
     banner: document.getElementById('streets-banner'),
@@ -46,7 +49,12 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     meta: document.getElementById('resident-meta'), rows: document.getElementById('resident-rows'),
     note: document.getElementById('resident-note'),
   };
-  const images = {well: personImage(LOOK_COLORS.well), sick: personImage(LOOK_COLORS.sick), fleeing: personImage(LOOK_COLORS.fleeing), dead: personImage(LOOK_COLORS.dead, true)};
+  const standing = personImage(false), lying = personImage(true);
+  const images = {well: standing, sick: standing, fleeing: standing, dead: lying};
+  // A resident's icon colour: their shirt when well, else the status colour.
+  const iconColour = (id, look) => { const n = look === 'well' ? figureColours(id, 0).shirt : ARCADE[look]; return C.Color.fromBytes((n >> 16) & 255, (n >> 8) & 255, n & 255, 255); };
+  const budget = crowdBudget(!!phone);
+  let tiers = new Map(), exclude = () => [];
   const ring = ringImage();
   const people = scene.primitives.add(new C.BillboardCollection({scene}));
   const marks = scene.primitives.add(new C.BillboardCollection({scene}));
@@ -76,14 +84,14 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
       const clean = cleanHeights(pts, Array.isArray(got) ? got.map(c => (c instanceof C.Cartographic ? c.height : c)) : []);
       return clean ? fillHeights(nodes, plan, clean) : null;
     };
-    const exact = scene.sampleHeightMostDetailed(carto.map(c => c.clone()), [people, marks]).catch(e => { console.warn('street heights', e); return null; });
+    const exact = scene.sampleHeightMostDetailed(carto.map(c => c.clone()), [people, marks, ...exclude()]).catch(e => { console.warn('street heights', e); return null; });
     const got = await Promise.race([exact, new Promise(r => setTimeout(() => r(null), SAMPLE_TIMEOUT_MS))]);
     const first = got && build(got);
     if (first) return first;
     // Too slow (a phone on a slow link): start with what the tiles on screen already know
     // (or the ellipsoid), and move everyone onto the exact ground when it arrives.
     exact.then(late => { const h = late && build(late); if (h && S.area === area) { S.heights = h; S.damageKey = ''; } }); // damage marks rebuild on the new ground
-    return build(carto.map(c => scene.sampleHeight(c, [people, marks]))) || none;
+    return build(carto.map(c => scene.sampleHeight(c, [people, marks, ...exclude()]))) || none;
   }
 
   async function enter(area) {
@@ -116,7 +124,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     S.loading = null;
     if (!S.area) return;
     closeCard();
-    people.removeAll(); marks.removeAll(); S.bbs = []; S.selRing = null;
+    people.removeAll(); marks.removeAll(); S.bbs = []; S.selRing = null; tiers = new Map();
     for (const e of S.damageEnts) viewer.entities.remove(e);
     S.damageEnts = []; S.damageKey = '';
     if (S.credited) { viewer.creditDisplay.removeStaticCredit(osm); S.credited = false; }
@@ -227,6 +235,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     sim.streets.step(dt);
     const a = sim.streets.view(), n = Math.min(a[1], S.bbs.length);
     const fovy = cam.frustum.fovy, cssH = scene.canvas.clientHeight, eye = cam.positionWC;
+    const cands = [];
     for (let i = 0; i < n; i++) {
       const o = STREET_HEADER_LEN + i * RESIDENT_STRIDE, b = S.bbs[i];
       const followed = i === S.follow;
@@ -236,14 +245,21 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
       const p = place(a[o + 1], a[o + 2], groundAt(a[o + 7], a[o + 8], a[o + 9]) + 0.05, scratch);
       b.position = p;
       const dist = C.Cartesian3.distance(eye, p);
+      if (!followed) cands.push({id: i, dist});
       // Up close the followed resident is drawn at true size, not clamped, and not pulled toward the eye.
       const px = followed ? PERSON_M / (2 * Math.max(0.1, dist) * Math.tan(fovy / 2)) * cssH : pixelHeight(PERSON_M, dist, fovy, cssH);
       if (b._eye !== followed) { b._eye = followed; b.eyeOffset = followed ? NO_EYE : EYE; }
-      if (b._look !== look) { b._look = look; b.image = images[look]; }
-      // The followed resident is drawn as a 3D figure (person-figure.js): the flat icon hides but keeps its place.
-      if (b._hidden !== followed) { b._hidden = followed; b.color = followed ? C.Color.TRANSPARENT : C.Color.WHITE; }
+      if (b._look !== look) { b._look = look; b.image = images[look]; b._tint = null; }
       if (look === 'dead') { b.width = px; b.height = px * 0.31; } else { b.height = px; b.width = px * 0.42; }
       b.show = true;
+    }
+    // Who is near enough for a 3D figure (person-figure.js draws them after this update). The
+    // followed resident and they lose their flat icon, which keeps its place so taps still find them.
+    tiers = figureTiers(cands, budget, tiers);
+    for (let i = 0; i < n; i++) {
+      const b = S.bbs[i]; if (!b.show) continue;
+      const tint = i === S.follow || tiers.has(i) ? 'none' : b._look;
+      if (b._tint !== tint) { b._tint = tint; b.color = tint === 'none' ? C.Color.TRANSPARENT : iconColour(i, b._look); }
     }
     if (S.selected >= 0 && S.selRing) {
       const b = S.bbs[S.selected];
@@ -280,6 +296,13 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     },
     // Feet of resident `id` (Earth-fixed, on the ground) into `out`; false when not drawn.
     footOf(id, out) { const b = S.bbs[id]; if (!b || !b.show) return false; C.Cartesian3.clone(b.position, out); return true; },
+    lookOf(id) { return S.bbs[id]?._look ?? null; },
+    // A resident's flat icon (for tests): shown, its colour (alpha 0 while a 3D figure stands there).
+    iconOf(id) { const b = S.bbs[id]; return b ? {shown: b.show, look: b._look, rgba: b.color ? [b.color.red, b.color.green, b.color.blue, b.color.alpha] : null} : null; },
+    // Nearby residents drawn as 3D figures: Map id -> 'full' | 'simple' (streets picks, person-figure draws).
+    tiers: () => tiers, budget,
+    // Primitives the ground sampling must look through (the 3D figures).
+    excludeFromGround(f) { exclude = f; },
     healthOf(id) { const a = sim.streets.view(); return id >= 0 && id < a[1] ? a[STREET_HEADER_LEN + id * RESIDENT_STRIDE + 5] : 0; },
     // A line of micro-scale counts under the card.
     setNote(text) { if (ui.note.textContent !== text) { ui.note.textContent = text; ui.note.hidden = !text; } },

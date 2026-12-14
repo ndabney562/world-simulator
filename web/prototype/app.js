@@ -464,6 +464,7 @@ loadSim(undefined, 20261213).then(sim => {
   micro = initMicro({THREE, renderer, C, viewer, sim, streets, plague, toast});
   streets.onClose(() => micro.leavePerson());
   figure = initPersonFigure({C, viewer, streets});
+  streets.excludeFromGround(() => figure.primitives());
   document.getElementById('resident-zoom').addEventListener('click', () => {
     const id = streets.selected; if (id < 0) return;
     if (micro.person !== id) { micro.leavePerson(); micro.enterPerson(id); micro.goDown(EARTH_MIN_L); }
