@@ -189,7 +189,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     add(new THREE.CapsuleGeometry(0.17, 0.42, 4, 14), shirt, 0, 1.12, 0, sw, 1, 0.68);            // torso
     add(new THREE.CylinderGeometry(0.05, 0.06, 0.12, 10), skin, 0, 1.46, 0);                         // neck
     add(new THREE.SphereGeometry(0.115, 20, 14), skin, 0, 1.57, 0, 0.92, 1.08, 1);                   // head
-    add(new THREE.SphereGeometry(0.014, 8, 6), eye, -0.04, 1.58, 0.105); add(new THREE.SphereGeometry(0.014, 8, 6), eye, 0.04, 1.58, 0.105);
+    add(new THREE.SphereGeometry(0.014, 8, 6), eye, -0.04, 1.555, 0.105); add(new THREE.SphereGeometry(0.014, 8, 6), eye, 0.04, 1.555, 0.105);
     for (const sx of [-1, 1]) {
       add(new THREE.CapsuleGeometry(0.05, 0.5, 4, 8), shirt, sx * (0.17 * sw + 0.07), 1.1, 0).rotation.z = sx * 0.08; // arms
       add(new THREE.SphereGeometry(0.05, 10, 8), skin, sx * (0.17 * sw + 0.1), 0.8, 0);                              // hands
@@ -413,7 +413,8 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       f.body.rotation.y = health === 2 ? 0.2 : Math.sin(t / 1600) * 0.28;
     }
     lay = {...lay, skin: lay.skin * (1 - fig)};
-    if (fig > 0) dist = Math.max(dist, 2.45e6 / (2 * Math.tan(THREE.MathUtils.degToRad(mcam.fov) / 2)) * fig); // the whole body in frame
+    virions.visible = glows.visible = antibodies.visible = fig < 0.35; // a person standing: the particles inside them are too small to show
+    if (fig > 0) dist = Math.max(dist, 2.8e6 / (2 * Math.tan(THREE.MathUtils.degToRad(mcam.fov) / 2)) * fig); // the whole body in frame
     skin.material.opacity = lay.skin; skin.visible = lay.skin > 0.01; skin.material.color.set(pal.skin === 0x8c8f94 ? 0xaaaaaa : 0xffffff);
     tissue.material.opacity = lay.tissue; tissue.visible = lay.tissue > 0.01; tissue.material.color.set(health === 2 ? 0x9a9a9a : 0xffffff);
     cellMat.opacity = lay.cells; cells.visible = lay.cells > 0.01; cellMat.color.set(pal.cell);
@@ -460,7 +461,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     // Zoom centre: the cell, then the focus virion.
     const centre = new THREE.Vector3();
     if (M.focusIdx >= 0) centre.set(M.shown[M.focusIdx * 3], M.shown[M.focusIdx * 3 + 1], M.shown[M.focusIdx * 3 + 2]).multiplyScalar(focusBlend(Lf));
-    centre.y -= 0.5e6 * fig; // the person stands high in the frame, clear of the card at the bottom
+    centre.y -= 0.62e6 * fig; // the person stands high in the frame, clear of the card at the bottom
     mcam.position.copy(centre).addScaledVector(M.dir, -dist);
     mcam.up.copy(M.up); mcam.lookAt(centre);
     mcam.near = Math.max(1e-4, dist * 0.02); mcam.far = Math.max(dist * 50, 1e7); mcam.updateProjectionMatrix();
@@ -472,6 +473,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     personFrame, microFrame, goDown, leavePerson, enterPerson, zoomIn, exit, state: M,
     get active() { return M.active; }, get person() { return P.id; }, get following() { return P.id >= 0; },
     onPathogen(f) { pathHooks.push(f); },
+    get host() { return M.virtual ? V : null; }, // the made-up resident of a place without streets (tests read it)
     get pending() { return false; }, get easing() { return P.ease || P.dive !== null; },
     snapshot: () => (M.active ? sim.micro.snapshot() : null),
     // Screen position (CSS px) of every virion, for tests.

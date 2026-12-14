@@ -623,6 +623,109 @@ async function microScales(browser, url) {
   await ctx.close();
 }
 
+// The micro view anywhere (ADR 0047): over a city without street data, or open sea, the Person stop meets a plausible
+// resident of the nearest modelled city, and Cell and Virus follow, for every pathogen. No stop is a dead end.
+const PATHOGENS = [['virus', 0], ['bacterium', 1], ['fungus', 2], ['prion', 3]];
+const overParis = page => page.evaluate(() => { worldSim.micro.leavePerson(); worldSim.viewer.camera.cancelFlight(); worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(2.35, 48.85, 9000), orientation: {heading: 0, pitch: Cesium.Math.toRadians(-60), roll: 0}}); });
+const virtualAt = (page, w) => page.waitForFunction(l => { const m = worldSim.micro; return m.active && m.host && Math.abs(parseFloat(document.querySelector('#readout').dataset.l) - l) < 0.1; }, w, {timeout: 30000}).then(() => true, () => false);
+async function microEverywhere(browser, url) {
+  for (const phone of [false, true]) {
+    const tag = phone ? 'iPhone' : 'desktop';
+    const ctx = await browser.newContext(phone ? {viewport: {width: 402, height: 874}, deviceScaleFactor: 2, isMobile: true, hasTouch: true} : {viewport: {width: 1280, height: 800}});
+    const page = await ctx.newPage();
+    const errors = await ready(page, url);
+    await page.waitForFunction(() => worldSim.streets && worldSim.micro, null, {timeout: 30000}).catch(() => {});
+    await overParis(page);
+    await page.waitForTimeout(1500);
+    check(await page.evaluate(() => !worldSim.streets.active), `${tag}: over Paris at 9 km no living street is loaded`);
+    // Person: a made-up resident of the nearest city, drawn as a figure; the card names them and the city.
+    await mark(page, 'Person');
+    check(await virtualAt(page, 0.3), `${tag}: the Person stop works without a street`);
+    let host = await page.evaluate(() => ({...worldSim.micro.host, active: worldSim.micro.active, body: [...document.body.classList]}));
+    check(host.city === 4, `${tag}: the host lives in the nearest modelled city (${host.name})`);
+    const card = await page.evaluate(() => ({vis: !document.getElementById('host-card').hidden && document.getElementById('host-card').getClientRects().length > 0, name: document.getElementById('host-name').textContent, meta: document.getElementById('host-meta').textContent}));
+    check(card.vis && /Paris/.test(card.name) && /Virus/.test(card.meta), `${tag}: the card names the person and the pathogen (${card.name}; ${card.meta})`);
+    const hudBoxes = ['#search-bar', '#status', '#powers', '#readout', '#ruler', '#host-card'];
+    let ov = await boxOverlaps(page, hudBoxes);
+    check(ov.length === 0, `${tag}: Person stop HUD has no overlaps${ov.length ? ': ' + ov.join(', ') : ''}`);
+    await page.waitForTimeout(600);
+    await page.screenshot({path: path.join(out, `micro-everywhere-${tag}-person.png`)});
+    // Cell and Virus follow from that resident.
+    await mark(page, 'Cell');
+    check(await virtualAt(page, -4.2), `${tag}: the Cell stop works without a street`);
+    const cell = await page.evaluate(() => ({snap: worldSim.micro.snapshot(), shown: worldSim.micro.virionsOnScreen().length, note: document.getElementById('host-note').textContent}));
+    check(cell.snap.live >= 3 && cell.shown >= cell.snap.live - 2 && cell.note.length > 5, `${tag}: the cell shows the host's virions (${cell.snap.live} live, ${cell.shown} on screen, "${cell.note}")`);
+    await page.waitForTimeout(500);
+    await page.screenshot({path: path.join(out, `micro-everywhere-${tag}-cell.png`)});
+    await mark(page, 'Virus');
+    check(await virtualAt(page, -6.6), `${tag}: the Virus stop works without a street`);
+    await page.waitForTimeout(600);
+    await page.screenshot({path: path.join(out, `micro-everywhere-${tag}-virus.png`)});
+    // Open sea: the nearest city is far away but the stops still work (and the same ruler stop is never a dead end).
+    await page.evaluate(() => { worldSim.micro.leavePerson(); worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(-30, 20, 500000), orientation: {heading: 0, pitch: Cesium.Math.toRadians(-89), roll: 0}}); });
+    await page.waitForTimeout(800);
+    for (const [stop, want] of [['Person', 0.3], ['Cell', -4.2], ['Virus', -6.6]]) {
+      await mark(page, stop);
+      check(await virtualAt(page, want), `${tag}: over open ocean the ${stop} stop works (${await page.evaluate(() => worldSim.micro.host?.name)})`);
+    }
+    // Back out: the Street stop leaves the micro view for the ordinary Earth.
+    await mark(page, 'Street');
+    await page.waitForFunction(() => !worldSim.micro.active, null, {timeout: 15000}).catch(() => {});
+    check(await page.evaluate(() => !worldSim.micro.active && worldSim.viewer.useDefaultRenderLoop && !document.body.classList.contains('micro') && document.getElementById('host-card').hidden), `${tag}: the Street stop leaves the micro view and the host card`);
+    // Hosts follow the city's own numbers; the pick is Rust's.
+    await page.evaluate(() => { worldSim.sim.castOutbreak(48.85, 2.35); worldSim.sim.step(45); worldSim.plague.refresh(); });
+    const hosts = await page.evaluate(() => { const c = worldSim.plague.snapshot.cities.find(k => k.id === 4), ppm = Math.round(c.infected / c.population * 1e6); return {ppm, picks: Array.from({length: 24}, (_, k) => worldSim.sim.micro.pick(4000 + k, ppm, 0).health)}; });
+    check(hosts.picks.includes(1) && hosts.picks.includes(0), `${tag}: hosts in a city at ${hosts.ppm} ppm are a mix of sick and well (${hosts.picks.join('')})`);
+    // Every pathogen in the cell view: its own look, a deepest stop named for it, never inside the particle.
+    for (const [name, code] of PATHOGENS) {
+      await page.evaluate(() => { worldSim.micro.leavePerson(); worldSim.plague.reset(); });
+      await page.evaluate(c => { worldSim.sim.castOutbreak(48.85, 2.35, c); worldSim.sim.step(40); worldSim.plague.refresh(); }, code);
+      await overParis(page); await page.waitForTimeout(800);
+      await mark(page, 'Person');
+      check(await virtualAt(page, 0.3), `${tag}: ${name}: the Person stop meets a host`);
+      const st = await page.evaluate(() => { worldSim.micro.host.health = 1; return {pathogen: worldSim.micro.state.pathogen, snap: worldSim.micro.snapshot(), host: {...worldSim.micro.host}, city: worldSim.plague.snapshot.cities.find(k => k.id === 4)}; }); // a sick host shows the pathogen best
+      check(st.pathogen === name && st.snap.pathogen === name && st.host.city === 4, `${tag}: ${name}: the host carries the city's pathogen (${st.pathogen}; host in city ${st.host.city}, city ${st.city.infected} sick ${st.city.pathogen})`);
+      const want = name[0].toUpperCase() + name.slice(1);
+      const label = await page.evaluate(() => [...document.querySelectorAll('.mark.key')].map(m => m.dataset.name));
+      check(label.includes(want) && (name === 'virus' || !label.includes('Virus')), `${tag}: ${name}: the deepest ruler stop is named ${want} (${label.slice(0, 3).join(', ')})`);
+      await page.evaluate(() => { worldSim.micro.state.targetL = -4.2; });
+      await page.waitForFunction(() => Math.abs(worldSim.micro.state.L + 4.2) < 0.1, null, {timeout: 30000}).catch(() => {});
+      await page.waitForTimeout(2500);
+      const wide = await page.evaluate(() => ({snap: worldSim.micro.snapshot(), shown: worldSim.micro.virionsOnScreen().length}));
+      check(wide.snap.pathogen === name && wide.snap.live >= 3 && wide.shown >= 2, `${tag}: ${name}: ${wide.snap.live} particles at cell scale, ${wide.shown} on screen`);
+      await page.screenshot({path: path.join(out, `micro-everywhere-${tag}-${name}-cell.png`)});
+      await mark(page, want);
+      await page.waitForFunction(() => { const m = worldSim.micro.state; return Math.abs(m.L - m.targetL) < 0.05; }, null, {timeout: 30000}).catch(() => {});
+      await page.waitForTimeout(1500);
+      const deep = await page.evaluate(() => ({L: worldSim.micro.state.L, target: worldSim.micro.state.targetL, minL: worldSim.micro.state.minL, snap: worldSim.micro.snapshot()}));
+      check(deep.L >= deep.minL - 0.02 && deep.target >= deep.minL - 1e-9 && deep.L < deep.minL + 0.7, `${tag}: ${name}: the ${want} stop reaches L ${deep.L.toFixed(2)} (floor ${deep.minL.toFixed(2)})`);
+      await page.screenshot({path: path.join(out, `micro-everywhere-${tag}-${name}-deep.png`)});
+    }
+    // The picker in the Outbreak hint (look B): four chunky buttons, one per pathogen, nothing overlapping.
+    await page.evaluate(() => { worldSim.micro.leavePerson(); worldSim.plague.reset(); worldSim.viewer.camera.cancelFlight(); worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(2.35, 48.85, 3.0e6), orientation: {heading: 0, pitch: -Math.PI / 2, roll: 0}}); worldSim.plague.arm('outbreak'); });
+    await page.waitForTimeout(500);
+    const pk = await page.evaluate(() => ({n: document.querySelectorAll('#pathogens button').length, vis: !document.getElementById('pathogens').hidden && document.getElementById('pathogens').getClientRects().length > 0,
+      checked: [...document.querySelectorAll('#pathogens button[aria-checked="true"]')].map(b => b.dataset.pathogen), text: document.getElementById('hint-text').textContent}));
+    check(pk.n === 4 && pk.vis && pk.checked.join() === 'virus', `${tag}: arming Outbreak shows the pathogen picker with the virus chosen (${pk.n} buttons, ${pk.checked})`);
+    await page.click('#pathogens button[data-pathogen="fungus"]');
+    const pk2 = await page.evaluate(() => ({checked: [...document.querySelectorAll('#pathogens button[aria-checked="true"]')].map(b => b.dataset.pathogen), text: document.getElementById('hint-text').textContent, taps: [...document.querySelectorAll('#pathogens button')].map(b => Math.round(Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height)))}));
+    check(pk2.checked.join() === 'fungus' && /fungus/i.test(pk2.text), `${tag}: choosing Fungus updates the hint (${pk2.text})`);
+    check(pk2.taps.every(t => t >= 40), `${tag}: the picker buttons are big enough to tap (${pk2.taps.join(', ')} px)`);
+    ov = await boxOverlaps(page, ['#search-bar', '#status', '#powers', '#readout', '#ruler', '#hint']);
+    check(ov.length === 0, `${tag}: the picker leaves the HUD clear${ov.length ? ': ' + ov.join(', ') : ''}`);
+    await page.screenshot({path: path.join(out, `micro-everywhere-${tag}-picker.png`)});
+    await page.evaluate(() => worldSim.plague.castAt(48.85, 2.35));
+    const cast = await page.evaluate(() => worldSim.plague.snapshot.cities.find(c => c.id === 4));
+    check(cast.infected > 0 && cast.pathogen === 'fungus', `${tag}: the cast spreads the chosen pathogen (${cast.pathogen}, ${cast.infected} sick)`);
+    // A campaign always casts the virus its balance is tuned for: no picker.
+    await page.evaluate(() => { worldSim.plague.reset(); worldSim.sim.campaignStart('disorder'); worldSim.plague.arm('outbreak'); });
+    check(await page.evaluate(() => document.getElementById('pathogens').hidden), `${tag}: no pathogen picker during a campaign`);
+    await page.evaluate(() => { worldSim.plague.arm(null); worldSim.sim.campaignEnd(); });
+    check(errors.length === 0, `no page errors in the micro view anywhere on ${tag}${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await ctx.close();
+  }
+}
+
 // A slow device (#227): at about 1 frame a second the fly-in to a person still takes seconds, not
 // minutes. Easing used the frame time clamped to 0.05 s, so below 20 fps it slowed down with the
 // frame rate (the live site with real tiles renders at ~1 fps headless and timed out).
@@ -748,7 +851,7 @@ console.log(`testing ${url}\nscreenshots: ${out}`);
 const browser = await chromium.launch({args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']});
 try {
   // E2E_ONLY=name,name runs just those parts (e.g. E2E_ONLY=livingStreets).
-  const parts = {firstRunIphone, desktop, iphonePinch, iphoneSafari: (b, u) => iphoneSafari(u), campaign, livingStreets, microScales, microSlowFrames, hudLayout, lookArcade, lookPerson};
+  const parts = {firstRunIphone, desktop, iphonePinch, iphoneSafari: (b, u) => iphoneSafari(u), campaign, livingStreets, microScales, microEverywhere, microSlowFrames, hudLayout, lookArcade, lookPerson};
   const only = process.env.E2E_ONLY?.split(',');
   for (const [name, run] of Object.entries(parts)) if (!only || only.includes(name)) await run(browser, url);
 } finally { await browser.close(); srv?.close(); }
