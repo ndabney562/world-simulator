@@ -1,0 +1,131 @@
+/* One HUD (#228): layout for phone and desktop. Loaded after style.css and goals.css; body.hud is set by hud.js.
+   Zones: top = status (left) + search and help (right column); right = zoom rail; bottom = dock (scale + powers)
+   with one context slot above it (hint, resident card, streets banner, next step, toast); credits on one line under. */
+:root{
+  --edge:14px;
+  --tap:44px;
+  --credits-h:30px;
+  --dock-h:62px;
+  --dock-b:calc(max(4px,env(safe-area-inset-bottom)) + var(--credits-h) + 4px);
+  --ctx-b:calc(var(--dock-b) + var(--dock-h) + 10px);
+  --rail-w:var(--tap);
+  --right-col:calc(var(--edge) + var(--rail-w) + 8px);
+}
+
+/* ---- touch targets: every control is at least 44x44 ---- */
+body.hud #help,body.hud #speed,body.hud #resident-close,body.hud .zbtn,body.hud #hint-cancel,body.hud #st-more,body.hud #search-open{min-width:var(--tap);min-height:var(--tap)}
+body.hud .zbtn{height:var(--tap);width:var(--tap)}
+body.hud #resident-close{width:var(--tap);height:var(--tap);top:4px;right:4px}
+body.hud #resident h2{margin-right:48px}
+
+/* ---- search: a field on desktop, a 44 px button on a phone that opens into a field ---- */
+body.hud #search-bar{width:min(360px,calc(100vw - 2 * var(--edge)));padding:0 6px 0 0;gap:0}
+#search-open{flex:none;display:flex;align-items:center;justify-content:center;width:var(--tap);height:var(--tap);padding:0;border:0;background:none;cursor:pointer}
+#search-open svg{width:18px;height:18px;fill:none;stroke:var(--dim);stroke-width:2;stroke-linecap:round}
+
+/* help leaves the search bar and sits in the right column (top) */
+body.hud #help{position:fixed;z-index:10;width:var(--tap);height:var(--tap);border-radius:50%;background:var(--glass);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+
+/* ---- status: compact by default on a phone, one tap opens the details ---- */
+body.hud #status{left:var(--edge);top:var(--top);width:min(360px,calc(100vw - 2 * var(--edge)));padding:8px 10px}
+body.hud .st-top{gap:8px}
+body.hud #speed{min-width:58px;height:var(--tap);margin:-6px 0;font-size:13px;background:none;border:0;padding:0 6px}
+body.hud #speed::before{content:"Speed ";font-weight:500;opacity:.7}
+#st-more{flex:none;display:flex;align-items:center;justify-content:center;width:var(--tap);height:var(--tap);margin:-6px -6px -6px 0;padding:0;border:0;border-radius:12px;background:none;cursor:pointer;color:var(--dim)}
+#st-more svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s}
+#status.open #st-more svg{transform:rotate(180deg)}
+body.hud .st-nums{margin-top:4px}
+body.hud .st-nums small{white-space:nowrap}
+body.hud #st-feed{display:none}
+body.hud #status.open #st-feed{display:block;max-height:58px}
+body.hud #st-feed:empty::before{content:none}
+body.hud #st-feed:empty{display:none!important}
+/* goals: side, progress bar and points on one row; pips and lines only when open */
+body.hud #goals{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:4px 10px;margin-top:8px;padding-top:8px}
+body.hud #goals[hidden]{display:none}
+body.hud #goals .goals-row{display:contents}
+body.hud #goals .goals-badge{grid-column:1;grid-row:1}
+body.hud #goals .goals-bar{grid-column:2;grid-row:1;margin:0;height:22px}
+body.hud #goals .goals-bar-label{line-height:22px;font-size:12px}
+body.hud #goals .goals-pts{grid-column:3;grid-row:1;min-width:0}
+body.hud #goals .goals-pips{display:none}
+body.hud #goals .goals-lines{grid-column:1/-1;margin:2px 0 0;display:none}
+body.hud #status.open #goals .goals-lines{display:block}
+
+/* ---- zoom rail: slim, names only the stop you are at (all names while you touch it) ---- */
+body.hud #ruler{right:var(--edge);width:var(--rail-w);top:calc(var(--top) + 2 * var(--tap) + 16px);bottom:var(--ctx-b)}
+body.hud #ruler-bar{background:rgba(14,18,28,.35)}
+body.hud .mark{pointer-events:none}
+body.hud .mark:not(.key){width:4px;height:4px;margin:-2px 0 0 -2px;background:rgba(255,255,255,.28)}
+body.hud .mark.key::after{opacity:0;transition:opacity .15s}
+body.hud.ruler-touch .mark.key::after{opacity:1}
+/* the thumb carries the name of where you are */
+body.hud #ruler-thumb::after{content:attr(data-name);position:absolute;right:calc(100% + 8px);top:50%;transform:translateY(-50%);font-size:12px;font-weight:700;white-space:nowrap;color:var(--accent);text-shadow:0 1px 3px #000,0 0 8px #000}
+body.hud.ruler-touch #ruler-thumb::after{opacity:0}
+body.hud .mark.near:not(.key)::after{content:none}
+body.hud #ruler-thumb{left:2px;right:2px;height:4px}
+
+/* ---- bottom dock: where you are on the zoom, then the powers ---- */
+#dock{position:fixed;left:50%;transform:translateX(-50%);bottom:var(--dock-b);height:var(--dock-h);display:flex;gap:8px;z-index:10;width:min(560px,calc(100vw - 2 * var(--edge)))}
+body.hud #readout{position:static;transform:none;height:auto;flex:0 0 132px;min-width:0;padding:6px 10px;text-align:left}
+body.hud #scale-ref{font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.hud #scale-sub{font-size:12px;white-space:nowrap}
+body.hud #scale-main{font-size:10px}
+body.hud #powers{position:static;transform:none;height:auto;flex:1;min-width:0}
+body.hud #powers button{flex:1;min-width:0;min-height:var(--tap)}
+/* no powers in space or inside a person: say why instead of failing on tap */
+body.hud.space #powers button,body.hud.micro #powers button{opacity:.38;pointer-events:none}
+body.hud.space #powers,body.hud.micro #powers{opacity:1}
+
+/* ---- one context slot above the dock ---- */
+body.hud #hint,body.hud #resident,body.hud #streets-banner,#next{left:50%;right:auto;transform:translateX(-50%);bottom:var(--ctx-b);width:min(420px,calc(100vw - 2 * var(--edge)));max-width:none}
+#next{position:fixed;z-index:9;padding:8px 14px;font-size:13.5px;font-weight:600;text-align:center;pointer-events:none}
+#next[hidden]{display:none}
+body.hud #streets-banner{text-align:center}
+body.hud #toast{bottom:calc(var(--ctx-b) + var(--ctx-h,0px) + 8px);max-width:min(420px,calc(100vw - 2 * var(--edge)))}
+body.hud.arming #toast,body.hud.streets-on #toast,body.hud.resident-open #toast{bottom:calc(var(--ctx-b) + var(--ctx-h,0px) + 8px)}
+
+/* ---- credits: one compact line under the dock (Google needs them on screen) ---- */
+body.hud #credits{left:var(--edge);right:var(--edge);bottom:max(2px,env(safe-area-inset-bottom));max-width:none;height:var(--credits-h);display:flex;flex-wrap:wrap;align-content:center;align-items:center;justify-content:center;column-gap:4px;overflow:hidden;font-size:8px;line-height:10px;text-align:center;z-index:6}
+body.hud #credits *{white-space:normal}
+
+/* city labels pile into one unreadable dot from space */
+body.hud.space #labels{display:none}
+
+/* ---- desktop: status top-left under the search, help beside the search ---- */
+@media (min-width:601px){
+  body.hud #search-bar{padding-left:14px;gap:8px}
+  body.hud #search-open{display:none}
+  body.hud #help{top:var(--top);left:calc(var(--edge) + min(360px,calc(100vw - 2 * var(--edge))) + 8px)}
+  body.hud #status{top:calc(var(--top) + 54px)}
+  body.hud #ruler{top:var(--top)}
+}
+
+/* ---- phone ---- */
+@media (max-width:600px){
+  :root{--dock-h:60px}
+  body.hud #search-bar{position:fixed;left:auto;right:var(--edge);top:var(--top);width:var(--tap);height:var(--tap);padding:0;justify-content:center;border-radius:50%;z-index:15}
+  body.hud #search-bar #search{display:none}
+  body.hud #search-bar.open{width:calc(100vw - 2 * var(--edge));border-radius:16px;padding:0 10px 0 0}
+  body.hud #search-bar.open #search{display:block}
+  body.hud #help{top:calc(var(--top) + var(--tap) + 8px);right:var(--edge)}
+  body.hud #status{width:auto;right:var(--right-col);padding:6px 8px 7px 10px}
+  body.hud .st-nums{gap:2px;justify-content:space-between}
+  body.hud .st-nums div{flex:none}
+  body.hud #scale-main{display:none}
+  body.hud .st-nums div{display:flex;align-items:baseline;gap:4px;padding:2px 6px;background:none}
+  body.hud .st-nums b{font-size:15px}
+  body.hud .st-nums small{font-size:11px}
+  body.hud #goals{margin-top:6px;padding-top:6px}
+  body.hud[data-campaign] #ruler{top:calc(var(--top) + 2 * var(--tap) + 16px)}
+  body.resident-open.hud #ruler{bottom:var(--ctx-b)}
+  #dock{width:calc(100vw - 2 * var(--edge))}
+  body.hud #readout{flex-basis:116px;padding:6px 9px}
+  body.hud #scale-sub{overflow:hidden;text-overflow:ellipsis}
+  body.hud #scale-ref{font-size:13.5px}
+  body.hud #scale-sub{font-size:11px}
+  body.hud #powers button{padding:4px 4px;font-size:12.5px}
+  body.hud #hint,body.hud #resident,body.hud #streets-banner,#next{left:var(--edge);right:var(--right-col);width:auto;transform:none}
+  body.hud #toast{left:var(--edge);right:var(--right-col);transform:translateY(8px);max-width:none}
+  body.hud #toast.show{transform:none}
+}
