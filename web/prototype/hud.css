@@ -96,6 +96,7 @@ body.hud.space #labels{display:none}
 @media (min-width:601px){
   body.hud #search-bar{padding-left:14px;gap:8px}
   body.hud #search-open{display:none}
+  body.hud #search{align-self:stretch;min-height:var(--tap)}
   body.hud #help{top:var(--top);left:calc(var(--edge) + min(360px,calc(100vw - 2 * var(--edge))) + 8px)}
   body.hud #status{top:calc(var(--top) + 54px)}
   body.hud #ruler{top:var(--top)}

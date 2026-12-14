@@ -47,6 +47,7 @@ export function initHud(world = globalThis.worldSim) {
   const shown = el => el && !el.hidden && el.getClientRects().length > 0;
 
   const thumb = $('ruler-thumb'), scaleRef = $('scale-ref');
+  let last = null;
   function update() {
     if (thumb.dataset.name !== scaleRef.textContent) thumb.dataset.name = scaleRef.textContent;
     const w = globalThis.worldSim || world;
@@ -56,22 +57,22 @@ export function initHud(world = globalThis.worldSim) {
     const state = {
       ready: !!w?.plague,
       where: document.body.classList.contains('micro') ? 'micro' : document.body.classList.contains('space') ? 'space' : 'earth',
-      side: goals?.side || null,
+      side: w?.goals?.side || null,
       over: !!goals && goals.outcome !== 'playing',
       affordable: usable.some(b => powerState(goals, b.dataset.power).affordable),
       goalLines: goals && w?.sim ? goalsHud(goals, w.sim.snapshot()).lines : [],
       started: !!w?.plague?.snapshot && (w.plague.snapshot.infected > 0 || w.plague.snapshot.dead > 0),
     };
-    const text = nextStep(state);
+    last = state; const text = nextStep(state);
     const busy = slot.some(shown);
     next.hidden = busy || !text;
-    if (!next.hidden && next.textContent !== text) next.textContent = text;
+    if (next.textContent !== text) next.textContent = text;
     const vis = [...slot, next].find(shown);
     document.documentElement.style.setProperty('--ctx-h', `${vis ? Math.ceil(vis.getBoundingClientRect().height) + 6 : 0}px`);
   }
   update();
   setInterval(update, 200);
-  return {update, setOpen, get next() { return next.hidden ? '' : next.textContent; }};
+  return {update, setOpen, get state() { return last; }, get next() { return next.hidden ? '' : next.textContent; }};
 }
 
 if (typeof document !== 'undefined') {

@@ -357,13 +357,87 @@ async function livingStreets(browser, url) {
   await ctx.close();
 }
 
+// One HUD (#228): four zones, one context slot, thumb-size controls, no overlap, on desktop and iPhone.
+const HUD_ZONES = ['#search-bar', '#help', '#status', '#ruler', '#dock', '#hint', '#streets-banner', '#resident', '#next', '#toast.show', '#credits'];
+// Every visible control is at least 44x44 CSS px (map credits are legal text links, left as they are).
+const smallTargets = page => page.evaluate(() => [...document.querySelectorAll('button, input, select, [role=button]')]
+  .filter(el => !el.closest('#credits') && !el.hidden && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden' && getComputedStyle(el).display !== 'none')
+  .map(el => { const r = el.getBoundingClientRect(); return {id: el.id || el.dataset.power || el.dataset.side || el.className, w: Math.round(r.width), h: Math.round(r.height)}; })
+  .filter(b => b.w < 44 || b.h < 44).map(b => `${b.id} ${b.w}x${b.h}`));
+// Share of the screen the standing HUD covers (no card open).
+const hudCover = page => page.evaluate(() => ['#search-bar', '#help', '#status', '#ruler', '#dock', '#credits'].map(q => document.querySelector(q)?.getBoundingClientRect())
+  .filter(r => r && r.width).reduce((a, r) => a + r.width * r.height, 0) / (innerWidth * innerHeight));
+const simState = page => page.evaluate(() => { const s = worldSim.sim.snapshot(); return JSON.stringify([s.day, s.eventCount, s.cities.map(c => [c.infected, c.dead]), worldSim.sim.goals()]); });
+async function hudLayout(browser, url) {
+  for (const [name, opts] of [['desktop', {viewport: {width: 1280, height: 800}}], ['iPhone', {viewport: {width: 402, height: 874}, deviceScaleFactor: 3, isMobile: true, hasTouch: true}]]) {
+    const ctx = await browser.newContext(opts); const page = await ctx.newPage();
+    const tap = sel => opts.hasTouch ? page.tap(sel) : page.click(sel);
+    const errors = await ready(page, url, {side: null, keepWelcome: true});
+    let small = await smallTargets(page);
+    check(small.length === 0, `${name}: side picker controls are thumb-size${small.length ? ': ' + small.join(', ') : ''}`);
+    await tap('#goals-picker [data-side="disorder"]');
+    await page.waitForFunction(() => /Outbreak/.test(document.querySelector('#next')?.textContent), null, {timeout: 8000}).catch(() => {});
+    check(await page.isVisible('#dock #readout') && await page.isVisible('#dock #powers'), `${name}: the dock holds the scale and the powers`);
+    const nextText = await page.textContent('#next');
+    check(/Outbreak/.test(nextText), `${name}: the next-step line says what to do now ("${nextText}")`);
+    check(await page.evaluate(() => ['#hint', '#resident', '#streets-banner', '#next'].filter(q => { const e = document.querySelector(q); return e && !e.hidden && e.getClientRects().length; }).length === 1), `${name}: exactly one thing fills the context slot`);
+    let ov = await boxOverlaps(page, HUD_ZONES);
+    check(ov.length === 0, `${name}: campaign HUD has no overlaps${ov.length ? ': ' + ov.join(', ') : ''}`);
+    small = await smallTargets(page);
+    check(small.length === 0, `${name}: every HUD control is at least 44x44${small.length ? ': ' + small.join(', ') : ''}`);
+    if (opts.hasTouch) {
+      const cover = await hudCover(page);
+      check(cover <= 0.30, `iPhone: the HUD covers ${(cover * 100).toFixed(0)}% of the screen (at most 30%)`);
+      const db = await page.evaluate(() => [document.querySelector('#dock').getBoundingClientRect().bottom, innerHeight]);
+      check(db[1] - db[0] <= 40, `iPhone: the powers dock is at the bottom, in thumb reach (${Math.round(db[1] - db[0])} px from the edge)`);
+      check(await page.evaluate(() => !document.querySelector('#status').classList.contains('open')) && await page.isHidden('#st-feed'), 'iPhone: the status card starts compact');
+      await tap('#st-more');
+      check(await page.evaluate(() => document.querySelector('#status').classList.contains('open')), 'iPhone: the chevron opens the status details');
+      ov = await boxOverlaps(page, HUD_ZONES);
+      check(ov.length === 0, `iPhone: the open status card overlaps nothing${ov.length ? ': ' + ov.join(', ') : ''}`);
+      await tap('#st-more');
+      await tap('#search-open');
+      check(await page.isVisible('#search') && await page.evaluate(() => document.activeElement?.id === 'search'), 'iPhone: the search button opens a field');
+      await page.evaluate(() => document.activeElement.blur()); await page.waitForTimeout(300);
+    }
+    // Visuals never change sim state: the HUD reads, it does not write (ADR 0008).
+    await page.evaluate(() => worldSim.plague.setRate(0)); await page.waitForTimeout(300);
+    const before = await simState(page);
+    await page.evaluate(() => { for (let i = 0; i < 20; i++) worldSim.hud.update(); worldSim.hud.setOpen(true); worldSim.hud.setOpen(false); });
+    check(await simState(page) === before, `${name}: HUD updates leave the simulation unchanged`);
+    // Armed: the hint takes the slot.
+    await tap('#powers button[data-power="outbreak"]');
+    check(await page.isVisible('#hint') && await page.isHidden('#next'), `${name}: an armed power's hint replaces the next-step line`);
+    ov = await boxOverlaps(page, HUD_ZONES);
+    check(ov.length === 0, `${name}: armed HUD has no overlaps${ov.length ? ': ' + ov.join(', ') : ''}`);
+    await page.screenshot({path: path.join(out, `hud-${name}-armed.png`)});
+    await page.evaluate(() => { worldSim.plague.castAt(40.63, -74.02); });
+    await page.evaluate(() => { const t = document.getElementById('toast'); t.textContent = 'Outbreak hits New York (Bay Ridge)'; t.classList.add('show'); clearTimeout(t._h); });
+    await page.waitForTimeout(500);
+    ov = await boxOverlaps(page, HUD_ZONES);
+    check(ov.length === 0, `${name}: a toast sits clear of the slot and the HUD${ov.length ? ': ' + ov.join(', ') : ''}`);
+    await page.screenshot({path: path.join(out, `hud-${name}-cast.png`)});
+    // Space: powers say why they are off.
+    await page.evaluate(() => { worldSim.viewer.camera.cancelFlight(); worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(-74, 40.6, 2.05e9)}); worldSim.enterSpace(); document.getElementById('toast').classList.remove('show'); });
+    await page.waitForTimeout(600);
+    check(/Zoom back to Earth/.test(await page.textContent('#next')) && await page.isVisible('#next'), `${name}: in space the slot says how to use powers again`);
+    check(await page.evaluate(() => getComputedStyle(document.querySelector('#powers button[data-power="outbreak"]')).pointerEvents === 'none'), `${name}: powers are off in space`);
+    check(await page.evaluate(() => !!document.querySelector('#ruler-thumb').dataset.name), `${name}: the zoom thumb names where you are (${await page.evaluate(() => document.querySelector('#ruler-thumb').dataset.name)})`);
+    ov = await boxOverlaps(page, HUD_ZONES);
+    check(ov.length === 0, `${name}: space HUD has no overlaps${ov.length ? ': ' + ov.join(', ') : ''}`);
+    await page.screenshot({path: path.join(out, `hud-${name}-space.png`)});
+    check(errors.length === 0, `${name}: no page errors with the new HUD${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await ctx.close();
+  }
+}
+
 const srv = process.argv[2] ? null : await serve();
 const url = process.argv[2] || `http://127.0.0.1:${srv.address().port}/prototype/`;
 console.log(`testing ${url}\nscreenshots: ${out}`);
 const browser = await chromium.launch({args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']});
 try {
   // E2E_ONLY=name,name runs just those parts (e.g. E2E_ONLY=livingStreets).
-  const parts = {firstRunIphone, desktop, iphonePinch, iphoneSafari: (b, u) => iphoneSafari(u), campaign, livingStreets};
+  const parts = {firstRunIphone, desktop, iphonePinch, iphoneSafari: (b, u) => iphoneSafari(u), campaign, livingStreets, hudLayout};
   const only = process.env.E2E_ONLY?.split(',');
   for (const [name, run] of Object.entries(parts)) if (!only || only.includes(name)) await run(browser, url);
 } finally { await browser.close(); srv?.close(); }
