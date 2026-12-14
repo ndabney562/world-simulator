@@ -17,6 +17,8 @@ const TEX = {
     gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.62, 'rgba(255,255,255,0.15)'); gr.addColorStop(0.86, 'rgba(255,255,255,1)');
     gr.addColorStop(0.93, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = gr; g.fillRect(0, 0, s, s);
+    // navy rim just outside the bright band (look B outline): the wave reads on bright tiles too
+    g.strokeStyle = 'rgba(21,27,49,0.75)'; g.lineWidth = s * 0.022; g.beginPath(); g.arc(r, r, r * 0.955, 0, 7); g.stroke();
   }),
   soft: () => canvas(64, (g, s) => { const r = s / 2, gr = g.createRadialGradient(r, r, 0, r, r, r); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.8)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, s, s); }),
   puff: () => canvas(96, (g, s) => {
@@ -161,11 +163,11 @@ export function initFx({C, viewer, sfx, streets = null, phone = false, plague = 
       } else {
         const z = R.column.rise * 2.2 * (1 - (1 - u) ** 2);
         p.b.position = at(fx.f, p.ox + p.drift * u, p.oy, z + 0.05, S, tmp2);
-        size = R.column.size[0] + (R.column.size[1] - R.column.size[0]) * u; alpha = (u < 0.15 ? u / 0.15 : 1 - (u - 0.15) / 0.85) * 0.85;
+        size = R.column.size[0] + (R.column.size[1] - R.column.size[0]) * u; alpha = u < 0.15 ? u / 0.15 : 1 - (u - 0.15) / 0.85;
         p.b.rotation = p.spin * tp;
         setColor(p.b, p.color, alpha);
       }
-      const px = pxSize(size * S, C.Cartesian3.distance(eye, p.b.position), fy, H, p.type === 'burst' ? 3 : 8, 1.5 * H);
+      const px = pxSize(size * S, C.Cartesian3.distance(eye, p.b.position), fy, H, p.type === 'burst' ? 7 : 14, 1.5 * H); // never specks
       p.b.width = p.b.height = px; p.b.show = true;
     }
   }

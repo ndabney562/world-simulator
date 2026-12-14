@@ -15,9 +15,9 @@ export function effectKind(power, disaster = '') {
 //   rings: shockwaves on the ground; burst: particles thrown out; column: smoke, steam or mist rising;
 //   mark: the scar left on the ground for `days` game days (null: none); shake 0..1; hitStopMs 60..120.
 export const RECIPES = {
-  quake: {label: 'Earthquake', flash: '#ffe3b0', rings: {n: 3, color: '#e8c48a', gap: 0.28, reach: 1.5, dur: 1.9},
+  quake: {label: 'Earthquake', flash: '#ffe3b0', rings: {n: 3, color: '#ffc861', gap: 0.28, reach: 1.5, dur: 1.9},
     burst: {n: 26, tex: 'shard', colors: ['#8a6a48', '#b8946a', '#5e4630'], speed: 0.9, up: 0.9, gravity: 1.8, size: 0.07, dur: 1.8},
-    column: {n: 12, color: '#b59c78', rise: 0.55, size: [0.25, 0.75], dur: 4.5},
+    column: {n: 12, color: '#a07a4e', rise: 0.55, size: [0.25, 0.75], dur: 4.5},
     mark: {color: '#3d2a18', alpha: 0.5, days: 45}, shake: 1, hitStopMs: 120},
   storm: {label: 'Hurricane', flash: '#dff3ff', rings: {n: 3, color: '#bfe6ff', gap: 0.22, reach: 1.7, dur: 2.2},
     burst: {n: 28, tex: 'soft', colors: ['#e8f6ff', '#9ccbec', '#6f9fc4'], speed: 1.2, up: 0.35, gravity: 0.2, size: 0.06, dur: 2.0, swirl: 2.4},
