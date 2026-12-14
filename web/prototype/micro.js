@@ -86,12 +86,12 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
 
   // Neighbouring cells: one packed layer around the focus cell, a fixed seeded layout.
   const cellMat = new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 0.55, metalness: 0, transparent: true});
-  const cellGeo = new THREE.IcosahedronGeometry(1, 2);
+  const cellGeo = new THREE.IcosahedronGeometry(1, 3);
   const spots = []; { let s = 99; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647); const step = 21.5;
     for (let i = -16; i <= 16; i++) for (let j = -16; j <= 16; j++) {
       const x = (i + (j % 2) * 0.5) * step, y = j * step * 0.87;
       if (Math.hypot(x, y) > 330 || Math.hypot(x, y) < 15) continue;
-      spots.push([x + (r() - 0.5) * 4, y + (r() - 0.5) * 4, (r() - 0.5) * 3, 8.5 + r() * 2, 0.8 + r() * 0.4]);
+      spots.push([x + (r() - 0.5) * 4, y + (r() - 0.5) * 4, -4 + (r() - 0.5) * 3, 7.5 + r() * 1.5, 0.62 + r() * 0.25]);
     } }
   const cells = new THREE.InstancedMesh(cellGeo, cellMat, spots.length);
   { const m = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
@@ -102,6 +102,11 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   const membrane = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM, 64, 40), new THREE.MeshStandardMaterial({color: 0xf6b2b8, roughness: 0.4, transparent: true, opacity: 0.55, depthWrite: false}));
   const nucleus = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM * 0.38, 40, 28), new THREE.MeshStandardMaterial({color: 0x7a4fa0, roughness: 0.6}));
   nucleus.position.set(1.2, -0.8, 0); focus.add(membrane, nucleus);
+  // A bright rim (a slightly larger back-facing shell) so the focus cell's edge reads against the tissue.
+  const rimMat = new THREE.MeshBasicMaterial({color: 0xffe3e6, side: THREE.BackSide, transparent: true, opacity: 0.85});
+  const rimShell = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM * 1.035, 64, 40), rimMat); focus.add(rimShell);
+  const nucleolus = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM * 0.12, 20, 14), new THREE.MeshStandardMaterial({color: 0x4a2a6e, roughness: 0.6}));
+  nucleolus.position.set(2.2, -0.2, 2.4); focus.add(nucleolus);
   const mito = new THREE.MeshStandardMaterial({color: 0xd86a4a, roughness: 0.7});
   for (let i = 0; i < 9; i++) { const o = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 1.4, 4, 8), mito); const a = i * 2.39, rr = 5.5 + (i % 3);
     o.position.set(Math.cos(a) * rr, Math.sin(a) * rr, ((i % 4) - 1.5) * 2); o.rotation.set(a, i, a * 0.5); focus.add(o); }
@@ -130,6 +135,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   function enterPerson(id) {
     if (P.id !== id) { P.locked = false; }
     P.id = id; streets.follow(id); streets.select(id);
+    P.range = PERSON_RANGE.start; P.ease = true; P.dive = null; // fly in to them (goDown may change the range)
     ctl.minimumZoomDistance = PERSON_RANGE.enter - 0.3;
     body.classList.add('person');
   }
@@ -142,7 +148,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     ctl.minimumZoomDistance = 2;
     body.classList.remove('person');
   }
-  const target = new C.Cartesian3();
+  const target = new C.Cartesian3(), aimUp = new C.Cartesian3();
   // Keeps the camera on the person; returns the readout's L, or null when not following.
   function personFrame(dt) {
     if (P.pending !== null && streets.active && streets.onScreen().length) { const L = P.pending; P.pending = null; goDown(L, false); }
@@ -157,10 +163,30 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       if (Math.abs(P.range - r) < 0.04 * Math.max(1, P.range)) { P.ease = false; r = P.range; }
     }
     if (r > PERSON_RANGE.max * 1.05 && !P.ease) { leavePerson(); return null; }
+    // Frame them in the clear band: on a phone their feet sit just above the card, on a wide screen a little above centre.
+    const band = clearBand(), vh = 2 * r * Math.tan(ccam.frustum.fovy / 2);
+    const lift = band ? (band.foot - 0.5) * vh : -0.3;
+    C.Cartesian3.add(target, C.Cartesian3.multiplyByScalar(C.Ellipsoid.WGS84.geodeticSurfaceNormal(target, aimUp), lift, aimUp), target);
     ccam.lookAt(target, new C.HeadingPitchRange(h, p, r));
     const L = LForRange(r, hfovE());
     if (P.dive !== null && !P.ease) { const want = P.dive; P.dive = null; enter(L); M.targetL = want; }
     return L;
+  }
+  // Portrait only: the screen band (fractions of the height) left clear between the HUD on top and the resident card.
+  function clearBand() {
+    const cv = viewer.scene.canvas, H = cv.clientHeight;
+    if (cv.clientWidth >= H) return null;
+    const card = document.getElementById('resident'), hud = document.getElementById('status');
+    const bottom = card && !card.hidden ? card.getBoundingClientRect().top - 14 : H * 0.8;
+    const top = hud ? hud.getBoundingClientRect().bottom + 10 : H * 0.2;
+    return {foot: bottom / H, top: top / H};
+  }
+  // The Person stop's range: on a phone, far enough that their whole body (2 m with margin) fits the clear band.
+  function personStopRange(rL) {
+    const band = clearBand();
+    if (!band) return rL;
+    const span = Math.max(0.2, band.foot - band.top);
+    return Math.max(rL, 2.1 / span / (2 * Math.tan(ccam.frustum.fovy / 2)));
   }
   // The user zoomed in on the person past the closest range: dive in. True when it did.
   function zoomIn() {
@@ -192,7 +218,8 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       enterPerson(id);
     }
     const rL = rangeForL(L, hfovE());
-    if (rL >= PERSON_RANGE.enter) { P.range = Math.min(PERSON_RANGE.max, rL); P.dive = null; }
+    // L >= 0 is the Person stop: stay in Cesium, never closer than BACK (a wide screen gives a short range).
+    if (L >= 0 || rL >= PERSON_RANGE.enter) { P.range = Math.min(PERSON_RANGE.max, Math.max(PERSON_RANGE.back, L >= 0 ? personStopRange(rL) : rL)); P.dive = null; }
     else { P.range = PERSON_RANGE.enter; P.dive = L; }
     P.ease = true;
     if (instant && P.locked) { P.ease = false; const h = ccam.heading, p = ccam.pitch; streets.positionOf(P.id, target); ccam.lookAt(target, new C.HeadingPitchRange(h, p, P.range));
@@ -229,14 +256,15 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
 
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v3 = new THREE.Vector3(), s3 = new THREE.Vector3(), col = new THREE.Color(), bg = new THREE.Color(), tmpC = new THREE.Color();
   const look = new THREE.Vector3(0, 0, 1);
-  function microFrame(dt, t) {
+  // dt eases the camera; simDt (the real frame time) steps the sim, so a slow phone still runs it at speed.
+  function microFrame(dt, t, simDt = dt) {
     M.L += (M.targetL - M.L) * (1 - Math.exp(-dt * 6));
     if (M.targetL > M.top && M.L > M.top - 0.03) { exit(true); return null; }
     if (P.id < 0 || !streets.active) { exit(false); leavePerson(); return null; }
     // Sim: the host's health and city, Aid from the planet; then step and read.
     const c = hostConditions(), key = `${c.health}|${c.ppm}|${c.city}`;
     if (key !== M.lastCond || t - M.lastSend > 500) { M.lastCond = key; M.lastSend = t; sim.micro.conditions(c.health, c.ppm, c.city); }
-    sim.micro.step(dt * 1000);
+    sim.micro.step(Math.min(0.25, simDt) * 1000);
     const a = sim.micro.view();
     if (!a.length) return M.L;
     const health = a[1], live = a[2], fading = a[4], nAb = a[5], n = live + fading;
@@ -248,7 +276,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     skin.material.opacity = lay.skin; skin.visible = lay.skin > 0.01; skin.material.color.set(pal.skin === 0x8c8f94 ? 0xaaaaaa : 0xffffff);
     tissue.material.opacity = lay.tissue; tissue.visible = lay.tissue > 0.01; tissue.material.color.set(health === 2 ? 0x9a9a9a : 0xffffff);
     cellMat.opacity = lay.cells; cells.visible = lay.cells > 0.01; cellMat.color.set(pal.cell);
-    focus.visible = lay.cells > 0.01; membrane.material.color.set(pal.focus); membrane.material.opacity = 0.55 * lay.cells; nucleus.material.color.set(health === 2 ? 0x6c6e73 : 0x7a4fa0);
+    focus.visible = lay.cells > 0.01; membrane.material.color.set(pal.focus); membrane.material.opacity = 0.42 * lay.cells; rimMat.opacity = 0.85 * lay.cells * (1 - focusBlend(M.L)); rimMat.color.set(health === 2 ? 0x9a9da3 : 0xffe3e6); nucleus.material.color.set(health === 2 ? 0x6c6e73 : 0x7a4fa0);
     mito.color.set(health === 2 ? 0x77797e : 0xd86a4a);
     bg.set(0xd99a86).lerp(tmpC.set(pal.bg), lay.tissue); ms.background = bg;
     // Virions: eased toward the sim's positions (it moves in 100 ms steps); snap when the list changes.
@@ -273,12 +301,12 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       m4.compose(v3, q, s3.setScalar(size)); virions.setMatrixAt(i, m4);
       col.set(st === 2 ? 0x9fb8a8 : st === 1 ? pal.bound : pal.virion); virions.setColorAt(i, col);
       glowPos.set([v3.x, v3.y, v3.z], i * 3);
-      const g = st === 2 ? 0.25 * (1 - fade) : still ? 0.12 : 0.6;
+      const g = st === 2 ? 0.3 * (1 - fade) : still ? 0.12 : 0.9;
       glowCol.set([col.r * g, col.g * g, col.b * g], i * 3);
     }
     virions.count = n; virions.instanceMatrix.needsUpdate = true; if (virions.instanceColor) virions.instanceColor.needsUpdate = true;
     glowGeo.setDrawRange(0, n); glowGeo.attributes.position.needsUpdate = true; glowGeo.attributes.color.needsUpdate = true;
-    glows.material.size = 20 * Math.min(1, renderer.getPixelRatio()) * (1 - focusBlend(M.L) * 0.9);
+    glows.material.size = 30 * Math.min(1, renderer.getPixelRatio()) * (1 - focusBlend(M.L) * 0.9);
     const ab0 = MICRO_HEADER_LEN + n * VIRION_STRIDE;
     for (let i = 0; i < nAb; i++) {
       const o = ab0 + i * ANTIBODY_STRIDE; v3.set(a[o], a[o + 1], a[o + 2]);

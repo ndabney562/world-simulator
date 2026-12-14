@@ -6,39 +6,33 @@ import * as THREE from 'three';
 import {loadSim} from './sim.js';
 import {initPlague, spaceLayer} from './plague.js';
 import {initStreets} from './streets.js';
+import {initMicro} from './micro.js';
+import {initPersonFigure} from './person-figure.js';
+import {fmtWidth, MICRO_MIN_L, PERSON_MAX_L} from './micro-rules.js';
 import {horizontalFov, heightForWidth} from './view-math.js';
 
 const C = globalThis.Cesium;
 const AU = 1.495978707e11, LY = 9.4607e15, R_EARTH = 6371000;
 const SWITCH_M = 2.0e9;            // camera distance from Earth's centre where space takes over
-const MIN_L = 0.3, MAX_L = 27.0;   // log10 of the visible width, metres
+const MIN_L = MICRO_MIN_L, MAX_L = 27.0; // log10 of the visible width, metres (a virion to the universe)
+const EARTH_MIN_L = 0.3;           // Cesium alone goes no closer; below is person mode and the micro view
 const toast = (msg, ms = 2600) => { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), ms); };
 
 // ---------- scale landmarks (ruler + readout) ----------
 const LANDMARKS = [
-  {L: -7.0, name: 'Virus', off: true}, {L: -5.0, name: 'Human cell', off: true}, {L: -3.0, name: 'Grain of sand', off: true},
-  {L: 0.3, name: 'Person'}, {L: 1.6, name: 'Brownstone'}, {L: 2.4, name: 'City block', key: 'Street'}, {L: 3.4, name: 'Neighbourhood'},
+  {L: -6.6, name: 'Virus', key: 'Virus'}, {L: -4.2, name: 'Cell', key: 'Cell'}, {L: -3.3, name: 'Tissue'}, {L: -2.0, name: 'Skin'},
+  {L: 0.3, name: 'Person', key: 'Person'}, {L: 1.6, name: 'Brownstone'}, {L: 2.4, name: 'City block', key: 'Street'}, {L: 3.4, name: 'Neighbourhood'},
   {L: 4.6, name: 'City', key: 'City'}, {L: 6.0, name: 'Country'}, {L: 7.1, name: 'Planet Earth', key: 'Earth'}, {L: 9.0, name: "Moon's orbit"},
   {L: 11.5, name: 'Inner planets'}, {L: 13.1, name: 'Solar System', key: 'Solar System'}, {L: 15.0, name: 'Oort Cloud'},
   {L: 16.6, name: 'Nearest stars', key: 'Stars'}, {L: 18.5, name: 'Solar neighbourhood'}, {L: 21.0, name: 'Milky Way', key: 'Milky Way'},
   {L: 23.0, name: 'Local Group'}, {L: 24.3, name: 'Laniakea Supercluster'}, {L: 26.9, name: 'Observable Universe', key: 'Universe'},
 ];
-function fmtWidth(m) {
-  if (m < 1000) return `${m < 10 ? m.toFixed(1) : Math.round(m)} m across`;
-  if (m < 1e9) { const km = m / 1000; return `${km < 10 ? km.toFixed(1) : Math.round(km).toLocaleString()} km across`; }
-  if (m < 0.05 * LY) { const au = m / AU; return `${au < 10 ? au.toFixed(2) : Math.round(au).toLocaleString()} AU across`; }
-  const ly = m / LY;
-  if (ly < 1e3) return `${ly < 10 ? ly.toFixed(1) : Math.round(ly)} light-years across`;
-  if (ly < 1e6) return `${(ly / 1e3).toFixed(ly < 1e4 ? 1 : 0)} thousand light-years across`;
-  if (ly < 1e9) return `${(ly / 1e6).toFixed(ly < 1e7 ? 1 : 0)} million light-years across`;
-  return `${(ly / 1e9).toFixed(1)} billion light-years across`;
-}
 // The readout leads with plain words (the nearest landmark), then the width, then the power of ten.
 let currentL = 2.5, lastReadout = '';
 const readoutEl = document.getElementById('readout');
 function updateReadout(L) {
   currentL = L;
-  let best = LANDMARKS[3];
+  let best = LANDMARKS.find(m => m.name === 'Person');
   for (const m of LANDMARKS) if (!m.off && Math.abs(m.L - L) < Math.abs(best.L - L)) best = m;
   const key = `${L.toFixed(1)}|${best.name}`;
   if (key !== lastReadout) {
@@ -141,7 +135,7 @@ document.getElementById('search').addEventListener('keydown', async e => {
   try {
     const res = await geocoder.geocode(e.target.value.trim());
     if (!res.length) return toast('No place found.');
-    e.target.blur();
+    e.target.blur(); micro?.leavePerson();
     const dest = res[0].destination;
     const rect = dest instanceof C.Rectangle ? dest : null;
     const target = rect ? C.Rectangle.center(rect) : C.Cartographic.fromCartesian(dest);
@@ -298,8 +292,13 @@ function exitSpace() {
 }
 
 // ---------- input in space ----------
+// The #space canvas also shows the micro view (micro.js); the same gestures zoom and orbit it.
 let drag = null; const pinch = new Map();
-canvas.addEventListener('wheel', e => { e.preventDefault(); space.targetL = Math.min(MAX_L, space.targetL + e.deltaY * 0.0022); }, {passive: false});
+function zoomBy(dL) {
+  if (micro?.active) micro.state.targetL = Math.max(MICRO_MIN_L, micro.state.targetL + dL); // past the top it hands back to the person
+  else space.targetL = Math.min(MAX_L, space.targetL + dL);
+}
+canvas.addEventListener('wheel', e => { e.preventDefault(); zoomBy(e.deltaY * 0.0022); }, {passive: false});
 canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); pinch.set(e.pointerId, {x: e.clientX, y: e.clientY}); if (pinch.size === 1) drag = {x: e.clientX, y: e.clientY}; });
 canvas.addEventListener('pointermove', e => {
   if (!pinch.has(e.pointerId)) return;
@@ -308,20 +307,21 @@ canvas.addEventListener('pointermove', e => {
     const [a, b] = [...pinch.values()]; const before = Math.hypot(a.x - b.x, a.y - b.y);
     pinch.set(e.pointerId, {x: e.clientX, y: e.clientY});
     const [c, d] = [...pinch.values()]; const after = Math.hypot(c.x - d.x, c.y - d.y);
-    if (before > 0 && after > 0) space.targetL = Math.min(MAX_L, space.targetL + Math.log10(before / after) * 1.6);
+    if (before > 0 && after > 0) zoomBy(Math.log10(before / after) * 1.6);
     return;
   }
   pinch.set(e.pointerId, {x: e.clientX, y: e.clientY});
   if (drag) { // orbit around the zoom centre
     const dx = (e.clientX - prev.x) * 0.005, dy = (e.clientY - prev.y) * 0.005;
-    const right = new THREE.Vector3().crossVectors(space.dir, space.up).normalize();
-    space.dir.applyAxisAngle(space.up, dx).applyAxisAngle(right, dy).normalize();
-    space.up.copy(new THREE.Vector3().crossVectors(right.applyAxisAngle(space.up, dx), space.dir)).normalize();
+    const st = micro?.active ? micro.state : space;
+    const right = new THREE.Vector3().crossVectors(st.dir, st.up).normalize();
+    st.dir.applyAxisAngle(st.up, dx).applyAxisAngle(right, dy).normalize();
+    st.up.copy(new THREE.Vector3().crossVectors(right.applyAxisAngle(st.up, dx), st.dir)).normalize();
   }
 });
 const ray = new THREE.Raycaster();
 canvas.addEventListener('click', e => {
-  if (!plague || !plague.armed || moved > 6) return;
+  if (!plague || !plague.armed || moved > 6 || micro?.active) return;
   ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), scam);
   const hit = ray.intersectObject(earth)[0];
   if (!hit) { toast('Tap on the Earth itself, or zoom in.'); return; }
@@ -338,13 +338,19 @@ canvas.addEventListener('pointerup', endPtr); canvas.addEventListener('pointerca
 const earthEl = document.getElementById('earth');
 let earthPinch = new Map();
 const nearLimit = () => C.Cartesian3.magnitude(ccam.positionWC) > SWITCH_M;
-earthEl.addEventListener('wheel', e => { if (e.deltaY > 0 && nearLimit()) { enterSpace(); e.preventDefault(); e.stopPropagation(); } }, {capture: true, passive: false});
+earthEl.addEventListener('wheel', e => {
+  let handled = false;
+  if (e.deltaY > 0 && nearLimit()) { micro?.leavePerson(); enterSpace(); handled = true; }
+  else if (e.deltaY < 0) handled = !!micro?.zoomIn(); // closest to the person: dive into the micro view
+  if (handled) { e.preventDefault(); e.stopPropagation(); }
+}, {capture: true, passive: false});
 earthEl.addEventListener('touchmove', e => {
   if (e.touches.length !== 2) return; const [a, b] = e.touches; const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
   const prev = earthPinch.get('d'); earthPinch.set('d', d);
   if (!prev) return;
-  if (space.active) space.targetL = Math.min(MAX_L, space.targetL + Math.log10(prev / d) * 1.6); // the same gesture carries on in space
-  else if (d < prev - 2 && (earthPinch.get('far') || nearLimit())) enterSpace();
+  if (space.active || micro?.active) zoomBy(Math.log10(prev / d) * 1.6); // the same gesture carries on in space or the micro view
+  else if (d < prev - 2 && (earthPinch.get('far') || nearLimit())) { micro?.leavePerson(); enterSpace(); }
+  else if (d > prev + 2) micro?.zoomIn();
 }, {capture: true, passive: true});
 // Decide at the start of the gesture: Cesium can move the camera on the first pinch frame, before touchmove sees it.
 earthEl.addEventListener('touchstart', () => { if (!earthPinch.has('far')) earthPinch.set('far', nearLimit()); }, {capture: true, passive: true});
@@ -354,12 +360,17 @@ earthEl.addEventListener('touchend', () => earthPinch.clear(), {capture: true});
 let flight = null;
 function flyToL(L, instant = false) {
   L = Math.min(MAX_L, Math.max(MIN_L, L));
+  if (L < PERSON_MAX_L && !space.active) { // Person, Cell, Virus: follow a resident, then dive (micro.js)
+    if (micro) micro.goDown(L, instant); else toast('The street simulation is still loading.');
+    return;
+  }
+  micro?.leavePerson();
   if (L > LforDist(SWITCH_M)) {
     if (!space.active) enterSpace();
     space.targetL = L; if (instant) space.L = L;
     return;
   }
-  if (space.active) { space.targetL = L; flight = {L}; return; } // zoom in, then hand back to Earth
+  if (space.active) { space.targetL = Math.max(L, EARTH_MIN_L); flight = {L}; return; } // zoom in, then hand back to Earth
   const c = ccam.positionCartographic, width = 10 ** L;
   const h = Math.max(3, heightForWidth(width, ccam.frustum.fov, ccam.frustum.aspectRatio));
   const pitch = C.Math.toRadians(h > 2e5 ? -90 : h > 4000 ? -60 : -30);
@@ -415,18 +426,26 @@ function frame(t) {
     web.material.opacity = 0.6 * smooth(23.8, 25, space.L);
     if (plague) plagueSpace(plague.snapshot, dist, space.L);
     if (streets?.active) streets.leave();
+    micro?.leavePerson();
     renderer.render(sscene, scam);
     drawLabels(space.L, camPos);
     updateReadout(space.L);
-  } else {
-    updateReadout(Math.min(MAX_L, Math.max(MIN_L, Math.log10(earthVisibleWidth(t)))));
-    drawLabels(0, scam.position);
+  } else if (micro?.active) { // the micro view (Cesium idles underneath)
     if (streets) streets.update();
+    figure?.frame(-1, false, rawDt);
+    const L = micro.microFrame(dt, t, rawDt);
+    updateReadout(L ?? EARTH_MIN_L);
+  } else {
+    if (streets) streets.update(); // first, so the camera follows where the person is this frame
+    const personL = micro ? micro.personFrame(dt) : null;
+    figure?.frame(micro ? micro.person : -1, true, rawDt);
+    updateReadout(personL ?? Math.min(MAX_L, Math.max(EARTH_MIN_L, Math.log10(earthVisibleWidth(t)))));
+    drawLabels(0, scam.position);
   }
   requestAnimationFrame(frame);
 }
 // ---------- plague layer (Rust planet sim via WebAssembly) ----------
-let plague = null, streets = null;
+let plague = null, streets = null, micro = null, figure = null;
 const plagueSpace = spaceLayer(THREE, sscene, C);
 loadSim(undefined, 20261213).then(sim => {
   const names = {}; for (const c of sim.snapshot().cities) names[c.id] = sim.cityName(c.id);
@@ -434,8 +453,17 @@ loadSim(undefined, 20261213).then(sim => {
   while (pendingPlague.length) pendingPlague.shift()(plague);
   // Living streets (#221): residents of the city under the camera, on the tiles' ground.
   streets = initStreets({C, viewer, sim, plague, toast, tileset: () => tileset, wantsTiles: () => !!ionToken});
+  // Micro scales (#227, ADR 0046): follow one resident, then dive into their cells.
+  micro = initMicro({THREE, renderer, C, viewer, sim, streets, plague, toast});
+  streets.onClose(() => micro.leavePerson());
+  figure = initPersonFigure({C, viewer, streets});
+  document.getElementById('resident-zoom').addEventListener('click', () => {
+    const id = streets.selected; if (id < 0) return;
+    if (micro.person !== id) { micro.leavePerson(); micro.enterPerson(id); micro.goDown(EARTH_MIN_L); }
+    else flyToL(micro.active ? currentL - 1 : -4.2);
+  });
   const spacePose = () => { const dist = distForL(space.L), c = zoomCentre(space.L).add(space.aim); return {p: c.clone().addScaledVector(space.dir, -dist).toArray(), d: space.dir.toArray()}; };
-  globalThis.worldSim = {spacePose, sim, plague, streets, space, flyToL, enterSpace, exitSpace, viewer, scam}; // for tests and debugging
+  globalThis.worldSim = {spacePose, sim, plague, streets, micro, get figure() { return figure; }, space, flyToL, enterSpace, exitSpace, viewer, scam}; // for tests and debugging
 }).catch(err => { console.error(err); toast('Simulation failed to load.', 6000); });
 
 requestAnimationFrame(frame);
@@ -475,6 +503,7 @@ document.getElementById('gameover-look').addEventListener('click', () => { gameo
 function onCast(power, lat, lon) {
   document.body.classList.remove('first-run');
   if (space.active || ccam.positionCartographic.height > 2.5e6) return;
+  micro?.leavePerson();
   const h = power === 'outbreak' ? 9e6 : 1.8e6;
   setTimeout(() => ccam.flyTo({destination: C.Cartesian3.fromDegrees(lon, lat - 8 * h / 9e6, h), orientation: {heading: 0, pitch: C.Math.toRadians(-80), roll: 0}, duration: 2.6}), 700);
 }

@@ -275,6 +275,10 @@ impl MicroSimulation {
         if self.cond.health == Health::Dead {
             return self.live();
         }
+        if self.cond.aid_days > 0 {
+            // Aid in the city: the antibodies clear the host down to a healthy host's few.
+            return target_virions(Health::Well, self.cond.infected_ppm);
+        }
         target_virions(self.cond.health, self.cond.infected_ppm)
     }
     fn live(&self) -> usize {
@@ -618,6 +622,28 @@ mod tests {
         s.set_conditions(cond(Health::Well, 0, 0));
         s.step(20_000);
         assert!(s.antibodies().is_empty());
+    }
+
+    #[test]
+    fn aid_acts_while_the_host_is_still_sick() {
+        let mut s = MicroSimulation::new(4, 9, cond(Health::Sick, 50_000, 0));
+        s.step(5_000);
+        let before = s.counts().live;
+        // Aid reaches the city before the street has healed the host.
+        s.set_conditions(cond(Health::Sick, 50_000, AID_DAYS as u32));
+        s.step(5_000);
+        let c = s.counts();
+        assert!(
+            c.neutralised_total > 0,
+            "antibodies neutralise at once: {c:?}"
+        );
+        assert!(c.live < before, "{before} -> {c:?}");
+        s.step(60_000);
+        assert_eq!(
+            s.counts().live as usize,
+            target_virions(Health::Well, 50_000),
+            "cleared to a healthy host's few"
+        );
     }
 
     #[test]

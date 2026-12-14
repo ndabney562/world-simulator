@@ -240,12 +240,14 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
       const px = followed ? PERSON_M / (2 * Math.max(0.1, dist) * Math.tan(fovy / 2)) * cssH : pixelHeight(PERSON_M, dist, fovy, cssH);
       if (b._eye !== followed) { b._eye = followed; b.eyeOffset = followed ? NO_EYE : EYE; }
       if (b._look !== look) { b._look = look; b.image = images[look]; }
+      // The followed resident is drawn as a 3D figure (person-figure.js): the flat icon hides but keeps its place.
+      if (b._hidden !== followed) { b._hidden = followed; b.color = followed ? C.Color.TRANSPARENT : C.Color.WHITE; }
       if (look === 'dead') { b.width = px; b.height = px * 0.31; } else { b.height = px; b.width = px * 0.42; }
       b.show = true;
     }
     if (S.selected >= 0 && S.selRing) {
       const b = S.bbs[S.selected];
-      S.selRing.show = !!b?.show;
+      S.selRing.show = !!b?.show && S.selected !== S.follow; // a followed resident needs no ring
       if (b?.show) { S.selRing.position = C.Cartesian3.add(b.position, C.Cartesian3.multiplyByScalar(S.up, PERSON_M / 2, tmp), tmp); S.selRing.width = S.selRing.height = Math.max(28, b.height * 1.5); }
       paintCard(false);
     }
@@ -276,6 +278,8 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
       const b = S.bbs[id]; if (!b || !b.show) return false;
       C.Cartesian3.add(b.position, C.Cartesian3.multiplyByScalar(S.up, PERSON_M / 2, tmp), out); return true;
     },
+    // Feet of resident `id` (Earth-fixed, on the ground) into `out`; false when not drawn.
+    footOf(id, out) { const b = S.bbs[id]; if (!b || !b.show) return false; C.Cartesian3.clone(b.position, out); return true; },
     healthOf(id) { const a = sim.streets.view(); return id >= 0 && id < a[1] ? a[STREET_HEADER_LEN + id * RESIDENT_STRIDE + 5] : 0; },
     // A line of micro-scale counts under the card.
     setNote(text) { if (ui.note.textContent !== text) { ui.note.textContent = text; ui.note.hidden = !text; } },
