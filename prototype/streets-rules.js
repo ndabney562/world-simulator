@@ -1,0 +1,144 @@
+// Living streets (issue #221): the pure parts of the street layer, kept free of Cesium so Node
+// tests can run them. streets.js draws; this file decides what and where.
+
+// Street areas, one per planet city (ids follow PlanetSimulation's city order). Mirrors CITIES in
+// scripts/build_street_graph.py; tests/web/streets-rules.test.cjs checks the two agree.
+export const AREAS = [
+  {id: 1, name: 'Bay Ridge, New York', lat: 40.6335, lon: -74.0255},
+  {id: 2, name: 'Shibuya, Tokyo', lat: 35.6595, lon: 139.7004},
+  {id: 3, name: 'Soho, London', lat: 51.5136, lon: -0.1340},
+  {id: 4, name: 'Le Marais, Paris', lat: 48.8590, lon: 2.3600},
+  {id: 5, name: 'Paulista, Sao Paulo', lat: -23.5614, lon: -46.6559},
+  {id: 6, name: 'Victoria Island, Lagos', lat: 6.4281, lon: 3.4219},
+  {id: 7, name: 'Zamalek, Cairo', lat: 30.0609, lon: 31.2197},
+  {id: 8, name: 'Colaba, Mumbai', lat: 18.9067, lon: 72.8147},
+  {id: 9, name: 'Surry Hills, Sydney', lat: -33.8861, lon: 151.2111},
+  {id: 10, name: 'Downtown, Los Angeles', lat: 34.0480, lon: -118.2510},
+  {id: 11, name: 'Raffles Place, Singapore', lat: 1.2830, lon: 103.8500},
+  {id: 12, name: 'Grunerlokka, Oslo', lat: 59.9225, lon: 10.7590},
+];
+export const EARTH_R = 6371008.8;
+// The streets load when the camera is below LOAD.height metres and within LOAD.radius metres
+// (ground distance) of an area's centre; they stay until it leaves the wider UNLOAD box.
+export const LOAD = {height: 2500, radius: 1200};
+export const UNLOAD = {height: 3200, radius: 1600};
+export const PERSON_M = 1.7;            // drawn height of a resident, metres
+export const MIN_PX = 9, MAX_PX = 140;  // on-screen height limits, CSS pixels
+export const INDOORS = new Set([0, 2, 4]); // at home, at work, at the shops (sim.js ACTIVITY)
+export const FLEEING = 7, DEAD = 2, SICK = 1;
+export const DISASTER_KINDS = ['', 'Earthquake', 'Hurricane', 'Wildfire', 'Flood'];
+
+// Metres east and north of (lat0, lon0): the same local plane the street graphs use.
+export function toLocal(lat0, lon0, lat, lon) {
+  const r = Math.PI / 180;
+  return [(lon - lon0) * r * EARTH_R * Math.cos(lat0 * r), (lat - lat0) * r * EARTH_R];
+}
+export function toLatLon(lat0, lon0, east, north) {
+  const r = Math.PI / 180;
+  return [lat0 + north / EARTH_R / r, lon0 + east / (EARTH_R * Math.cos(lat0 * r)) / r];
+}
+
+// The area the camera is over, or null. `current` (an area) is kept while inside UNLOAD.
+export function areaNear(lat, lon, height, current = null) {
+  const inside = (a, box) => height < box.height && Math.hypot(...toLocal(a.lat, a.lon, lat, lon)) < box.radius;
+  if (current && inside(current, UNLOAD)) return current;
+  return AREAS.find(a => inside(a, LOAD)) || null;
+}
+
+// What the planet says about a city, in the units ws_streets_conditions takes.
+export function conditionsFor(city) {
+  if (!city) return {infectedPpm: 0, deadPpm: 0, kind: 0, days: 0};
+  const pop = Math.max(1, city.population);
+  const ppm = n => Math.min(1e6, Math.max(0, Math.round(n / pop * 1e6)));
+  const kind = city.disasterDays > 0 ? Math.max(0, DISASTER_KINDS.indexOf(city.disaster)) : 0;
+  return {infectedPpm: ppm(city.infected), deadPpm: ppm(city.dead), kind, days: kind ? city.disasterDays : 0};
+}
+export const sameConditions = (a, b) => !!a && !!b && a.infectedPpm === b.infectedPpm && a.deadPpm === b.deadPpm && a.kind === b.kind && a.days === b.days;
+
+// Node indices to sample ground height at: all of them up to `max`, else an even spread.
+export function samplePlan(nodeCount, max = 500) {
+  if (nodeCount <= max) return Array.from({length: nodeCount}, (_, i) => i);
+  const out = [];
+  for (let k = 0; k < max; k++) out.push(Math.floor(k * nodeCount / max));
+  return out;
+}
+
+const median = v => { const s = [...v].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+
+// Ground heights sampled from the photoreal tiles hit whatever is highest: a tree, a bus, an
+// awning. A sample more than `wide` metres from the area's median (a roof or a hole) or more than
+// `tol` metres from the median of its `k` nearest good neighbours is replaced by that local
+// median. Missing samples (undefined, NaN) stay missing. Returns null when nothing usable was sampled.
+export function cleanHeights(points, heights, {k = 8, tol = 2.5, wide = 35} = {}) {
+  const ok = heights.map(h => typeof h === 'number' && isFinite(h));
+  const valid = heights.filter((h, i) => ok[i]);
+  if (!valid.length) return null;
+  const mid = median(valid);
+  const h = heights.map((v, i) => ok[i] && Math.abs(v - mid) <= wide ? v : NaN);
+  const out = h.slice();
+  for (let i = 0; i < points.length; i++) {
+    if (!ok[i]) continue;
+    const near = [];
+    for (let j = 0; j < points.length; j++) {
+      if (j === i || !isFinite(h[j])) continue;
+      near.push([Math.hypot(points[i][0] - points[j][0], points[i][1] - points[j][1]), h[j]]);
+    }
+    if (near.length < 3) continue;
+    near.sort((a, b) => a[0] - b[0]);
+    const m = median(near.slice(0, k).map(n => n[1]));
+    if (!isFinite(h[i]) || Math.abs(h[i] - m) > tol) out[i] = m;
+  }
+  return out.some(isFinite) ? out : null;
+}
+
+// A height for every node: its own clean sample, else the inverse-distance mean of the four
+// nearest clean samples. nodesDm: flat [east_dm, north_dm, ...]. Missing everywhere: 0.
+export function fillHeights(nodesDm, sampled, heights) {
+  const n = nodesDm.length / 2, out = new Float64Array(n);
+  const pts = [];
+  sampled.forEach((idx, s) => { if (isFinite(heights?.[s])) pts.push([nodesDm[2 * idx] / 10, nodesDm[2 * idx + 1] / 10, heights[s]]); });
+  if (!pts.length) return out;
+  for (let i = 0; i < n; i++) {
+    const e = nodesDm[2 * i] / 10, no = nodesDm[2 * i + 1] / 10;
+    const best = [];
+    for (const p of pts) {
+      const d = Math.hypot(p[0] - e, p[1] - no);
+      if (best.length < 4 || d < best[3][0]) { best.push([d, p[2]]); best.sort((a, b) => a[0] - b[0]); if (best.length > 4) best.pop(); }
+    }
+    if (best[0][0] < 0.05) { out[i] = best[0][1]; continue; }
+    let w = 0, s = 0;
+    for (const [d, hv] of best) { const wi = 1 / (d * d); w += wi; s += wi * hv; }
+    out[i] = s / w;
+  }
+  return out;
+}
+
+// Which look a resident gets: null (indoors, not drawn), 'dead', 'fleeing', 'sick' or 'well'.
+export function lookOf(health, activity) {
+  if (health === DEAD) return 'dead';
+  if (INDOORS.has(activity)) return null;
+  if (activity === FLEEING) return 'fleeing';
+  return health === SICK ? 'sick' : 'well';
+}
+
+// On-screen height in CSS pixels of something `metres` tall at `dist` metres from a camera with
+// vertical field of view `fovy` (radians) on a canvas `cssHeight` pixels tall.
+export function pixelHeight(metres, dist, fovy, cssHeight) {
+  const px = metres * cssHeight / (2 * Math.max(0.5, dist) * Math.tan(fovy / 2));
+  return Math.min(MAX_PX, Math.max(MIN_PX, px));
+}
+
+export const bannerText = (area, residents) => `${area.name.split(',')[0]} · ${residents} residents · tap one`;
+
+const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+// The resident card: info from sim.streets.resident(id), street names from the graph.
+export function cardOf(info, streets) {
+  if (!info) return null;
+  const street = i => (streets && streets[i]) || 'an unnamed street';
+  return {
+    name: info.name,
+    meta: `${info.age} · ${cap(info.job)}`,
+    health: info.health,
+    rows: [['Health', cap(info.health)], ['Now', cap(info.activity)], ['Lives on', street(info.homeStreet)]],
+  };
+}
