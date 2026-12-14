@@ -119,7 +119,9 @@ export function initPlague({C, viewer, sim, toast, cityNames, onCast = () => {},
 
   function castAt(lat, lon) {
     if (!state.armed) return false;
-    const power = state.armed, cityId = POWERS[power].run(lat, lon), city = byId.get(cityId).c;
+    const power = state.armed, cityId = POWERS[power].run(lat, lon);
+    if (!byId.has(cityId)) { arm(null); toast('Not enough points for that power yet.'); return false; } // refused by campaign rules
+    const city = byId.get(cityId).c;
     const km = Math.round(greatCircleKm(lat, lon, city.lat, city.lon));
     markCast(power, lat, lon, cityId, km);
     state.started = true; if (state.rate === 0) ui.speed.click();
@@ -204,7 +206,10 @@ export function initPlague({C, viewer, sim, toast, cityNames, onCast = () => {},
     refresh();
   }
   refresh();
-  return {tick, castAt, arm, reset, get armed() { return state.armed; }, get reached() { return state.reached.size; }, get snapshot() { return state.snap; }, STATUS};
+  // Campaign hooks (goals.js): run the clock before any cast, stop it when a campaign ends.
+  const setRate = r => { if (state.rate !== r) { state.rate = (r + DAY_RATES.length - 1) % DAY_RATES.length; ui.speed.click(); } };
+  const start = () => { state.started = true; if (state.rate === 0) setRate(1); refresh(); };
+  return {tick, castAt, arm, reset, start, setRate, refresh, get armed() { return state.armed; }, get reached() { return state.reached.size; }, get snapshot() { return state.snap; }, STATUS};
 }
 
 export function greatCircleKm(lat1, lon1, lat2, lon2) {
