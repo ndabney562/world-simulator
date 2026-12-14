@@ -252,7 +252,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     if (S.hTo) { // late exact ground: ease every node's height onto it
       S.hT = Math.min(1, S.hT + dt / EASE_MS); const e = S.hT * S.hT * (3 - 2 * S.hT);
       for (let k = 0; k < S.heights.length; k++) S.heights[k] = S.hFrom[k] + (S.hTo[k] - S.hFrom[k]) * e;
-      if (S.hT >= 1) { S.heights = S.hTo; S.hFrom = S.hTo = null; }
+      if (S.hT >= 1) { S.heights = S.hTo; S.hFrom = S.hTo = null; S.damageKey = ''; } // damage marks sit on the final ground
     }
     const a = sim.streets.view(), n = Math.min(a[1], S.bbs.length);
     const fovy = cam.frustum.fovy, cssH = scene.canvas.clientHeight, eye = cam.positionWC;
@@ -288,7 +288,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     for (let i = 0; i < n; i++) {
       const b = S.bbs[i]; if (!b.show) continue;
       // The flat icon goes only once the 3D figure is really on screen (a figure is a frame late, and unpainted for its first), so nobody flickers out.
-      const tint = i === S.follow || (tiers.has(i) && S.figureDrawn(i)) ? 'none' : b._look;
+      const tint = i === S.follow || (tiers.has(i) && S.figureDrawn(i, tiers.get(i))) ? 'none' : b._look;
       if (b._tint !== tint) { b._tint = tint; b.color = tint === 'none' ? C.Color.TRANSPARENT : iconColour(i, b._look); }
     }
     if (S.selected >= 0 && S.selRing) {
@@ -337,7 +337,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     tiers: () => tiers, budget,
     // Primitives the ground sampling must look through (the 3D figures).
     excludeFromGround(f) { exclude = f; },
-    // person-figure.js: is resident `id`'s 3D figure on screen? (their flat icon stays until it is)
+    // person-figure.js: is resident `id`'s 3D figure of this tier on screen? (their flat icon stays until it is)
     figureProbe(f) { S.figureDrawn = f; },
     healthOf(id) { const a = sim.streets.view(); return id >= 0 && id < a[1] ? a[STREET_HEADER_LEN + id * RESIDENT_STRIDE + 5] : 0; },
     // A line of micro-scale counts under the card.

@@ -242,7 +242,7 @@ export function initPersonFigure({C, viewer, streets}) {
     stats.ms = performance.now() - t0;
   }
   return {
-    frame, isDrawn: id => held.get(id)?.F.shown === true, get shown() { return person.F.shown; }, get pose() { return {phase: person.F.phase, speed: person.F.speed, health: person.F.health}; },
+    frame, isDrawn: (id, kind) => { const f = held.get(id)?.F; return f?.shown === true && f.kind === kind; }, get shown() { return person.F.shown; }, get pose() { return {phase: person.F.phase, speed: person.F.speed, health: person.F.health}; },
     // Who is drawn as which figure this frame, how many figures exist, and what the frame cost (for tests).
     get sex() { return person.F.sex; },
     // Each drawn figure's sex, by resident id (for tests).

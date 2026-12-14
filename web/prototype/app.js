@@ -477,7 +477,7 @@ loadSim(undefined, 20261213).then(sim => {
   streets.onClose(() => micro.leavePerson());
   figure = initPersonFigure({C, viewer, streets});
   streets.excludeFromGround(() => figure.primitives());
-  streets.figureProbe(id => figure.isDrawn(id));
+  streets.figureProbe((id, kind) => figure.isDrawn(id, kind));
   document.getElementById('resident-zoom').addEventListener('click', () => {
     const id = streets.selected; if (id < 0) return;
     if (micro.person !== id) { micro.leavePerson(); micro.enterPerson(id); micro.goDown(EARTH_MIN_L); }
