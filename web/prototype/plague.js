@@ -212,8 +212,10 @@ export function initPlague({C, viewer, sim, toast, cityNames, onCast = () => {},
     return `Day ${ev.day} · ${d.length > 70 || d.includes('{') ? ev.kind.replace(/_/g, ' ') : d}`;
   }
   let lastTick = performance.now();
-  function tick() {
+  // hold: a hit-stop (fx.js) freezes the clock for a beat; the held time is skipped, not caught up.
+  function tick(hold = false) {
     const now = performance.now(), dt = Math.min(1, (now - lastTick) / 1000); lastTick = now;
+    if (hold) return;
     if (!state.started || !DAY_RATES[state.rate] || state.snap.statusLevel === 3) return;
     state.acc += dt * DAY_RATES[state.rate];
     const days = Math.floor(state.acc);

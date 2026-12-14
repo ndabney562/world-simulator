@@ -917,6 +917,98 @@ async function graphicsBar(browser, url) {
 // Saves (ADR 0047): play a campaign, reload, Continue lands on the same day with the same counts;
 // a save from another version is dropped with a message.
 const worldState = page => page.evaluate(() => { const s = worldSim.sim.snapshot(); return JSON.stringify({day: s.day, events: s.eventCount, hash: worldSim.sim.hash().toString(), reached: worldSim.plague.reached, cities: s.cities.map(c => [c.infected, c.dead]), goals: worldSim.sim.goals()}); });
+// Every cast reacts (ADR 0049 item 2): impact effects, marks, shake, hit-stop, sound, numbers, spread and
+// street panic, checked by counts of what is drawn (never by timings), on desktop and iPhone size.
+async function juice(browser, url) {
+  for (const [name, opts] of [['desktop', {viewport: {width: 1280, height: 800}}], ['iPhone', {viewport: {width: 402, height: 874}, deviceScaleFactor: 2, isMobile: true, hasTouch: true}]]) {
+    const ctx = await browser.newContext(opts);
+    const page = await ctx.newPage();
+    page.setDefaultNavigationTimeout(120000); page.setDefaultTimeout(120000); // a loaded Mac loads the CDNs slowly
+    const errors = await ready(page, url, {keepWelcome: true});
+    const fx = () => page.evaluate(() => worldSim.fx.stats());
+    check(await page.evaluate(() => worldSim.sfx.state) === 'none', `${name}: no audio before the first tap`);
+    if (await page.locator('#welcome').isVisible()) { if (opts.hasTouch) await page.tap('#welcome-explore'); else await page.click('#welcome-explore'); }
+    else { if (opts.hasTouch) await page.tap('#st-day'); else await page.click('#st-day'); }
+    check(await page.evaluate(() => worldSim.sfx.state) !== 'none', `${name}: the first tap creates the audio context (${await page.evaluate(() => worldSim.sfx.state)})`);
+    // Mute toggle in the status panel: flips, persists, and silences.
+    const press = async sel => { if (opts.hasTouch) await page.tap(sel); else await page.click(sel); };
+    check(await page.isVisible('#mute'), `${name}: the HUD shows a mute button`);
+    const box = await page.locator('#mute').boundingBox();
+    check(box && box.width >= 44 && box.height >= 44, `${name}: the mute button is a 44 px target`);
+    await press('#mute');
+    check(await page.evaluate(() => worldSim.sfx.muted && localStorage.getItem('worldsim.muted') === '1' && document.querySelector('#mute').getAttribute('aria-pressed') === 'true'), `${name}: mute turns sound off and is remembered`);
+    check(await page.evaluate(() => worldSim.sfx.play('click') === false), `${name}: nothing plays while muted`);
+    await press('#mute');
+    check(await page.evaluate(() => !worldSim.sfx.muted && localStorage.getItem('worldsim.muted') === '0'), `${name}: a second tap turns sound back on`);
+    const budget = await page.evaluate(() => worldSim.fx.budget);
+    check(name === 'iPhone' ? budget.billboards < 200 : budget.billboards >= 300, `${name}: effect budget fits the device (${budget.billboards} sprites, ${budget.effects} effects)`);
+
+    // Globe scale: each power makes an impact, a hit-stop, a shake (not Aid) and its sound.
+    await page.evaluate(() => worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(5, 30, 6e6)}));
+    await page.waitForTimeout(500);
+    for (const [power, lat, lon] of [['outbreak', 48.86, 2.35], ['disaster', 41.9, 12.5], ['aid', 48.86, 2.35]]) {
+      const r = await page.evaluate(([p, la, lo]) => {
+        const before = worldSim.fx.stats().totals; worldSim.plague.arm(p); worldSim.plague.castAt(la, lo);
+        const s = worldSim.fx.stats(); return {before, s, played: worldSim.sfx.played().slice(-2)};
+      }, [power, lat, lon]);
+      check(r.s.effects >= 1 && r.s.totals.effects === r.before.effects + 1, `${name} ${power}: an impact effect starts (${r.s.effects} running)`);
+      check(r.s.holding && r.s.totals.holds === r.before.holds + 1, `${name} ${power}: the cast holds the clock for a beat (hit-stop)`);
+      check(power === 'aid' ? r.s.totals.shakes === r.before.shakes : r.s.totals.shakes === r.before.shakes + 1, `${name} ${power}: ${power === 'aid' ? 'no' : 'a'} camera shake`);
+      check(r.played.some(x => ['outbreak', 'aid', 'quake', 'storm', 'fire', 'flood'].includes(x)), `${name} ${power}: a sound plays (${r.played.join(', ')})`);
+      // Wait on the effect clock, not the wall clock (headless frames are slow): 0.4 s into the impact.
+      await page.waitForFunction(c => worldSim.fx.stats().clock > c + 0.4, r.s.clock, {timeout: 60000}).catch(() => {});
+      const s = await fx();
+      check(!s.holding && s.shown > 10, `${name} ${power}: the impact is drawn (${s.shown} sprites shown)`);
+      if (power === 'disaster') { await page.screenshot({path: path.join(out, `juice-${name}-disaster.png`)}); check(s.marks >= 1, `${name}: a disaster leaves a mark on the ground (${s.marks})`); }
+    }
+    // Counts jump: floating numbers and the status flash; spread draws travelling sparks and glows.
+    await page.evaluate(() => worldSim.plague.setRate(0)); await page.waitForTimeout(300);
+    const f0 = (await fx()).totals, r0 = await page.evaluate(() => worldSim.plague.reached);
+    await page.evaluate(() => { worldSim.sim.step(25); worldSim.plague.refresh(); });
+    const r1 = await page.evaluate(() => worldSim.plague.reached);
+    // The watcher runs once a frame; headless frames can take most of a second.
+    await page.waitForFunction(n => worldSim.fx.stats().totals.spreads >= n, f0.spreads + (r1 - r0), {timeout: 60000}).catch(() => {});
+    const f1 = await fx();
+    check(f1.totals.floats > f0.floats || f0.floats > 0, `${name}: jumps in the counts float up as numbers (${f1.totals.floats})`);
+    check(r1 > r0 && f1.totals.spreads - f0.spreads >= r1 - r0 && f1.totals.sparks > f0.sparks, `${name}: each new place the outbreak reaches gets a travelling spark (${r1 - r0} new places, ${f1.totals.spreads - f0.spreads} spreads, ${f1.totals.sparks - f0.sparks} sparks)`);
+    check(f1.glows > 0, `${name}: infected and burning places glow on the globe (${f1.glows})`);
+    check(await page.evaluate(() => document.querySelectorAll('.fx-float').length) <= budget.floats, `${name}: floating numbers are pooled`);
+    // Caps: a burst of casts never exceeds the pool.
+    await page.evaluate(() => { for (let i = 0; i < 12; i++) { worldSim.plague.arm('disaster'); worldSim.plague.castAt(-30 + i * 6, 20 + i * 9); } });
+    const f2 = await fx();
+    check(f2.live <= f2.cap && f2.effects <= budget.effects && f2.marks <= budget.marks, `${name}: effects stay within their caps (${f2.live}/${f2.cap} sprites, ${f2.effects} effects, ${f2.marks} marks)`);
+    // Clean-up: effects end on their own, and a fresh world removes marks, glows and sparks.
+    await page.evaluate(() => worldSim.plague.setRate(0));
+    const c2 = (await fx()).clock;
+    await page.waitForFunction(c => worldSim.fx.stats().clock > c + 7, c2, {timeout: 120000}).catch(() => {});
+    const f3 = await fx();
+    check(f3.effects === 0 && f3.sparks === 0, `${name}: impacts end on their own (${f3.effects} effects, ${f3.sparks} sparks left)`);
+    await page.evaluate(() => worldSim.plague.reset());
+    await page.waitForTimeout(300);
+    const f4 = await fx();
+    check(f4.live === 0 && f4.marks === 0 && f4.glows === 0 && f4.shown === 0, `${name}: a fresh world clears every effect (${f4.live} sprites in use, ${f4.shown} shown)`);
+    check(await page.evaluate(() => worldSim.viewer.entities.values.filter(e => e.ellipse && e.ellipse.semiMajorAxis?.getValue() === 9000).length) === 0, `${name}: the ground marks are removed`);
+
+    // Street scale: a disaster on a loaded street makes residents panic and the camera stays to watch.
+    await page.evaluate(() => worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(-74.0255, 40.6300, 300), orientation: {heading: 0, pitch: Cesium.Math.toRadians(-35), roll: 0}}));
+    await page.waitForFunction(() => worldSim.streets?.active && worldSim.streets.onScreen().length > 5, null, {timeout: 60000}).catch(() => {});
+    await page.waitForTimeout(800);
+    const p0 = await page.evaluate(() => Object.fromEntries(worldSim.streets.onScreen().map(r => [r.id, [r.x, r.y]])));
+    await page.evaluate(() => { worldSim.plague.arm('disaster'); worldSim.plague.castAt(40.63, -74.0255); });
+    await page.waitForTimeout(300);
+    const s5 = await fx();
+    check(s5.panic && s5.alarms > 0, `${name}: residents near the impact panic (${s5.alarms} alarm marks)`);
+    await page.waitForTimeout(1800);
+    await page.screenshot({path: path.join(out, `juice-${name}-street.png`)});
+    const moved = await page.evaluate(p => worldSim.streets.onScreen().filter(r => p[r.id] && Math.hypot(r.x - p[r.id][0], r.y - p[r.id][1]) > 8).length, p0);
+    check(moved > 3, `${name}: they run (${moved} residents moved on screen)`);
+    const h = await page.evaluate(() => worldSim.viewer.camera.positionCartographic.height);
+    check(h < 5000, `${name}: the camera stays in the street to watch it react (${Math.round(h)} m)`);
+    check(errors.length === 0, `${name}: no page errors with effects${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await ctx.close();
+  }
+}
+
 async function saves(browser, url) {
   for (const [name, opts] of [['desktop', {viewport: {width: 1280, height: 800}}], ['iPhone', {viewport: {width: 402, height: 874}, deviceScaleFactor: 2, isMobile: true, hasTouch: true}]]) {
     const ctx = await browser.newContext(opts); let page = await ctx.newPage();
@@ -1002,7 +1094,7 @@ console.log(`testing ${url}\nscreenshots: ${out}`);
 const browser = await chromium.launch({args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']});
 try {
   // E2E_ONLY=name,name runs just those parts (e.g. E2E_ONLY=livingStreets).
-  const parts = {firstRunIphone, desktop, iphonePinch, iphoneSafari: (b, u) => iphoneSafari(u), campaign, livingStreets, microScales, microEverywhere, microSlowFrames, perfBudget, hudLayout, lookArcade, lookPerson, graphicsBar, saves};
+  const parts = {firstRunIphone, desktop, iphonePinch, iphoneSafari: (b, u) => iphoneSafari(u), campaign, livingStreets, microScales, microEverywhere, microSlowFrames, perfBudget, hudLayout, lookArcade, lookPerson, graphicsBar, saves, juice};
   const only = process.env.E2E_ONLY?.split(',');
   for (const [name, run] of Object.entries(parts)) if (!only || only.includes(name)) await run(browser, url);
 } finally { await browser.close(); srv?.close(); }

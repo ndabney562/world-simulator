@@ -32,7 +32,7 @@ AGENTS.md and the GitHub issues remain canonical; this file is the short summary
 Noah, 2026-12-14: "I don't like that you've prioritized 12 cities so heavily in the simulator. All sections feel completely underdeveloped and I want you to make this app better in every way. It's just truly horrible right now. You can barely do anything and the things you can do are fucking boring. The graphics are still mediocre and nowhere close to the quality needed. You have not come close to meeting a finished product." He picked "a) no clear goal / nothing to do" and "d) nothing reacts when you use them". Audit: [player audit](docs/verification/2026-12-14-player-audit.md).
 
 - [x] Player audit and Phase 6 plan (ADR 0049)
-- [ ] Every cast reacts: impact effects, shake, hit-stop, sound, floating numbers, visible spread
+- [x] Every cast reacts: impact effects, shake, hit-stop, sound, floating numbers, visible spread
 - [ ] Whole Earth is the board: thousands of real places, casts land where you tap (no more 12-city snapping)
 - [ ] Many more verbs on the globe (quake, tsunami, meteor, fire, hurricane, flood, volcano, vaccine, quarantine, rain, miracle)
 - [ ] Verbs at street, person, cell and space scales (smite, bless, infect, pick up; cell fight; asteroid from space)
