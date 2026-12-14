@@ -87,14 +87,40 @@ export function walkPose(phase, speed, health) {
 }
 // A stride advances the phase by 2π every 1.4 m walked.
 export const STRIDE_M = 1.4;
-// Colours by resident id (shirt, trousers, skin), greyed for the dead and tinged for the sick.
-const SHIRTS = [0x3d6fb6, 0xc2463d, 0x3f8f5a, 0xd9a441, 0x7d4fa0, 0x2f8c94, 0xe07a3a, 0x5a5f6b];
-const TROUSERS = [0x2b3140, 0x3a3a3a, 0x4a3b2c, 0x24344f];
+// Colours by resident id (shirt, trousers, skin), in look B's (Arcade) bold palette: the HUD's
+// blue, red, yellow, purple, teal and pink shirts over navy trousers. Status reads at a glance, as
+// the street icons did: the sick wear sick green and look green, people fleeing wear warning
+// orange, the dead are grey.
+export const ARCADE = {navy: 0x0a0f22, sick: 0x3fdc6a, fleeing: 0xff8a1f, dead: 0x8d939c};
+const SHIRTS = [0x2f6fe0, 0xd93a3a, 0xffd23f, 0x8a4fd8, 0x1fb5c4, 0xff5a8a, 0xeef3fb, 0x5a6fd0];
+const TROUSERS = [0x1d2547, 0x151b31, 0x3a2a1c, 0x2e3b6b];
 const SKINS = [0xf1c7a8, 0xd9a07a, 0xa86b45, 0x6e4329, 0xe8b48f];
 const mix = (a, b, t) => [16, 8, 0].reduce((c, sh) => c | Math.round(((a >> sh) & 255) * (1 - t) + ((b >> sh) & 255) * t) << sh, 0);
-export function figureColours(id, health) {
+export function figureColours(id, health, fleeing = false) {
   let c = {shirt: SHIRTS[id % SHIRTS.length], trousers: TROUSERS[(id >> 3) % TROUSERS.length], skin: SKINS[(id * 7) % SKINS.length], hair: 0x2a1d16};
-  if (health === 1) c = {...c, skin: mix(c.skin, 0x9bbf6a, 0.35)};
-  if (health === 2) c = Object.fromEntries(Object.entries(c).map(([k, v]) => [k, mix(v, 0x8c8f94, 0.8)]));
+  if (health === 1) c = {...c, shirt: ARCADE.sick, skin: mix(c.skin, 0x9bbf6a, 0.4)};
+  if (fleeing && health !== 2) c = {...c, shirt: ARCADE.fleeing};
+  if (health === 2) c = Object.fromEntries(Object.entries(c).map(([k, v]) => [k, mix(v, 0x8c8f94, 0.85)]));
   return c;
+}
+
+// ---- nearby residents as figures too (the crowd) ----
+// Residents near the camera are drawn as 3D figures like the followed person: the nearest few as
+// full figures, the next ring as simple ones (head, body, two legs), everyone further as the
+// street's flat icon. Budgets keep a phone's frame cheap: draw calls grow with each figure's parts.
+export const CROWD = {fullM: 45, simpleM: 140, keep: 0.85};
+export const crowdBudget = phone => phone ? {full: 8, simple: 16} : {full: 16, simple: 32};
+// Which residents get which figure. `cands`: [{id, dist}] for residents on the street (not the
+// followed one); `prev`: Map id -> 'full' | 'simple' from last frame. A resident keeps its tier a
+// little longer (its distance counts as `keep` times itself) so nobody flickers at the edge.
+export function figureTiers(cands, budget, prev = new Map(), limits = CROWD) {
+  const out = new Map();
+  const ranked = cands.map(c => ({id: c.id, dist: c.dist, d: c.dist * (prev.has(c.id) ? limits.keep : 1)})).sort((a, b) => a.d - b.d);
+  let full = 0, simple = 0;
+  for (const c of ranked) {
+    if (c.d < limits.fullM && full < budget.full) { out.set(c.id, 'full'); full++; }
+    else if (c.d < limits.simpleM && simple < budget.simple) { out.set(c.id, 'simple'); simple++; }
+    else if (c.d >= limits.simpleM) break;
+  }
+  return out;
 }
