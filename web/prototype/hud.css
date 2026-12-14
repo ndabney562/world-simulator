@@ -130,3 +130,4 @@ body.hud.space #labels{display:none}
   body.hud #toast{left:var(--edge);right:var(--right-col);transform:translateY(8px);max-width:none}
   body.hud #toast.show{transform:none}
 }
+body.hud #resident-zoom{min-height:var(--tap)}
