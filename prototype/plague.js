@@ -2,6 +2,7 @@
 // simulation spread it. Cesium draws the layer near Earth; spaceLayer() draws it on the three.js
 // Earth once the camera is out in space, so the outbreak stays visible at every zoom.
 import {STATUS} from './sim.js';
+import {PATHOGEN_NAMES, PATHOGEN_INFO} from './pathogen-rules.js';
 
 export const DAY_RATES = [0, 1, 4];        // simulated days per real second: paused, 1x, 4x
 const SPEED_LABELS = ['Paused', '1 day per second', '4 days per second'];
@@ -20,10 +21,10 @@ export function initPlague({C, viewer, sim, toast, cityNames, onCast = () => {},
     infected: document.getElementById('st-infected'), dead: document.getElementById('st-dead'),
     cities: document.getElementById('st-cities'), feed: document.getElementById('st-feed'),
     speed: document.getElementById('speed'),
-    hint: document.getElementById('hint'), hintText: document.getElementById('hint-text'),
+    hint: document.getElementById('hint'), hintText: document.getElementById('hint-text'), picker: document.getElementById('pathogens'),
   };
   // reached: ids of cities the outbreak has infected this run (deaths from disasters do not count; Aid curing a city does not erase it).
-  const state = {armed: null, rate: 1, acc: 0, started: false, snap: sim.snapshot(), casts: [], reached: new Set()};
+  const state = {armed: null, pathogen: 'virus', rate: 1, acc: 0, started: false, snap: sim.snapshot(), casts: [], reached: new Set()};
   const nameOf = id => cityNames[id] || `City ${id}`;
   // Markers draw over the photoreal tiles (no depth test), so hide the ones behind the planet.
   let occ = null, occFrame = -1;
@@ -86,25 +87,41 @@ export function initPlague({C, viewer, sim, toast, cityNames, onCast = () => {},
   // ---- casting ----
   // Each power says what it does while it is armed, in the hint bar above the dock.
   const POWERS = {
-    outbreak: {verb: 'Outbreak', run: (lat, lon) => sim.castOutbreak(lat, lon),
+    outbreak: {verb: 'Outbreak', run: (lat, lon) => sim.castOutbreak(lat, lon, PATHOGEN_INFO[state.pathogen].tag),
       hint: 'Tap any place to start a disease there. It travels to other cities along trade and travel routes.'},
     disaster: {verb: 'Disaster', run: (lat, lon) => sim.disaster(lat, lon, 0),
       hint: 'Tap a place to strike the nearest city with an earthquake, storm, fire or flood that fits its climate.'},
     aid: {verb: 'Aid', run: (lat, lon) => sim.aid(lat, lon),
       hint: 'Tap a place to send doctors and supplies to the nearest city. It cures the outbreak there and calms the streets.'},
   };
+  // What an Outbreak spreads (ADR 0048): a campaign always casts the virus its balance is tuned for, so the picker only shows in the sandbox.
+  const canPick = () => state.armed === 'outbreak' && !sim.goals?.();
+  for (const n of PATHOGEN_NAMES) {
+    const i = PATHOGEN_INFO[n], b = document.createElement('button');
+    b.type = 'button'; b.dataset.pathogen = n; b.setAttribute('role', 'radio'); b.title = `${i.label}: ${i.blurb}`;
+    b.innerHTML = `<span class="ico">${i.icon}</span>${i.label}`;
+    ui.picker.appendChild(b);
+  }
+  function showHint() {
+    ui.hintText.innerHTML = '';
+    const b = document.createElement('b'); b.textContent = POWERS[state.armed].verb;
+    if (canPick()) {
+      const i = PATHOGEN_INFO[state.pathogen], r = document.createElement('span'); r.id = 'pathogen-blurb';
+      r.textContent = `Tap any place to start ${i.label === 'Virus' ? 'a virus' : `a ${i.label.toLowerCase()}`} there. ${i.blurb}`;
+      ui.hintText.append(b, r);
+    } else ui.hintText.append(b, POWERS[state.armed].hint);
+    ui.picker.hidden = !canPick();
+    for (const x of ui.picker.children) x.setAttribute('aria-checked', String(x.dataset.pathogen === state.pathogen));
+  }
+  ui.picker.addEventListener('click', e => { const b = e.target.closest('button[data-pathogen]'); if (b) { state.pathogen = b.dataset.pathogen; showHint(); } });
   // Toggling the armed power again (or Cancel, or Escape) disarms it; arm(null) always disarms.
   function arm(name) {
     state.armed = name && state.armed !== name ? name : null;
     for (const b of ui.dock.querySelectorAll('button[data-power]')) { const on = b.dataset.power === state.armed; b.classList.toggle('armed', on); b.setAttribute('aria-pressed', String(on)); }
     document.body.classList.toggle('arming', !!state.armed);
     ui.hint.hidden = !state.armed;
-    if (state.armed) {
-      ui.hint.dataset.power = state.armed;
-      ui.hintText.innerHTML = '';
-      const b = document.createElement('b'); b.textContent = POWERS[state.armed].verb;
-      ui.hintText.append(b, POWERS[state.armed].hint);
-    }
+    ui.picker.hidden = true;
+    if (state.armed) { ui.hint.dataset.power = state.armed; showHint(); }
   }
   ui.dock.addEventListener('click', e => { const b = e.target.closest('button[data-power]'); if (b) arm(b.dataset.power); });
   document.getElementById('hint-cancel').addEventListener('click', () => arm(null));
@@ -126,7 +143,8 @@ export function initPlague({C, viewer, sim, toast, cityNames, onCast = () => {},
     markCast(power, lat, lon, cityId, km);
     state.started = true; if (state.rate === 0) ui.speed.click();
     arm(null);
-    toast(km > 60 ? `${POWERS[power].verb} hits ${nameOf(cityId)}, the nearest city (${km.toLocaleString()} km away)` : `${POWERS[power].verb} hits ${nameOf(cityId)}`, 3600);
+    const verb = power === 'outbreak' && state.pathogen !== 'virus' && !sim.goals?.() ? `${PATHOGEN_INFO[state.pathogen].label} outbreak` : POWERS[power].verb;
+    toast(km > 60 ? `${verb} hits ${nameOf(cityId)}, the nearest city (${km.toLocaleString()} km away)` : `${POWERS[power].verb} hits ${nameOf(cityId)}`, 3600);
     refresh();
     onCast(power, lat, lon, cityId);
     return true;
@@ -206,14 +224,36 @@ export function initPlague({C, viewer, sim, toast, cityNames, onCast = () => {},
     refresh();
     for (const f of resetHooks) f();
   }
+  // Continue a saved game (ADR 0047): Rust replays the save; the layer redraws from the new state.
+  // Returns sim.load's {ok} or {error}; a refused load leaves the running world as it was.
+  function resume(bytes) {
+    const r = sim.load(bytes);
+    if (r.error) return r;
+    arm(null);
+    for (const c of state.casts) for (const e of c.ents) viewer.entities.remove(e);
+    Object.assign(state, {casts: [], acc: 0, collapsed: false, reached: new Set(), started: false});
+    for (const e of byId.values()) e.level = 0;
+    ui.feed.innerHTML = '';
+    const s = sim.snapshot();
+    // Cities the outbreak ever reached come from the replayed event log (a recovered city is no longer infected or immune).
+    for (let i = 0; i < s.eventCount; i++) {
+      const e = sim.event(i);
+      if (e && (e.kind === 'pandemic_outbreak' || e.kind === 'pandemic_spread')) state.reached.add(e.subject);
+    }
+    // Anything already happening (even on day 0) means the clock was running.
+    if (s.day > 0 || s.infected > 0 || s.disasters > 0) state.started = true;
+    refresh();
+    for (const f of resetHooks) f();
+    return r;
+  }
   // Layers that keep their own copy of the world (streets.js) start over with it.
   const resetHooks = [];
   const onReset = f => { resetHooks.push(f); };
   refresh();
   // Campaign hooks (goals.js): run the clock before any cast, stop it when a campaign ends.
   const setRate = r => { if (state.rate !== r) { state.rate = (r + DAY_RATES.length - 1) % DAY_RATES.length; ui.speed.click(); } };
-  const start = () => { state.started = true; if (state.rate === 0) setRate(1); refresh(); };
-  return {tick, castAt, arm, reset, onReset, start, setRate, refresh, get armed() { return state.armed; }, get reached() { return state.reached.size; }, get snapshot() { return state.snap; }, STATUS};
+  const start = (keepRate = false) => { state.started = true; if (!keepRate && state.rate === 0) setRate(1); refresh(); };
+  return {tick, castAt, arm, reset, resume, onReset, start, setRate, refresh, get armed() { return state.armed; }, get reached() { return state.reached.size; }, get snapshot() { return state.snap; }, STATUS};
 }
 
 export function greatCircleKm(lat1, lon1, lat2, lon2) {

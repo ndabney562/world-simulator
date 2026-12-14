@@ -4,13 +4,14 @@
 // at real size. What it shows comes from the Rust micro sim (ws-wasm ws_micro_*): how many
 // virions, where they are, whether they are bound, neutralised or still, and the antibodies
 // Aid sends. Drawing never changes the sim.
-import {PERSON_RANGE, MICRO_MIN_L, UM, CELL_R_UM, VIRION_R_UM, ANTIBODY_UM, MIN_VIRION_PX, MIN_ANTIBODY_PX,
-  LForRange, rangeForL, pickResident, shownSize, focusBlend, layers, palette, infoLine} from './micro-rules.js';
+import {PERSON_RANGE, MICRO_MIN_L, UM, CELL_R_UM, ANTIBODY_UM, MIN_VIRION_PX, MIN_ANTIBODY_PX,
+  LForRange, rangeForL, pickResident, shownSize, focusBlend, layers, palette, infoLine, smooth, figureColours, shirtOf, ARCADE} from './micro-rules.js';
+import {PATHOGEN_INFO, minLFor, nearestCity, hostKey, hostShares, cityPathogen} from './pathogen-rules.js';
 import {MICRO_HEADER_LEN, VIRION_STRIDE, ANTIBODY_STRIDE} from './sim.js';
 import {horizontalFov} from './view-math.js';
 import {conditionsFor} from './streets-rules.js';
 
-const BAY_RIDGE = {lon: -74.0262, lat: 40.6330, h: 260, heading: 35, pitch: -28};
+const PERSON_TOP_L = 0.3;   // the Person stop's log10 width when no street resident is followed (a 3D figure in the micro scene)
 const MAX_V = 36 + 24, MAX_AB = 24;
 
 // ---- procedural textures ----
@@ -60,15 +61,54 @@ function virionGeometry(THREE) { // radius 1 including spikes
   }
   return merge(THREE, parts);
 }
+function tube(THREE, pts, r, seg = 24, radial = 5) { return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), seg, r, radial, false); }
+const ID = THREE => new THREE.Matrix4();
+function bacteriumGeometry(THREE) { // a rod about 2 long (half-length 1) with three flagella trailing behind and pili
+  const parts = [[new THREE.CapsuleGeometry(0.34, 1.3, 4, 12), new THREE.Matrix4().makeRotationZ(Math.PI / 2)]];
+  for (let k = 0; k < 3; k++) {
+    const pts = [], ph = k * 2.1;
+    for (let i = 0; i <= 14; i++) { const t = i / 14, amp = 0.18 * (0.4 + t); pts.push(new THREE.Vector3(-1 - t * 2.6, Math.sin(t * 9 + ph) * amp + (k - 1) * 0.12, Math.cos(t * 9 + ph) * amp)); }
+    parts.push([tube(THREE, pts, 0.045, 28), ID(THREE)]);
+  }
+  for (let i = 0; i < 18; i++) {
+    const a = i * 2.4, x = -0.85 + (i % 6) * 0.34, d = new THREE.Vector3(0, Math.cos(a), Math.sin(a));
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
+    parts.push([new THREE.CylinderGeometry(0.018, 0.018, 0.3, 4), new THREE.Matrix4().compose(new THREE.Vector3(x, d.y * 0.46, d.z * 0.46), q, new THREE.Vector3(1, 1, 1))]);
+  }
+  return merge(THREE, parts);
+}
+function fungusGeometry(THREE) { // a round spore with two buds, warts and three hyphae ending in spore heads
+  const T = (x, y, z, k = 1) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(k, k, k));
+  const parts = [[new THREE.IcosahedronGeometry(0.7, 2), ID(THREE)], [new THREE.IcosahedronGeometry(0.38, 1), T(0.78, 0.5, 0.1)], [new THREE.IcosahedronGeometry(0.3, 1), T(-0.62, 0.62, -0.2)]];
+  for (let i = 0; i < 12; i++) { const y = 1 - (i + 0.5) / 12 * 2, r = Math.sqrt(1 - y * y), t = i * 2.4; parts.push([new THREE.SphereGeometry(0.09, 6, 4), T(Math.cos(t) * r * 0.72, y * 0.72, Math.sin(t) * r * 0.72)]); }
+  for (let k = 0; k < 3; k++) {
+    const a = k * 2.1 + 0.6, dir = new THREE.Vector3(Math.cos(a), -0.45 - 0.2 * k, Math.sin(a)).normalize(), pts = [];
+    for (let i = 0; i <= 8; i++) { const t = i / 8; pts.push(dir.clone().multiplyScalar(0.65 + t * 1.5).add(new THREE.Vector3(Math.sin(t * 5 + k) * 0.12, Math.cos(t * 4 + k) * 0.1, 0))); }
+    parts.push([tube(THREE, pts, 0.06, 20), ID(THREE)]);
+    parts.push([new THREE.SphereGeometry(0.17, 8, 6), T(pts[8].x, pts[8].y, pts[8].z)]);
+  }
+  return merge(THREE, parts);
+}
+function prionGeometry(THREE) { // a fibril of angular, misfolded shards
+  const parts = [];
+  for (let i = 0; i < 7; i++) {
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(Math.sin(i * 1.7) * 0.12, (i - 3) * 0.3, Math.cos(i * 1.3) * 0.1),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(i * 0.9, i * 1.7, i * 0.4)), new THREE.Vector3(1, 0.62, 0.85));
+    parts.push([new THREE.OctahedronGeometry(0.33 + (i % 3) * 0.05, 0), m]);
+  }
+  for (let i = 0; i < 4; i++) parts.push([new THREE.TetrahedronGeometry(0.2, 0), new THREE.Matrix4().compose(new THREE.Vector3(Math.cos(i * 1.6) * 0.5, (i - 1.5) * 0.45, Math.sin(i * 1.6) * 0.4), new THREE.Quaternion().setFromEuler(new THREE.Euler(i, i * 2, 0)), new THREE.Vector3(1, 1, 1))]);
+  return merge(THREE, parts);
+}
 function antibodyGeometry(THREE) { // a Y about 1 unit tall
   const arm = (x, z, ang) => [new THREE.CylinderGeometry(0.09, 0.09, 0.55, 6), new THREE.Matrix4().compose(new THREE.Vector3(x, z, 0), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), ang), new THREE.Vector3(1, 1, 1))];
   return merge(THREE, [arm(0, -0.25, 0), arm(-0.2, 0.2, 0.75), arm(0.2, 0.2, -0.75)]);
 }
 
-export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toast}) {
+export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toast, cityName = id => `City ${id}`}) {
   const ccam = viewer.camera, ctl = viewer.scene.screenSpaceCameraController;
   const body = document.body;
-  const P = {id: -1, range: PERSON_RANGE.start, ease: false, locked: false, dive: null, pending: null, pitch: -0.14};
+  const P = {id: -1, range: PERSON_RANGE.start, ease: false, locked: false, dive: null, pitch: -0.14};
+  const pathHooks = [];
 
   // ---------- the three.js micro scene (units: micrometres) ----------
   const ms = new THREE.Scene();
@@ -112,8 +152,19 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     o.position.set(Math.cos(a) * rr, Math.sin(a) * rr, ((i % 4) - 1.5) * 2); o.rotation.set(a, i, a * 0.5); focus.add(o); }
 
   const vMat = new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 0.45, emissive: 0x220000});
-  const virions = new THREE.InstancedMesh(virionGeometry(THREE), vMat, MAX_V); virions.count = 0;
-  virions.instanceMatrix.setUsage(THREE.DynamicDrawUsage); virions.setColorAt(0, new THREE.Color()); virions.frustumCulled = false; ms.add(virions);
+  // One instanced mesh per pathogen (ADR 0048), made the first time it is shown: virions, rods with flagella, spores with
+  // hyphae, prion shards. Only the host's pathogen is visible.
+  const GEO = {virus: virionGeometry, bacterium: bacteriumGeometry, fungus: fungusGeometry, prion: prionGeometry};
+  const kindMesh = {};
+  function meshOf(name) {
+    if (!kindMesh[name]) {
+      const m = new THREE.InstancedMesh(GEO[name](THREE), vMat, MAX_V); m.count = 0;
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.setColorAt(0, new THREE.Color()); m.frustumCulled = false; m.visible = false; ms.add(m);
+      kindMesh[name] = m;
+    }
+    return kindMesh[name];
+  }
+  let virions = meshOf('virus');
   const abMat = new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 0.4, emissive: 0x0a2a1a});
   const antibodies = new THREE.InstancedMesh(antibodyGeometry(THREE), abMat, MAX_AB); antibodies.count = 0;
   antibodies.instanceMatrix.setUsage(THREE.DynamicDrawUsage); antibodies.setColorAt(0, new THREE.Color()); antibodies.frustumCulled = false; ms.add(antibodies);
@@ -125,7 +176,45 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   const glows = new THREE.Points(glowGeo, new THREE.PointsMaterial({size: 16, sizeAttenuation: false, map: glowTex(THREE), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending}));
   glows.frustumCulled = false; ms.add(glows);
 
-  const M = {active: false, L: 0, targetL: -1, top: 0.5, dir: new THREE.Vector3(0, 0.42, -1).normalize(), up: new THREE.Vector3(0, 1, 0),
+  // The Person stop where no street resident is followed: a figure standing in the micro scene (metres scaled to micrometres),
+  // chest at the origin so the dive goes through their skin. Built on first use.
+  const FIG_SCALE = 1e6;
+  const V = {id: -1, health: 0, female: false, city: 0, name: '', picks: 0, fig: null};
+  function buildFigure(female) {
+    const g = new THREE.Group(), mats = {};
+    const mat = k => (mats[k] = new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 0.6, transparent: true}));
+    const add = (geo, m, x, y, z, sx = 1, sy = 1, sz = 1) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.scale.set(sx, sy, sz); g.add(o); return o; };
+    const skin = mat('skin'), shirt = mat('shirt'), legs = mat('trousers'), hair = mat('hair'), eye = mat('eye'); eye.color.set(0x151b31);
+    const sw = female ? 0.95 : 1.25;
+    add(new THREE.CapsuleGeometry(0.17, 0.42, 4, 14), shirt, 0, 1.12, 0, sw, 1, 0.68);            // torso
+    add(new THREE.CylinderGeometry(0.05, 0.06, 0.12, 10), skin, 0, 1.46, 0);                         // neck
+    add(new THREE.SphereGeometry(0.115, 20, 14), skin, 0, 1.57, 0, 0.92, 1.08, 1);                   // head
+    add(new THREE.SphereGeometry(0.014, 8, 6), eye, -0.04, 1.555, 0.105); add(new THREE.SphereGeometry(0.014, 8, 6), eye, 0.04, 1.555, 0.105);
+    for (const sx of [-1, 1]) {
+      add(new THREE.CapsuleGeometry(0.05, 0.5, 4, 8), shirt, sx * (0.17 * sw + 0.07), 1.1, 0).rotation.z = sx * 0.08; // arms
+      add(new THREE.SphereGeometry(0.05, 10, 8), skin, sx * (0.17 * sw + 0.1), 0.8, 0);                              // hands
+      add(new THREE.CapsuleGeometry(0.075, 0.62, 4, 10), female ? skin : legs, sx * 0.09, 0.4, 0);                  // legs
+      add(new THREE.BoxGeometry(0.11, 0.07, 0.24), legs, sx * 0.09, 0.035, 0.05);                                    // shoes
+    }
+    if (female) {
+      add(new THREE.CylinderGeometry(0.15, 0.34, 0.5, 18, 1, true), shirt, 0, 0.78, 0).material.side = THREE.DoubleSide;
+      add(new THREE.CapsuleGeometry(0.12, 0.34, 4, 10), hair, 0, 1.46, -0.07, 1, 1, 0.8);                           // long hair down the back
+      add(new THREE.SphereGeometry(0.12, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), hair, 0, 1.6, -0.01, 0.96, 1.04, 1.04);
+    } else add(new THREE.SphereGeometry(0.12, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), hair, 0, 1.6, -0.005, 0.96, 1.06, 1.04);
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(0.9, 40), new THREE.MeshBasicMaterial({color: 0x1d2547, transparent: true}));
+    ground.rotation.x = -Math.PI / 2; ground.position.y = 0.002; g.add(ground); mats.ground = ground.material;
+    const root = new THREE.Group(); root.add(g); g.position.set(0, -1.12, -0.116); // chest front (z = +0.115 of the torso) lands on the origin
+    root.scale.setScalar(FIG_SCALE);
+    return {root, mats, body: g};
+  }
+  function dressFigure(f, id, health, female) {
+    const c = figureColours(id, health, false, shirtOf(id));
+    f.mats.skin.color.set(c.skin); f.mats.shirt.color.set(c.shirt); f.mats.trousers.color.set(c.trousers); f.mats.hair.color.set(c.hair);
+    f.mats.ground.color.set(health === 2 ? 0x2a2c30 : 0x1d2547);
+  }
+  const figs = {};
+
+  const M = {active: false, virtual: false, minL: MICRO_MIN_L, pathogen: 'virus', L: 0, targetL: -1, top: 0.5, dir: new THREE.Vector3(0, 0.42, -1).normalize(), up: new THREE.Vector3(0, 1, 0),
     snap: null, shown: [], focusIdx: -1, lastCond: '', lastSend: 0, lastInfo: 0, health: 0};
   const hfov = () => 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(mcam.fov) / 2) * mcam.aspect);
   const distForL = L => rangeForL(L, hfov()) / UM; // micrometres
@@ -151,7 +240,6 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   const target = new C.Cartesian3(), aimUp = new C.Cartesian3();
   // Keeps the camera on the person; returns the readout's L, or null when not following.
   function personFrame(dt) {
-    if (P.pending !== null && streets.active && streets.onScreen().length) { const L = P.pending; P.pending = null; goDown(L, false); }
     if (P.id < 0) return null;
     if (!streets.active || !streets.footOf(P.id, target)) { leavePerson(); return null; }
     let h, p, r;
@@ -201,26 +289,20 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   viewer.scene.canvas.addEventListener('pointerdown', grab, true);
   viewer.scene.canvas.addEventListener('wheel', grab, {capture: true, passive: true});
 
-  // A ruler stop (or button) at or below Person: follow someone, then dive to L.
+  // A ruler stop (or button) at or below Person: follow someone, then dive to L. Where no street resident can be followed, a
+  // plausible one from the nearest city stands in (enterVirtual), so a stop is never a dead end.
   function goDown(L, instant) {
     L = Math.max(MICRO_MIN_L, L);
     if (M.active) {
+      if (M.virtual) { M.targetL = Math.max(M.minL, Math.min(L, M.top)); if (instant) M.L = M.targetL; return; }
       if (L < 0) { M.targetL = L; if (instant) M.L = L; return; }
       exit(true); // the Person stop leaves the micro view and frames the person (M.top can sit above 0)
     }
-    if (!streets.active) {
-      if (P.pending === null) {
-        toast('Going down to Bay Ridge, New York, to meet someone.', 3200);
-        ccam.flyTo({destination: C.Cartesian3.fromDegrees(BAY_RIDGE.lon, BAY_RIDGE.lat, BAY_RIDGE.h),
-          orientation: {heading: C.Math.toRadians(BAY_RIDGE.heading), pitch: C.Math.toRadians(BAY_RIDGE.pitch), roll: 0}, duration: 2.6});
-      }
-      P.pending = L; return;
-    }
-    if (P.id < 0) {
+    if (P.id < 0 && streets.active) {
       const id = pickResident(streets.onScreen(), viewer.scene.canvas.clientWidth, viewer.scene.canvas.clientHeight, streets.selected);
-      if (id < 0) { toast('Nobody is out on the street here. Try another spot.'); return; }
-      enterPerson(id);
+      if (id >= 0) enterPerson(id);
     }
+    if (P.id < 0) { enterVirtual(L, instant); return; }
     const rL = rangeForL(L, hfovE());
     // L >= 0 is the Person stop: stay in Cesium, never closer than BACK (a wide screen gives a short range).
     if (L >= 0 || rL >= PERSON_RANGE.enter) { P.range = Math.min(PERSON_RANGE.max, Math.max(PERSON_RANGE.back, L >= 0 ? personStopRange(rL) : rL)); P.dive = null; }
@@ -231,14 +313,52 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   }
 
   // ---------- the micro view ----------
+  const cityOf = id => plague.snapshot?.cities.find(k => k.id === id);
   function hostConditions() {
-    const a = streets.area, city = plague.snapshot?.cities.find(k => k.id === a?.id);
+    if (M.virtual) {
+      const ppm = conditionsFor(cityOf(V.city)).infectedPpm;
+      return {health: V.health === 1 && ppm === 0 ? 0 : V.health, ppm, city: V.city}; // a sick host recovers when the outbreak is gone
+    }
+    const a = streets.area, city = cityOf(a?.id);
     return {health: streets.healthOf(P.id), ppm: conditionsFor(city).infectedPpm, city: a?.id ?? 0};
   }
+  function setPathogen(name) {
+    M.pathogen = name; M.minL = minLFor(name);
+    virions = meshOf(name);
+    for (const [k, m] of Object.entries(kindMesh)) m.visible = k === name;
+    for (const f of pathHooks) f(name);
+  }
   function open() {
-    const c = hostConditions();
-    sim.micro.open(P.id, c.health, c.ppm, c.city);
+    const c = hostConditions(), name = cityPathogen(cityOf(c.city));
+    setPathogen(name);
+    sim.micro.open(M.virtual ? V.id : P.id, c.health, c.ppm, c.city, undefined, PATHOGEN_INFO[name].tag);
     M.lastCond = `${c.health}|${c.ppm}|${c.city}`; M.shown = []; M.focusIdx = -1;
+  }
+  // No living street here (a city without street data, or open country): meet a plausible resident of the nearest modelled city,
+  // picked by Rust from that city's infected and dead shares, and show the same Person, Cell and Virus stops.
+  function enterVirtual(L, instant) {
+    const cities = plague.snapshot?.cities; if (!cities?.length) { toast('The planet simulation is still loading.'); return; }
+    const cp = viewer.camera.positionCartographic, near = nearestCity(cities, C.Math.toDegrees(cp.latitude), C.Math.toDegrees(cp.longitude));
+    const share = hostShares(near.city), pick = sim.micro.pick(hostKey(near.city.id, V.picks++), share.infectedPpm, share.deadPpm);
+    Object.assign(V, {id: pick.resident, health: pick.health, female: pick.female, city: near.city.id, name: cityName(near.city.id)});
+    M.virtual = true;
+    open();
+    M.active = true; M.top = PERSON_TOP_L; M.L = PERSON_TOP_L; M.targetL = Math.max(M.minL, Math.min(L, PERSON_TOP_L));
+    if (instant) M.L = M.targetL;
+    M.dir.set(0, -0.05, -1).normalize(); M.up.set(0, 1, 0);
+    body.classList.add('micro'); body.classList.add('host-open');
+    viewer.useDefaultRenderLoop = false;
+    hostCard();
+  }
+  const hostEl = {card: document.getElementById('host-card'), name: document.getElementById('host-name'), meta: document.getElementById('host-meta'), note: document.getElementById('host-note')};
+  function hostCard(note = '') {
+    if (!hostEl.card) return;
+    hostEl.card.hidden = !M.virtual;
+    if (!M.virtual) return;
+    hostEl.card.dataset.health = ['well', 'sick', 'dead'][M.health ?? 0];
+    hostEl.name.textContent = `${V.female ? 'A woman' : 'A man'} in ${V.name.split(',')[0]}`;
+    hostEl.meta.textContent = `${PATHOGEN_INFO[M.pathogen].label} · ${['healthy', 'sick', 'dead'][M.health ?? 0]}`;
+    hostEl.note.textContent = note; hostEl.note.hidden = !note;
   }
   function enter(fromL) {
     if (P.id < 0 || M.active) return;
@@ -250,21 +370,25 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   }
   function exit(backToPerson = true) {
     if (!M.active) return;
-    M.active = false;
-    body.classList.remove('micro');
+    const virtual = M.virtual;
+    M.active = false; M.virtual = false;
+    body.classList.remove('micro', 'host-open');
     viewer.useDefaultRenderLoop = true;
-    sim.micro.close(); streets.setNote('');
+    sim.micro.close(); streets.setNote(''); hostCard();
+    if (virtual) { for (const m of Object.values(figs)) m.root.visible = false; setPathogen('virus'); return; }
     if (backToPerson) { P.range = PERSON_RANGE.back; P.ease = true; }
+    setPathogen('virus');
   }
-  plague.onReset?.(() => { if (M.active) open(); });
+  plague.onReset?.(() => { if (M.active) { if (M.virtual) V.health = 0; open(); } });
 
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v3 = new THREE.Vector3(), s3 = new THREE.Vector3(), col = new THREE.Color(), bg = new THREE.Color(), tmpC = new THREE.Color();
   const look = new THREE.Vector3(0, 0, 1);
   // dt (the real frame time, up to 0.5 s) eases the camera and simDt steps the sim, so a slow phone runs both at speed.
   function microFrame(dt, t, simDt = dt) {
+    M.targetL = Math.max(M.targetL, M.minL); // never inside the particle
     M.L += (M.targetL - M.L) * (1 - Math.exp(-dt * 6));
     if (M.targetL > M.top && M.L > M.top - 0.03) { exit(true); return null; }
-    if (P.id < 0 || !streets.active) { exit(false); leavePerson(); return null; }
+    if (!M.virtual && (P.id < 0 || !streets.active)) { exit(false); leavePerson(); return null; }
     // Sim: the host's health and city, Aid from the planet; then step and read.
     const c = hostConditions(), key = `${c.health}|${c.ppm}|${c.city}`;
     if (key !== M.lastCond || t - M.lastSend > 500) { M.lastCond = key; M.lastSend = t; sim.micro.conditions(c.health, c.ppm, c.city); }
@@ -272,17 +396,31 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     const a = sim.micro.view();
     if (!a.length) return M.L;
     const health = a[1], live = a[2], fading = a[4], nAb = a[5], n = live + fading;
-    const pal = palette(health);
-    if (t - M.lastInfo > 400) { M.lastInfo = t; M.snap = sim.micro.snapshot(); streets.setNote(infoLine(M.snap)); }
+    const pal = palette(health, M.pathogen), info = PATHOGEN_INFO[M.pathogen], Lf = M.L - (M.minL - MICRO_MIN_L);
+    M.health = health;
+    if (t - M.lastInfo > 400) { M.lastInfo = t; M.snap = sim.micro.snapshot(); if (M.virtual) hostCard(infoLine(M.snap)); else streets.setNote(infoLine(M.snap)); }
     // Camera and layers.
     mcam.aspect = innerWidth / innerHeight;
-    const dist = distForL(M.L), lay = layers(M.L);
+    let dist = distForL(M.L), lay = layers(M.L);
+    // The Person stop of a made-up host: a figure, fading into the skin as the dive starts.
+    const fig = M.virtual ? smooth(-1.0, -0.3, M.L) : 0;
+    let f = figs[V.female ? 'f' : 'm'];
+    if (M.virtual && !f) f = figs[V.female ? 'f' : 'm'] = (() => { const x = buildFigure(V.female); ms.add(x.root); return x; })();
+    for (const k of Object.keys(figs)) figs[k].root.visible = M.virtual && figs[k] === f && fig > 0.01;
+    if (f && M.virtual) {
+      dressFigure(f, V.id, health, V.female);
+      for (const m of Object.values(f.mats)) m.opacity = fig;
+      f.body.rotation.y = health === 2 ? 0.2 : Math.sin(t / 1600) * 0.28;
+    }
+    lay = {...lay, skin: lay.skin * (1 - fig)};
+    virions.visible = glows.visible = antibodies.visible = fig < 0.35; // a person standing: the particles inside them are too small to show
+    if (fig > 0) dist = Math.max(dist, 2.8e6 / (2 * Math.tan(THREE.MathUtils.degToRad(mcam.fov) / 2)) * fig); // the whole body in frame
     skin.material.opacity = lay.skin; skin.visible = lay.skin > 0.01; skin.material.color.set(pal.skin === 0x8c8f94 ? 0xaaaaaa : 0xffffff);
     tissue.material.opacity = lay.tissue; tissue.visible = lay.tissue > 0.01; tissue.material.color.set(health === 2 ? 0x9a9a9a : 0xffffff);
     cellMat.opacity = lay.cells; cells.visible = lay.cells > 0.01; cellMat.color.set(pal.cell);
-    focus.visible = lay.cells > 0.01; membrane.material.color.set(pal.focus); membrane.material.opacity = 0.42 * lay.cells; rimMat.opacity = 0.85 * lay.cells * (1 - focusBlend(M.L)); rimMat.color.set(health === 2 ? 0x9a9da3 : 0xffe3e6); nucleus.material.color.set(health === 2 ? 0x6c6e73 : 0x7a4fa0);
+    focus.visible = lay.cells > 0.01; membrane.material.color.set(pal.focus); membrane.material.opacity = 0.42 * lay.cells; rimMat.opacity = 0.85 * lay.cells * (1 - focusBlend(Lf)); rimMat.color.set(health === 2 ? 0x9a9da3 : 0xffe3e6); nucleus.material.color.set(health === 2 ? 0x6c6e73 : 0x7a4fa0);
     mito.color.set(health === 2 ? 0x77797e : 0xd86a4a);
-    bg.set(0xd99a86).lerp(tmpC.set(pal.bg), lay.tissue); ms.background = bg;
+    bg.set(0xd99a86).lerp(tmpC.set(pal.bg), lay.tissue).lerp(tmpC.set(ARCADE.navy), fig); ms.background = bg;
     // Virions: eased toward the sim's positions (it moves in 100 ms steps); snap when the list changes.
     const fovy = THREE.MathUtils.degToRad(mcam.fov), cssH = innerHeight;
     if (M.shown.length !== n * 3) M.shown = Array.from(a.subarray(MICRO_HEADER_LEN, MICRO_HEADER_LEN + n * VIRION_STRIDE)).filter((_, i) => i % VIRION_STRIDE < 3);
@@ -299,7 +437,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       const o = MICRO_HEADER_LEN + i * VIRION_STRIDE, st = a[o + 3], fade = a[o + 4];
       for (let k = 0; k < 3; k++) M.shown[i * 3 + k] += (a[o + k] - M.shown[i * 3 + k]) * (still ? 1 : ease);
       v3.set(M.shown[i * 3], M.shown[i * 3 + 1], M.shown[i * 3 + 2]);
-      const size = shownSize(VIRION_R_UM, MIN_VIRION_PX, Math.max(dist * 0.5, v3.distanceTo(mcam.position)), fovy, cssH) * (st === 2 ? 1 - fade * 0.5 : 1);
+      const size = shownSize(info.radiusUm, MIN_VIRION_PX, Math.max(dist * 0.5, v3.distanceTo(mcam.position)), fovy, cssH) * (st === 2 ? 1 - fade * 0.5 : 1);
       // Spin slowly while alive (a visual only: the sim has no orientation).
       q.setFromAxisAngle(look.set(0.3, 1, 0.2).normalize(), still ? i : (t / 1000) * 0.6 + i);
       m4.compose(v3, q, s3.setScalar(size)); virions.setMatrixAt(i, m4);
@@ -310,7 +448,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     }
     virions.count = n; virions.instanceMatrix.needsUpdate = true; if (virions.instanceColor) virions.instanceColor.needsUpdate = true;
     glowGeo.setDrawRange(0, n); glowGeo.attributes.position.needsUpdate = true; glowGeo.attributes.color.needsUpdate = true;
-    glows.material.size = 30 * Math.min(1, renderer.getPixelRatio()) * (1 - focusBlend(M.L) * 0.9);
+    glows.material.size = 30 * Math.min(1, renderer.getPixelRatio()) * (1 - focusBlend(Lf) * 0.9);
     const ab0 = MICRO_HEADER_LEN + n * VIRION_STRIDE;
     for (let i = 0; i < nAb; i++) {
       const o = ab0 + i * ANTIBODY_STRIDE; v3.set(a[o], a[o + 1], a[o + 2]);
@@ -322,7 +460,8 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     antibodies.count = nAb; antibodies.instanceMatrix.needsUpdate = true; if (antibodies.instanceColor) antibodies.instanceColor.needsUpdate = true;
     // Zoom centre: the cell, then the focus virion.
     const centre = new THREE.Vector3();
-    if (M.focusIdx >= 0) centre.set(M.shown[M.focusIdx * 3], M.shown[M.focusIdx * 3 + 1], M.shown[M.focusIdx * 3 + 2]).multiplyScalar(focusBlend(M.L));
+    if (M.focusIdx >= 0) centre.set(M.shown[M.focusIdx * 3], M.shown[M.focusIdx * 3 + 1], M.shown[M.focusIdx * 3 + 2]).multiplyScalar(focusBlend(Lf));
+    centre.y -= 0.62e6 * fig; // the person stands high in the frame, clear of the card at the bottom
     mcam.position.copy(centre).addScaledVector(M.dir, -dist);
     mcam.up.copy(M.up); mcam.lookAt(centre);
     mcam.near = Math.max(1e-4, dist * 0.02); mcam.far = Math.max(dist * 50, 1e7); mcam.updateProjectionMatrix();
@@ -333,7 +472,9 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   return {
     personFrame, microFrame, goDown, leavePerson, enterPerson, zoomIn, exit, state: M,
     get active() { return M.active; }, get person() { return P.id; }, get following() { return P.id >= 0; },
-    get pending() { return P.pending !== null; }, get easing() { return P.ease || P.dive !== null; },
+    onPathogen(f) { pathHooks.push(f); },
+    get host() { return M.virtual ? V : null; }, // the made-up resident of a place without streets (tests read it)
+    get pending() { return false; }, get easing() { return P.ease || P.dive !== null; },
     snapshot: () => (M.active ? sim.micro.snapshot() : null),
     // Screen position (CSS px) of every virion, for tests.
     virionsOnScreen() {

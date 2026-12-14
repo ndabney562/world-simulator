@@ -1,8 +1,9 @@
 // Browser side of the Rust planet simulation (ADR 0044): commands in, snapshots out.
 // Loads sim/ws_wasm.wasm (core/crates/ws-wasm) and mirrors its snapshot layout.
-export const HEADER_LEN = 14, CITY_STRIDE = 10, CORRIDOR_STRIDE = 4;
+export const HEADER_LEN = 14, CITY_STRIDE = 11, CORRIDOR_STRIDE = 4;
 export const STATUS = ['Stable', 'Alert', 'Crisis', 'Collapse'];
 export const DISASTERS = ['', 'Earthquake', 'Hurricane', 'Wildfire', 'Flood'];
+export const PATHOGENS = ['virus', 'bacterium', 'fungus', 'prion']; // ws_sim::pathogen tags (ADR 0048)
 
 // Living streets (issue #221): one city's residents and damage. Mirrors ws-wasm/src/streets.rs.
 export const STREET_HEADER_LEN = 10, RESIDENT_STRIDE = 10, DAMAGE_STRIDE = 4;
@@ -23,11 +24,11 @@ export function parseStreetSnapshot(a) {
 }
 
 // Micro scales (issue #227, ADR 0046): one resident's virions and antibodies. Mirrors ws-wasm/src/micro.rs.
-export const MICRO_HEADER_LEN = 10, VIRION_STRIDE = 5, ANTIBODY_STRIDE = 4;
+export const MICRO_HEADER_LEN = 11, VIRION_STRIDE = 5, ANTIBODY_STRIDE = 4;
 export const VIRION_STATES = ['free', 'bound', 'neutralised'];
 export function parseMicroSnapshot(a) {
   if (!a.length) return null;
-  const h = {resident: a[0], health: a[1], live: a[2], bound: a[3], neutralising: a[4], antibodyCount: a[5], aidDays: a[6], target: a[7], seconds: a[8], neutralisedTotal: a[9]};
+  const h = {resident: a[0], health: a[1], live: a[2], bound: a[3], neutralising: a[4], antibodyCount: a[5], aidDays: a[6], target: a[7], seconds: a[8], neutralisedTotal: a[9], pathogen: PATHOGENS[a[10]] ?? 'virus'};
   const virions = [], n = h.live + h.neutralising;
   for (let i = 0; i < n; i++) { const o = MICRO_HEADER_LEN + i * VIRION_STRIDE; virions.push({x: a[o], y: a[o + 1], z: a[o + 2], state: VIRION_STATES[a[o + 3]], fade: a[o + 4]}); }
   const antibodies = [], base = MICRO_HEADER_LEN + n * VIRION_STRIDE;
@@ -42,6 +43,7 @@ export const OUTCOMES = ['playing', 'won', 'lost'];
 export const POWER_TAGS = {outbreak: 1, disaster: 2, aid: 3};
 const POWER_SIDE = {order: 1, disorder: 2};
 export const CAST_ERRORS = {[-1]: 'finished', [-2]: 'wrong-side', [-3]: 'no-points', [-4]: 'no-campaign', [-5]: 'bad-power'};
+export const LOAD_ERRORS = {[-1]: 'format', [-2]: 'version', [-3]: 'mismatch'};
 export function parseCampaign(a) {
   if (!a[0]) return null;
   return {side: SIDES[a[0]], outcome: OUTCOMES[a[1]] ?? 'playing', points: a[2], maxPoints: a[3], daysToNextPoint: a[4],
@@ -59,7 +61,7 @@ export function parseSnapshot(a) {
   for (let i = 0; i < h.cityCount; i++) {
     const o = HEADER_LEN + i * CITY_STRIDE;
     cities.push({id: a[o], lat: a[o + 1], lon: a[o + 2], population: a[o + 3], infected: a[o + 4], dead: a[o + 5],
-      disasterDays: a[o + 6], disaster: DISASTERS[a[o + 7]] || '', order: a[o + 8], immuneDays: a[o + 9]});
+      disasterDays: a[o + 6], disaster: DISASTERS[a[o + 7]] || '', order: a[o + 8], immuneDays: a[o + 9], pathogen: PATHOGENS[a[o + 10]] ?? 'virus', pathogenTag: a[o + 10]});
   }
   const corridors = [], base = HEADER_LEN + h.cityCount * CITY_STRIDE;
   for (let i = 0; i < h.corridorCount; i++) {
@@ -80,7 +82,7 @@ export async function loadSim(bytes, seed = 1) {
   return {
     engine: 'rust-wasm',
     reset(s = seed) { x.ws_init(s >>> 0); lastEvent = 0; },
-    castOutbreak: (lat, lon) => x.ws_cast_outbreak(lat, lon),
+    castOutbreak: (lat, lon, pathogen = 0) => (pathogen ? x.ws_cast_outbreak_of(lat, lon, pathogen) : x.ws_cast_outbreak(lat, lon)),
     disaster: (lat, lon, kind = 0) => x.ws_disaster(lat, lon, kind),
     aid: (lat, lon) => x.ws_aid(lat, lon),
     step: days => x.ws_step(days >>> 0),
@@ -88,6 +90,16 @@ export async function loadSim(bytes, seed = 1) {
     campaignStart: side => x.ws_campaign_start(POWER_SIDE[side] ?? 0) === 1,
     campaignEnd: () => x.ws_campaign_end(),
     campaignCast(power, lat, lon) { const r = x.ws_campaign_cast(POWER_TAGS[power] ?? 0, lat, lon); return r > 0 ? {city: r} : {error: CAST_ERRORS[r] ?? 'refused'}; },
+    // Saves (ADR 0047): the seed plus the command log, replayed on load. save() copies the bytes out;
+    // load(bytes) returns {ok: true} or {error: 'format' | 'version' | 'mismatch'} and a refused load changes nothing.
+    save() { const n = x.ws_save(); return new Uint8Array(mem(), x.ws_save_ptr(), n).slice(); },
+    load(bytes) {
+      const ptr = x.ws_load_input(bytes.length);
+      new Uint8Array(mem(), ptr, bytes.length).set(bytes);
+      const r = x.ws_load();
+      if (r === 0) { lastEvent = Math.max(0, this.snapshot().eventCount - 3); return {ok: true}; } // the feed shows the last few events
+      return {error: LOAD_ERRORS[r] ?? 'format'};
+    },
     goals() { const n = x.ws_campaign_state(); return parseCampaign(new Float64Array(mem(), x.ws_campaign_state_ptr(), n)); },
     snapshot() { const n = x.ws_snapshot(); return parseSnapshot(new Float64Array(mem(), x.ws_snapshot_ptr(), n)); },
     event(i) { const n = x.ws_event(i >>> 0); if (!n) return null; const [day, kind, subject, ...rest] = dec.decode(new Uint8Array(mem(), x.ws_text_ptr(), n)).split('|'); return {day: +day, kind, subject: +subject, detail: rest.join('|')}; },
@@ -115,7 +127,11 @@ export async function loadSim(bytes, seed = 1) {
     },
     // Micro scales (ADR 0046): health 0 well, 1 sick, 2 dead (street codes); Aid comes from the planet.
     micro: {
-      open: (resident, health, infectedPpm, city, microSeed = seed) => x.ws_micro_open(resident >>> 0, microSeed >>> 0, health >>> 0, infectedPpm >>> 0, city >>> 0),
+      open: (resident, health, infectedPpm, city, microSeed = seed, pathogen = 0) => (pathogen
+        ? x.ws_micro_open_of(resident >>> 0, microSeed >>> 0, health >>> 0, infectedPpm >>> 0, city >>> 0, pathogen >>> 0)
+        : x.ws_micro_open(resident >>> 0, microSeed >>> 0, health >>> 0, infectedPpm >>> 0, city >>> 0)),
+      // A plausible resident for a place without living streets (ADR 0048): {resident, health, female}.
+      pick(key, infectedPpm, deadPpm, microSeed = seed) { const v = x.ws_micro_pick(microSeed >>> 0, key >>> 0, infectedPpm >>> 0, deadPpm >>> 0); const resident = v >>> 2; return {resident, health: v & 3, female: (resident & 1) === 1}; },
       close: () => x.ws_micro_close(),
       conditions: (health, infectedPpm, city) => x.ws_micro_conditions(health >>> 0, infectedPpm >>> 0, city >>> 0),
       step: ms => x.ws_micro_step(Math.max(0, Math.round(ms)) >>> 0),
