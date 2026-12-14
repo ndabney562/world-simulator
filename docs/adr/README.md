@@ -8,7 +8,7 @@ One file per decision: `NNNN-short-title.md`, with Status (Proposed / Accepted /
 | [0002](0002-realistic-visuals.md) | Realistic visuals preferred | Accepted |
 | [0003](0003-single-player.md) | Single-player only | Accepted |
 | [0004](0004-minimum-device-iphone-15-pro.md) | Minimum device is the iPhone 15 Pro | Superseded by [0037](0037-minimum-device-iphone-16-pro.md) |
-| [0005](0005-stack-rust-core-unity-cesium.md) | Stack: Rust core + Unity 6 (URP) + Cesium for Unity | Accepted |
+| [0005](0005-stack-rust-core-unity-cesium.md) | Stack: Rust core + Unity 6 (URP) + Cesium for Unity | Superseded by 0044 |
 | [0006](0006-mvp-area-bay-ridge.md) | MVP area: Bay Ridge, Brooklyn | Accepted |
 | [0007](0007-zero-cost-policy.md) | Zero-cost policy: open data by default, Google tiles optional and capped | Accepted |
 | [0008](0008-visual-backdrop-providers.md) | Visual backdrops are optional, swappable providers | Accepted |
@@ -21,7 +21,7 @@ One file per decision: `NNNN-short-title.md`, with Status (Proposed / Accepted /
 | [0015](0015-coordinate-representation.md) | Coordinate representation (D-4) and default sector level | Accepted |
 | [0016](0016-entity-identity-storage-and-randomness.md) | Entity identity, component storage, and counter-based randomness (D-7, S-1) | Accepted; toy-world parts superseded by [0040](0040-delete-toy-world-and-old-formats.md) |
 | [0017](0017-simulation-lod-l1-l2-round-trip.md) | Simulation LOD: the L1 ↔ L2 round trip (D-10, TP-007) | Accepted; toy-world parts superseded by [0040](0040-delete-toy-world-and-old-formats.md) |
-| [0018](0018-rust-unity-bridge.md) | TP-003 Rust–Unity bridge contract (S-3) | Accepted |
+| [0018](0018-rust-unity-bridge.md) | TP-003 Rust–Unity bridge contract (S-3) | Superseded by 0044 |
 | [0019](0019-command-journal-and-world-events.md) | TP-008 command journal and World Event contract (D-8) | Accepted; toy-world parts superseded by [0040](0040-delete-toy-world-and-old-formats.md) |
 | [0020](0020-save-format-and-versioning.md) | TP-009 save container, serialization format (S-2) and version header (D-14) | Accepted; toy-world parts superseded by [0040](0040-delete-toy-world-and-old-formats.md) |
 | [0021](0021-god-intervention-contract.md) | TP-010 first structured god intervention: command, effect vocabulary v1, Illness state, events, format 2 | Accepted; toy-world parts superseded by [0040](0040-delete-toy-world-and-old-formats.md) |
@@ -38,7 +38,7 @@ One file per decision: `NNNN-short-title.md`, with Status (Proposed / Accepted /
 | [0032](0032-read-only-slice-inspection.md) | Read-only real-slice tap inspection and bounded recent actor events | Accepted |
 | [0033](0033-resident-vitals-and-inspection.md) | Resident sex, health/life state and ABI7 inspection extension | Accepted |
 | [0034](0034-slice-illness-and-consequences.md) | Real-slice illness, recovery and bounded causal consequences | Accepted |
-| [0035](0035-browser-delivery-webgl-wasm.md) | Browser delivery with Unity WebGL and pinned Rust Wasm build | Accepted |
+| [0035](0035-browser-delivery-webgl-wasm.md) | Browser delivery with Unity WebGL and pinned Rust Wasm build | Superseded by 0044 |
 | [0036](0036-slice-persistence.md) | Slice persistence in save format 4 and off-thread writing | Accepted |
 | [0037](0037-minimum-device-iphone-16-pro.md) | Minimum device is the iPhone 16 Pro | Accepted |
 | [0038](0038-bless-storm-gathering-powers.md) | Bless, storm and gathering as reversible slice powers (GP-002) | Accepted |
@@ -47,3 +47,4 @@ One file per decision: `NNNN-short-title.md`, with Status (Proposed / Accepted /
 | [0041](0041-secular-global-world-simulator.md) | Secular, multi-city real-Earth world simulator | Accepted |
 | [0042](0042-outbreak-and-disaster-engine.md) | Outbreak and disaster engine with a world-status meter | Accepted |
 | [0043](0043-per-scale-action-visuals.md) | Per-scale action visuals | Accepted |
+| [0044](0044-web-front-end-and-wasm-sim.md) | Web front end on CesiumJS and three.js, Rust simulation through WebAssembly | Accepted |

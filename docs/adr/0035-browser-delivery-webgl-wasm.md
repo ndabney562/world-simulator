@@ -1,6 +1,6 @@
 # ADR 0035: Browser delivery with Unity WebGL and a pinned Rust Wasm build
 
-- Status: Accepted
+- Status: Superseded by 0044
 - Date: 2026-10-27
 - Decided by: Noah (Product Owner), explicitly accepted 2026-10-28; implementation review remains required
 - Issue: #107 (design), #106 (spike), #112 (desktop release preparation)

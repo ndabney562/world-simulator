@@ -1,6 +1,6 @@
 # ADR 0018: TP-003 Rust–Unity bridge contract (S-3)
 
-- Status: Accepted
+- Status: Superseded by 0044
 - Date: 2026-10-16
 - Decided by: Noah, explicit approval in Codex on 2026-10-16; proposed by Codex
 - Issue: #35 (design phase of #4)

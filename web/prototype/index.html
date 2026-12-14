@@ -3,6 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="World Sim">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
 <title>World Simulator · unified zoom prototype</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/Widgets/widgets.css">
 <link rel="stylesheet" href="style.css">
@@ -26,6 +33,22 @@
 <nav id="ruler" class="glass" aria-label="Scale">
   <div id="ruler-track"></div>
   <div id="ruler-thumb"></div>
+</nav>
+
+<section id="status" class="glass" data-level="0" aria-live="polite">
+  <div class="st-top"><span id="st-day">Day 0</span><span id="st-level">Stable</span><button id="speed" type="button" aria-label="Simulation speed">1×</button></div>
+  <div class="st-nums">
+    <div><b id="st-infected">0</b><small>infected</small></div>
+    <div><b id="st-dead">0</b><small>dead</small></div>
+    <div><b id="st-cities">0/12</b><small>cities hit</small></div>
+  </div>
+  <ul id="st-feed"></ul>
+</section>
+
+<nav id="powers" class="glass" aria-label="Powers">
+  <button type="button" data-power="outbreak"><span class="ico">🦠</span>Outbreak</button>
+  <button type="button" data-power="disaster"><span class="ico">🌋</span>Disaster</button>
+  <button type="button" data-power="aid"><span class="ico">✚</span>Aid</button>
 </nav>
 
 <div id="credits"></div>

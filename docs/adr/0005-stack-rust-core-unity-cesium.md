@@ -1,6 +1,6 @@
 # ADR 0005: Stack is a Rust core with a Unity 6 (URP) and Cesium for Unity front end
 
-- Status: Accepted
+- Status: Superseded by 0044
 - Date: 2026-10-14
 - Decided by: Noah (accepting the revised recommendation)
 
