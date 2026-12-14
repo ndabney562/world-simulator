@@ -66,6 +66,9 @@ test('ground heights: trees and roofs are dropped, gaps filled, no tiles means 0
   assert.ok(Math.abs(clean[60] - 0.05 * 120) < 0.6, `roof removed (${clean[60]})`);
   assert.ok(Number.isNaN(clean[71]));
   assert.equal(cleanHeights(pts, pts.map(() => undefined)), null);
+  // Half-loaded tiles answer with a coarse shell kilometres off (seen live: -16840 m): never ground.
+  assert.equal(cleanHeights(pts, pts.map(() => -16840)), null);
+  assert.equal(cleanHeights(pts, pts.map(() => 12000)), null);
   const all = fillHeights(nodes, samplePlan(100), clean);
   assert.equal(all.length, 100);
   assert.ok(Math.abs(all[71] - 0.05 * 140) < 0.6, `gap filled from neighbours (${all[71]})`);
