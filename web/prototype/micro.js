@@ -5,7 +5,7 @@
 // virions, where they are, whether they are bound, neutralised or still, and the antibodies
 // Aid sends. Drawing never changes the sim.
 import {PERSON_RANGE, MICRO_MIN_L, UM, CELL_R_UM, ANTIBODY_UM, MIN_VIRION_PX, MIN_ANTIBODY_PX,
-  LForRange, rangeForL, pickResident, shownSize, focusBlend, layers, palette, infoLine, smooth, figureColours, shirtOf, ARCADE} from './micro-rules.js';
+  LForRange, rangeForL, pickResident, shownSize, focusBlend, layers, palette, infoLine, smooth, figureColours, shirtOf} from './micro-rules.js';
 import {PATHOGEN_INFO, minLFor, nearestCity, hostKey, hostShares, cityPathogen} from './pathogen-rules.js';
 import {MICRO_HEADER_LEN, VIRION_STRIDE, ANTIBODY_STRIDE} from './sim.js';
 import {horizontalFov} from './view-math.js';
@@ -20,6 +20,40 @@ function canvasTex(THREE, size, draw, repeat) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat); t.anisotropy = 4;
   return t;
+}
+// The Person stop's street: sidewalk slabs, a curb and asphalt (ground, 14 x 10 m, the figure at the middle), a shop
+// front (14 x 7 m) and a soft round contact shadow.
+function streetTextures(THREE) {
+  const tex = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+  let s = 7; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  const ground = tex(1024, 1024, (g, w, h) => {
+    // Canvas row 0 is the far side (behind the figure); the curb runs at z = +1.9 m, the road toward the camera.
+    const zPx = z => (0.5 + (z - 0.6) / 10) * h; // world z (metres) to canvas row
+    const curb = zPx(1.9);
+    g.fillStyle = '#c9c3b8'; g.fillRect(0, 0, w, curb);
+    for (let y = 0; y < curb; y += 1) { g.fillStyle = `rgba(0,0,0,${0.06 * r()})`; g.fillRect(r() * w, y, 2 + r() * 6, 1); }
+    g.strokeStyle = 'rgba(80,72,62,0.35)'; g.lineWidth = 3; const slab = w / 14 * 1.5;
+    for (let x = 0; x <= w; x += slab) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, curb); g.stroke(); }
+    for (let y = curb; y > 0; y -= slab) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+    g.fillStyle = '#e4ded3'; g.fillRect(0, curb, w, 14); g.fillStyle = '#8d877e'; g.fillRect(0, curb + 14, w, 8);
+    g.fillStyle = '#4b4e55'; g.fillRect(0, curb + 22, w, h - curb - 22);
+    for (let i = 0; i < 9000; i++) { const v = 60 + r() * 50; g.fillStyle = `rgba(${v},${v},${v + 6},0.5)`; g.fillRect(r() * w, curb + 22 + r() * (h - curb - 22), 2, 2); }
+    g.fillStyle = '#e9d36a'; for (let x = 20; x < w; x += 120) g.fillRect(x, curb + 120, 60, 9);
+  });
+  const facade = tex(1024, 512, (g, w, h) => {
+    const grd = g.createLinearGradient(0, 0, 0, h); grd.addColorStop(0, '#b4674f'); grd.addColorStop(1, '#9a5743'); g.fillStyle = grd; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(60,25,15,0.18)'; for (let y = 0; y < h * 0.55; y += 8) for (let x = (y / 8 % 2) * 12; x < w; x += 24) g.fillRect(x, y, 22, 1.5); // brick courses
+    for (let x = 40; x < w; x += 170) { g.fillStyle = '#e9e1d2'; g.fillRect(x - 6, 30, 92, 150); g.fillStyle = '#5d7a93'; g.fillRect(x, 36, 80, 138);
+      g.fillStyle = 'rgba(255,255,255,0.25)'; g.fillRect(x + 6, 40, 20, 130); g.fillStyle = '#e9e1d2'; g.fillRect(x, 102, 80, 5); }
+    g.fillStyle = '#2f4f46'; g.fillRect(0, h * 0.58, w, 26); g.fillStyle = '#f3e9c8'; g.font = '700 18px sans-serif'; g.fillText('CORNER CAFÉ   ·   BAKERY   ·   NEWS', w * 0.22, h * 0.58 + 19);
+    const sg = g.createLinearGradient(0, h * 0.63, 0, h); sg.addColorStop(0, '#2e3e4c'); sg.addColorStop(1, '#53697a'); g.fillStyle = sg; g.fillRect(0, h * 0.63, w, h * 0.37);
+    g.fillStyle = 'rgba(255,236,190,0.35)'; for (let x = 30; x < w; x += 200) g.fillRect(x, h * 0.68, 150, h * 0.27);
+    g.fillStyle = '#2f4f46'; for (let x = 0; x < w; x += 200) g.fillRect(x, h * 0.63, 14, h * 0.37);
+  });
+  const shadow = tex(128, 128, (g, w) => { const rg = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
+    rg.addColorStop(0, 'rgba(20,16,12,1)'); rg.addColorStop(0.55, 'rgba(20,16,12,0.55)'); rg.addColorStop(1, 'rgba(20,16,12,0)'); g.fillStyle = rg; g.fillRect(0, 0, w, w); });
+  return {ground, facade, shadow};
 }
 function cellPattern(g, n, {fill, edge, dots}, seed) {
   let s = seed; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
@@ -201,8 +235,21 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       add(new THREE.CapsuleGeometry(0.12, 0.34, 4, 10), hair, 0, 1.46, -0.07, 1, 1, 0.8);                           // long hair down the back
       add(new THREE.SphereGeometry(0.12, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), hair, 0, 1.6, -0.01, 0.96, 1.04, 1.04);
     } else add(new THREE.SphereGeometry(0.12, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), hair, 0, 1.6, -0.005, 0.96, 1.06, 1.04);
-    const ground = new THREE.Mesh(new THREE.CircleGeometry(0.9, 40), new THREE.MeshBasicMaterial({color: 0x1d2547, transparent: true}));
-    ground.rotation.x = -Math.PI / 2; ground.position.y = 0.002; g.add(ground); mats.ground = ground.material;
+    // Face hints: brows, a nose and a mouth.
+    const brow = mat('brow'), lip = mat('lip');
+    for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.038, 0.009, 0.01), brow, sx * 0.042, 1.585, 0.104).rotation.z = -sx * 0.12;
+    add(new THREE.SphereGeometry(0.016, 8, 6), skin, 0, 1.535, 0.112, 0.8, 1.1, 1);
+    add(new THREE.SphereGeometry(0.022, 10, 6), lip, 0, 1.5, 0.098, 1.3, 0.38, 0.6);
+    skin.roughness = 0.5; hair.roughness = 0.85; shirt.roughness = 0.92; legs.roughness = 0.88; eye.roughness = 0.25;
+    // The street they stand on (graphics bar, ADR 0049): a sidewalk with a curb and road toward the camera, a shop
+    // front behind, and a soft contact shadow, all drawn once into canvases.
+    const street = streetTextures(THREE);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(14, 10), new THREE.MeshBasicMaterial({map: street.ground, transparent: true}));
+    ground.rotation.x = -Math.PI / 2; ground.position.set(0, 0, 0.6); g.add(ground); mats.ground = ground.material;
+    const facade = new THREE.Mesh(new THREE.PlaneGeometry(14, 7), new THREE.MeshBasicMaterial({map: street.facade, transparent: true}));
+    facade.position.set(0, 3.5, -2.4); g.add(facade); mats.facade = facade.material;
+    const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.42, 32), new THREE.MeshBasicMaterial({map: street.shadow, transparent: true, depthWrite: false}));
+    shadow.rotation.x = -Math.PI / 2; shadow.position.set(0.06, 0.003, -0.04); shadow.scale.set(1, 0.7, 1); g.add(shadow); mats.shadow = shadow.material;
     const root = new THREE.Group(); root.add(g); g.position.set(0, -1.12, -0.116); // chest front (z = +0.115 of the torso) lands on the origin
     root.scale.setScalar(FIG_SCALE);
     return {root, mats, body: g};
@@ -210,7 +257,8 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   function dressFigure(f, id, health, female) {
     const c = figureColours(id, health, false, shirtOf(id));
     f.mats.skin.color.set(c.skin); f.mats.shirt.color.set(c.shirt); f.mats.trousers.color.set(c.trousers); f.mats.hair.color.set(c.hair);
-    f.mats.ground.color.set(health === 2 ? 0x2a2c30 : 0x1d2547);
+    f.mats.brow.color.set(c.hair); f.mats.lip.color.set(health === 2 ? 0x7d7f84 : 0xb8676a);
+    for (const k of ['ground', 'facade']) f.mats[k].color.set(health === 2 ? 0x8a8c90 : 0xffffff);
   }
   const figs = {};
 
@@ -410,6 +458,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     if (f && M.virtual) {
       dressFigure(f, V.id, health, V.female);
       for (const m of Object.values(f.mats)) m.opacity = fig;
+      f.mats.shadow.opacity = 0.8 * fig;
       f.body.rotation.y = health === 2 ? 0.2 : Math.sin(t / 1600) * 0.28;
     }
     lay = {...lay, skin: lay.skin * (1 - fig)};
@@ -420,7 +469,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     cellMat.opacity = lay.cells; cells.visible = lay.cells > 0.01; cellMat.color.set(pal.cell);
     focus.visible = lay.cells > 0.01; membrane.material.color.set(pal.focus); membrane.material.opacity = 0.42 * lay.cells; rimMat.opacity = 0.85 * lay.cells * (1 - focusBlend(Lf)); rimMat.color.set(health === 2 ? 0x9a9da3 : 0xffe3e6); nucleus.material.color.set(health === 2 ? 0x6c6e73 : 0x7a4fa0);
     mito.color.set(health === 2 ? 0x77797e : 0xd86a4a);
-    bg.set(0xd99a86).lerp(tmpC.set(pal.bg), lay.tissue).lerp(tmpC.set(ARCADE.navy), fig); ms.background = bg;
+    bg.set(0xd99a86).lerp(tmpC.set(pal.bg), lay.tissue).lerp(tmpC.set(health === 2 ? 0x9a9ca2 : 0x8fc3ea), fig); ms.background = bg;
     // Virions: eased toward the sim's positions (it moves in 100 ms steps); snap when the list changes.
     const fovy = THREE.MathUtils.degToRad(mcam.fov), cssH = innerHeight;
     if (M.shown.length !== n * 3) M.shown = Array.from(a.subarray(MICRO_HEADER_LEN, MICRO_HEADER_LEN + n * VIRION_STRIDE)).filter((_, i) => i % VIRION_STRIDE < 3);
@@ -473,6 +522,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     personFrame, microFrame, goDown, leavePerson, enterPerson, zoomIn, exit, state: M,
     get active() { return M.active; }, get person() { return P.id; }, get following() { return P.id >= 0; },
     onPathogen(f) { pathHooks.push(f); },
+    get street() { const f = figs[V.female ? 'f' : 'm']; return f && f.root.visible ? {ground: f.mats.ground.opacity, textured: !!f.mats.ground.map, facade: f.mats.facade.opacity} : null; }, // the Person stop's street (tests)
     get host() { return M.virtual ? V : null; }, // the made-up resident of a place without streets (tests read it)
     get pending() { return false; }, get easing() { return P.ease || P.dive !== null; },
     snapshot: () => (M.active ? sim.micro.snapshot() : null),

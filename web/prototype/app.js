@@ -8,6 +8,9 @@ import {initPlague, spaceLayer} from './plague.js';
 import {initStreets} from './streets.js';
 import {initMicro} from './micro.js';
 import {initPersonFigure} from './person-figure.js';
+import {initGlobeLook} from './globe-look.js';
+import {initSpaceLook} from './space-look.js';
+import {declutter} from './look-rules.js';
 import {fmtWidth, MICRO_MIN_L, PERSON_MAX_L} from './micro-rules.js';
 import {PATHOGEN_INFO, stopLFor} from './pathogen-rules.js';
 import {nearestStop, RAIL_DRAG_PX} from './hud-rules.js';
@@ -92,15 +95,15 @@ const scene = viewer.scene, ccam = viewer.camera;
 // Offline fallback Earth (Natural Earth II, bundled with Cesium) until photoreal tiles load, and
 // for good when there is no key or they fail; hidden once the Google tiles are on screen.
 C.TileMapServiceImageryProvider.fromUrl(C.buildModuleUrl('Assets/Textures/NaturalEarthII'))
-  .then(p => { scene.imageryLayers.addImageryProvider(p); }).catch(e => console.error(e));
+  .then(p => { scene.imageryLayers.addImageryProvider(p, 0); }).catch(e => console.error(e)); // at the bottom, under the day and night layers
 scene.globe.baseColor = C.Color.fromCssColorString('#0b1a2e');
 scene.globe.depthTestAgainstTerrain = false;
-scene.globe.enableLighting = false;
-scene.skyAtmosphere.show = true;
 scene.fog.enabled = true;
 scene.highDynamicRange = false;
 viewer.clock.currentTime = C.JulianDate.now();
 viewer.clock.shouldAnimate = false;
+// Far away: the lit globe with night lights, clouds and atmosphere (globe-look.js); close in: the photoreal tiles.
+const globeLook = initGlobeLook({C, viewer, tileset: () => tileset, simDay: () => plague?.snapshot?.day ?? 0});
 const ctl = scene.screenSpaceCameraController;
 ctl.minimumZoomDistance = 2;
 ctl.maximumZoomDistance = SWITCH_M * 1.2;
@@ -117,7 +120,7 @@ let tileset = null;
     }
     throttleCollision(tileset);
     scene.primitives.add(tileset);
-    tileset.initialTilesLoaded.addEventListener(() => { scene.globe.show = false; });
+    tileset.initialTilesLoaded.addEventListener(() => { tileset.__worldSimReady = true; }); // globe-look.js hides the lit globe under them
   } catch (e) { toast('3D tiles failed to load.', 6000); console.error(e); }
 })();
 // Camera collision with the photoreal tiles, throttled (view-math.js collisionQueryDue): Cesium
@@ -206,21 +209,12 @@ const eclToFixed = (x, y, z) => toFixed(new C.Cartesian3(x, y * Math.cos(OBL) - 
 const sunEcl = (() => { const s = C.Simon1994PlanetaryPositions.computeSunPositionInEarthInertialFrame(now); const y = s.y * Math.cos(OBL) + s.z * Math.sin(OBL); return Math.atan2(y, s.x); })();
 const daysJ2000 = C.JulianDate.daysDifference(now, C.JulianDate.fromIso8601('2000-01-01T12:00:00Z'));
 
-const sunLight = new THREE.PointLight(0xffffff, 3, 0, 0); sunLight.position.copy(sunPos); sscene.add(sunLight);
-sscene.add(new THREE.AmbientLight(0x404858, 0.25));
-const texLoader = new THREE.TextureLoader();
-function sphere(radius, color, opts = {}) {
-  const mat = opts.emissive ? new THREE.MeshBasicMaterial({color}) : new THREE.MeshStandardMaterial({color, roughness: 1, metalness: 0});
-  if (opts.map) { mat.map = texLoader.load(opts.map); mat.map.colorSpace = THREE.SRGBColorSpace; mat.color.set(0xffffff); }
-  const m = new THREE.Mesh(new THREE.SphereGeometry(radius, 64, 32), mat); sscene.add(m); return m;
-}
-const earth = sphere(R_EARTH, 0x3a6ea5, {map: 'earth.png'});
-earth.rotation.x = Math.PI / 2; // three's sphere poles on Y; Earth-fixed poles on Z
-const moon = sphere(1737400, 0x9a9a96); moon.position.copy(moonPos);
-const sun = sphere(6.957e8, 0xfff2c8, {emissive: true}); sun.position.copy(sunPos);
-const glowTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,240,200,1)'); gr.addColorStop(.2, 'rgba(255,200,120,.55)'); gr.addColorStop(1, 'rgba(255,160,80,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
-const sunGlow = new THREE.Sprite(new THREE.SpriteMaterial({map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true}));
-sunGlow.position.copy(sunPos); sscene.add(sunGlow);
+const sunLight = new THREE.PointLight(0xffffff, 3.2, 0, 0); sunLight.position.copy(sunPos); sscene.add(sunLight);
+sscene.add(new THREE.AmbientLight(0x404858, 0.18));
+// Lit, textured bodies, the Sun's glow and the real sky (space-look.js); textures load on the first trip to space.
+const look = initSpaceLook({THREE, renderer, sscene, sunPos, i2f});
+const earth = look.earth;
+look.planet('Moon', 1737400, 0x9a9a96, moonPos);
 
 // Planets: circular orbits at true radii, true sizes, today's mean longitudes (J2000 elements).
 const PLANETS = [
@@ -236,10 +230,10 @@ const objects = [ // things that get a screen label
   {name: 'Moon', pos: moonPos, r: 1737400, show: [8.3, 11.2]},
   {name: 'Sun', pos: sunPos, r: 6.957e8, show: [9.6, 17.2]},
 ];
-const orbitMat = new THREE.LineBasicMaterial({color: 0x7cc4ff, transparent: true, opacity: 0.28});
+const orbitMat = new THREE.LineBasicMaterial({color: 0x8fc8ff, transparent: true, opacity: 0.34, depthWrite: false});
 for (const [name, a, r, L0, rate, color] of PLANETS) {
   const lon = (L0 + rate * daysJ2000) * Math.PI / 180;
-  const p = sphere(r, color); p.position.copy(helioToFixed(a * AU * Math.cos(lon), a * AU * Math.sin(lon)));
+  const p = look.planet(name, r, color, helioToFixed(a * AU * Math.cos(lon), a * AU * Math.sin(lon))).mesh;
   objects.push({name, pos: p.position, r, show: [Math.log10(a * AU) - 1.8, Math.log10(a * AU) + 2.2]});
   const pts = []; for (let i = 0; i <= 256; i++) { const t = i / 256 * Math.PI * 2; pts.push(helioToFixed(a * AU * Math.cos(t), a * AU * Math.sin(t))); }
   const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), orbitMat); sscene.add(line);
@@ -258,10 +252,14 @@ function cloud(n, origin, gen, color, size, opacity = 0.9) {
 }
 let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(2 * Math.PI * rnd());
-const kuiper = cloud(4000, sunPos, () => { const r = (30 + rnd() * 25) * AU, t = rnd() * Math.PI * 2; const v = eclToFixed(r * Math.cos(t), r * Math.sin(t), gauss() * 3 * AU); return [v.x, v.y, v.z, 0.6]; }, 0xb0c4de, 1.5);
+const kuiper = cloud(2500, sunPos, () => { const r = (30 + rnd() * 25) * AU, t = rnd() * Math.PI * 2; const v = eclToFixed(r * Math.cos(t), r * Math.sin(t), gauss() * 3 * AU); return [v.x, v.y, v.z, 0.25 + rnd() * 0.35]; }, 0x9fb0c8, 1.1, 0.5); // faint: a belt, not a smear over the planets
 const oort = cloud(6000, sunPos, () => { const r = (2000 + rnd() ** 0.5 * 98000) * AU, u = rnd() * 2 - 1, t = rnd() * Math.PI * 2, s = Math.sqrt(1 - u * u); return [r * s * Math.cos(t), r * s * Math.sin(t), r * u, 0.35]; }, 0x9fb7d9, 1.2, 0.6);
 const STAR_COLORS = [0xffd2a1, 0xfff4e8, 0xcad8ff, 0xffb46b];
 const neighbours = cloud(2500, sunPos, () => { const r = 4.2 * LY + rnd() ** 0.33 * 300 * LY, u = rnd() * 2 - 1, t = rnd() * Math.PI * 2, s = Math.sqrt(1 - u * u); return [r * s * Math.cos(t), r * s * Math.sin(t), r * u, 0.5 + rnd()]; }, 0xfff4e8, 2);
+{ // real star colours: M red-orange, K orange, G yellow-white, F and A white, B blue
+  const STAR_TINTS = [0xffb07a, 0xffcf9e, 0xfff1dc, 0xf6f8ff, 0xcfdcff, 0xa9c1ff], col = neighbours.geometry.attributes.color, c = new THREE.Color();
+  for (let i = 0; i < col.count; i++) { const k = col.getX(i); c.set(STAR_TINTS[Math.min(5, Math.floor(rnd() ** 1.6 * 6))]).multiplyScalar(k); col.setXYZ(i, c.r, c.g, c.b); }
+}
 // Milky Way: two-arm log spiral with a bar, Sun 26,000 ly from the centre, disk tilted ~60 deg to the ecliptic.
 const GC_DIR = eclToFixed(-0.05487556, -0.8734371, -0.48383502).normalize(); // galactic centre direction (ecliptic-ish approx)
 const gcPos = sunPos.clone().add(GC_DIR.clone().multiplyScalar(26000 * LY));
@@ -274,7 +272,7 @@ function galaxyPoint(radiusLy, armTwist) {
   const x = r * Math.cos(theta) * LY, y = r * Math.sin(theta) * LY, z = gauss() * (core ? 1500 : 600) * LY;
   return [x, y, z, core ? 1.4 : 0.6 + rnd() * 0.6];
 }
-const gal = cloud(70000, gcPos, () => { const [x, y, z, k] = galaxyPoint(52000, 2.6); const v = galX.clone().multiplyScalar(x).add(galY.clone().multiplyScalar(y)).add(galNormal.clone().multiplyScalar(z)); return [v.x, v.y, v.z, k]; }, 0xcfd8ff, 1.6, 0.55);
+const galaxy = look.galaxy(70000, gcPos, [galX, galY, galNormal], 52000, 2.6, rnd, gauss, LY), gal = galaxy.stars;
 objects.push({name: 'Milky Way', sub: 'our galaxy, ~100,000 ly', pos: gcPos, r: 5e4 * LY, show: [20.2, 23.4]});
 objects.push({name: 'You are here', sub: 'the Sun', pos: sunPos, r: 1, show: [17.5, 21.6]});
 const andPos = gcPos.clone().add(eclToFixed(0.7, 0.5, 0.2).normalize().multiplyScalar(2.5e6 * LY));
@@ -294,8 +292,7 @@ objects.push({name: 'Observable Universe', sub: '93 billion light-years', pos: g
   const s = new THREE.Mesh(g, m); s.position.copy(gcPos); sscene.add(s);
 }
 // Background stars that follow the camera (the sky), faded out once the galaxy itself is in view.
-const sky = cloud(5000, new THREE.Vector3(), () => { const u = rnd() * 2 - 1, t = rnd() * Math.PI * 2, s = Math.sqrt(1 - u * u); return [s * Math.cos(t), s * Math.sin(t), u, 0.3 + rnd() * 0.9]; }, 0xffffff, 1.3, 0.85);
-sky.frustumCulled = false;
+// (The sky itself is the Milky Way panorama in space-look.js.)
 
 // Space camera state: zoom centre moves Earth -> Sun -> galactic centre -> universe as you zoom out.
 const space = {active: false, L: 9.7, targetL: 9.7, dir: new THREE.Vector3(0, 0, -1), up: new THREE.Vector3(0, 0, 1), aim: new THREE.Vector3()};
@@ -319,7 +316,7 @@ function enterSpace() {
   const dist = C.Cartesian3.magnitude(p);
   space.L = LforDist(dist); space.targetL = Math.max(space.L, LforDist(SWITCH_M) + 0.12);
   space.aim.set(p.x, p.y, p.z).addScaledVector(space.dir, dist).sub(zoomCentre(space.L));
-  space.active = true; document.body.classList.add('space');
+  space.active = true; document.body.classList.add('space'); look.load();
   viewer.useDefaultRenderLoop = false; // Cesium's canvas is hidden in space: stop drawing the globe and tiles under it
 }
 function exitSpace() {
@@ -422,14 +419,26 @@ function flyToL(L, instant = false) {
 const labelsEl = document.getElementById('labels');
 for (const o of objects) { o.el = document.createElement('div'); o.el.className = 'lbl'; o.el.innerHTML = o.name + (o.sub ? `<small>${o.sub}</small>` : ''); labelsEl.appendChild(o.el); }
 const tmp = new THREE.Vector3();
+const LABEL_PRIO = {Sun: 0, Earth: 1, Jupiter: 2, Saturn: 3, Moon: 4}; // close labels: the most important one shows
+const labelCands = [];
 function drawLabels(L, camPos) {
+  labelCands.length = 0;
   for (const o of objects) {
     let vis = space.active && L >= o.show[0] && L <= o.show[1];
     if (vis) {
       tmp.copy(o.pos).project(scam);
       vis = tmp.z < 1 && Math.abs(tmp.x) < 1.05 && Math.abs(tmp.y) < 1.05 && camPos.distanceTo(o.pos) > o.r * 1.5;
-      if (vis) { const x = Math.round((tmp.x + 1) / 2 * innerWidth), y = Math.round((1 - tmp.y) / 2 * innerHeight); if (x !== o.x) { o.x = x; o.el.style.left = `${x}px`; } if (y !== o.y) { o.y = y; o.el.style.top = `${y}px`; } }
+      if (vis) { o.sx = Math.round((tmp.x + 1) / 2 * innerWidth); o.sy = Math.round((1 - tmp.y) / 2 * innerHeight); labelCands.push({x: o.sx, y: o.sy, prio: LABEL_PRIO[o.name] ?? 5, o}); }
     }
+    o.want = vis;
+  }
+  const keep = declutter(labelCands, 34);
+  labelCands.forEach((c, i) => { if (!keep.has(i)) c.o.want = false; });
+  const railLeft = (document.getElementById('ruler')?.getBoundingClientRect().left || innerWidth) - 6;
+  for (const o of objects) {
+    const vis = o.want;
+    if (vis) { o.w ||= o.el.offsetWidth; const flip = o.sx + 14 + o.w > railLeft; if (flip !== o.flip) { o.flip = flip; o.el.classList.toggle('left', flip); } } // clear of the zoom rail
+    if (vis) { if (o.sx !== o.x) { o.x = o.sx; o.el.style.left = `${o.sx}px`; } if (o.sy !== o.y) { o.y = o.sy; o.el.style.top = `${o.sy}px`; } }
     if (o.vis !== vis) { o.vis = vis; o.el.style.opacity = vis ? 1 : 0; } // only on a change: no DOM writes while hidden
   }
 }
@@ -452,14 +461,12 @@ function frame(t) {
     const camPos = centre.clone().addScaledVector(space.dir, -dist);
     scam.position.copy(camPos); scam.up.copy(space.up); scam.lookAt(centre);
     scam.near = Math.max(1, dist * 1e-6); scam.far = dist * 1e5; scam.updateProjectionMatrix();
-    sky.position.copy(camPos); sky.scale.setScalar(dist * 1e4);
-    sky.material.opacity = 0.85 * (1 - smooth(18.5, 20.5, space.L));
-    sunGlow.scale.setScalar(Math.max(6.957e8 * 8, dist * 0.04));
-    sunGlow.material.opacity = 1 - smooth(16, 18, space.L);
-    kuiper.material.opacity = smooth(12.6, 13.2, space.L) * (1 - smooth(16, 17, space.L));
+    look.frame(camPos, dist, space.L, THREE.MathUtils.degToRad(scam.fov));
+    kuiper.material.opacity = 0.5 * smooth(12.6, 13.2, space.L) * (1 - smooth(16, 17, space.L));
     oort.material.opacity = 0.6 * smooth(14.3, 15, space.L) * (1 - smooth(17.5, 18.5, space.L));
     neighbours.material.opacity = smooth(16.0, 16.8, space.L) * (1 - smooth(20, 21, space.L));
-    gal.material.opacity = 0.55 * smooth(18.6, 19.8, space.L);
+    gal.material.opacity = 0.6 * smooth(18.6, 19.8, space.L);
+    galaxy.lanes.material.opacity = 0.35 * smooth(18.6, 19.8, space.L); galaxy.core.material.opacity = 0.8 * smooth(18.8, 20.2, space.L);
     localGroup.material.opacity = smooth(22, 22.8, space.L);
     web.material.opacity = 0.6 * smooth(23.8, 25, space.L);
     if (plague) plagueSpace(plague.snapshot, dist, space.L);
@@ -508,7 +515,7 @@ loadSim(undefined, 20261213).then(sim => {
     else flyToL(micro.active ? currentL - 1 : -4.2);
   });
   const spacePose = () => { const dist = distForL(space.L), c = zoomCentre(space.L).add(space.aim); return {p: c.clone().addScaledVector(space.dir, -dist).toArray(), d: space.dir.toArray()}; };
-  globalThis.worldSim = {spacePose, collision, sim, plague, streets, micro, get figure() { return figure; }, space, flyToL, enterSpace, exitSpace, viewer, scam}; // for tests and debugging
+  globalThis.worldSim = {globeLook, spaceLook: look, spacePose, collision, sim, plague, streets, micro, get figure() { return figure; }, space, flyToL, enterSpace, exitSpace, viewer, scam}; // for tests and debugging
 }).catch(err => { console.error(err); toast('Simulation failed to load.', 6000); });
 
 requestAnimationFrame(frame);
