@@ -5,7 +5,11 @@ import {STATUS} from './sim.js';
 
 const DAY_RATES = [0, 2, 8];               // simulated days per real second: paused, 1x, 4x
 const fmt = n => n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}K` : `${Math.round(n)}`;
-export const fieldRadiusM = (infected, population) => infected > 0 ? 45e3 + 900e3 * Math.sqrt(Math.min(1, infected / Math.max(1, population))) : 0;
+// Discs grow in FIELD_STEPS fixed steps: Cesium builds ground geometry asynchronously, so a radius
+// that changed every sim tick was rebuilt before any build finished and never drew.
+export const FIELD_STEPS = 8;
+export const fieldLevel = (infected, population) => infected > 0 ? Math.max(1, Math.ceil(FIELD_STEPS * Math.sqrt(Math.min(1, infected / Math.max(1, population))))) : 0;
+export const fieldRadiusM = (infected, population) => { const l = fieldLevel(infected, population); return l ? 45e3 + 900e3 * l / FIELD_STEPS : 0; };
 
 export function initPlague({C, viewer, sim, toast, cityNames}) {
   const scene = viewer.scene;
@@ -28,11 +32,16 @@ export function initPlague({C, viewer, sim, toast, cityNames}) {
   // ---- entities per city ----
   const RED = C.Color.fromCssColorString('#ff3b3b'), DARK = C.Color.fromCssColorString('#2a0505');
   const byId = new Map();
+  // Cesium writes label glyphs into a texture atlas as new characters first appear; a glyph first
+  // needed mid-run (the "M" of "1.6M sick") could come out blank. One label holding every character
+  // the HUD labels use puts them all in the atlas before the run starts.
+  viewer.entities.add({position: C.Cartesian3.fromDegrees(0, -89.9, 0), label: {text: `${Object.values(cityNames).join('')}0123456789.KMB·sicklostimmune EarthquakeHurricaneWildfireFlood()-`,
+    font: '600 13px -apple-system, system-ui, sans-serif', style: C.LabelStyle.FILL_AND_OUTLINE, outlineWidth: 3, fillColor: C.Color.WHITE.withAlpha(0.004), outlineColor: C.Color.BLACK.withAlpha(0.004)}});
   for (const c of state.snap.cities) {
     const pos = C.Cartesian3.fromDegrees(c.lon, c.lat, 0);
     const e = {c};
     e.field = viewer.entities.add({position: pos, show: false, ellipse: {semiMajorAxis: 1, semiMinorAxis: 1, material: RED.withAlpha(0.3), classificationType: C.ClassificationType.BOTH}});
-    e.radius = 0;
+    e.level = 0;
     const top = C.Cartesian3.fromDegrees(c.lon, c.lat, 400);
     e.pin = viewer.entities.add({position: top,
       point: {show: facing(top), pixelSize: 7, color: C.Color.WHITE.withAlpha(0.85), outlineColor: C.Color.BLACK.withAlpha(0.6), outlineWidth: 1, disableDepthTestDistance: Number.POSITIVE_INFINITY},
@@ -125,12 +134,13 @@ export function initPlague({C, viewer, sim, toast, cityNames}) {
     const s = state.snap = sim.snapshot();
     for (const c of s.cities) {
       const e = byId.get(c.id); e.c = c;
-      const r = fieldRadiusM(c.infected, c.population);
-      e.field.show = r > 0;
-      if (r > 0 && Math.abs(r - e.radius) > e.radius * 0.03) {
-        e.radius = r;
+      const level = fieldLevel(c.infected, c.population);
+      e.field.show = level > 0;
+      if (level > 0 && level !== e.level) {
+        e.level = level;
+        const r = fieldRadiusM(c.infected, c.population);
         e.field.ellipse.semiMajorAxis = r; e.field.ellipse.semiMinorAxis = r;
-        e.field.ellipse.material = RED.withAlpha(0.25 + 0.35 * Math.min(1, c.infected / c.population * 4));
+        e.field.ellipse.material = RED.withAlpha(0.3 + 0.3 * level / FIELD_STEPS);
       }
       e.ring.show = c.disasterDays > 0;
       e.pin.point.color = c.infected > 0 ? RED : c.dead > 0 ? C.Color.fromCssColorString('#ff9b9b') : C.Color.WHITE.withAlpha(0.85);

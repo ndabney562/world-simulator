@@ -57,6 +57,15 @@ async function desktop(browser, url) {
   check(s2.cities.filter(c => c.infected > 0 || c.dead > 0).length > 1, 'the outbreak spreads to another city');
   check(await page.locator('#st-feed li').count() > 0, 'the event feed shows causal events');
   await page.screenshot({path: path.join(out, 'desktop-outbreak.png')});
+  // Infection discs: every infected city's ground disc has finished building and is drawn.
+  await page.click('#speed'); // 4x -> pause, so the discs stop changing size
+  await page.waitForTimeout(3000);
+  const discs = await page.evaluate(() => worldSim.viewer.entities.values.filter(e => e.ellipse && e.show)
+    .map(e => worldSim.viewer.dataSourceDisplay.getBoundingSphere(e, false, new Cesium.BoundingSphere()) === Cesium.BoundingSphereState.DONE));
+  check(discs.length > 0 && discs.every(Boolean), `infected cities show a red disc (${discs.length} drawn)`);
+  await page.evaluate(() => worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(-74, 36, 3.5e6)}));
+  await page.waitForTimeout(2500);
+  await page.screenshot({path: path.join(out, 'desktop-new-york.png')});
 
   // Earth -> space hand-off: the first space frame keeps Cesium's camera pose (no snap).
   await page.evaluate(() => worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(-40, 25, 2.05e9), orientation: {heading: 0.6, pitch: -1.2, roll: 0}}));
