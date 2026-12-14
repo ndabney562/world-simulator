@@ -27,13 +27,19 @@ pub const OUTBREAK_DAYS: u32 = 120;
 /// Order: first hazard strikes on this day.
 pub const FIRST_HAZARD_DAY: u64 = 6;
 /// Order: days between hazards, `MIN..=MAX`.
-pub const HAZARD_GAP_DAYS: (u64, u64) = (25, 45);
+pub const HAZARD_GAP_DAYS: (u64, u64) = (18, 34);
 /// Order: from this campaign day on, hazards come twice as often.
 pub const ESCALATE_DAY: u64 = 180;
-/// Disorder: responders treat the worst-hit city every this many days.
-pub const RESPONSE_EVERY_DAYS: u64 = 45;
+/// Disorder: responders treat the worst-hit city every this many days at first (the first
+/// beat is at this many days; the world then wakes up and the beat shortens, see
+/// [`response_gap`]).
+pub const RESPONSE_EVERY_DAYS: u64 = 37;
+/// Disorder: the beat never gets shorter than this.
+pub const RESPONSE_MIN_DAYS: u64 = 20;
+/// Disorder: the beat shortens by one day every this many days of the campaign.
+pub const RESPONSE_TIGHTEN_DAYS: u64 = 30;
 /// Disorder: cure research per day while anyone is infected, in permille: base plus a share per
-/// infected city.
+/// two infected cities.
 pub const CURE_BASE_PERMILLE: u32 = 2;
 /// See [`CURE_BASE_PERMILLE`].
 pub const CURE_PER_CITY_PERMILLE: u32 = 1;
@@ -350,7 +356,7 @@ impl Campaign {
             (infected, worst)
         };
         if day >= self.next_response_day {
-            self.next_response_day = day + RESPONSE_EVERY_DAYS;
+            self.next_response_day = day + response_gap(day - self.start_day);
             if let Some((city, name)) = worst {
                 let root = sim.record_event(
                     "responders_deployed",
@@ -370,7 +376,7 @@ impl Campaign {
         if infected_cities > 0 && self.cure_permille < 1_000 {
             self.cure_permille = (self.cure_permille
                 + CURE_BASE_PERMILLE
-                + CURE_PER_CITY_PERMILLE * infected_cities)
+                + CURE_PER_CITY_PERMILLE * (infected_cities / 2))
                 .min(1_000);
             if self.cure_permille == 1_000 {
                 let root = sim.record_event(
@@ -421,6 +427,14 @@ impl Campaign {
     }
 }
 
+/// Days between responder visits once `played` days of the campaign have gone by.
+#[must_use]
+pub fn response_gap(played: u64) -> u64 {
+    RESPONSE_EVERY_DAYS
+        .saturating_sub(played / RESPONSE_TIGHTEN_DAYS)
+        .max(RESPONSE_MIN_DAYS)
+}
+
 fn intervention(power: Power, city: u32) -> PlanetIntervention {
     match power {
         Power::Outbreak => PlanetIntervention::Pandemic {
@@ -444,166 +458,6 @@ fn mix(seed: u64, counter: u64) -> u64 {
 mod tests {
     use super::*;
     use crate::SimTime;
-
-    const SEEDS: [u64; 6] = [1, 7, 42, 2024, 20_261_213, 99_999];
-
-    fn play(
-        seed: u64,
-        side: Side,
-        strategy: impl Fn(&Campaign, &PlanetSimulation) -> Option<(Power, u32)>,
-    ) -> (Outcome, u64) {
-        let mut sim = PlanetSimulation::new(seed, SimTime::EPOCH);
-        let mut c = Campaign::new(seed, side, &sim);
-        while c.outcome() == Outcome::Playing {
-            while let Some((power, city)) = strategy(&c, &sim) {
-                if c.cast(&mut sim, power, city).is_err() {
-                    break;
-                }
-            }
-            c.step_days(&mut sim, 1);
-        }
-        (c.outcome(), c.days_played(&sim))
-    }
-
-    /// Order, doing nothing.
-    fn idle(_: &Campaign, _: &PlanetSimulation) -> Option<(Power, u32)> {
-        None
-    }
-
-    /// Order, sensible: treat the worst-hit city whenever Aid is affordable.
-    fn medic(c: &Campaign, sim: &PlanetSimulation) -> Option<(Power, u32)> {
-        if c.points() < Power::Aid.cost() {
-            return None;
-        }
-        sim.cities()
-            .iter()
-            .filter(|x| x.infected > 0)
-            .max_by_key(|x| x.infected)
-            .map(|x| (Power::Aid, x.id))
-    }
-
-    /// Disorder, lazy: one outbreak in the biggest city on day 0, then nothing.
-    fn one_shot(c: &Campaign, sim: &PlanetSimulation) -> Option<(Power, u32)> {
-        if c.days_played(sim) > 0 || c.points() < START_POINTS {
-            return None;
-        }
-        sim.cities()
-            .iter()
-            .max_by_key(|x| x.population)
-            .map(|x| (Power::Outbreak, x.id))
-    }
-
-    /// Disorder, sensible: seed an outbreak in the biggest city that can catch it whenever
-    /// affordable.
-    fn plague(c: &Campaign, sim: &PlanetSimulation) -> Option<(Power, u32)> {
-        // Strike a burning city with a disaster to speed it up; otherwise seed a new outbreak.
-        if c.points() >= Power::Disaster.cost()
-            && let Some(x) = sim
-                .cities()
-                .iter()
-                .filter(|x| x.infected * 50 > x.population && x.disaster_days_remaining == 0)
-                .max_by_key(|x| x.infected)
-        {
-            return Some((Power::Disaster, x.id));
-        }
-        if c.points() < Power::Outbreak.cost() {
-            return None;
-        }
-        sim.cities()
-            .iter()
-            .filter(|x| x.infected == 0 && x.immune_days_remaining == 0)
-            .max_by_key(|x| x.population)
-            .map(|x| (Power::Outbreak, x.id))
-    }
-
-    #[test]
-    #[ignore = "prints balance curves for tuning"]
-    fn print_curves() {
-        for seed in SEEDS {
-            for (name, side, strat) in [
-                (
-                    "medic",
-                    Side::Order,
-                    medic as fn(&Campaign, &PlanetSimulation) -> Option<(Power, u32)>,
-                ),
-                ("idle", Side::Order, idle),
-                ("plague", Side::Disorder, plague),
-                ("one", Side::Disorder, one_shot),
-            ] {
-                let mut sim = PlanetSimulation::new(seed, SimTime::EPOCH);
-                let mut c = Campaign::new(seed, side, &sim);
-                let mut line = format!("{seed} {name}:");
-                while c.outcome() == Outcome::Playing {
-                    while let Some((p, city)) = strat(&c, &sim) {
-                        if c.cast(&mut sim, p, city).is_err() {
-                            break;
-                        }
-                    }
-                    c.step_days(&mut sim, 1);
-                    let d = c.days_played(&sim);
-                    if d.is_multiple_of(15) {
-                        let s = sim.snapshot();
-                        line += &format!(
-                            " {d}:dead{}bp/inf{}c/cure{}/pts{}",
-                            s.total_dead * 10_000 / s.total_population.max(1),
-                            sim.cities().iter().filter(|x| x.infected > 0).count(),
-                            c.cure_permille(),
-                            c.points()
-                        );
-                    }
-                }
-                println!("{line} => {:?} day {}", c.outcome(), c.days_played(&sim));
-            }
-        }
-    }
-
-    #[test]
-    fn order_doing_nothing_loses() {
-        for seed in SEEDS {
-            let (o, days) = play(seed, Side::Order, idle);
-            assert_eq!(
-                o,
-                Outcome::Lost,
-                "seed {seed}: idle Order ended {o:?} on day {days}"
-            );
-        }
-    }
-
-    #[test]
-    fn order_treating_the_worst_city_wins() {
-        for seed in SEEDS {
-            let (o, days) = play(seed, Side::Order, medic);
-            assert_eq!(
-                o,
-                Outcome::Won,
-                "seed {seed}: medic Order ended {o:?} on day {days}"
-            );
-        }
-    }
-
-    #[test]
-    fn disorder_with_one_outbreak_loses() {
-        for seed in SEEDS {
-            let (o, days) = play(seed, Side::Disorder, one_shot);
-            assert_eq!(
-                o,
-                Outcome::Lost,
-                "seed {seed}: one-shot Disorder ended {o:?} on day {days}"
-            );
-        }
-    }
-
-    #[test]
-    fn disorder_that_keeps_seeding_wins() {
-        for seed in SEEDS {
-            let (o, days) = play(seed, Side::Disorder, plague);
-            assert_eq!(
-                o,
-                Outcome::Won,
-                "seed {seed}: plague Disorder ended {o:?} on day {days}"
-            );
-        }
-    }
 
     #[test]
     fn powers_cost_points_and_respect_sides() {

@@ -224,14 +224,36 @@ export function initPlague({C, viewer, sim, toast, cityNames, onCast = () => {},
     refresh();
     for (const f of resetHooks) f();
   }
+  // Continue a saved game (ADR 0047): Rust replays the save; the layer redraws from the new state.
+  // Returns sim.load's {ok} or {error}; a refused load leaves the running world as it was.
+  function resume(bytes) {
+    const r = sim.load(bytes);
+    if (r.error) return r;
+    arm(null);
+    for (const c of state.casts) for (const e of c.ents) viewer.entities.remove(e);
+    Object.assign(state, {casts: [], acc: 0, collapsed: false, reached: new Set(), started: false});
+    for (const e of byId.values()) e.level = 0;
+    ui.feed.innerHTML = '';
+    const s = sim.snapshot();
+    // Cities the outbreak ever reached come from the replayed event log (a recovered city is no longer infected or immune).
+    for (let i = 0; i < s.eventCount; i++) {
+      const e = sim.event(i);
+      if (e && (e.kind === 'pandemic_outbreak' || e.kind === 'pandemic_spread')) state.reached.add(e.subject);
+    }
+    // Anything already happening (even on day 0) means the clock was running.
+    if (s.day > 0 || s.infected > 0 || s.disasters > 0) state.started = true;
+    refresh();
+    for (const f of resetHooks) f();
+    return r;
+  }
   // Layers that keep their own copy of the world (streets.js) start over with it.
   const resetHooks = [];
   const onReset = f => { resetHooks.push(f); };
   refresh();
   // Campaign hooks (goals.js): run the clock before any cast, stop it when a campaign ends.
   const setRate = r => { if (state.rate !== r) { state.rate = (r + DAY_RATES.length - 1) % DAY_RATES.length; ui.speed.click(); } };
-  const start = () => { state.started = true; if (state.rate === 0) setRate(1); refresh(); };
-  return {tick, castAt, arm, reset, onReset, start, setRate, refresh, get armed() { return state.armed; }, get reached() { return state.reached.size; }, get snapshot() { return state.snap; }, STATUS};
+  const start = (keepRate = false) => { state.started = true; if (!keepRate && state.rate === 0) setRate(1); refresh(); };
+  return {tick, castAt, arm, reset, resume, onReset, start, setRate, refresh, get armed() { return state.armed; }, get reached() { return state.reached.size; }, get snapshot() { return state.snap; }, STATUS};
 }
 
 export function greatCircleKm(lat1, lon1, lat2, lon2) {
