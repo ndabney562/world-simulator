@@ -44,6 +44,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     banner: document.getElementById('streets-banner'),
     card: document.getElementById('resident'), name: document.getElementById('resident-name'),
     meta: document.getElementById('resident-meta'), rows: document.getElementById('resident-rows'),
+    note: document.getElementById('resident-note'),
   };
   const images = {well: personImage(LOOK_COLORS.well), sick: personImage(LOOK_COLORS.sick), fleeing: personImage(LOOK_COLORS.fleeing), dead: personImage(LOOK_COLORS.dead, true)};
   const ring = ringImage();
@@ -52,7 +53,9 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
   const osm = new C.Credit('© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors', true);
   const graphs = new Map();     // city id -> fetched graph (kept: a second visit loads at once)
   const S = {area: null, loading: null, graph: null, heights: null, bbs: [], selected: -1, selRing: null,
-    cond: null, damageKey: '', damageEnts: [], origin: null, east: null, north: null, up: null, lastCard: 0, credited: false};
+    cond: null, damageKey: '', damageEnts: [], origin: null, east: null, north: null, up: null, lastCard: 0, credited: false,
+    follow: -1, closeHooks: []};
+  const EYE = new C.Cartesian3(0, 0, -1.5), NO_EYE = new C.Cartesian3(0, 0, 0);
   const scratch = new C.Cartesian3(), tmp = new C.Cartesian3();
 
   async function graphFor(id) {
@@ -170,6 +173,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     paintCard(true);
   }
   function closeCard() {
+    if (S.selected >= 0) for (const f of S.closeHooks) f();
     S.selected = -1; ui.card.hidden = true; document.body.classList.remove('resident-open');
     if (S.selRing) S.selRing.show = false;
   }
@@ -225,11 +229,16 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     const fovy = cam.frustum.fovy, cssH = scene.canvas.clientHeight, eye = cam.positionWC;
     for (let i = 0; i < n; i++) {
       const o = STREET_HEADER_LEN + i * RESIDENT_STRIDE, b = S.bbs[i];
-      const look = lookOf(a[o + 5], a[o + 6]);
+      const followed = i === S.follow;
+      // The resident the camera follows stays drawn indoors too (micro scales, ADR 0046).
+      const look = lookOf(a[o + 5], a[o + 6]) || (followed ? ['well', 'sick', 'dead'][a[o + 5]] : null);
       if (!look) { if (b.show) b.show = false; continue; }
       const p = place(a[o + 1], a[o + 2], groundAt(a[o + 7], a[o + 8], a[o + 9]) + 0.05, scratch);
       b.position = p;
-      const px = pixelHeight(PERSON_M, C.Cartesian3.distance(eye, p), fovy, cssH);
+      const dist = C.Cartesian3.distance(eye, p);
+      // Up close the followed resident is drawn at true size, not clamped, and not pulled toward the eye.
+      const px = followed ? PERSON_M / (2 * Math.max(0.1, dist) * Math.tan(fovy / 2)) * cssH : pixelHeight(PERSON_M, dist, fovy, cssH);
+      if (b._eye !== followed) { b._eye = followed; b.eyeOffset = followed ? NO_EYE : EYE; }
       if (b._look !== look) { b._look = look; b.image = images[look]; }
       if (look === 'dead') { b.width = px; b.height = px * 0.31; } else { b.height = px; b.width = px * 0.42; }
       b.show = true;
@@ -260,5 +269,16 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
       return out;
     },
     select: openCard, close: closeCard,
+    // Micro scales (ADR 0046): the resident the camera follows (-1 for none).
+    follow(id) { S.follow = id; },
+    // Middle of resident `id`'s figure (Earth-fixed) into `out`; false when not drawn.
+    positionOf(id, out) {
+      const b = S.bbs[id]; if (!b || !b.show) return false;
+      C.Cartesian3.add(b.position, C.Cartesian3.multiplyByScalar(S.up, PERSON_M / 2, tmp), out); return true;
+    },
+    healthOf(id) { const a = sim.streets.view(); return id >= 0 && id < a[1] ? a[STREET_HEADER_LEN + id * RESIDENT_STRIDE + 5] : 0; },
+    // A line of micro-scale counts under the card.
+    setNote(text) { if (ui.note.textContent !== text) { ui.note.textContent = text; ui.note.hidden = !text; } },
+    onClose(f) { S.closeHooks.push(f); },
   };
 }
