@@ -43,7 +43,7 @@ export function initHud(world = globalThis.worldSim) {
   const next = Object.assign(document.createElement('div'), {id: 'next', className: 'glass'});
   next.setAttribute('role', 'status'); next.hidden = true;
   document.body.append(next);
-  const slot = ['hint', 'resident', 'streets-banner'].map($);
+  const slot = ['hint', 'resident', 'host-card', 'streets-banner'].map($);
   const shown = el => el && !el.hidden && el.getClientRects().length > 0;
 
   const thumb = $('ruler-thumb'), scaleRef = $('scale-ref');

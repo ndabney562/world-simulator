@@ -55,3 +55,39 @@ test('aid sends antibodies that neutralise virions', async () => {
   sim.micro.close();
   assert.equal(sim.micro.snapshot(), null);
 });
+
+test('a place without streets gets a plausible host from the Rust pick (ADR 0048)', async () => {
+  const sim = await load();
+  const clean = Array.from({length: 40}, (_, k) => sim.micro.pick(k, 0, 0));
+  assert.ok(clean.every(h => h.health === 0), 'a clean city has only well hosts');
+  const sick = Array.from({length: 40}, (_, k) => sim.micro.pick(k, 1000000, 0));
+  assert.ok(sick.every(h => h.health === 1), 'an all-sick city has only sick hosts');
+  assert.deepEqual(sim.micro.pick(7, 50000, 1000), sim.micro.pick(7, 50000, 1000), 'deterministic');
+  assert.notDeepEqual(sim.micro.pick(7, 50000, 1000), sim.micro.pick(8, 50000, 1000), 'each pick can be someone new');
+  const h = sim.micro.pick(3, 0, 0);
+  assert.equal(h.female, (h.resident & 1) === 1, 'odd residents are women');
+});
+
+test('each pathogen opens with its own particles and tag', async () => {
+  const sim = await load();
+  const live = [];
+  for (const [i, name] of ['virus', 'bacterium', 'fungus', 'prion'].entries()) {
+    sim.micro.open(2, 1, 50000, 1, 9, i);
+    const s = sim.micro.snapshot();
+    assert.equal(s.pathogen, name);
+    live.push(s.live);
+  }
+  assert.deepEqual(live, [36, 19, 12, 36]);
+  assert.equal(sim.micro.hash() > 0n, true);
+});
+
+test('an outbreak cast with a pathogen shows in the planet snapshot', async () => {
+  const sim = await load();
+  sim.castOutbreak(40.63, -74.02, 1);
+  const ny = sim.snapshot().cities.find(c => c.id === 1);
+  assert.equal(ny.pathogen, 'bacterium');
+  assert.ok(ny.infected > 0);
+  sim.reset(5);
+  sim.castOutbreak(40.63, -74.02);
+  assert.equal(sim.snapshot().cities.find(c => c.id === 1).pathogen, 'virus', 'the default is the virus');
+});

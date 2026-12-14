@@ -14,6 +14,7 @@ pub mod streets;
 use save::{LoadFailure, Op, Save};
 use ws_sim::SimTime;
 use ws_sim::campaign::{Campaign, MAX_POINTS, Power, Side};
+use ws_sim::pathogen::Pathogen;
 use ws_sim::planet::{DisasterKind, PlanetIntervention, PlanetSimulation};
 
 /// Snapshot header values, in order:
@@ -22,8 +23,9 @@ use ws_sim::planet::{DisasterKind, PlanetIntervention, PlanetSimulation};
 /// goals completed, goals total, temperature anomaly (millidegrees C).
 pub const HEADER_LEN: usize = 14;
 /// Per city: id, lat, lon, population, infected, dead, disaster days left,
-/// disaster kind (0 = none), order score, immune days left.
-pub const CITY_STRIDE: usize = 10;
+/// disaster kind (0 = none), order score, immune days left, pathogen tag (0 virus, 1 bacterium,
+/// 2 fungus, 3 prion; ADR 0048).
+pub const CITY_STRIDE: usize = 11;
 /// Per corridor: from city id, to city id, daily trade index, carrying (1 when exactly one
 /// end is infected, so the outbreak can cross it).
 pub const CORRIDOR_STRIDE: usize = 4;
@@ -111,9 +113,10 @@ impl Session {
                 .map_err(|e| -(e as i32))?,
             None => {
                 self.sim.apply(match power {
-                    Power::Outbreak => PlanetIntervention::Pandemic {
+                    Power::Outbreak => PlanetIntervention::PandemicOf {
                         origin_city: city,
                         duration_days: OUTBREAK_DAYS,
+                        pathogen: Pathogen::from_tag(kind),
                     },
                     Power::Disaster => PlanetIntervention::Disaster {
                         city,
@@ -137,8 +140,18 @@ impl Session {
     /// Casts an outbreak at a point; returns the city it seeds. While a campaign runs this goes
     /// through its rules and returns 0 when refused.
     pub fn cast_outbreak(&mut self, lat: f64, lon: f64) -> u32 {
+        self.cast_outbreak_of(lat, lon, 0)
+    }
+
+    /// Like [`Session::cast_outbreak`] with a chosen pathogen tag (0 virus, 1 bacterium, 2 fungus,
+    /// 3 prion; ADR 0048). A running campaign always casts the virus, whose numbers its balance
+    /// is tuned for.
+    pub fn cast_outbreak_of(&mut self, lat: f64, lon: f64, pathogen: u32) -> u32 {
         let (city, _) = nearest_city(&self.sim, lat, lon);
-        self.do_cast(Power::Outbreak, city, 0).map_or(0, |()| city)
+        // The tag rides in the cast's `kind` slot (saved with it); a campaign always casts the virus.
+        let pathogen = if self.campaign.is_some() { 0 } else { pathogen };
+        self.do_cast(Power::Outbreak, city, pathogen)
+            .map_or(0, |()| city)
     }
 
     /// Strikes a disaster at a point (`kind` 1..=4, anything else picks by climate).
@@ -282,6 +295,7 @@ impl Session {
                 c.disaster.map_or(0.0, |k| f64::from(k as u8)),
                 f64::from(c.order_score),
                 f64::from(c.immune_days_remaining),
+                f64::from(c.pathogen as u8),
             ]);
         }
         let infected = |id: u32| cities.iter().any(|c| c.id == id && c.infected > 0);
@@ -449,6 +463,13 @@ pub extern "C" fn ws_init(seed: u32) {
 #[unsafe(no_mangle)]
 pub extern "C" fn ws_cast_outbreak(lat: f64, lon: f64) -> u32 {
     with(|s| s.cast_outbreak(lat, lon))
+}
+
+/// Casts an outbreak of pathogen `pathogen` (0 virus, 1 bacterium, 2 fungus, 3 prion) at a point;
+/// returns the seeded city id.
+#[unsafe(no_mangle)]
+pub extern "C" fn ws_cast_outbreak_of(lat: f64, lon: f64, pathogen: u32) -> u32 {
+    with(|s| s.cast_outbreak_of(lat, lon, pathogen))
 }
 
 /// Strikes a disaster at a point; returns the city id.
@@ -763,6 +784,24 @@ mod tests {
         b.load(&a.save_buf.clone()).unwrap();
         assert_eq!(state(&a), state(&b));
         assert!(b.campaign().is_none());
+    }
+
+    #[test]
+    fn a_pathogen_choice_is_part_of_the_save() {
+        let mut a = Session::new(12);
+        a.cast_outbreak_of(35.66, 139.70, 3);
+        a.step(30);
+        let mut b = Session::new(1);
+        b.load(&a.save().encode()).unwrap();
+        assert_eq!(state(&a), state(&b));
+        let mut virus = Session::new(12);
+        virus.cast_outbreak_of(35.66, 139.70, 0);
+        virus.step(30);
+        assert_ne!(
+            state(&a).0,
+            state(&virus).0,
+            "the pathogen changes the world"
+        );
     }
 
     #[test]

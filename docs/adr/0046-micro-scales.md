@@ -24,4 +24,4 @@ Option 2.
 
 ## Consequences
 - Easier: the zoom runs unbroken from galaxies to one virus; what a person carries follows their health, their city's outbreak and Aid; the rules are tested natively (`cargo test`), in Node (`tests/web/micro-*.test.cjs`) and end to end (the `microScales` part of `tests/web/prototype-e2e.mjs`, desktop and iPhone).
-- Harder: one host cell only; tissue and skin are drawn, not simulated. Other pathogens (bacteria, other virus shapes) and the micro view of a city without living streets are follow-ups.
+- Harder: one host cell only; tissue and skin are drawn, not simulated. Other pathogens and the micro view of a place without living streets were follow-ups, done in [ADR 0048](0048-pathogens-and-micro-everywhere.md).

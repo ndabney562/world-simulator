@@ -51,3 +51,4 @@ One file per decision: `NNNN-short-title.md`, with Status (Proposed / Accepted /
 | [0045](0045-campaign-mode.md) | Campaign mode: Order and Disorder goals on the planet simulation | Accepted |
 | [0046](0046-micro-scales.md) | Micro scales: person, cell and virus below the street, with a Rust micro simulation | Accepted |
 | [0047](0047-web-saves-and-campaign-balance.md) | Web saves by command-log replay, and the campaign balance guard | Accepted |
+| [0048](0048-pathogens-and-micro-everywhere.md) | Other pathogens (bacterium, fungus, prion) and the micro view anywhere on Earth | Accepted |
