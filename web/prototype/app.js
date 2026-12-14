@@ -433,11 +433,11 @@ function frame(t) {
   } else if (micro?.active) { // the micro view (Cesium idles underneath)
     if (streets) streets.update();
     figure?.frame(-1, false, rawDt);
-    const L = micro.microFrame(dt, t, rawDt);
+    const L = micro.microFrame(rawDt, t, rawDt); // eases by the real frame time, so a slow device is not slowed further
     updateReadout(L ?? EARTH_MIN_L);
   } else {
     if (streets) streets.update(); // first, so the camera follows where the person is this frame
-    const personL = micro ? micro.personFrame(dt) : null;
+    const personL = micro ? micro.personFrame(rawDt) : null;
     figure?.frame(micro ? micro.person : -1, true, rawDt);
     updateReadout(personL ?? Math.min(MAX_L, Math.max(EARTH_MIN_L, Math.log10(earthVisibleWidth(t)))));
     drawLabels(0, scam.position);
