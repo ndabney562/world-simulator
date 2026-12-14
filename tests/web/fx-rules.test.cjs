@@ -112,6 +112,8 @@ test('floating numbers only for real jumps', async () => {
   const l = jumpLabels({infected: 1000, dead: 0}, {infected: 13400, dead: 3100});
   assert.deepEqual(l.map(x => x.text), ['+12,400 infected', '−3,100 lives']);
   assert.deepEqual(jumpLabels({infected: 50000, dead: 0}, {infected: 1000, dead: 0}).map(x => x.key), ['cured']);
+  assert.deepEqual(jumpLabels({infected: 50000, dead: 0}, {infected: 1000, dead: 49000}).map(x => x.key), ['dead'], 'deaths leaving the infected count are not cures');
+  assert.deepEqual(jumpLabels({infected: 50000, dead: 0}, {infected: 1000, dead: 20000}).map(x => x.key), ['dead', 'cured']);
 });
 
 test('the place that moved most gets the number', async () => {

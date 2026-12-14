@@ -266,7 +266,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
       const look = lookOf(a[o + 5], a[o + 6]) || (followed ? ['well', 'sick', 'dead'][a[o + 5]] : null);
       if (!look) { if (b.show) b.show = false; continue; }
       const p = place(a[o + 1], a[o + 2], groundAt(a[o + 7], a[o + 8], a[o + 9]) + 0.05, scratch);
-      if (S.nudge) S.nudge(i, p); // fx.js: residents run from an impact (presentation only)
+      if (S.nudge && look !== 'dead') S.nudge(i, p); // fx.js: residents run from an impact (presentation only)
       b.position = p;
       const dist = C.Cartesian3.distance(eye, p); dists[i] = dist;
       if (!followed && dist < near) { const c = candPool[nc] || (candPool[nc] = {id: 0, dist: 0}); c.id = i; c.dist = dist; cands.push(c); nc++; }

@@ -111,7 +111,9 @@ export function jumpLabels(prev, next, {minAbs = 500, minShare = 0.02} = {}) {
   const dI = next.infected - prev.infected, dD = next.dead - prev.dead;
   if (dI >= Math.max(minAbs, prev.infected * minShare)) out.push({key: 'infected', delta: dI, text: `+${num(dI)} infected`});
   if (dD >= Math.max(minAbs, prev.dead * minShare)) out.push({key: 'dead', delta: dD, text: `−${num(dD)} lives`});
-  if (-dI >= Math.max(minAbs, prev.infected * 0.1)) out.push({key: 'cured', delta: -dI, text: `${num(-dI)} cured`});
+  // Deaths also leave the infected count, so only the drop beyond the new deaths is cured.
+  const cured = -dI - Math.max(0, dD);
+  if (cured >= Math.max(minAbs, prev.infected * 0.1)) out.push({key: 'cured', delta: cured, text: `${num(cured)} cured`});
   return out;
 }
 // The place whose count moved most between two snapshots (where a floating number goes), or null.
