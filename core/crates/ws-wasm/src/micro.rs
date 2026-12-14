@@ -5,13 +5,15 @@
 
 use std::cell::RefCell;
 
-use ws_sim::micro::{MicroConditions, MicroSimulation};
+use ws_sim::micro::{MicroConditions, MicroSimulation, pick_host};
+use ws_sim::pathogen::Pathogen;
 use ws_sim::streets::Health;
 
 /// Micro snapshot header values, in order: resident, health (0 well, 1 sick, 2 dead), live
 /// virions, bound virions, neutralising virions, antibodies, Aid days left, target virion count,
-/// elapsed seconds, virions neutralised since it opened.
-pub const MICRO_HEADER_LEN: usize = 10;
+/// elapsed seconds, virions neutralised since it opened, pathogen tag (0 virus, 1 bacterium,
+/// 2 fungus, 3 prion).
+pub const MICRO_HEADER_LEN: usize = 11;
 /// Per virion: x, y, z (micrometres from the cell's centre), state (0 free, 1 bound,
 /// 2 neutralised), fade (0..1 once neutralised).
 pub const VIRION_STRIDE: usize = 5;
@@ -36,7 +38,14 @@ fn health(code: u32) -> Health {
 impl MicroSession {
     /// Opens the micro sim of `resident` under the given conditions (replacing any other).
     pub fn open(&mut self, resident: u32, seed: u64, cond: MicroConditions) {
-        self.sim = Some(MicroSimulation::new(resident, seed, cond));
+        self.open_of(resident, seed, cond, Pathogen::Virus);
+    }
+
+    /// Like [`MicroSession::open`] for a chosen pathogen (ADR 0047).
+    pub fn open_of(&mut self, resident: u32, seed: u64, cond: MicroConditions, pathogen: Pathogen) {
+        self.sim = Some(MicroSimulation::with_pathogen(
+            resident, seed, cond, pathogen,
+        ));
     }
 
     /// Closes it.
@@ -83,6 +92,7 @@ impl MicroSession {
             s.target() as f64,
             s.elapsed_ms() as f64 / 1000.0,
             f64::from(c.neutralised_total),
+            f64::from(s.pathogen() as u8),
         ]);
         for v in s.virions() {
             let fade = v.fade_ms as f64 / ws_sim::micro::NEUTRALISE_MS as f64;
@@ -131,6 +141,36 @@ pub extern "C" fn ws_micro_open(
 ) {
     let cond = conditions(health_code, infected_ppm, city);
     with(|s| s.open(resident, u64::from(seed), cond));
+}
+
+/// Like [`ws_micro_open`] for a pathogen (0 virus, 1 bacterium, 2 fungus, 3 prion; ADR 0047).
+#[unsafe(no_mangle)]
+pub extern "C" fn ws_micro_open_of(
+    resident: u32,
+    seed: u32,
+    health_code: u32,
+    infected_ppm: u32,
+    city: u32,
+    pathogen: u32,
+) {
+    let cond = conditions(health_code, infected_ppm, city);
+    with(|s| {
+        s.open_of(
+            resident,
+            u64::from(seed),
+            cond,
+            Pathogen::from_tag(pathogen),
+        )
+    });
+}
+
+/// Picks a plausible resident for a place without living streets (ADR 0047), from the nearest
+/// city's infected and dead shares (parts per million): returns `resident << 2 | health`
+/// (health 0 well, 1 sick, 2 dead). `key` says which pick this is (city and count).
+#[unsafe(no_mangle)]
+pub extern "C" fn ws_micro_pick(seed: u32, key: u32, infected_ppm: u32, dead_ppm: u32) -> u32 {
+    let h = pick_host(u64::from(seed), u64::from(key), infected_ppm, dead_ppm);
+    (h.resident << 2) | h.health as u32
 }
 
 /// Closes the micro sim.
@@ -203,8 +243,28 @@ mod tests {
             MICRO_HEADER_LEN + n * VIRION_STRIDE + ab * ANTIBODY_STRIDE
         );
         assert_eq!((snap[0], snap[1], snap[7], snap[8]), (7.0, 1.0, 36.0, 2.0));
+        assert_eq!(snap[10], 0.0, "the virus is tag 0");
         m.close();
         assert!(m.write_snapshot().is_empty());
+        m.open_of(
+            7,
+            3,
+            MicroConditions {
+                health: Health::Sick,
+                infected_ppm: 50_000,
+                aid_days: 0,
+            },
+            Pathogen::Fungus,
+        );
+        assert_eq!(m.write_snapshot()[10], 2.0);
+    }
+
+    #[test]
+    fn picking_a_host_packs_resident_and_health() {
+        let v = ws_micro_pick(1, 4, 1_000_000, 0);
+        assert_eq!(v & 3, 1, "an all-sick city picks a sick host");
+        assert!(v >> 2 >= 1);
+        assert_eq!(ws_micro_pick(1, 4, 0, 0) & 3, 0);
     }
 
     #[test]

@@ -1,6 +1,7 @@
 // Micro scales (issue #227, ADR 0046): the pure parts of the person / cell / virus zoom, kept
 // free of Cesium and three.js so Node tests can run them. micro.js draws; this file decides.
 
+import {PATHOGEN_INFO, nounFor} from './pathogen-rules.js';
 export const AU = 1.495978707e11, LY = 9.4607e15;
 // Person mode: the Cesium camera orbits one resident at this range (metres). Zooming in past
 // ENTER dives into the micro view; leaving it comes back at BACK; past MAX the follow ends.
@@ -52,17 +53,19 @@ export const focusBlend = L => smooth(-5.3, -6.3, L);
 // Layer opacities by zoom: the skin surface, the tissue of cells, the far tissue backdrop.
 export const layers = L => ({skin: 1 - smooth(-1.6, -2.6, L), tissue: smooth(-1.4, -2.4, L), cells: smooth(-2.2, -3.0, L)});
 
-// The street's health code (0 well, 1 sick, 2 dead) as the micro view's palette.
-export function palette(health) {
+// The street's health code (0 well, 1 sick, 2 dead) as the micro view's palette; the pathogen
+// (ADR 0047) sets the particles' colours.
+export function palette(health, pathogen = 'virus') {
+  const p = PATHOGEN_INFO[pathogen] ?? PATHOGEN_INFO.virus;
   if (health === 2) return {bg: 0x2a2c30, skin: 0x8c8f94, cell: 0x9a9da3, focus: 0xb0b3b8, virion: 0x8d939c, bound: 0x8d939c, antibody: 0x9aa0a8};
-  if (health === 1) return {bg: 0x3a1418, skin: 0xd9a58f, cell: 0xe0868c, focus: 0x9fd8a6, virion: 0xff4a3d, bound: 0x3fdc6a, antibody: 0x5be3a0};
-  return {bg: 0x3b1a20, skin: 0xe8b8a0, cell: 0xf09aa0, focus: 0xf6b2b8, virion: 0xff6a4d, bound: 0xff6a4d, antibody: 0x5be3a0};
+  if (health === 1) return {bg: 0x3a1418, skin: 0xd9a58f, cell: 0xe0868c, focus: 0x9fd8a6, virion: p.free, bound: p.sickBound, antibody: 0x5be3a0};
+  return {bg: 0x3b1a20, skin: 0xe8b8a0, cell: 0xf09aa0, focus: 0xf6b2b8, virion: p.free, bound: p.bound, antibody: 0x5be3a0};
 }
 
 // One line under the resident's card while the micro view shows: counts from the Rust sim.
 export function infoLine(s) {
   if (!s) return '';
-  const n = s.live, v = `${n} ${n === 1 ? 'virion' : 'virions'}`;
+  const n = s.live, noun = nounFor(s.pathogen ?? 'virus', n), v = `${n} ${noun}`;
   if (s.health === 2) return `${v}, still: this person has died`;
   if (s.aidDays > 0) return `Aid: ${s.antibodyCount} antibodies hunting · ${v} left · ${s.neutralisedTotal} neutralised`;
   if (s.health === 1) return `${v} · ${s.bound} inside the cell · sick`;
