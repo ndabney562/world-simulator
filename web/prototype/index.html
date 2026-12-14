@@ -61,6 +61,15 @@
   <button type="button" data-power="aid" aria-pressed="false"><span class="ico">✚</span>Aid</button>
 </nav>
 
+<div id="streets-banner" class="glass" role="status" hidden></div>
+
+<section id="resident" class="glass" role="dialog" aria-labelledby="resident-name" hidden>
+  <button id="resident-close" type="button" aria-label="Close">×</button>
+  <h2 id="resident-name"></h2>
+  <p id="resident-meta"></p>
+  <dl id="resident-rows"></dl>
+</section>
+
 <div id="welcome" class="sheet" role="dialog" aria-modal="true" aria-labelledby="welcome-title" hidden>
   <div class="card glass">
     <h1 id="welcome-title">You are watching the real Earth.</h1>

@@ -140,4 +140,23 @@ body.arming #earth,body.arming #space{cursor:crosshair}
   #readout{min-width:170px}
   #scale-ref{font-size:15px}
 }
+/* ---- living streets (#221): banner and resident card, above the dock, clear of the ruler ---- */
+#streets-banner{position:fixed;left:50%;transform:translateX(-50%);bottom:var(--above-dock);max-width:min(420px,calc(100vw - 28px));padding:8px 14px;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:9;pointer-events:none}
+#streets-banner[hidden],body.arming #streets-banner,body.resident-open #streets-banner{display:none}
+#resident{position:fixed;left:50%;transform:translateX(-50%);bottom:var(--above-dock);width:min(360px,calc(100vw - 28px));padding:12px 14px 10px;z-index:12;border-color:rgba(124,196,255,.5)}
+#resident[hidden],body.arming #resident{display:none}
+#resident h2{margin:0 34px 2px 0;font-size:17px;letter-spacing:-.01em}
+#resident-meta{margin:0 0 8px;color:var(--dim);font-size:13px}
+#resident dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0;font-size:13.5px}
+#resident dt{color:var(--dim)}
+#resident dd{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#resident[data-health="sick"] dd:first-of-type{color:#3fdc6a;font-weight:600}
+#resident[data-health="dead"] dd:first-of-type{color:#aab0b8;font-weight:600}
+#resident-close{position:absolute;top:6px;right:6px;width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:rgba(255,255,255,.08);font-size:20px;line-height:1;cursor:pointer}
+body.streets-on #toast{bottom:calc(var(--above-dock) + 46px)}
+body.resident-open #toast{bottom:calc(var(--above-dock) + var(--resident-h,140px) + 10px)}
+@media (max-width:600px){
+  #streets-banner{left:14px;right:64px;transform:none;max-width:none;text-align:center}
+  #resident{left:14px;right:64px;width:auto;transform:none}
+}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

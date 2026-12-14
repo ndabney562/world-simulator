@@ -31,3 +31,20 @@ a negative error: -1 finished, -2 wrong side, -3 no points, -4 no campaign,
 all zero when no campaign runs; field order in `src/lib.rs`, mirrored by
 `parseCampaign` in `web/prototype/sim.js`). While a campaign runs, `ws_step` and
 the sandbox cast exports go through it, so its rules cannot be skipped.
+
+Living streets (#221): the page writes a city's street graph (from
+`web/prototype/streets/<id>.json`, built from OpenStreetMap; data
+© OpenStreetMap contributors, ODbL) as `i32` values into the buffer
+`ws_streets_input(len)` returns: node coordinates in decimetres east/north of the
+city centre, then edges (a, b, street index). `ws_streets_load(city, node_vals,
+edge_vals, seed, residents)` builds the walker (1 ok, 0 invalid);
+`ws_streets_conditions(infected_ppm, dead_ppm, kind, days)` passes in the planet
+city's state; `ws_streets_step(ms)` advances it; `ws_streets_snapshot()` /
+`ws_streets_snapshot_ptr()` give a flat `f64` buffer: a header of 10 (seconds,
+residents, outdoors, moving, sick, dead, fleeing, damage marks, disaster kind,
+city), then 10 per resident (id, east m, north m, direction east, direction
+north, health 0 well 1 sick 2 dead, activity, from node, to node, t along the
+edge), then 4 per damage mark (east, north, radius, kind).
+`ws_streets_resident(id)` / `ws_streets_text_ptr()` give one resident's card as
+UTF-8, and `ws_streets_hash_lo/hi()` the street state hash. `sim.streets` and
+`parseStreetSnapshot` in `web/prototype/sim.js` mirror the layout.

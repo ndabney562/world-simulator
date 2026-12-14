@@ -4,6 +4,24 @@ export const HEADER_LEN = 14, CITY_STRIDE = 10, CORRIDOR_STRIDE = 4;
 export const STATUS = ['Stable', 'Alert', 'Crisis', 'Collapse'];
 export const DISASTERS = ['', 'Earthquake', 'Hurricane', 'Wildfire', 'Flood'];
 
+// Living streets (issue #221): one city's residents and damage. Mirrors ws-wasm/src/streets.rs.
+export const STREET_HEADER_LEN = 10, RESIDENT_STRIDE = 10, DAMAGE_STRIDE = 4;
+export const HEALTH = ['well', 'sick', 'dead'];
+export const ACTIVITY = ['at home', 'walking to work', 'at work', 'going to the shops', 'at the shops', 'walking home', 'out for a walk', 'fleeing', 'sheltering', 'dead'];
+export const INDOORS = new Set([0, 2, 4]);
+export function parseStreetSnapshot(a) {
+  if (!a.length) return null;
+  const h = {seconds: a[0], residents: a[1], outdoors: a[2], moving: a[3], sick: a[4], dead: a[5], fleeing: a[6], damageCount: a[7], disaster: a[8] === 1, city: a[9]};
+  const people = [];
+  for (let i = 0; i < h.residents; i++) {
+    const o = STREET_HEADER_LEN + i * RESIDENT_STRIDE;
+    people.push({id: a[o], east: a[o + 1], north: a[o + 2], dirE: a[o + 3], dirN: a[o + 4], health: a[o + 5], activity: a[o + 6], from: a[o + 7], to: a[o + 8], t: a[o + 9]});
+  }
+  const damage = [], base = STREET_HEADER_LEN + h.residents * RESIDENT_STRIDE;
+  for (let i = 0; i < h.damageCount; i++) { const o = base + i * DAMAGE_STRIDE; damage.push({east: a[o], north: a[o + 1], radius: a[o + 2], kind: a[o + 3]}); }
+  return {...h, people, damage};
+}
+
 // Campaign state (ADR 0045), mirroring CAMPAIGN_LEN in core/crates/ws-wasm.
 export const CAMPAIGN_LEN = 13;
 export const SIDES = ['', 'order', 'disorder'];
@@ -62,6 +80,26 @@ export async function loadSim(bytes, seed = 1) {
     event(i) { const n = x.ws_event(i >>> 0); if (!n) return null; const [day, kind, subject, ...rest] = dec.decode(new Uint8Array(mem(), x.ws_text_ptr(), n)).split('|'); return {day: +day, kind, subject: +subject, detail: rest.join('|')}; },
     newEvents(count) { const out = []; for (; lastEvent < count; lastEvent++) { const e = this.event(lastEvent); if (e) out.push(e); } return out; },
     cityName(id) { const n = x.ws_city_name(id >>> 0); return n ? dec.decode(new Uint8Array(mem(), x.ws_text_ptr(), n)) : ''; },
+    streets: {
+      // graph: {nodes: [east_dm, north_dm, ...], edges: [a, b, street, ...]} from streets/<city>.json.
+      load(city, graph, residents = 240, streetSeed = seed) {
+        const n = graph.nodes.length, m = graph.edges.length;
+        const ptr = x.ws_streets_input(n + m);
+        const buf = new Int32Array(mem(), ptr, n + m); buf.set(graph.nodes); buf.set(graph.edges, n);
+        return x.ws_streets_load(city >>> 0, n, m, streetSeed >>> 0, residents >>> 0) === 1;
+      },
+      conditions: (infectedPpm, deadPpm, disasterKind, disasterDays) => x.ws_streets_conditions(infectedPpm >>> 0, deadPpm >>> 0, disasterKind >>> 0, disasterDays >>> 0),
+      step: ms => x.ws_streets_step(Math.max(0, Math.round(ms)) >>> 0),
+      snapshot() { const n = x.ws_streets_snapshot(); return parseStreetSnapshot(new Float64Array(mem(), x.ws_streets_snapshot_ptr(), n)); },
+      // The same snapshot unparsed (a view into wasm memory, valid until the next call): for the per-frame draw.
+      view() { const n = x.ws_streets_snapshot(); return new Float64Array(mem(), x.ws_streets_snapshot_ptr(), n); },
+      resident(id) {
+        const n = x.ws_streets_resident(id >>> 0); if (!n) return null;
+        const [name, age, job, health, activity, homeStreet, destStreet] = dec.decode(new Uint8Array(mem(), x.ws_streets_text_ptr(), n)).split('|');
+        return {name, age: +age, job, health, activity, homeStreet: +homeStreet, destStreet: +destStreet};
+      },
+      hash: () => (BigInt(x.ws_streets_hash_hi() >>> 0) << 32n) | BigInt(x.ws_streets_hash_lo() >>> 0),
+    },
     // i32 exports arrive signed: make both halves unsigned before joining them into the u64.
     hash: () => (BigInt(x.ws_hash_hi() >>> 0) << 32n) | BigInt(x.ws_hash_lo() >>> 0),
   };

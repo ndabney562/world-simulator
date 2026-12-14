@@ -21,6 +21,7 @@ pub mod planet;
 pub mod region;
 pub mod slice;
 pub mod solar_system;
+pub mod streets;
 pub use ws_events;
 
 pub use clock::{Clock, InvalidClock, TimeScale};

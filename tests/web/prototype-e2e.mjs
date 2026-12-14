@@ -266,16 +266,106 @@ async function campaign(browser, url) {
   await ctx.close();
 }
 
+// Living streets (#221): residents walk Bay Ridge's real streets; the planet's outbreak and
+// disasters show in the street; a tap on a resident opens their card.
+const looks = page => page.evaluate(() => worldSim.streets.onScreen().reduce((m, p) => (m[p.look] = (m[p.look] || 0) + 1, m), {}));
+// A drawn resident clear of every HUD panel, in CSS pixels.
+const tappable = page => page.evaluate(() => {
+  const r = q => document.querySelector(q)?.getBoundingClientRect();
+  const top = Math.max(r('#status').bottom, r('#search-bar').bottom) + 12, bottom = Math.min(r('#streets-banner:not([hidden])')?.top ?? 1e9, r('#powers').top) - 12;
+  const right = r('#ruler').left - 12;
+  return worldSim.streets.onScreen().filter(p => p.y > top && p.y < bottom && p.x > 16 && p.x < right)
+    .sort((a, b) => Math.abs(a.x - innerWidth / 2) - Math.abs(b.x - innerWidth / 2))[0] || null;
+});
+async function castAndReturn(page, power) {
+  await page.evaluate(p => { worldSim.plague.arm(p); worldSim.plague.castAt(40.63, -74.02); }, power);
+  await page.waitForTimeout(1300); // let the after-cast pull-back start, then come back down
+  await page.evaluate(() => { const c = worldSim.viewer.camera; c.cancelFlight();
+    c.setView({destination: Cesium.Cartesian3.fromDegrees(-74.0255, 40.6300, 300), orientation: {heading: 0, pitch: Cesium.Math.toRadians(-35), roll: 0}}); });
+}
+const worldSimActive = s => !!s && s.residents > 0;
+async function livingStreets(browser, url) {
+  const page = await browser.newPage({viewport: {width: 1280, height: 800}});
+  const errors = await ready(page, url);
+  await page.waitForFunction(() => worldSim.streets?.active, null, {timeout: 30000}).catch(() => {});
+  check(await page.evaluate(() => worldSim.streets.active && worldSim.streets.area.id === 1), 'the start view over Bay Ridge loads its streets');
+  check((await page.textContent('#streets-banner')) === 'Bay Ridge · 240 residents · tap one' && await page.isVisible('#streets-banner'), 'the banner names the place and invites a tap');
+  check(/OpenStreetMap/.test(await page.textContent('#credits')), 'the map credits name OpenStreetMap contributors');
+  await page.waitForTimeout(1500);
+  const l0 = await looks(page);
+  check((l0.well || 0) > 10 && !l0.sick && !l0.dead && !l0.fleeing, `healthy residents walk the streets (${JSON.stringify(l0)})`);
+  const someone = await tappable(page);
+  if (someone) await page.mouse.click(someone.x, someone.y);
+  await page.waitForTimeout(300);
+  check(await page.isVisible('#resident') && (await page.textContent('#resident-name')).includes(' ') && /Lives on/.test(await page.textContent('#resident-rows')), `a tap on a resident opens their card (${someone ? (await page.textContent('#resident-name')) : 'nobody tappable'})`);
+  check(await page.isHidden('#streets-banner'), 'the card takes the banner\'s place');
+  await page.screenshot({path: path.join(out, 'streets-desktop-card.png')});
+  await page.click('#resident-close');
+  check(await page.isHidden('#resident') && await page.isVisible('#streets-banner'), 'closing the card brings the banner back');
+  // An outbreak in New York reaches Bay Ridge's streets.
+  await castAndReturn(page, 'outbreak');
+  await page.evaluate(() => { worldSim.sim.step(30); worldSim.plague.refresh(); });
+  await page.waitForTimeout(1500);
+  const s1 = await page.evaluate(() => worldSim.streets.snapshot());
+  const l1 = await looks(page);
+  check(s1.sick > 0 && (l1.sick || 0) > 0, `an outbreak in New York makes residents sick (${s1.sick} sick, ${s1.dead} dead; on screen ${JSON.stringify(l1)})`);
+  await page.screenshot({path: path.join(out, 'streets-desktop-outbreak.png')});
+  // A disaster: people run, and the street shows damage.
+  await castAndReturn(page, 'disaster');
+  await page.waitForTimeout(1500);
+  const s2 = await page.evaluate(() => worldSim.streets.snapshot());
+  const l2 = await looks(page);
+  check(s2.disaster && s2.fleeing > 0 && (l2.fleeing || 0) > 0, `a disaster sends residents fleeing (${s2.fleeing}; on screen ${JSON.stringify(l2)})`);
+  check(s2.damageCount > 0 && await page.evaluate(() => worldSim.viewer.entities.values.filter(e => e.show && e.ellipse && e.ellipse.semiMajorAxis?.getValue() < 200).length) === s2.damageCount, `the street shows its damage (${s2.damageCount} marks)`);
+  await page.screenshot({path: path.join(out, 'streets-desktop-disaster.png')});
+  // Play again: the street starts over with the world (no bodies, no damage, nobody fleeing).
+  await page.evaluate(() => worldSim.plague.reset());
+  await page.waitForTimeout(500);
+  const s3 = await page.evaluate(() => worldSim.streets.snapshot());
+  const marks3 = await page.evaluate(() => worldSim.viewer.entities.values.filter(e => e.show && e.ellipse && e.ellipse.semiMajorAxis?.getValue() < 200).length);
+  check(worldSimActive(s3) && s3.dead === 0 && s3.sick === 0 && s3.fleeing === 0 && s3.damageCount === 0 && marks3 === 0, `a fresh world resets the street (${s3?.dead} dead, ${s3?.damageCount} marks, ${marks3} drawn)`);
+  // Leaving: high above, the streets unload and the banner goes.
+  await page.evaluate(() => worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(-74, 40.6, 2e6)}));
+  await page.waitForTimeout(500);
+  check(await page.evaluate(() => !worldSim.streets.active) && await page.isHidden('#streets-banner'), 'zooming out unloads the streets');
+  check(errors.length === 0, `no page errors in living streets on desktop${errors.length ? ': ' + errors.join(' | ') : ''}`);
+  await page.close();
+
+  // iPhone 16 Pro size in Order (goals panel showing): banner and card clear of the HUD.
+  const ctx = await browser.newContext({viewport: {width: 402, height: 874}, deviceScaleFactor: 3, isMobile: true, hasTouch: true});
+  const phone = await ctx.newPage();
+  const perrors = await ready(phone, url, {side: 'order'});
+  await phone.waitForFunction(() => worldSim.streets?.active, null, {timeout: 30000}).catch(() => {});
+  await phone.waitForTimeout(2000);
+  const hud = ['#search-bar', '#status', '#powers', '#readout', '#ruler'];
+  let ov = await boxOverlaps(phone, [...hud, '#streets-banner']);
+  check(await phone.isVisible('#streets-banner') && ov.length === 0, `the streets banner fits the iPhone HUD and goals panel${ov.length ? ': ' + ov.join(', ') : ''}`);
+  await phone.screenshot({path: path.join(out, 'streets-iphone.png')});
+  const p = await tappable(phone);
+  if (p) await phone.touchscreen.tap(p.x, p.y);
+  await phone.waitForTimeout(400);
+  check(await phone.isVisible('#resident'), `a tap on a resident opens the card on iPhone (${p ? await phone.textContent('#resident-name') : 'nobody tappable'})`);
+  await phone.evaluate(() => { const t = document.getElementById('toast'); t.textContent = 'The world strikes Singapore with an outbreak.'; t.classList.add('show'); });
+  await phone.waitForTimeout(400);
+  ov = await boxOverlaps(phone, [...hud, '#resident', '#toast.show']);
+  check(ov.length === 0, `the resident card does not overlap the iPhone HUD${ov.length ? ': ' + ov.join(', ') : ''}`);
+  await phone.screenshot({path: path.join(out, 'streets-iphone-card.png')});
+  // Frame time with 240 residents (a coarse check: headless software rendering is far slower than a phone GPU).
+  const fps = await phone.evaluate(() => new Promise(r => { let n = 0; const t0 = performance.now(); const f = () => { if (++n < 60) requestAnimationFrame(f); else r(1000 * n / (performance.now() - t0)); }; requestAnimationFrame(f); }));
+  console.log(`     streets frame rate in headless software rendering: ${fps.toFixed(1)} fps`);
+  check(perrors.length === 0, `no page errors in living streets on iPhone size${perrors.length ? ': ' + perrors.join(' | ') : ''}`);
+  await ctx.close();
+}
+
 const srv = process.argv[2] ? null : await serve();
 const url = process.argv[2] || `http://127.0.0.1:${srv.address().port}/prototype/`;
 console.log(`testing ${url}\nscreenshots: ${out}`);
 const browser = await chromium.launch({args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']});
 try {
-  await firstRunIphone(browser, url);
-  await desktop(browser, url);
-  await iphonePinch(browser, url);
-  await iphoneSafari(url);
-  await campaign(browser, url);
+  // E2E_ONLY=name,name runs just those parts (e.g. E2E_ONLY=livingStreets).
+  const parts = {firstRunIphone, desktop, iphonePinch, iphoneSafari: (b, u) => iphoneSafari(u), campaign, livingStreets};
+  const only = process.env.E2E_ONLY?.split(',');
+  for (const [name, run] of Object.entries(parts)) if (!only || only.includes(name)) await run(browser, url);
 } finally { await browser.close(); srv?.close(); }
 console.log(failures.length ? `\n${failures.length} failure(s)` : '\nall checks passed');
 process.exit(failures.length ? 1 : 0);
