@@ -56,7 +56,7 @@ export function initHud(world = globalThis.worldSim) {
     const usable = buttons.filter(b => powerState(goals, b.dataset.power).visible);
     const state = {
       ready: !!w?.plague,
-      where: document.body.classList.contains('micro') ? 'micro' : document.body.classList.contains('space') ? 'space' : 'earth',
+      where: document.body.classList.contains('micro') ? 'micro' : document.body.classList.contains('space') ? 'space' : document.body.classList.contains('person') ? 'person' : 'earth',
       side: w?.goals?.side || null,
       over: !!goals && goals.outcome !== 'playing',
       affordable: usable.some(b => powerState(goals, b.dataset.power).affordable),
@@ -67,11 +67,16 @@ export function initHud(world = globalThis.worldSim) {
     const busy = slot.some(shown);
     next.hidden = busy || !text;
     if (next.textContent !== text) next.textContent = text;
-    const vis = [...slot, next].find(shown);
+    const aside = el => el?.id === 'resident' && document.body.classList.contains('person') && matchMedia('(min-width:1250px)').matches;
+    const vis = [...slot, next].find(el => shown(el) && !aside(el));
     document.documentElement.style.setProperty('--ctx-h', `${vis ? Math.ceil(vis.getBoundingClientRect().height) + 6 : 0}px`);
   }
   update();
   setInterval(update, 200);
+  // and at once (before the next paint) when the scene or the slot changes, so a toast never sits over a fresh hint
+  const mo = new MutationObserver(() => update());
+  mo.observe(document.body, {attributes: true, attributeFilter: ['class']});
+  for (const el of slot) if (el) mo.observe(el, {attributes: true, attributeFilter: ['hidden']});
   return {update, setOpen, get state() { return last; }, get next() { return next.hidden ? '' : next.textContent; }};
 }
 

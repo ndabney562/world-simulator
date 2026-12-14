@@ -429,6 +429,8 @@ async function hudLayout(browser, url) {
     check(errors.length === 0, `${name}: no page errors with the new HUD${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await ctx.close();
   }
+}
+
 // Micro scales (#227, ADR 0046): below the street into one person, their cells and the virus.
 const settle = (page, want) => page.waitForFunction(w => { const m = worldSim.micro; const l = parseFloat(document.querySelector('#readout').dataset.l);
   return w === 'person' ? m.following && !m.easing && !m.active && !m.pending : m.active && Math.abs(l - w) < 0.08; }, want, {timeout: 30000}).then(() => true, () => false);
@@ -454,11 +456,11 @@ async function microScales(browser, url) {
   let [ref, sub] = await readout(page);
   check(ref === 'Person' && /^\d+(\.\d)? m across$/.test(sub) && await page.isVisible('#resident') && await page.isVisible('#resident-zoom'), `the readout says Person in metres and the card shows (${ref}, ${sub}, ${await page.textContent('#resident-name')})`);
   const who = await page.evaluate(() => worldSim.micro.person);
-  const p0 = await page.evaluate(() => { const p = new Cesium.Cartesian3(); worldSim.streets.positionOf(worldSim.micro.person, p); return [p.x, p.y, p.z]; });
+  const p0 = await page.evaluate(() => { const p = new Cesium.Cartesian3(); worldSim.streets.footOf(worldSim.micro.person, p); return [p.x, p.y, p.z]; });
   await page.waitForTimeout(2500);
-  const kept = await page.evaluate(([x, y, z]) => { const v = worldSim.viewer, p = new Cesium.Cartesian3(); worldSim.streets.positionOf(worldSim.micro.person, p);
-    const w = Cesium.SceneTransforms.worldToWindowCoordinates(v.scene, p, new Cesium.Cartesian2()); return {moved: Cesium.Cartesian3.distance(p, new Cesium.Cartesian3(x, y, z)), x: w?.x, y: w?.y, W: v.scene.canvas.clientWidth, H: v.scene.canvas.clientHeight}; }, p0);
-  check(await page.evaluate(() => worldSim.micro.person) === who && Math.abs(kept.x - kept.W / 2) < 30 && kept.y < kept.H / 2 && kept.y > kept.H / 2 - 160, `the camera stays on them as they walk, just above the centre (moved ${kept.moved.toFixed(1)} m, at ${kept.x?.toFixed(0)},${kept.y?.toFixed(0)})`);
+  const kept = await page.evaluate(([x, y, z]) => { const v = worldSim.viewer, p = new Cesium.Cartesian3(); worldSim.streets.footOf(worldSim.micro.person, p);
+    const w = Cesium.SceneTransforms.worldToWindowCoordinates(v.scene, p, new Cesium.Cartesian2()); return {moved: Cesium.Cartesian3.distance(p, new Cesium.Cartesian3(x, y, z)), x: w?.x, y: w?.y, W: v.scene.canvas.clientWidth, H: v.scene.canvas.clientHeight, dock: document.getElementById('dock').getBoundingClientRect().top}; }, p0);
+  check(await page.evaluate(() => worldSim.micro.person) === who && Math.abs(kept.x - kept.W / 2) < 30 && kept.y > kept.H / 2 && kept.y < kept.dock - 4, `the camera stays on them as they walk, feet just above the dock (moved ${kept.moved.toFixed(1)} m, at ${kept.x?.toFixed(0)},${kept.y?.toFixed(0)})`);
   const fig = await page.evaluate(() => ({shown: worldSim.figure.shown, pose: worldSim.figure.pose}));
   check(fig.shown && fig.pose.speed >= 0, `the person is a 3D figure, walking (${fig.pose.speed.toFixed(2)} m/s)`);
   let ovp = await boxOverlaps(page, ['#search-bar', '#status', '#powers', '#readout', '#ruler', '#resident', '#credits']);
@@ -533,8 +535,8 @@ async function microScales(browser, url) {
   const under = await phone.evaluate(() => { const c = document.querySelector('#resident').getBoundingClientRect(); return [...document.querySelectorAll('.mark.key')].filter(m => { const r = m.getBoundingClientRect(); return r.top > c.top - 8 && r.top < c.bottom + 8; }).map(m => m.dataset.name); });
   check(under.length === 0, `iPhone: no ruler stop name under the card${under.length ? ': ' + under.join(', ') : ''}`);
   // Their whole body, feet to head, shows between the status panel and the card.
-  const body = await phone.evaluate(() => { const v = worldSim.viewer, f = new Cesium.Cartesian3(); worldSim.streets.positionOf(worldSim.micro.person, f);
-    const up = Cesium.Cartesian3.multiplyByScalar(Cesium.Ellipsoid.WGS84.geodeticSurfaceNormal(f, new Cesium.Cartesian3()), 1.8, new Cesium.Cartesian3());
+  const body = await phone.evaluate(() => { const v = worldSim.viewer, f = new Cesium.Cartesian3(); worldSim.streets.footOf(worldSim.micro.person, f);
+    const up = Cesium.Cartesian3.multiplyByScalar(Cesium.Ellipsoid.WGS84.geodeticSurfaceNormal(f, new Cesium.Cartesian3()), 1.7, new Cesium.Cartesian3());
     const head = Cesium.Cartesian3.add(f, up, new Cesium.Cartesian3()), sc = p => Cesium.SceneTransforms.worldToWindowCoordinates(v.scene, p, new Cesium.Cartesian2())?.y;
     return {foot: sc(f), head: sc(head), top: document.querySelector('#status').getBoundingClientRect().bottom, card: document.querySelector('#resident').getBoundingClientRect().top}; });
   check(body.head > body.top && body.foot < body.card && body.foot - body.head > 120, `iPhone: the whole person shows between the status panel and the card (head ${body.head?.toFixed(0)}, feet ${body.foot?.toFixed(0)}, clear ${body.top.toFixed(0)}-${body.card.toFixed(0)})`);
@@ -595,13 +597,105 @@ async function microSlowFrames(browser, url) {
   await page.close();
 }
 
+// Look B, Arcade (#228, Noah's pick 2026-12-14): solid panels, chunky colour powers, a yellow "where you are" card,
+// the same look on the welcome, side picker and game-over sheets; a tap on the zoom rail goes to the nearest stop;
+// the Person view has its own next step.
+const lookOf = page => page.evaluate(() => {
+  const cs = q => getComputedStyle(document.querySelector(q));
+  const bg = q => cs(q).backgroundColor;
+  return {
+    blur: [...document.querySelectorAll('.glass')].filter(e => e.getClientRects().length).map(e => getComputedStyle(e).backdropFilter).filter(f => f && f !== 'none'),
+    font: cs('body').fontFamily, outbreak: bg('#powers button[data-power="outbreak"]'), disaster: bg('#powers button[data-power="disaster"]'),
+    aid: bg('#powers button[data-power="aid"]'), readout: bg('#readout'), status: bg('#status'), shadow: cs('#powers button[data-power="aid"]').boxShadow,
+  };
+});
+async function lookArcade(browser, url) {
+  for (const [name, opts] of [['desktop', {viewport: {width: 1280, height: 800}}], ['iPhone', {viewport: {width: 402, height: 874}, deviceScaleFactor: 3, isMobile: true, hasTouch: true}]]) {
+    const ctx = await browser.newContext(opts); const page = await ctx.newPage();
+    const tap = sel => opts.hasTouch ? page.tap(sel) : page.click(sel);
+    const errors = await ready(page, url, {side: null, keepWelcome: true});
+    const card = await page.evaluate(() => { const c = getComputedStyle(document.querySelector('#goals-picker .goals-card')); return [c.backgroundColor, c.borderTopWidth, c.backdropFilter]; });
+    check(card[0] === 'rgb(21, 27, 49)' && card[1] === '2px' && (!card[2] || card[2] === 'none'), `${name}: the side picker is a solid Arcade card (${card.join(', ')})`);
+    await page.screenshot({path: path.join(out, `look-${name}-picker.png`)});
+    await tap('#goals-picker [data-side="disorder"]');
+    await page.waitForTimeout(400);
+    const look = await lookOf(page);
+    check(look.blur.length === 0, `${name}: panels are solid, no frosted glass${look.blur.length ? ': ' + look.blur.join(', ') : ''}`);
+    check(/rounded/i.test(look.font), `${name}: the HUD uses the rounded font (${look.font.slice(0, 40)})`);
+    check(look.outbreak === 'rgb(217, 58, 58)' && look.disaster === 'rgb(224, 122, 31)' && look.aid === 'rgb(34, 168, 107)', `${name}: the powers are red, orange and green buttons`);
+    check(/0px 4px 0px/.test(look.shadow), `${name}: the power buttons have a chunky drop edge (${look.shadow})`);
+    check(look.readout === 'rgb(255, 210, 63)' && look.status === 'rgb(21, 27, 49)', `${name}: a yellow scale card and a solid navy status panel`);
+    await page.screenshot({path: path.join(out, `look-${name}-hud.png`)});
+    // A tap on the rail (not a drag) flies to the nearest named stop instead of jumping to the exact spot.
+    await page.evaluate(() => { worldSim.viewer.camera.cancelFlight(); worldSim.flyToL(5.2, true); });
+    await page.waitForTimeout(300);
+    const at = await page.evaluate(() => { const r = document.getElementById('ruler-track').getBoundingClientRect(), bar = document.getElementById('ruler-bar').getBoundingClientRect();
+      const top = 26.9 + 0.3, bottom = -8; const y = r.top + ((top - 7.6) / (top - bottom)) * r.height; return {x: bar.left + bar.width / 2, y}; });
+    if (opts.hasTouch) await page.touchscreen.tap(at.x, at.y); else await page.mouse.click(at.x, at.y);
+    const snapped = await page.waitForFunction(() => document.querySelector('#scale-ref').textContent === 'Planet Earth', null, {timeout: 12000}).then(() => true, () => false);
+    check(snapped, `${name}: a tap on the zoom rail near Earth flies to the Earth stop (${await page.textContent('#scale-ref')}, 10^${await page.evaluate(() => document.querySelector('#readout').dataset.l)})`);
+    // Game over: the same solid card, a yellow Play again.
+    await page.evaluate(() => { document.getElementById('gameover-text').textContent = 'Day 120: 4.1M people died. The outbreak reached 12 of 12 cities.'; document.getElementById('gameover').hidden = false; });
+    const go = await page.evaluate(() => [getComputedStyle(document.querySelector('#gameover .card')).backgroundColor, getComputedStyle(document.querySelector('#gameover-again')).backgroundColor]);
+    check(go[0] === 'rgb(21, 27, 49)' && go[1] === 'rgb(255, 210, 63)', `${name}: the game-over sheet is an Arcade card with a yellow Play again (${go.join(', ')})`);
+    const small = await smallTargets(page);
+    check(small.length === 0, `${name}: game-over buttons are thumb-size${small.length ? ': ' + small.join(', ') : ''}`);
+    await page.screenshot({path: path.join(out, `look-${name}-gameover.png`)});
+    await page.evaluate(() => { document.getElementById('gameover').hidden = true; });
+    check(errors.length === 0, `${name}: no page errors in the Arcade look${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await ctx.close();
+  }
+  // First visit in explore mode: the welcome sheet.
+  const ctx = await browser.newContext({viewport: {width: 402, height: 874}, deviceScaleFactor: 3, isMobile: true, hasTouch: true}); const page = await ctx.newPage();
+  await ready(page, url, {keepWelcome: true});
+  const w = await page.evaluate(() => { const c = document.querySelector('#welcome'); return c.hidden ? null : [getComputedStyle(c.querySelector('.card')).backgroundColor, getComputedStyle(document.querySelector('#welcome-start')).backgroundColor]; });
+  check(!!w && w[0] === 'rgb(21, 27, 49)' && w[1] === 'rgb(217, 58, 58)', `iPhone: the welcome sheet is an Arcade card with a red Start an outbreak (${w})`);
+  await page.screenshot({path: path.join(out, 'look-iPhone-welcome.png')});
+  await ctx.close();
+}
+
+// Person view (#227 + #228): the slot holds the person's card with Zoom in, and the HUD stays clear.
+async function lookPerson(browser, url) {
+  for (const [name, opts] of [['desktop', {viewport: {width: 1280, height: 800}}], ['iPhone', {viewport: {width: 402, height: 874}, deviceScaleFactor: 3, isMobile: true, hasTouch: true}]]) {
+    const ctx = await browser.newContext(opts); const page = await ctx.newPage();
+    const errors = await ready(page, url);
+    await page.evaluate(() => { worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(-74.0255, 40.6300, 300), orientation: {heading: 0, pitch: Cesium.Math.toRadians(-35), roll: 0}}); });
+    await page.waitForFunction(() => worldSim.streets?.active && worldSim.streets.onScreen().length > 0, null, {timeout: 30000}).catch(() => {});
+    await page.evaluate(() => { const m = worldSim.micro; m.enterPerson(worldSim.streets.onScreen()[0].id); m.goDown(0.3); });
+    const ok = await settle(page, 'person');
+    check(ok && await page.evaluate(() => document.body.classList.contains('person')), `${name}: following one resident in the Person view`);
+    await page.waitForTimeout(400);
+    const slot = await page.evaluate(() => ['#hint', '#resident', '#streets-banner', '#next'].filter(q => { const e = document.querySelector(q); return e && !e.hidden && e.getClientRects().length; }));
+    check(slot.length === 1 && slot[0] === '#resident' && await page.isVisible('#resident-zoom'), `${name}: in the Person view the slot holds their card and its Zoom in button (${slot.join(', ')})`);
+    const ov = await boxOverlaps(page, HUD_ZONES);
+    check(ov.length === 0, `${name}: the Person view HUD has no overlaps${ov.length ? ': ' + ov.join(', ') : ''}`);
+    // The whole person (feet to head) is on screen and clear of the HUD (a passing toast aside).
+    await page.evaluate(() => document.getElementById('toast').classList.remove('show'));
+    const body = await page.evaluate(() => {
+      const C = Cesium, sc = worldSim.viewer.scene, p = new C.Cartesian3(), up = new C.Cartesian3(), w = new C.Cartesian2();
+      if (!worldSim.streets.footOf(worldSim.micro.person, p)) return null;
+      C.Ellipsoid.WGS84.geodeticSurfaceNormal(p, up);
+      const at = h => { const q = C.Cartesian3.add(p, C.Cartesian3.multiplyByScalar(up, h, new C.Cartesian3()), new C.Cartesian3()); return C.SceneTransforms.worldToWindowCoordinates(sc, q, w) ? [w.x, w.y] : null; };
+      const hit = ([x, y]) => ['#resident', '#dock', '#status', '#search-bar', '#ruler', '#next', '#toast.show'].filter(q => { const e = document.querySelector(q); if (!e || e.hidden || !e.getClientRects().length) return false; const r = e.getBoundingClientRect(); return x > r.left && x < r.right && y > r.top && y < r.bottom; });
+      const feet = at(0), head = at(1.7);
+      return feet && head ? {feet: feet.map(Math.round), head: head.map(Math.round), covered: [...hit(feet), ...hit(head)], h: innerHeight} : null;
+    });
+    check(!!body && body.head[1] > 0 && body.feet[1] < body.h && body.covered.length === 0, `${name}: the whole person is on screen and clear of the HUD (${JSON.stringify(body)})`);
+    const [thumbB, cardT] = await page.evaluate(() => [document.querySelector('#ruler-thumb').getBoundingClientRect().bottom, document.querySelector('#resident').getBoundingClientRect().top]);
+    check(thumbB + 8 < cardT, `${name}: the zoom thumb and its stop name sit above the person's card (${Math.round(thumbB)} vs ${Math.round(cardT)})`);
+    await page.screenshot({path: path.join(out, `look-${name}-person.png`)});
+    check(errors.length === 0, `${name}: no page errors in the Person view${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await ctx.close();
+  }
+}
+
 const srv = process.argv[2] ? null : await serve();
 const url = process.argv[2] || `http://127.0.0.1:${srv.address().port}/prototype/`;
 console.log(`testing ${url}\nscreenshots: ${out}`);
 const browser = await chromium.launch({args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']});
 try {
   // E2E_ONLY=name,name runs just those parts (e.g. E2E_ONLY=livingStreets).
-  const parts = {firstRunIphone, desktop, iphonePinch, iphoneSafari: (b, u) => iphoneSafari(u), campaign, livingStreets, microScales, microSlowFrames, hudLayout};
+  const parts = {firstRunIphone, desktop, iphonePinch, iphoneSafari: (b, u) => iphoneSafari(u), campaign, livingStreets, microScales, microSlowFrames, hudLayout, lookArcade, lookPerson};
   const only = process.env.E2E_ONLY?.split(',');
   for (const [name, run] of Object.entries(parts)) if (!only || only.includes(name)) await run(browser, url);
 } finally { await browser.close(); srv?.close(); }

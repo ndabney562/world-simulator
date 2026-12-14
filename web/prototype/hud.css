@@ -84,6 +84,8 @@ body.hud #hint,body.hud #resident,body.hud #streets-banner,#next{left:50%;right:
 body.hud #streets-banner{text-align:center}
 body.hud #toast{bottom:calc(var(--ctx-b) + var(--ctx-h,0px) + 8px);max-width:min(420px,calc(100vw - 2 * var(--edge)))}
 body.hud.arming #toast,body.hud.streets-on #toast,body.hud.resident-open #toast{bottom:calc(var(--ctx-b) + var(--ctx-h,0px) + 8px)}
+/* the toast fades and lifts, but jumps straight to its new height so it never slides across the slot */
+body.hud #toast{transition:opacity .25s,transform .25s}
 
 /* ---- credits: one compact line under the dock (Google needs them on screen) ---- */
 body.hud #credits{left:var(--edge);right:var(--edge);bottom:max(2px,env(safe-area-inset-bottom));max-width:none;height:var(--credits-h);display:flex;flex-wrap:wrap;align-content:center;align-items:center;justify-content:center;column-gap:4px;overflow:hidden;font-size:8px;line-height:10px;text-align:center;z-index:6}
@@ -119,7 +121,8 @@ body.hud.space #labels{display:none}
   body.hud .st-nums small{font-size:11px}
   body.hud #goals{margin-top:6px;padding-top:6px}
   body.hud[data-campaign] #ruler{top:calc(var(--top) + 2 * var(--tap) + 16px)}
-  body.resident-open.hud #ruler{bottom:var(--ctx-b)}
+  /* with a resident card open the rail ends above it, so the stop name by the thumb never runs under the card */
+  body.resident-open.hud #ruler{bottom:calc(var(--ctx-b) + var(--ctx-h,0px) + 8px)}
   #dock{width:calc(100vw - 2 * var(--edge))}
   body.hud #readout{flex-basis:116px;padding:6px 9px}
   body.hud #scale-sub{overflow:hidden;text-overflow:ellipsis}
@@ -131,3 +134,70 @@ body.hud.space #labels{display:none}
   body.hud #toast.show{transform:none}
 }
 body.hud #resident-zoom{min-height:var(--tap)}
+
+/* ==== Look B: Arcade (Noah's pick, 2026-12-14). Solid game panels, chunky colour buttons, big numbers. ==== */
+:root{--glass:#151b31;--line:#2e3b6b;--ink:#fff;--dim:#a9b4d8;--accent:#ffd23f;--panel-2:#0b1024;--drop:#0a0f22}
+body.hud,body.hud button,body.hud input{font-family:ui-rounded,"SF Pro Rounded",-apple-system,system-ui,sans-serif}
+body.hud .glass{background:var(--glass);border:2px solid var(--line);border-radius:16px;box-shadow:0 4px 0 var(--drop),0 10px 24px rgba(0,0,0,.45);backdrop-filter:none;-webkit-backdrop-filter:none}
+body.hud #help{background:var(--glass);border:2px solid var(--line);box-shadow:0 4px 0 var(--drop);font-weight:800}
+body.hud .zbtn{font-weight:800;border-radius:50%}
+body.hud .zbtn:active,body.hud #help:active{transform:translateY(3px);box-shadow:0 1px 0 var(--drop)}
+/* status */
+body.hud .st-nums b{font-size:17px;font-weight:800}
+body.hud #st-infected{color:#ff5a5a}
+body.hud #st-level{font-weight:800;text-transform:uppercase;letter-spacing:.04em;font-size:11px;padding:2px 9px}
+body.hud #status[data-level="0"] #st-level{background:#22a86b;color:#04210f}
+body.hud #status[data-level="1"] #st-level{background:#ffd23f;color:#1b1400}
+body.hud #status[data-level="2"] #st-level{background:#e07a1f;color:#1f0d00}
+body.hud #status[data-level="3"] #st-level{background:#d93a3a;color:#fff}
+body.hud #speed{font-weight:700}
+body.hud #goals{border-top:2px solid var(--line)}
+body.hud #goals .goals-bar{border-radius:999px;background:var(--panel-2)}
+body.hud #goals .goals-pts{color:var(--accent);font-weight:800}
+body.hud #goals .goals-badge{font-weight:800}
+/* powers: three chunky colour buttons that press down */
+body.hud #powers{background:none;border:0;box-shadow:none;padding:0;gap:8px;backdrop-filter:none;-webkit-backdrop-filter:none}
+body.hud #powers button{border-radius:16px;font-weight:800;font-size:13.5px;color:#fff;border:2px solid rgba(0,0,0,.25);box-shadow:0 4px 0 rgba(0,0,0,.45);text-shadow:0 1px 0 rgba(0,0,0,.35);transition:transform .08s,box-shadow .08s}
+body.hud #powers button[data-power="outbreak"]{background:#d93a3a}
+body.hud #powers button[data-power="disaster"]{background:#e07a1f}
+body.hud #powers button[data-power="aid"]{background:#22a86b}
+body.hud #powers button:active,body.hud #powers button.armed{transform:translateY(3px);box-shadow:0 1px 0 rgba(0,0,0,.45),0 0 0 3px var(--accent)}
+body.hud #powers button.armed{border-color:rgba(0,0,0,.25)}
+body.hud #powers .goals-cost{color:rgba(255,255,255,.88)}
+body.hud #powers button.goals-short .goals-cost{color:#fff3b0}
+/* where you are: a yellow card */
+body.hud #readout{background:var(--accent);border-color:#b8901a;color:#1b1400;box-shadow:0 4px 0 #8a6a0c}
+body.hud #readout #scale-ref{font-weight:800}
+body.hud #readout #scale-sub,body.hud #readout #scale-main{color:#3d2f00;opacity:1}
+/* the context slot */
+#next{background:var(--accent);border-color:#b8901a;color:#1b1400;font-weight:800;box-shadow:0 4px 0 #8a6a0c}
+body.hud #hint{border-color:var(--accent);box-shadow:0 4px 0 #8a6a0c}
+body.hud #hint p b{font-weight:800}
+body.hud #hint-cancel{background:var(--panel-2);border:2px solid var(--line);border-radius:12px;font-weight:800}
+body.hud #resident{border-color:var(--line)}
+body.hud #resident h2{font-weight:800}
+body.hud #resident-close{background:var(--panel-2);border:2px solid var(--line)}
+body.hud #resident-note{background:var(--panel-2)}
+body.hud #resident-zoom{background:var(--accent);border:2px solid #b8901a;color:#1b1400;font-weight:800;box-shadow:0 3px 0 #8a6a0c}
+body.hud #toast{font-weight:700}
+/* zoom rail */
+body.hud #ruler-bar{background:rgba(21,27,49,.8)}
+body.hud #ruler-thumb{background:var(--accent);box-shadow:0 0 10px var(--accent);height:5px;margin-top:-2.5px}
+body.hud .mark.key{background:#fff}
+body.hud .mark.near{background:var(--accent)}
+/* welcome, game over, side picker and campaign end: the same solid cards and chunky buttons */
+body.hud .sheet{background:rgba(5,8,20,.55)}
+body.hud .sheet .card,body.hud .goals-card{background:var(--glass);border:2px solid var(--line);border-radius:22px;box-shadow:0 6px 0 var(--drop),0 18px 40px rgba(0,0,0,.55)}
+body.hud .sheet h1,body.hud .goals-card h1{font-weight:800;letter-spacing:-.01em}
+body.hud .sheet .steps b{color:var(--accent)}
+body.hud .sheet button,body.hud .goals-primary,body.hud .goals-secondary{font-weight:800;border-radius:16px;transition:transform .08s,box-shadow .08s}
+body.hud .sheet .primary,body.hud .goals-primary{background:#d93a3a;color:#fff;border:2px solid rgba(0,0,0,.25);box-shadow:0 4px 0 #7a1717}
+body.hud #gameover .primary,body.hud .goals-primary{background:var(--accent);color:#1b1400;border-color:#b8901a;box-shadow:0 4px 0 #8a6a0c}
+body.hud .sheet .secondary,body.hud .goals-secondary{background:var(--panel-2);color:var(--ink);border:2px solid var(--line);box-shadow:0 4px 0 var(--drop)}
+body.hud .sheet button:active,body.hud .goals-primary:active,body.hud .goals-secondary:active{transform:translateY(3px);box-shadow:0 1px 0 var(--drop)}
+body.hud .goals-side{background:var(--panel-2);border-width:2px;box-shadow:0 4px 0 var(--drop)}
+body.hud .goals-side:hover,body.hud .goals-side:focus-visible{background:#1d2547}
+body.hud .goals-go{font-weight:800;box-shadow:0 3px 0 rgba(0,0,0,.4)}
+body.hud .goals-side b{font-weight:800}
+/* Person view on a wide screen: the resident card moves left of the dock, so the person stands clear in the middle */
+@media (min-width:1250px){body.hud.person #resident{left:var(--edge);right:auto;transform:none;width:320px;bottom:var(--dock-b)}}
