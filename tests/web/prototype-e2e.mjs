@@ -465,7 +465,12 @@ async function crowdFigures(page, phone) {
     const women = ids.filter(id => sexes[id] === 'female').length + (worldSim.figure.shown && worldSim.figure.sex === 'female' ? 1 : 0);
     const sex = {women, men: ids.length - ids.filter(id => sexes[id] === 'female').length, skirts,
       match: ids.every(id => sexes[id] === worldSim.sim.streets.resident(id).sex) && (me < 0 || !worldSim.figure.shown || worldSim.figure.sex === worldSim.sim.streets.resident(me).sex)};
-    return {full: f.full.map(dist), simple: f.simple.map(dist), pooled: f.pooled, ms: f.ms, budget: s.budget, uncoloured: white, sex,
+    // Neighbours (within 4 m) who are both well wear different shirts.
+    const who = [...f.full, ...f.simple, ...(me >= 0 ? [me] : [])].filter(id => s.lookOf(id) === 'well').map(id => { const q = new Cesium.Cartesian3(); s.footOf(id, q); return {id, q}; });
+    let pairs = 0, clash = 0;
+    for (let i = 0; i < who.length; i++) for (let j = 0; j < i; j++) if (Cesium.Cartesian3.distance(who[i].q, who[j].q) < 4) { pairs++; if (s.shirtOf(who[i].id) === s.shirtOf(who[j].id)) clash++; }
+    const shirts = new Set(who.map(w => s.shirtOf(w.id))).size;
+    return {full: f.full.map(dist), simple: f.simple.map(dist), pooled: f.pooled, ms: f.ms, budget: s.budget, uncoloured: white, sex, neighbours: {pairs, clash, shirts, n: who.length},
       hidden: [...f.full, ...f.simple].every(id => s.iconOf(id).rgba[3] === 0),
       icons: icons.length, white: icons.filter(i => i.rgba && i.rgba[3] > 0 && i.rgba[0] > 0.95 && i.rgba[1] > 0.95 && i.rgba[2] > 0.95 && i.look !== 'well').length,
       invisible: icons.filter(i => !i.rgba || i.rgba[3] === 0).length};
@@ -484,6 +489,8 @@ async function crowdFigures(page, phone) {
   t(c.invisible === 0 && c.white === 0, `everyone further keeps a tinted icon, none flat white (${c.icons} icons)`);
   t(c.sex.match && c.sex.women > 0 && c.sex.men > 0 && c.sex.skirts === c.sex.women,
     `women and men look different: ${c.sex.women} women in dresses with long hair, ${c.sex.men} men in trousers, each as their card says`);
+  t(c.neighbours.clash === 0 && (c.neighbours.n < 6 || c.neighbours.shirts >= 4),
+    `residents next to each other wear different shirts (${c.neighbours.pairs} neighbour pairs, ${c.neighbours.clash} matching; ${c.neighbours.shirts} colours on ${c.neighbours.n} figures)`);
   t(c.ms < (phone ? 12 : 8), `the figures cost little per frame (${c.ms.toFixed(2)} ms in software rendering)`);
   return ok;
 }

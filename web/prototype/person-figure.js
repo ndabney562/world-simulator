@@ -100,7 +100,7 @@ export function initPersonFigure({C, viewer, streets}) {
     }
     const limb = (name, from, d, len) => { place(name, along(from, d, len / 2), d); return along(from, d, len); };
     function setColours() {
-      const c = figureColours(F.id, F.health, F.fleeing), shoe = F.health === 2 ? 0x6a6c70 : 0x1d1f24;
+      const c = figureColours(F.id, F.health, F.fleeing, F.shirt), shoe = F.health === 2 ? 0x6a6c70 : 0x1d1f24;
       for (const p of prims) {
         const key = p._name === 'shadow' ? 'shadow' : parts.find(q => q[0] === p._name)[3];
         const hex = key === 'shoe' ? shoe : key === 'shadow' ? ARCADE.navy : c[key];
@@ -125,8 +125,8 @@ export function initPersonFigure({C, viewer, streets}) {
     function draw(id, dt) {
       if (!streets.footOf(id, F.foot)) { show(false); return false; }
       if (id !== F.id) { F.id = id; F.last = null; F.fwd = null; F.phase = 0; F.speed = 0; F.health = -1; }
-      const health = streets.healthOf(id), fleeing = streets.lookOf?.(id) === 'fleeing';
-      if (health !== F.health || fleeing !== F.fleeing) { F.health = health; F.fleeing = fleeing; setColours(); } else paint();
+      const health = streets.healthOf(id), fleeing = streets.lookOf?.(id) === 'fleeing', shirt = streets.shirtOf ? streets.shirtOf(id) : undefined;
+      if (health !== F.health || fleeing !== F.fleeing || shirt !== F.shirt) { F.health = health; F.fleeing = fleeing; F.shirt = shirt; setColours(); } else paint();
       C.Ellipsoid.WGS84.geodeticSurfaceNormal(F.foot, U);
       // Heading and stride from the distance actually walked since the last frame.
       let moved = 0;

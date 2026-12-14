@@ -108,9 +108,36 @@ test('figure colours: Arcade status colours, the same rule for icons and figures
   assert.equal(figureColours(3, 1).shirt, ARCADE.sick, 'the sick wear sick green');
   assert.equal(figureColours(3, 0, true).shirt, ARCADE.fleeing, 'people fleeing wear warning orange');
   assert.notEqual(figureColours(3, 2, true).shirt, ARCADE.fleeing, 'the dead stay grey');
-  const shirts = new Set(Array.from({length: 8}, (_, i) => figureColours(i, 0).shirt));
+  const shirts = new Set(Array.from({length: 8}, (_, i) => figureColours(0, 0, false, i).shirt));
   assert.equal(shirts.size, 8, 'eight shirt colours');
   assert.ok(!shirts.has(ARCADE.sick) && !shirts.has(ARCADE.fleeing), 'no healthy shirt looks sick or fleeing');
+});
+
+test('shirts: well mixed, and neighbours never wear the same colour', async () => {
+  const {shirtOf, mixShirts, NEIGHBOUR_M} = await rules();
+  // Every eighth resident used to share a shirt (id % 8); now each colour is used about evenly
+  // and ids 8 apart differ more often than not.
+  const counts = Array(8).fill(0); for (let i = 0; i < 240; i++) counts[shirtOf(i)]++;
+  assert.ok(Math.min(...counts) >= 18 && Math.max(...counts) <= 42, `even spread ${counts}`);
+  let same = 0; for (let i = 0; i < 232; i++) if (shirtOf(i) === shirtOf(i + 8)) same++;
+  assert.ok(same < 60, `ids 8 apart rarely match (${same} of 232)`);
+  // A crowd: 40 people on a 30 m patch (a busy pavement), nearest first. Nobody within NEIGHBOUR_M of
+  // someone shares their shirt, and the result is stable from frame to frame.
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const people = Array.from({length: 40}, (_, i) => ({id: i * 8, p: {x: rnd() * 30, y: rnd() * 30, z: 0}}));
+  const shirts = mixShirts(people);
+  const near = (a, b) => Math.hypot(a.p.x - b.p.x, a.p.y - b.p.y) < NEIGHBOUR_M;
+  let pairs = 0;
+  for (let i = 0; i < people.length; i++) for (let j = 0; j < i; j++) if (near(people[i], people[j])) {
+    pairs++;
+    assert.notEqual(shirts.get(people[i].id), shirts.get(people[j].id), `neighbours ${people[i].id} and ${people[j].id}`);
+  }
+  assert.ok(pairs >= 10, `the crowd has neighbours to test (${pairs} pairs)`);
+  assert.deepEqual([...mixShirts(people, new Map(shirts))], [...shirts], 'a second frame changes nobody');
+  // The nearer of two clashing neighbours keeps their shirt.
+  const a = {id: 0, p: {x: 0, y: 0, z: 0}}, b = {id: 8, p: {x: 1, y: 0, z: 0}};
+  const s2 = mixShirts([a, b], new Map([[0, 2], [8, 2]]));
+  assert.equal(s2.get(0), 2); assert.notEqual(s2.get(8), 2);
 });
 
 test('crowd tiers: nearest full figures, then simple ones, within budget and range', async () => {

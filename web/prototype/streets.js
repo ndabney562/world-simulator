@@ -5,7 +5,7 @@
 // sick residents, the dead, people fleeing, damaged spots. Tap a resident to meet them.
 import {STREET_HEADER_LEN, RESIDENT_STRIDE} from './sim.js';
 import {areaNear, conditionsFor, sameConditions, samplePlan, cleanHeights, fillHeights, lookOf, pixelHeight, bannerText, cardOf, toLatLon, PERSON_M} from './streets-rules.js';
-import {figureTiers, crowdBudget, figureColours, ARCADE} from './micro-rules.js';
+import {figureTiers, crowdBudget, figureColours, shirtOf, mixShirts, ARCADE} from './micro-rules.js';
 
 const DAMAGE_COLORS = ['#7a5a3a', '#6b4a2b', '#5a6b7d', '#2b1a10', '#2f6fb5']; // by disaster kind
 const TAP_PX = 30;           // a tap this close (CSS px) to a resident picks them
@@ -55,9 +55,11 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
   const icons = female => { const standing = personImage(false, female), lying = personImage(true, female); return {well: standing, sick: standing, fleeing: standing, dead: lying}; };
   const imagesBy = {male: icons(false), female: icons(true)};
   // A resident's icon colour: their shirt when well, else the status colour.
-  const iconColour = (id, look) => { const n = look === 'well' ? figureColours(id, 0).shirt : ARCADE[look]; return C.Color.fromBytes((n >> 16) & 255, (n >> 8) & 255, n & 255, 255); };
+  const iconColour = (id, look) => { const n = look === 'well' ? figureColours(id, 0, false, shirt(id)).shirt : ARCADE[look]; return C.Color.fromBytes((n >> 16) & 255, (n >> 8) & 255, n & 255, 255); };
   const budget = crowdBudget(!!phone);
   let tiers = new Map(), exclude = () => [];
+  let shirts = new Map(); // id -> shirt index, once a resident has been drawn as a figure (mixShirts)
+  const shirt = id => shirts.get(id) ?? shirtOf(id);
   const ring = ringImage();
   const people = scene.primitives.add(new C.BillboardCollection({scene}));
   const marks = scene.primitives.add(new C.BillboardCollection({scene}));
@@ -131,7 +133,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     S.loading = null;
     if (!S.area) return;
     closeCard();
-    people.removeAll(); marks.removeAll(); S.bbs = []; S.selRing = null; tiers = new Map();
+    people.removeAll(); marks.removeAll(); S.bbs = []; S.selRing = null; tiers = new Map(); shirts = new Map();
     for (const e of S.damageEnts) viewer.entities.remove(e);
     S.damageEnts = []; S.damageKey = '';
     if (S.credited) { viewer.creditDisplay.removeStaticCredit(osm); S.credited = false; }
@@ -263,6 +265,11 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     // Who is near enough for a 3D figure (person-figure.js draws them after this update). The
     // followed resident and they lose their flat icon, which keeps its place so taps still find them.
     tiers = figureTiers(cands, budget, tiers);
+    // Figures standing next to each other wear different shirts (the followed resident first, then nearest out).
+    const drawn = [...tiers.keys()].map(id => ({id, d: cands.find(c => c.id === id).dist}));
+    if (S.follow >= 0 && S.bbs[S.follow]?.show) drawn.push({id: S.follow, d: -1});
+    drawn.sort((a, b) => a.d - b.d);
+    mixShirts(drawn.map(({id}) => ({id, p: S.bbs[id].position})), shirts);
     for (let i = 0; i < n; i++) {
       const b = S.bbs[i]; if (!b.show) continue;
       const tint = i === S.follow || tiers.has(i) ? 'none' : b._look;
@@ -306,6 +313,8 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     lookOf(id) { return S.bbs[id]?._look ?? null; },
     // 'female' or 'male' (from the Rust card, read once per street); null for no such resident.
     sexOf(id) { return S.bbs[id]?._sex ?? null; },
+    // Resident `id`'s shirt (an index into the palette): neighbours wear different ones.
+    shirtOf: shirt,
     // A resident's flat icon (for tests): shown, its colour (alpha 0 while a 3D figure stands there).
     iconOf(id) { const b = S.bbs[id]; return b ? {shown: b.show, look: b._look, sex: b._sex, rgba: b.color ? [b.color.red, b.color.green, b.color.blue, b.color.alpha] : null} : null; },
     // Nearby residents drawn as 3D figures: Map id -> 'full' | 'simple' (streets picks, person-figure draws).
