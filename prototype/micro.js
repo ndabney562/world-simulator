@@ -153,7 +153,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   function personFrame(dt) {
     if (P.pending !== null && streets.active && streets.onScreen().length) { const L = P.pending; P.pending = null; goDown(L, false); }
     if (P.id < 0) return null;
-    if (!streets.active || !streets.positionOf(P.id, target)) { leavePerson(); return null; }
+    if (!streets.active || !streets.footOf(P.id, target)) { leavePerson(); return null; }
     let h, p, r;
     if (!P.locked) { r = C.Cartesian3.distance(ccam.positionWC, target); h = ccam.heading; p = Math.min(-0.05, Math.max(-0.9, ccam.pitch)); P.locked = true; }
     else { h = ccam.heading; p = ccam.pitch; r = C.Cartesian3.magnitude(ccam.position); }
@@ -163,28 +163,29 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       if (Math.abs(P.range - r) < 0.04 * Math.max(1, P.range)) { P.ease = false; r = P.range; }
     }
     if (r > PERSON_RANGE.max * 1.05 && !P.ease) { leavePerson(); return null; }
-    // Frame them in the clear band: on a phone their feet sit just above the card, on a wide screen a little above centre.
+    // Frame them in the clear band: their feet sit just above the card or the dock, whatever the screen.
     const band = clearBand(), vh = 2 * r * Math.tan(ccam.frustum.fovy / 2);
-    const lift = band ? (band.foot - 0.5) * vh : -0.3;
+    const lift = (band.foot - 0.5) * vh;
     C.Cartesian3.add(target, C.Cartesian3.multiplyByScalar(C.Ellipsoid.WGS84.geodeticSurfaceNormal(target, aimUp), lift, aimUp), target);
     ccam.lookAt(target, new C.HeadingPitchRange(h, p, r));
     const L = LForRange(r, hfovE());
     if (P.dive !== null && !P.ease) { const want = P.dive; P.dive = null; enter(L); M.targetL = want; }
     return L;
   }
-  // Portrait only: the screen band (fractions of the height) left clear between the HUD on top and the resident card.
+  // The screen band (fractions of the height) left clear for the person: under whatever HUD sits over the middle of
+  // the screen on top, above whatever sits there at the bottom (the resident card, the dock).
   function clearBand() {
-    const cv = viewer.scene.canvas, H = cv.clientHeight;
-    if (cv.clientWidth >= H) return null;
-    const card = document.getElementById('resident'), hud = document.getElementById('status');
-    const bottom = card && !card.hidden ? card.getBoundingClientRect().top - 14 : H * 0.8;
-    const top = hud ? hud.getBoundingClientRect().bottom + 10 : H * 0.2;
+    const cv = viewer.scene.canvas, W = cv.clientWidth, H = cv.clientHeight, mid = W / 2;
+    const over = id => { const e = document.getElementById(id); if (!e || e.hidden || !e.getClientRects().length) return null;
+      const r = e.getBoundingClientRect(); return r.left < mid + W * 0.12 && r.right > mid - W * 0.12 ? r : null; };
+    let bottom = H * 0.8, top = H * 0.08;
+    for (const id of ['resident', 'dock', 'powers']) { const r = over(id); if (r) bottom = Math.min(bottom, r.top - 14); }
+    for (const id of ['status', 'search-bar']) { const r = over(id); if (r) top = Math.max(top, r.bottom + 10); }
     return {foot: bottom / H, top: top / H};
   }
-  // The Person stop's range: on a phone, far enough that their whole body (2 m with margin) fits the clear band.
+  // The Person stop's range: far enough that their whole body (2 m with margin) fits the clear band.
   function personStopRange(rL) {
     const band = clearBand();
-    if (!band) return rL;
     const span = Math.max(0.2, band.foot - band.top);
     return Math.max(rL, 2.1 / span / (2 * Math.tan(ccam.frustum.fovy / 2)));
   }
@@ -225,7 +226,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     if (L >= 0 || rL >= PERSON_RANGE.enter) { P.range = Math.min(PERSON_RANGE.max, Math.max(PERSON_RANGE.back, L >= 0 ? personStopRange(rL) : rL)); P.dive = null; }
     else { P.range = PERSON_RANGE.enter; P.dive = L; }
     P.ease = true;
-    if (instant && P.locked) { P.ease = false; const h = ccam.heading, p = ccam.pitch; streets.positionOf(P.id, target); ccam.lookAt(target, new C.HeadingPitchRange(h, p, P.range));
+    if (instant && P.locked) { P.ease = false; const h = ccam.heading, p = ccam.pitch; streets.footOf(P.id, target); ccam.lookAt(target, new C.HeadingPitchRange(h, p, P.range));
       if (P.dive !== null) { const want = P.dive; P.dive = null; enter(LForRange(P.range, hfovE())); M.targetL = M.L = want; } }
   }
 
