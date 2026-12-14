@@ -39,7 +39,7 @@ These are the same checks CI runs ([ci.md](../docs/process/ci.md)).
 
 ## Rules enforced here
 
-- `unsafe_code = "deny"` for every crate. Only `ws-ffi` (TP-003) is expected to override it.
+- `unsafe_code = "deny"` for every crate. Only `ws-wasm` is expected to override it.
 - `missing_docs`: every public item has a doc comment.
 - `clippy::disallowed_methods = "deny"`: simulation logic never reads the wall clock ([25-determinism-policy.md](../docs/architecture/25-determinism-policy.md)).
 - Release builds keep integer overflow checks on, so debug and release builds cannot diverge by silent wrapping.

@@ -1,6 +1,7 @@
 //! Integration tests for L4–L6 continuous globe `PlanetSimulation`.
 
 use ws_sim::SimTime;
+use ws_sim::pathogen::{ALL, Pathogen};
 use ws_sim::planet::{DisasterKind, PlanetIntervention, PlanetSimulation, WorldStatus};
 
 #[test]
@@ -300,4 +301,85 @@ fn an_out_of_range_disaster_city_names_the_city_it_actually_hits() {
     let root_event = sim.events().iter().find(|e| e.seq == root).unwrap();
     assert_eq!(root_event.subject, u64::from(sim.cities()[0].id));
     assert!(sim.cities()[0].dead > 0);
+}
+
+fn outbreak(seed: u64, pathogen: Pathogen, days: u32) -> PlanetSimulation {
+    let mut sim = PlanetSimulation::new(seed, SimTime::EPOCH);
+    sim.apply(PlanetIntervention::PandemicOf {
+        origin_city: 1,
+        duration_days: 120,
+        pathogen,
+    });
+    sim.step_days(days);
+    sim
+}
+
+#[test]
+fn the_default_pandemic_is_the_virus_down_to_the_hash() {
+    let mut a = PlanetSimulation::new(42, SimTime::EPOCH);
+    a.apply(PlanetIntervention::Pandemic {
+        origin_city: 1,
+        duration_days: 120,
+    });
+    a.step_days(90);
+    let b = outbreak(42, Pathogen::Virus, 90);
+    assert_eq!(a.snapshot().state_hash, b.snapshot().state_hash);
+    assert!(a.cities().iter().all(|c| c.pathogen == Pathogen::Virus));
+}
+
+#[test]
+fn pathogens_spread_and_kill_differently() {
+    // After 20 days in the origin city the pathogens line up by growth rate.
+    let infected = |p| outbreak(7, p, 20).cities()[0].infected;
+    let (virus, bact, fungus, prion) = (
+        infected(Pathogen::Virus),
+        infected(Pathogen::Bacterium),
+        infected(Pathogen::Fungus),
+        infected(Pathogen::Prion),
+    );
+    assert!(
+        virus > bact && bact > fungus && fungus > prion,
+        "{virus} {bact} {fungus} {prion}"
+    );
+    // A day's deaths per infected follow lethality: the prion is deadliest per case.
+    let rate = |p: Pathogen| {
+        let sim = outbreak(7, p, 20);
+        let c = &sim.cities()[0];
+        c.dead as f64 / (c.dead + c.infected).max(1) as f64
+    };
+    assert!(rate(Pathogen::Prion) > rate(Pathogen::Bacterium));
+    assert!(rate(Pathogen::Bacterium) > rate(Pathogen::Virus));
+}
+
+#[test]
+fn a_pathogen_travels_with_the_outbreak_and_resets_when_it_ends() {
+    let sim = outbreak(11, Pathogen::Bacterium, 60);
+    let hit: Vec<_> = sim.cities().iter().filter(|c| c.infected > 0).collect();
+    assert!(hit.len() > 1, "the outbreak stayed in one city");
+    assert!(
+        hit.iter().all(|c| c.pathogen == Pathogen::Bacterium),
+        "every infected city has the bacterium"
+    );
+    let mut sim = outbreak(11, Pathogen::Fungus, 2);
+    sim.apply(PlanetIntervention::GlobalAid { target_city: 0 });
+    assert!(sim.cities().iter().all(|c| c.pathogen == Pathogen::Virus));
+}
+
+#[test]
+fn every_pathogen_runs_deterministically_and_conserves_population() {
+    for p in ALL {
+        let a = outbreak(3, p, 150);
+        let b = outbreak(3, p, 150);
+        a.assert_conservation().unwrap();
+        assert_eq!(a.snapshot().state_hash, b.snapshot().state_hash, "{p:?}");
+    }
+    let hashes: Vec<u64> = ALL
+        .iter()
+        .map(|&p| outbreak(3, p, 40).snapshot().state_hash)
+        .collect();
+    for i in 0..hashes.len() {
+        for j in i + 1..hashes.len() {
+            assert_ne!(hashes[i], hashes[j]);
+        }
+    }
 }

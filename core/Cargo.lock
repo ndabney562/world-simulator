@@ -760,15 +760,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ws-ffi"
-version = "0.1.0"
-dependencies = [
- "ws-persist",
- "ws-sim",
- "ws-world",
-]
-
-[[package]]
 name = "ws-life"
 version = "0.1.0"
 dependencies = [

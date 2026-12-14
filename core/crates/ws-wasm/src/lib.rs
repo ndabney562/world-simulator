@@ -12,6 +12,7 @@ pub mod streets;
 
 use ws_sim::SimTime;
 use ws_sim::campaign::{Campaign, MAX_POINTS, Power, Side};
+use ws_sim::pathogen::Pathogen;
 use ws_sim::planet::{DisasterKind, PlanetIntervention, PlanetSimulation};
 
 /// Snapshot header values, in order:
@@ -20,8 +21,9 @@ use ws_sim::planet::{DisasterKind, PlanetIntervention, PlanetSimulation};
 /// goals completed, goals total, temperature anomaly (millidegrees C).
 pub const HEADER_LEN: usize = 14;
 /// Per city: id, lat, lon, population, infected, dead, disaster days left,
-/// disaster kind (0 = none), order score, immune days left.
-pub const CITY_STRIDE: usize = 10;
+/// disaster kind (0 = none), order score, immune days left, pathogen tag (0 virus, 1 bacterium,
+/// 2 fungus, 3 prion; ADR 0048).
+pub const CITY_STRIDE: usize = 11;
 /// Per corridor: from city id, to city id, daily trade index, carrying (1 when exactly one
 /// end is infected, so the outbreak can cross it).
 pub const CORRIDOR_STRIDE: usize = 4;
@@ -94,13 +96,21 @@ impl Session {
     /// Casts an outbreak at a point; returns the city it seeds. While a campaign runs this goes
     /// through its rules and returns 0 when refused.
     pub fn cast_outbreak(&mut self, lat: f64, lon: f64) -> u32 {
+        self.cast_outbreak_of(lat, lon, 0)
+    }
+
+    /// Like [`Session::cast_outbreak`] with a chosen pathogen tag (0 virus, 1 bacterium, 2 fungus,
+    /// 3 prion; ADR 0048). A running campaign always casts the virus, whose numbers its balance
+    /// is tuned for.
+    pub fn cast_outbreak_of(&mut self, lat: f64, lon: f64, pathogen: u32) -> u32 {
         if self.campaign.is_some() {
             return self.campaign_cast(Power::Outbreak as u32, lat, lon).max(0) as u32;
         }
         let (city, _) = nearest_city(&self.sim, lat, lon);
-        self.sim.apply(PlanetIntervention::Pandemic {
+        self.sim.apply(PlanetIntervention::PandemicOf {
             origin_city: city,
             duration_days: OUTBREAK_DAYS,
+            pathogen: Pathogen::from_tag(pathogen),
         });
         city
     }
@@ -251,6 +261,7 @@ impl Session {
                 c.disaster.map_or(0.0, |k| f64::from(k as u8)),
                 f64::from(c.order_score),
                 f64::from(c.immune_days_remaining),
+                f64::from(c.pathogen as u8),
             ]);
         }
         let infected = |id: u32| cities.iter().any(|c| c.id == id && c.infected > 0);
@@ -308,6 +319,13 @@ pub extern "C" fn ws_init(seed: u32) {
 #[unsafe(no_mangle)]
 pub extern "C" fn ws_cast_outbreak(lat: f64, lon: f64) -> u32 {
     with(|s| s.cast_outbreak(lat, lon))
+}
+
+/// Casts an outbreak of pathogen `pathogen` (0 virus, 1 bacterium, 2 fungus, 3 prion) at a point;
+/// returns the seeded city id.
+#[unsafe(no_mangle)]
+pub extern "C" fn ws_cast_outbreak_of(lat: f64, lon: f64, pathogen: u32) -> u32 {
+    with(|s| s.cast_outbreak_of(lat, lon, pathogen))
 }
 
 /// Strikes a disaster at a point; returns the city id.

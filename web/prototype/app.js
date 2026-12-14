@@ -9,6 +9,7 @@ import {initStreets} from './streets.js';
 import {initMicro} from './micro.js';
 import {initPersonFigure} from './person-figure.js';
 import {fmtWidth, MICRO_MIN_L, PERSON_MAX_L} from './micro-rules.js';
+import {PATHOGEN_INFO, stopLFor} from './pathogen-rules.js';
 import {nearestStop, RAIL_DRAG_PX} from './hud-rules.js';
 import {horizontalFov, heightForWidth} from './view-math.js';
 
@@ -66,14 +67,13 @@ function rulerThumb(L) { if (L === thumbL) return; thumbL = L; thumb.style.top =
 (() => { // drag the ruler to scrub the zoom; a tap flies to the nearest named stop
   const ruler = document.getElementById('ruler-bar'); let press = null;
   const Lat = y => { const r = track.getBoundingClientRect(); return RULER_TOP - ((y - r.top) / r.height) * (RULER_TOP - RULER_BOTTOM); };
-  const stops = LANDMARKS.filter(m => m.key && !m.off).map(m => m.L);
   ruler.addEventListener('pointerdown', e => { if (e.target.classList.contains('mark') && getComputedStyle(e.target).pointerEvents !== 'none') return; press = {y: e.clientY, drag: false}; ruler.setPointerCapture(e.pointerId); });
   ruler.addEventListener('pointermove', e => {
     if (!press) return;
     if (!press.drag && Math.abs(e.clientY - press.y) < RAIL_DRAG_PX) return;
     press.drag = true; flyToL(Lat(e.clientY), true);
   });
-  ruler.addEventListener('pointerup', e => { if (press && !press.drag) flyToL(nearestStop(Lat(e.clientY), stops)); press = null; });
+  ruler.addEventListener('pointerup', e => { if (press && !press.drag) flyToL(nearestStop(Lat(e.clientY), LANDMARKS.filter(m => m.key && !m.off).map(m => m.L))); press = null; });
   ruler.addEventListener('pointercancel', () => { press = null; });
 })();
 
@@ -473,7 +473,12 @@ loadSim(undefined, 20261213).then(sim => {
   // Living streets (#221): residents of the city under the camera, on the tiles' ground.
   streets = initStreets({C, viewer, sim, plague, toast, tileset: () => tileset, wantsTiles: () => !!ionToken});
   // Micro scales (#227, ADR 0046): follow one resident, then dive into their cells.
-  micro = initMicro({THREE, renderer, C, viewer, sim, streets, plague, toast});
+  micro = initMicro({THREE, renderer, C, viewer, sim, streets, plague, toast, cityName: id => names[id] || `City ${id}`});
+  // The deepest ruler stop is named for what lives there (ADR 0048): Virus, Bacterium, Fungus or Prion.
+  micro.onPathogen(name => {
+    const m = LANDMARKS[0], i = PATHOGEN_INFO[name]; m.name = m.key = i.label; m.L = stopLFor(name);
+    m.el.dataset.name = i.label; m.el.title = `Zoom to ${i.label}`; m.el.style.top = yOf(m.L); rulerThumb(currentL);
+  });
   streets.onClose(() => micro.leavePerson());
   figure = initPersonFigure({C, viewer, streets});
   streets.excludeFromGround(() => figure.primitives());

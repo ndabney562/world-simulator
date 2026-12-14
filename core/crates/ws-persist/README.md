@@ -2,7 +2,7 @@
 
 ## Responsibility
 
-Saves a `ws-sim` `SliceSimulation` to a versioned SQLite file and loads it back ([ADR 0020](../../../docs/adr/0020-save-format-and-versioning.md), [ADR 0036](../../../docs/adr/0036-slice-persistence.md), #75). Workspace layer 4: it builds and reads a `SliceSimulation`, so it sits above `ws-sim`; `ws-ffi` calls it for the slice save/load bridge. It is the only core crate that touches the file system besides the `ws-cli` host.
+Saves a `ws-sim` `SliceSimulation` to a versioned SQLite file and loads it back ([ADR 0020](../../../docs/adr/0020-save-format-and-versioning.md), [ADR 0036](../../../docs/adr/0036-slice-persistence.md), #75). Workspace layer 4: it builds and reads a `SliceSimulation`, so it sits above `ws-sim`; `ws-cli` calls it for save and load. It is the only core crate that touches the file system besides the `ws-cli` host.
 
 Current save format: **6** (`FORMAT_VERSION` in `src/header.rs`). It is the only format this build reads or writes: older formats, including every toy-world format, are refused with `LoadError::UnsupportedVersion` ([ADR 0040](../../../docs/adr/0040-delete-toy-world-and-old-formats.md), #139).
 

@@ -4,7 +4,7 @@ Noah approved MIT for his original code on 2026-10-28, recorded on #112. [LICENS
 
 The desktop build collects local Rust crate/package notice texts, the pinned Rust standard-library copyright inventory, Unity package notices and the registered NYC attribution into the export. Some editor/build-only packages are included conservatively; this is not a minimal runtime dependency inventory.
 
-[Unity 6000.3.26f1 Player WebGL/IL2CPP third-party notices](unity-6000.3.26f1-webgl-notices.pdf) are copied unchanged from the [version-specific release page](https://unity.com/releases/editor/whats-new/6000.3.26f1), Player-Windows-WebGL-IL2CPP link. Its cover identifies version 6000.3.26f1 / commit de8167e7440c. The build includes the PDF as `UNITY_PLAYER_NOTICES.pdf`.
+Unity 6000.3.26f1 Player WebGL/IL2CPP third-party notices (removed in ADR 0044 (removal amendment), see git history) are copied unchanged from the [version-specific release page](https://unity.com/releases/editor/whats-new/6000.3.26f1), Player-Windows-WebGL-IL2CPP link. Its cover identifies version 6000.3.26f1 / commit de8167e7440c. The build includes the PDF as `UNITY_PLAYER_NOTICES.pdf`.
 
 Checked 2026-10-28: [Unity's current Editor terms](https://unity.com/legal/editor-terms-of-service/software) permit Unity 6 runtime distribution subject to eligibility and compliance; the free Personal tier has a $200,000 trailing-12-month Total Finances threshold. This is a developer eligibility condition, not a fee charged to friends. Noah must confirm his applicable tier before publication. No new terms are accepted, subscription purchased or account changed by this work.
 
