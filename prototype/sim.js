@@ -22,6 +22,19 @@ export function parseStreetSnapshot(a) {
   return {...h, people, damage};
 }
 
+// Micro scales (issue #227, ADR 0046): one resident's virions and antibodies. Mirrors ws-wasm/src/micro.rs.
+export const MICRO_HEADER_LEN = 10, VIRION_STRIDE = 5, ANTIBODY_STRIDE = 4;
+export const VIRION_STATES = ['free', 'bound', 'neutralised'];
+export function parseMicroSnapshot(a) {
+  if (!a.length) return null;
+  const h = {resident: a[0], health: a[1], live: a[2], bound: a[3], neutralising: a[4], antibodyCount: a[5], aidDays: a[6], target: a[7], seconds: a[8], neutralisedTotal: a[9]};
+  const virions = [], n = h.live + h.neutralising;
+  for (let i = 0; i < n; i++) { const o = MICRO_HEADER_LEN + i * VIRION_STRIDE; virions.push({x: a[o], y: a[o + 1], z: a[o + 2], state: VIRION_STATES[a[o + 3]], fade: a[o + 4]}); }
+  const antibodies = [], base = MICRO_HEADER_LEN + n * VIRION_STRIDE;
+  for (let i = 0; i < h.antibodyCount; i++) { const o = base + i * ANTIBODY_STRIDE; antibodies.push({x: a[o], y: a[o + 1], z: a[o + 2], hunting: a[o + 3] === 1}); }
+  return {...h, virions, antibodies};
+}
+
 // Campaign state (ADR 0045), mirroring CAMPAIGN_LEN in core/crates/ws-wasm.
 export const CAMPAIGN_LEN = 13;
 export const SIDES = ['', 'order', 'disorder'];
@@ -99,6 +112,17 @@ export async function loadSim(bytes, seed = 1) {
         return {name, age: +age, job, health, activity, homeStreet: +homeStreet, destStreet: +destStreet};
       },
       hash: () => (BigInt(x.ws_streets_hash_hi() >>> 0) << 32n) | BigInt(x.ws_streets_hash_lo() >>> 0),
+    },
+    // Micro scales (ADR 0046): health 0 well, 1 sick, 2 dead (street codes); Aid comes from the planet.
+    micro: {
+      open: (resident, health, infectedPpm, city, microSeed = seed) => x.ws_micro_open(resident >>> 0, microSeed >>> 0, health >>> 0, infectedPpm >>> 0, city >>> 0),
+      close: () => x.ws_micro_close(),
+      conditions: (health, infectedPpm, city) => x.ws_micro_conditions(health >>> 0, infectedPpm >>> 0, city >>> 0),
+      step: ms => x.ws_micro_step(Math.max(0, Math.round(ms)) >>> 0),
+      snapshot() { const n = x.ws_micro_snapshot(); return parseMicroSnapshot(new Float64Array(mem(), x.ws_micro_snapshot_ptr(), n)); },
+      // Unparsed view into wasm memory (valid until the next call), for the per-frame draw.
+      view() { const n = x.ws_micro_snapshot(); return new Float64Array(mem(), x.ws_micro_snapshot_ptr(), n); },
+      hash: () => (BigInt(x.ws_micro_hash_hi() >>> 0) << 32n) | BigInt(x.ws_micro_hash_lo() >>> 0),
     },
     // i32 exports arrive signed: make both halves unsigned before joining them into the u64.
     hash: () => (BigInt(x.ws_hash_hi() >>> 0) << 32n) | BigInt(x.ws_hash_lo() >>> 0),

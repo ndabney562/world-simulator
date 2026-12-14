@@ -160,3 +160,18 @@ body.resident-open #toast{bottom:calc(var(--above-dock) + var(--resident-h,140px
   #resident{left:14px;right:64px;width:auto;transform:none}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* ---- micro scales (#227, ADR 0046): person mode and the cell / virus view ---- */
+/* The micro view draws on the #space canvas, so it shows and hides like space. */
+body.micro #space{opacity:1;pointer-events:auto}
+body.micro #earth{visibility:hidden;opacity:0;transition:opacity .5s ease,visibility 0s linear .5s}
+body.micro #credits,body.micro #labels{display:none}
+body.micro #search-bar,body.micro #powers{opacity:.4;pointer-events:none}
+body.micro #search-bar #help{pointer-events:auto}
+#resident-note{margin:8px 0 0;font-size:12.5px;line-height:1.3;color:var(--ink);background:rgba(255,255,255,.06);border-radius:9px;padding:5px 8px;font-variant-numeric:tabular-nums}
+#resident-note[hidden]{display:none}
+#resident-zoom{display:block;width:100%;min-height:40px;margin-top:9px;border-radius:11px;border:1px solid rgba(124,196,255,.5);background:rgba(124,196,255,.16);font-weight:650;font-size:14px;cursor:pointer}
+body.micro #resident-zoom{display:none}
+/* Person mode: on a wide screen the card moves aside so it never covers the person in the middle. */
+@media (min-width:900px){body.person #resident{left:14px;transform:none;bottom:calc(var(--bot) + 44px)}}
+/* Phone: with a resident card open the ruler ends above it, so no stop name runs under the card. */
+@media (max-width:600px){body.resident-open #ruler{bottom:calc(var(--above-dock) + var(--resident-h,140px) + 8px)}}
