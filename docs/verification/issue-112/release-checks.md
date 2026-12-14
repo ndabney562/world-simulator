@@ -81,7 +81,7 @@ is claimed. Playwright WebKit remains a separately named engine.
 ## Publication decision and limits
 
 The test commands, isolation rules and evidence requirements are in
-[the harness guide](../../../tests/web/release/README.md). Public deployment remains
+the harness guide (removed in ADR 0044 (removal amendment), see git history). Public deployment remains
 unapproved. Before a publish request, complete independent final review and latest-head CI, and present the concrete
 artifact plus [hosting/settings action](publication-proposal.md). Verify HTTPS, compression and the real
 repository URL prefix after approved deployment before sharing a working link.

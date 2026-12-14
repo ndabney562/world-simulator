@@ -41,7 +41,7 @@ git fetch origin
 git worktree add --detach ../world-simulator-review origin/codex/29-nightly
 ```
 
-A detached review checkout is for review/testing. The branch owner commits changes in its own checkout. Alternatively use separate full clones if an app cannot use worktrees. Never copy a Unity `Library/` directory between checkouts; close the Editor before switching branches or running batch tests. Open `apps/unity/` from the intended checkout in Unity Hub. Coordinate scene and asset edits even with separate worktrees; preserve `.meta` GUIDs. Unity Smart Merge setup is in [the Unity README](../../apps/unity/README.md).
+A detached review checkout is for review/testing. The branch owner commits changes in its own checkout. Alternatively use separate full clones if an app cannot use worktrees. Never copy a Unity `Library/` directory between checkouts; close the Editor before switching branches or running batch tests. Open `apps/unity/` from the intended checkout in Unity Hub. Coordinate scene and asset edits even with separate worktrees; preserve `.meta` GUIDs. Unity Smart Merge setup is in the Unity README (removed in ADR 0044 (removal amendment), see git history).
 
 To integrate new `main` while keeping review history:
 
