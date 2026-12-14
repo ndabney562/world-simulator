@@ -9,6 +9,7 @@ import {initStreets} from './streets.js';
 import {initMicro} from './micro.js';
 import {initPersonFigure} from './person-figure.js';
 import {fmtWidth, MICRO_MIN_L, PERSON_MAX_L} from './micro-rules.js';
+import {nearestStop, RAIL_DRAG_PX} from './hud-rules.js';
 import {horizontalFov, heightForWidth} from './view-math.js';
 
 const C = globalThis.Cesium;
@@ -60,12 +61,18 @@ for (const m of LANDMARKS) {
 document.getElementById('zoom-in').addEventListener('click', () => flyToL(currentL - 1));
 document.getElementById('zoom-out').addEventListener('click', () => flyToL(currentL + 1));
 function rulerThumb(L) { thumb.style.top = `calc(12px + (100% - 24px) * ${(RULER_TOP - L) / (RULER_TOP - RULER_BOTTOM)})`; for (const m of LANDMARKS) m.el.classList.toggle('near', Math.abs(m.L - L) < 0.35); }
-(() => { // drag the ruler to scrub the zoom
-  const ruler = document.getElementById('ruler-bar'); let dragging = false;
+(() => { // drag the ruler to scrub the zoom; a tap flies to the nearest named stop
+  const ruler = document.getElementById('ruler-bar'); let press = null;
   const Lat = y => { const r = track.getBoundingClientRect(); return RULER_TOP - ((y - r.top) / r.height) * (RULER_TOP - RULER_BOTTOM); };
-  ruler.addEventListener('pointerdown', e => { if (e.target.classList.contains('mark')) return; dragging = true; ruler.setPointerCapture(e.pointerId); flyToL(Lat(e.clientY), true); });
-  ruler.addEventListener('pointermove', e => { if (dragging) flyToL(Lat(e.clientY), true); });
-  ruler.addEventListener('pointerup', () => { dragging = false; });
+  const stops = LANDMARKS.filter(m => m.key && !m.off).map(m => m.L);
+  ruler.addEventListener('pointerdown', e => { if (e.target.classList.contains('mark') && getComputedStyle(e.target).pointerEvents !== 'none') return; press = {y: e.clientY, drag: false}; ruler.setPointerCapture(e.pointerId); });
+  ruler.addEventListener('pointermove', e => {
+    if (!press) return;
+    if (!press.drag && Math.abs(e.clientY - press.y) < RAIL_DRAG_PX) return;
+    press.drag = true; flyToL(Lat(e.clientY), true);
+  });
+  ruler.addEventListener('pointerup', e => { if (press && !press.drag) flyToL(nearestStop(Lat(e.clientY), stops)); press = null; });
+  ruler.addEventListener('pointercancel', () => { press = null; });
 })();
 
 // ---------- Earth (Cesium) ----------
