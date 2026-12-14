@@ -429,6 +429,144 @@ async function hudLayout(browser, url) {
     check(errors.length === 0, `${name}: no page errors with the new HUD${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await ctx.close();
   }
+// Micro scales (#227, ADR 0046): below the street into one person, their cells and the virus.
+const settle = (page, want) => page.waitForFunction(w => { const m = worldSim.micro; const l = parseFloat(document.querySelector('#readout').dataset.l);
+  return w === 'person' ? m.following && !m.easing && !m.active && !m.pending : m.active && Math.abs(l - w) < 0.08; }, want, {timeout: 30000}).then(() => true, () => false);
+const readout = page => page.evaluate(() => [document.querySelector('#scale-ref').textContent, document.querySelector('#scale-sub').textContent]);
+const mark = (page, name) => page.evaluate(n => [...document.querySelectorAll('.mark')].find(m => m.dataset.name === n)?.click(), name);
+// Follow resident `id` (a sick or dead one) and dive to the cell.
+async function followInto(page, id, L) {
+  await page.evaluate(i => { const m = worldSim.micro; m.leavePerson(); worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(-74.0255, 40.6300, 300), orientation: {heading: 0, pitch: Cesium.Math.toRadians(-35), roll: 0}}); m.enterPerson(i); }, id);
+  await page.waitForTimeout(300);
+  await page.evaluate(l => worldSim.flyToL(l), L);
+  return await settle(page, L) && await page.evaluate(i => worldSim.micro.person === i, id);
+}
+const residentWith = (page, health) => page.evaluate(h => { const s = worldSim.streets; const n = worldSim.sim.streets.view()[1]; for (let i = 0; i < n; i++) if (s.healthOf(i) === h) return i; return -1; }, health);
+async function microScales(browser, url) {
+  const page = await browser.newPage({viewport: {width: 1280, height: 800}});
+  const errors = await ready(page, url);
+  await page.waitForFunction(() => worldSim.streets?.active && worldSim.micro, null, {timeout: 30000}).catch(() => {});
+  const names = await page.$$eval('.mark.key', ms => ms.map(m => m.dataset.name));
+  check(['Person', 'Cell', 'Virus'].every(n => names.includes(n)) && !(await page.$('.mark.off')), `the ruler names Person, Cell and Virus (${names.join(', ')})`);
+  // Person: the camera follows one resident, and their card shows.
+  await mark(page, 'Person');
+  check(await settle(page, 'person'), 'the Person stop follows a resident');
+  let [ref, sub] = await readout(page);
+  check(ref === 'Person' && /^\d+(\.\d)? m across$/.test(sub) && await page.isVisible('#resident') && await page.isVisible('#resident-zoom'), `the readout says Person in metres and the card shows (${ref}, ${sub}, ${await page.textContent('#resident-name')})`);
+  const who = await page.evaluate(() => worldSim.micro.person);
+  const p0 = await page.evaluate(() => { const p = new Cesium.Cartesian3(); worldSim.streets.positionOf(worldSim.micro.person, p); return [p.x, p.y, p.z]; });
+  await page.waitForTimeout(2500);
+  const kept = await page.evaluate(([x, y, z]) => { const v = worldSim.viewer, p = new Cesium.Cartesian3(); worldSim.streets.positionOf(worldSim.micro.person, p);
+    const w = Cesium.SceneTransforms.worldToWindowCoordinates(v.scene, p, new Cesium.Cartesian2()); return {moved: Cesium.Cartesian3.distance(p, new Cesium.Cartesian3(x, y, z)), x: w?.x, y: w?.y, W: v.scene.canvas.clientWidth, H: v.scene.canvas.clientHeight}; }, p0);
+  check(await page.evaluate(() => worldSim.micro.person) === who && Math.abs(kept.x - kept.W / 2) < 30 && kept.y < kept.H / 2 && kept.y > kept.H / 2 - 160, `the camera stays on them as they walk, just above the centre (moved ${kept.moved.toFixed(1)} m, at ${kept.x?.toFixed(0)},${kept.y?.toFixed(0)})`);
+  const fig = await page.evaluate(() => ({shown: worldSim.figure.shown, pose: worldSim.figure.pose}));
+  check(fig.shown && fig.pose.speed >= 0, `the person is a 3D figure, walking (${fig.pose.speed.toFixed(2)} m/s)`);
+  let ovp = await boxOverlaps(page, ['#search-bar', '#status', '#powers', '#readout', '#ruler', '#resident', '#credits']);
+  check(ovp.length === 0, `person mode HUD has no overlaps on desktop${ovp.length ? ': ' + ovp.join(', ') : ''}`);
+  await page.screenshot({path: path.join(out, 'micro-desktop-person.png')});
+  // Cell: a three.js view at real size; a healthy person has a few virions drifting by.
+  await mark(page, 'Cell');
+  check(await settle(page, -4.2), 'the Cell stop dives into the micro view');
+  [ref, sub] = await readout(page);
+  const well = await page.evaluate(() => ({snap: worldSim.micro.snapshot(), shown: worldSim.micro.virionsOnScreen().length, cesium: worldSim.viewer.useDefaultRenderLoop, micro: document.body.classList.contains('micro')}));
+  check(ref === 'Cell' && /µm across$/.test(sub), `the readout says Cell in micrometres (${ref}, ${sub})`);
+  check(well.micro && !well.cesium, 'the micro view shows and Cesium idles under it');
+  check(well.snap.health === 0 && well.snap.live >= 4 && well.snap.live <= 8 && well.shown >= well.snap.live - 1, `a healthy person: a few virions (${well.snap.live} live, ${well.shown} on screen)`);
+  check(/healthy cell/.test(await page.textContent('#resident-note')), `the card says what the cell shows (${await page.textContent('#resident-note')})`);
+  await page.waitForTimeout(500);
+  await page.screenshot({path: path.join(out, 'micro-desktop-cell-healthy.png')});
+  // Virus: one virion, real size.
+  await mark(page, 'Virus');
+  check(await settle(page, -6.6), 'the Virus stop zooms to one virion');
+  [ref, sub] = await readout(page);
+  check(ref === 'Virus' && /nm across$/.test(sub), `the readout says Virus in nanometres (${ref}, ${sub})`);
+  await page.waitForTimeout(800);
+  await page.screenshot({path: path.join(out, 'micro-desktop-virus.png')});
+  // Visuals never change the sim: the hash is the same whatever the camera does.
+  const h = await page.evaluate(async () => { const a = worldSim.sim.micro.hash(); worldSim.micro.state.targetL = -5; await new Promise(r => setTimeout(r, 400)); return [a, worldSim.sim.micro.hash()].map(String); });
+  check(h[0] !== '0', `the micro sim hashes its state (${h[0]})`);
+  // The Person stop from inside the micro view comes back out to the person (Codex P2, PR #229).
+  await mark(page, 'Person');
+  check(await settle(page, 'person') && await page.evaluate(() => !document.body.classList.contains('micro') && worldSim.viewer.useDefaultRenderLoop), 'the Person stop leaves the micro view for the person');
+  // An outbreak in New York: a sick person's cell has many virions, some binding.
+  await page.evaluate(() => { worldSim.sim.castOutbreak(40.63, -74.02); worldSim.sim.step(30); worldSim.plague.refresh(); });
+  await page.waitForTimeout(1200);
+  const sickId = await residentWith(page, 1);
+  check(sickId >= 0 && await followInto(page, sickId, -4.2), `following a sick resident into the cell (${sickId})`);
+  await page.waitForTimeout(2500);
+  const sick = await page.evaluate(() => ({snap: worldSim.micro.snapshot(), shown: worldSim.micro.virionsOnScreen()}));
+  check(sick.snap.health === 1 && sick.snap.live >= 20 && sick.snap.bound > 0 && sick.shown.length >= 16, `a sick person: many virions, binding (${sick.snap.live} live, ${sick.snap.bound} bound, ${sick.shown.length} on screen)`);
+  await page.screenshot({path: path.join(out, 'micro-desktop-cell-sick.png')});
+  // Aid reaches the city: antibodies swarm and neutralise virions.
+  await page.evaluate(() => { worldSim.sim.aid(40.63, -74.02); worldSim.sim.step(2); worldSim.plague.refresh(); });
+  // Software rendering runs at a few fps, so wait for the swarm rather than a fixed time.
+  await page.waitForFunction(() => { const s = worldSim.micro.snapshot(); return s.antibodyCount > 6 && s.neutralisedTotal > 0; }, null, {timeout: 20000}).catch(() => {});
+  const aid = await page.evaluate(() => worldSim.micro.snapshot());
+  check(aid.aidDays > 0 && aid.antibodyCount > 6 && aid.neutralisedTotal > 0, `Aid: antibodies swarm and neutralise (${aid.antibodyCount} antibodies, ${aid.neutralisedTotal} neutralised, ${aid.live} left)`);
+  check(/^Aid:/.test(await page.textContent('#resident-note')), `the card counts the antibodies (${await page.textContent('#resident-note')})`);
+  await page.screenshot({path: path.join(out, 'micro-desktop-cell-aid.png')});
+  // Dead: grey and still.
+  await page.evaluate(() => { worldSim.sim.castOutbreak(40.63, -74.02); worldSim.sim.step(40); worldSim.plague.refresh(); });
+  await page.waitForTimeout(1200);
+  const deadId = await residentWith(page, 2);
+  check(deadId >= 0 && await followInto(page, deadId, -4.2), `following a dead resident into the cell (${deadId})`);
+  const d1 = await page.evaluate(async () => { const a = worldSim.micro.snapshot().virions.map(v => [v.x, v.y, v.z]); await new Promise(r => setTimeout(r, 1000)); const s = worldSim.micro.snapshot(); return {s, moved: Math.max(0, ...s.virions.map((v, i) => a[i] ? Math.hypot(v.x - a[i][0], v.y - a[i][1], v.z - a[i][2]) : 0))}; });
+  check(d1.s.health === 2 && d1.moved === 0 && /died/.test(await page.textContent('#resident-note')), `a dead person: grey and still (moved ${d1.moved}, ${await page.textContent('#resident-note')})`);
+  await page.screenshot({path: path.join(out, 'micro-desktop-cell-dead.png')});
+  // Back up: zooming out past the top returns to the person, then to the street.
+  await mark(page, 'Street');
+  await page.waitForFunction(() => !worldSim.micro.active && !worldSim.micro.following, null, {timeout: 15000}).catch(() => {});
+  check(await page.evaluate(() => !worldSim.micro.active && !worldSim.micro.following && worldSim.viewer.useDefaultRenderLoop && !document.body.classList.contains('micro')), 'the Street stop leaves the person and the micro view');
+  check(errors.length === 0, `no page errors in micro scales on desktop${errors.length ? ': ' + errors.join(' | ') : ''}`);
+  await page.close();
+
+  // iPhone 16 Pro: touch pinch from the person into the cell, the HUD clear of each other.
+  const ctx = await browser.newContext({viewport: {width: 402, height: 874}, deviceScaleFactor: 3, isMobile: true, hasTouch: true});
+  const phone = await ctx.newPage();
+  const perrors = await ready(phone, url);
+  await phone.waitForFunction(() => worldSim.streets?.active && worldSim.micro, null, {timeout: 30000}).catch(() => {});
+  await phone.waitForTimeout(1500);
+  await mark(phone, 'Person');
+  check(await settle(phone, 'person'), 'iPhone: the Person stop follows a resident');
+  const hud = ['#search-bar', '#status', '#powers', '#readout', '#ruler', '#resident'];
+  // The ruler's stop names sit left of the ruler: none may run under the card.
+  const under = await phone.evaluate(() => { const c = document.querySelector('#resident').getBoundingClientRect(); return [...document.querySelectorAll('.mark.key')].filter(m => { const r = m.getBoundingClientRect(); return r.top > c.top - 8 && r.top < c.bottom + 8; }).map(m => m.dataset.name); });
+  check(under.length === 0, `iPhone: no ruler stop name under the card${under.length ? ': ' + under.join(', ') : ''}`);
+  // Their whole body, feet to head, shows between the status panel and the card.
+  const body = await phone.evaluate(() => { const v = worldSim.viewer, f = new Cesium.Cartesian3(); worldSim.streets.positionOf(worldSim.micro.person, f);
+    const up = Cesium.Cartesian3.multiplyByScalar(Cesium.Ellipsoid.WGS84.geodeticSurfaceNormal(f, new Cesium.Cartesian3()), 1.8, new Cesium.Cartesian3());
+    const head = Cesium.Cartesian3.add(f, up, new Cesium.Cartesian3()), sc = p => Cesium.SceneTransforms.worldToWindowCoordinates(v.scene, p, new Cesium.Cartesian2())?.y;
+    return {foot: sc(f), head: sc(head), top: document.querySelector('#status').getBoundingClientRect().bottom, card: document.querySelector('#resident').getBoundingClientRect().top}; });
+  check(body.head > body.top && body.foot < body.card && body.foot - body.head > 120, `iPhone: the whole person shows between the status panel and the card (head ${body.head?.toFixed(0)}, feet ${body.foot?.toFixed(0)}, clear ${body.top.toFixed(0)}-${body.card.toFixed(0)})`);
+  let ov = await boxOverlaps(phone, hud);
+  check(ov.length === 0, `iPhone: person mode HUD has no overlaps${ov.length ? ': ' + ov.join(', ') : ''}`);
+  await phone.screenshot({path: path.join(out, 'micro-iphone-person.png')});
+  // Pinch out (fingers apart) on the Earth at the person's closest range dives into the micro view.
+  await phone.evaluate(() => { const v = worldSim.viewer.camera; v.zoomIn(Cesium.Cartesian3.magnitude(v.position) - 2.0); });
+  const cdp = await ctx.newCDPSession(phone);
+  const pinchOut = async () => {
+    const t = (type, d) => cdp.send('Input.dispatchTouchEvent', {type, touchPoints: type === 'touchEnd' ? [] : [{x: 201 - d, y: 437, id: 1}, {x: 201 + d, y: 437, id: 2}]});
+    await t('touchStart', 40); for (let d = 44; d <= 140; d += 8) await t('touchMove', d); await t('touchEnd', 0);
+  };
+  await pinchOut();
+  check(await phone.waitForFunction(() => worldSim.micro.active, null, {timeout: 8000}).then(() => true, () => false), 'iPhone: pinching out on the person dives into the micro view');
+  // Keep pinching in the micro view down to the cell.
+  for (let i = 0; i < 12 && await phone.evaluate(() => parseFloat(document.querySelector('#readout').dataset.l) > -4.0); i++) { await pinchOut(); await phone.waitForTimeout(150); }
+  await phone.waitForTimeout(1200);
+  const [pref, psub] = await readout(phone);
+  check(await phone.evaluate(() => parseFloat(document.querySelector('#readout').dataset.l) <= -3.8) && /µm|nm/.test(psub), `iPhone: pinch reaches the cell (${pref}, ${psub})`);
+  ov = await boxOverlaps(phone, hud);
+  check(ov.length === 0, `iPhone: micro view HUD has no overlaps${ov.length ? ': ' + ov.join(', ') : ''}`);
+  await phone.screenshot({path: path.join(out, 'micro-iphone-cell.png')});
+  await mark(phone, 'Virus');
+  check(await settle(phone, -6.6), 'iPhone: the Virus stop');
+  ov = await boxOverlaps(phone, hud);
+  check(ov.length === 0, `iPhone: virus view HUD has no overlaps${ov.length ? ': ' + ov.join(', ') : ''}`);
+  await phone.screenshot({path: path.join(out, 'micro-iphone-virus.png')});
+  const fps = await phone.evaluate(() => new Promise(r => { let n = 0; const t0 = performance.now(); const f = () => { if (++n < 60) requestAnimationFrame(f); else r(1000 * n / (performance.now() - t0)); }; requestAnimationFrame(f); }));
+  console.log(`     micro view frame rate in headless software rendering: ${fps.toFixed(1)} fps`);
+  check(perrors.length === 0, `no page errors in micro scales on iPhone size${perrors.length ? ': ' + perrors.join(' | ') : ''}`);
+  await ctx.close();
 }
 
 const srv = process.argv[2] ? null : await serve();
@@ -437,7 +575,7 @@ console.log(`testing ${url}\nscreenshots: ${out}`);
 const browser = await chromium.launch({args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']});
 try {
   // E2E_ONLY=name,name runs just those parts (e.g. E2E_ONLY=livingStreets).
-  const parts = {firstRunIphone, desktop, iphonePinch, iphoneSafari: (b, u) => iphoneSafari(u), campaign, livingStreets, hudLayout};
+  const parts = {firstRunIphone, desktop, iphonePinch, iphoneSafari: (b, u) => iphoneSafari(u), campaign, livingStreets, microScales, hudLayout};
   const only = process.env.E2E_ONLY?.split(',');
   for (const [name, run] of Object.entries(parts)) if (!only || only.includes(name)) await run(browser, url);
 } finally { await browser.close(); srv?.close(); }

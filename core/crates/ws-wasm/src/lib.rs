@@ -7,6 +7,7 @@
 
 use std::cell::RefCell;
 
+pub mod micro;
 pub mod streets;
 
 use ws_sim::SimTime;
@@ -129,6 +130,19 @@ impl Session {
         self.sim
             .apply(PlanetIntervention::GlobalAid { target_city: city });
         city
+    }
+
+    /// Days of Aid still acting in `city` (micro scales, ADR 0046): [`ws_sim::micro::AID_DAYS`]
+    /// after the latest `aid_stabilized` event for that city or for every city, else 0.
+    #[must_use]
+    pub fn aid_days(&self, city: u32) -> u32 {
+        let Some(e) = self.sim.events().iter().rev().find(|e| {
+            e.kind == "aid_stabilized" && (e.subject == 0 || e.subject == u64::from(city))
+        }) else {
+            return 0;
+        };
+        let today = self.sim.snapshot().day;
+        ws_sim::micro::AID_DAYS.saturating_sub(today.saturating_sub(e.day)) as u32
     }
 
     /// Advances `days` simulated days (capped at 3650 per call).
@@ -280,7 +294,7 @@ thread_local! {
     static SESSION: RefCell<Session> = RefCell::new(Session::new(1));
 }
 
-fn with<R>(f: impl FnOnce(&mut Session) -> R) -> R {
+pub(crate) fn with<R>(f: impl FnOnce(&mut Session) -> R) -> R {
     SESSION.with(|s| f(&mut s.borrow_mut()))
 }
 
