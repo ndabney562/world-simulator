@@ -108,8 +108,8 @@ export async function loadSim(bytes, seed = 1) {
       view() { const n = x.ws_streets_snapshot(); return new Float64Array(mem(), x.ws_streets_snapshot_ptr(), n); },
       resident(id) {
         const n = x.ws_streets_resident(id >>> 0); if (!n) return null;
-        const [name, age, job, health, activity, homeStreet, destStreet] = dec.decode(new Uint8Array(mem(), x.ws_streets_text_ptr(), n)).split('|');
-        return {name, age: +age, job, health, activity, homeStreet: +homeStreet, destStreet: +destStreet};
+        const [name, age, job, health, activity, homeStreet, destStreet, sex] = dec.decode(new Uint8Array(mem(), x.ws_streets_text_ptr(), n)).split('|');
+        return {name, age: +age, job, health, activity, homeStreet: +homeStreet, destStreet: +destStreet, sex};
       },
       hash: () => (BigInt(x.ws_streets_hash_hi() >>> 0) << 32n) | BigInt(x.ws_streets_hash_lo() >>> 0),
     },
