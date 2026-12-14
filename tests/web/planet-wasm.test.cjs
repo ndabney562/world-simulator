@@ -27,6 +27,13 @@ test('same seed and commands give the same state hash', async () => {
   assert.equal(await run(), await run());
 });
 
+test('the state hash matches the Rust u64 hash (both halves unsigned)', async () => {
+  // Values from PlanetSimulation::new(seed).snapshot().state_hash in Rust; seed 4 has a low half
+  // above 2^31, which a signed i32 conversion turned negative.
+  assert.equal((await load(4)).hash(), 17535434132136658214n);
+  assert.equal((await load(9)).hash(), 11603892793968424596n);
+});
+
 test('events come back as text with causal kinds', async () => {
   const sim = await load(1);
   sim.castOutbreak(48.85, 2.35);

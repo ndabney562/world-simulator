@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import {loadSim} from './sim.js';
 import {initPlague, spaceLayer} from './plague.js';
+import {horizontalFov, heightForWidth} from './view-math.js';
 
 const C = globalThis.Cesium;
 const AU = 1.495978707e11, LY = 9.4607e15, R_EARTH = 6371000;
@@ -115,7 +116,7 @@ function earthVisibleWidth(now) {
     centreDist = d && isFinite(d) ? d : (h < 2e6 ? h / Math.max(0.2, Math.sin(-ccam.pitch)) : centreFromEarth - R_EARTH);
   }
   const f = ccam.frustum, aspect = f.aspectRatio;
-  const hfov = aspect >= 1 ? f.fov : 2 * Math.atan(Math.tan(f.fov / 2) * aspect);
+  const hfov = horizontalFov(f.fov, aspect);
   return 2 * Math.max(centreDist, 1) * Math.tan(hfov / 2);
 }
 
@@ -346,8 +347,7 @@ function flyToL(L, instant = false) {
   }
   if (space.active) { space.targetL = L; flight = {L}; return; } // zoom in, then hand back to Earth
   const c = ccam.positionCartographic, width = 10 ** L;
-  const hfov = ccam.frustum.aspectRatio >= 1 ? ccam.frustum.fov : ccam.frustum.fovy;
-  const h = Math.max(3, width / (2 * Math.tan(hfov / 2)));
+  const h = Math.max(3, heightForWidth(width, ccam.frustum.fov, ccam.frustum.aspectRatio));
   const pitch = C.Math.toRadians(h > 2e5 ? -90 : h > 4000 ? -60 : -30);
   const back = h < 2e5 ? h / Math.tan(-pitch) : 0;
   const dest = C.Cartesian3.fromRadians(c.longitude, c.latitude - back * Math.cos(ccam.heading) / R_EARTH, h * Math.sin(-pitch) + 30);
