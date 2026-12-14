@@ -10,9 +10,9 @@ import {initMicro} from './micro.js';
 import {initPersonFigure} from './person-figure.js';
 import {initFx} from './fx.js';
 import {initSfx, muteButton} from './sfx.js';
-import {initGlobeLook} from './globe-look.js';
+import {initGlobeLook, gradeTiles} from './globe-look.js';
 import {initSpaceLook} from './space-look.js';
-import {declutter} from './look-rules.js';
+import {declutter, showcaseBand, SHOWCASE, discPose, easeDir, NAMED_STARS, equatorialUnit} from './look-rules.js';
 import {fmtWidth, MICRO_MIN_L, PERSON_MAX_L} from './micro-rules.js';
 import {PATHOGEN_INFO, stopLFor} from './pathogen-rules.js';
 import {nearestStop, RAIL_DRAG_PX} from './hud-rules.js';
@@ -32,7 +32,7 @@ const LANDMARKS = [
   {L: 0.3, name: 'Person', key: 'Person'}, {L: 1.6, name: 'Brownstone'}, {L: 2.4, name: 'City block', key: 'Street'}, {L: 3.4, name: 'Neighbourhood'},
   {L: 4.6, name: 'City', key: 'City'}, {L: 6.0, name: 'Country'}, {L: 7.1, name: 'Planet Earth', key: 'Earth'}, {L: 9.0, name: "Moon's orbit"},
   {L: 11.5, name: 'Inner planets'}, {L: 13.1, name: 'Solar System', key: 'Solar System'}, {L: 15.0, name: 'Oort Cloud'},
-  {L: 16.6, name: 'Nearest stars', key: 'Stars'}, {L: 18.5, name: 'Solar neighbourhood'}, {L: 21.0, name: 'Milky Way', key: 'Milky Way'},
+  {L: 17.2, name: 'Nearest stars', key: 'Stars'}, {L: 18.5, name: 'Solar neighbourhood'}, {L: 21.0, name: 'Milky Way', key: 'Milky Way'},
   {L: 23.0, name: 'Local Group'}, {L: 24.3, name: 'Laniakea Supercluster'}, {L: 26.9, name: 'Observable Universe', key: 'Universe'},
 ];
 // The readout leads with plain words (the nearest landmark), then the width, then the power of ten.
@@ -121,6 +121,7 @@ let tileset = null;
       tileset.dynamicScreenSpaceError = true;
     }
     throttleCollision(tileset);
+    gradeTiles(C, tileset); // lit by the sim's sun, night side included (globe-look.js)
     scene.primitives.add(tileset);
     tileset.initialTilesLoaded.addEventListener(() => { tileset.__worldSimReady = true; }); // globe-look.js hides the lit globe under them
   } catch (e) { toast('3D tiles failed to load.', 6000); console.error(e); }
@@ -228,36 +229,49 @@ const PLANETS = [
 const sunFromEarthEcl = new THREE.Vector3(Math.cos(sunEcl), Math.sin(sunEcl), 0).multiplyScalar(AU);
 const helioToFixed = (x, y) => eclToFixed(x + sunFromEarthEcl.x, y + sunFromEarthEcl.y, 0);
 const objects = [ // things that get a screen label
-  {name: 'Earth', pos: new THREE.Vector3(), r: R_EARTH, show: [7.6, 13.5]},
+  {name: 'Earth', pos: new THREE.Vector3(), r: R_EARTH, show: [7.6, 12.6]}, // off by the Solar System stop, where it sits on the Sun
   {name: 'Moon', pos: moonPos, r: 1737400, show: [8.3, 11.2]},
-  {name: 'Sun', pos: sunPos, r: 6.957e8, show: [9.6, 17.2]},
+  {name: 'Sun', pos: sunPos, r: 6.957e8, show: [9.6, 12.6]}, // not at the Solar System stop: Jupiter's and Saturn's labels need the room
+  {name: 'Sun', pos: sunPos, r: 6.957e8, show: [14.6, 17.2]},
 ];
-const orbitMat = new THREE.LineBasicMaterial({color: 0x8fc8ff, transparent: true, opacity: 0.34, depthWrite: false});
+const innerOrbits = [], outerOrbits = []; // orbits inside 2 AU fade out at the Solar System stop, where they would ring the Sun
 for (const [name, a, r, L0, rate, color] of PLANETS) {
+  const orbitMat = new THREE.LineBasicMaterial({color: new THREE.Color(color).lerp(new THREE.Color(0xbfdcff), 0.45), transparent: true, opacity: 0.42, depthWrite: false}); // each orbit in its planet's colour
   const lon = (L0 + rate * daysJ2000) * Math.PI / 180;
   const p = look.planet(name, r, color, helioToFixed(a * AU * Math.cos(lon), a * AU * Math.sin(lon))).mesh;
   objects.push({name, pos: p.position, r, show: [Math.log10(a * AU) - 1.8, Math.log10(a * AU) + 2.2]});
   const pts = []; for (let i = 0; i <= 256; i++) { const t = i / 256 * Math.PI * 2; pts.push(helioToFixed(a * AU * Math.cos(t), a * AU * Math.sin(t))); }
   const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), orbitMat); sscene.add(line);
+  (a < 2 ? innerOrbits : outerOrbits).push(orbitMat);
 }
 { // Earth's own orbit
   const pts = []; for (let i = 0; i <= 256; i++) { const t = i / 256 * Math.PI * 2; pts.push(helioToFixed(AU * Math.cos(t), AU * Math.sin(t))); }
-  sscene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), orbitMat));
+  const m = new THREE.LineBasicMaterial({color: 0x6fb0ff, transparent: true, opacity: 0.7, depthWrite: false}); m.userData.base = 0.7; innerOrbits.push(m);
+  sscene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), m));
 }
 // Point clouds (positions relative to their own origin to keep float32 precision).
 function cloud(n, origin, gen, color, size, opacity = 0.9) {
   const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), c = new THREE.Color();
   for (let i = 0; i < n; i++) { const [x, y, z, k] = gen(i); pos.set([x, y, z], i * 3); c.set(color).multiplyScalar(k ?? 1); col.set([c.r, c.g, c.b], i * 3); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  const pts = new THREE.Points(g, new THREE.PointsMaterial({size, sizeAttenuation: false, vertexColors: true, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending}));
+  const pts = new THREE.Points(g, new THREE.PointsMaterial({size, sizeAttenuation: false, map: look.starTex, vertexColors: true, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending}));
   pts.position.copy(origin); sscene.add(pts); return pts;
 }
 let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(2 * Math.PI * rnd());
 const kuiper = cloud(2500, sunPos, () => { const r = (30 + rnd() * 25) * AU, t = rnd() * Math.PI * 2; const v = eclToFixed(r * Math.cos(t), r * Math.sin(t), gauss() * 3 * AU); return [v.x, v.y, v.z, 0.25 + rnd() * 0.35]; }, 0x9fb0c8, 1.1, 0.5); // faint: a belt, not a smear over the planets
+// The main asteroid belt between Mars and Jupiter (2.1 to 3.3 AU).
+const belt = cloud(3000, sunPos, () => { const r = (2.1 + rnd() * 1.2) * AU, t = rnd() * Math.PI * 2; const v = eclToFixed(r * Math.cos(t), r * Math.sin(t), gauss() * 0.12 * AU); return [v.x, v.y, v.z, 0.35 + rnd() * 0.5]; }, 0xd8c3a0, 1.8, 0);
 const oort = cloud(6000, sunPos, () => { const r = (2000 + rnd() ** 0.5 * 98000) * AU, u = rnd() * 2 - 1, t = rnd() * Math.PI * 2, s = Math.sqrt(1 - u * u); return [r * s * Math.cos(t), r * s * Math.sin(t), r * u, 0.35]; }, 0x9fb7d9, 1.2, 0.6);
 const STAR_COLORS = [0xffd2a1, 0xfff4e8, 0xcad8ff, 0xffb46b];
-const neighbours = cloud(2500, sunPos, () => { const r = 4.2 * LY + rnd() ** 0.33 * 300 * LY, u = rnd() * 2 - 1, t = rnd() * Math.PI * 2, s = Math.sqrt(1 - u * u); return [r * s * Math.cos(t), r * s * Math.sin(t), r * u, 0.5 + rnd()]; }, 0xfff4e8, 2);
+const neighbours = cloud(6000, sunPos, () => { const r = 4.2 * LY + rnd() ** 0.33 * 300 * LY, u = rnd() * 2 - 1, t = rnd() * Math.PI * 2, s = Math.sqrt(1 - u * u); return [r * s * Math.cos(t), r * s * Math.sin(t), r * u, 0.35 + rnd() * 0.8]; }, 0xfff4e8, 2.4);
+objects.push({name: 'Oort Cloud', sub: 'comets, out to ~1.5 ly', pos: sunPos.clone().add(eclToFixed(0, 0, 1).multiplyScalar(0.9e5 * AU)), r: 1, show: [14.4, 16.2]});
+// The Sun's named neighbours, bright and labelled, at their real directions and distances.
+const namedStars = cloud(NAMED_STARS.length, sunPos, i => { const [, ra, dec, ly] = NAMED_STARS[i], v = toFixed(new C.Cartesian3(...Object.values(equatorialUnit(ra, dec)))).multiplyScalar(ly * LY); return [v.x, v.y, v.z, 1]; }, 0xffffff, 9, 0);
+NAMED_STARS.forEach(([name, , , ly, col], i) => {
+  namedStars.geometry.attributes.color.setXYZ(i, ...new THREE.Color(col).toArray());
+  const p = namedStars.geometry.attributes.position; objects.push({name, sub: `${ly} light-years`, pos: new THREE.Vector3(p.getX(i), p.getY(i), p.getZ(i)).add(sunPos), r: 1, show: [15.9, 18.3], star: true});
+});
 { // real star colours: M red-orange, K orange, G yellow-white, F and A white, B blue
   const STAR_TINTS = [0xffb07a, 0xffcf9e, 0xfff1dc, 0xf6f8ff, 0xcfdcff, 0xa9c1ff], col = neighbours.geometry.attributes.color, c = new THREE.Color();
   for (let i = 0; i < col.count; i++) { const k = col.getX(i); c.set(STAR_TINTS[Math.min(5, Math.floor(rnd() ** 1.6 * 6))]).multiplyScalar(k); col.setXYZ(i, c.r, c.g, c.b); }
@@ -265,7 +279,7 @@ const neighbours = cloud(2500, sunPos, () => { const r = 4.2 * LY + rnd() ** 0.3
 // Milky Way: two-arm log spiral with a bar, Sun 26,000 ly from the centre, disk tilted ~60 deg to the ecliptic.
 const GC_DIR = eclToFixed(-0.05487556, -0.8734371, -0.48383502).normalize(); // galactic centre direction (ecliptic-ish approx)
 const gcPos = sunPos.clone().add(GC_DIR.clone().multiplyScalar(26000 * LY));
-const galNormal = eclToFixed(0.0, 0.48, 0.88).normalize();
+const galNormal = eclToFixed(0.0, 0.48, 0.88).projectOnPlane(GC_DIR).normalize(); // square to the centre's direction: the Sun lies in the disc
 const galX = GC_DIR.clone().negate().projectOnPlane(galNormal).normalize(), galY = new THREE.Vector3().crossVectors(galNormal, galX);
 function galaxyPoint(radiusLy, armTwist) {
   const arm = rnd() < 0.5 ? 0 : Math.PI, rr = (rnd() ** 0.6) * radiusLy;
@@ -275,8 +289,8 @@ function galaxyPoint(radiusLy, armTwist) {
   return [x, y, z, core ? 1.4 : 0.6 + rnd() * 0.6];
 }
 const galaxy = look.galaxy(70000, gcPos, [galX, galY, galNormal], 52000, 2.6, rnd, gauss, LY), gal = galaxy.stars;
-objects.push({name: 'Milky Way', sub: 'our galaxy, ~100,000 ly', pos: gcPos, r: 5e4 * LY, show: [20.2, 23.4]});
-objects.push({name: 'You are here', sub: 'the Sun', pos: sunPos, r: 1, show: [17.5, 21.6]});
+objects.push({name: 'Milky Way', sub: 'our galaxy, ~100,000 ly', pos: gcPos.clone().addScaledVector(galY, 47000 * LY), r: 5e4 * LY, show: [20.2, 23.4]}); // named at the disc's far end, clear of 'You are here'
+objects.push({name: 'You are here', sub: 'the Sun', pos: sunPos, r: 1, show: [17.5, 21.6], left: true}); // left of the Sun, off the galaxy's core
 const andPos = gcPos.clone().add(eclToFixed(0.7, 0.5, 0.2).normalize().multiplyScalar(2.5e6 * LY));
 cloud(30000, andPos, () => { const [x, y, z, k] = galaxyPoint(70000, 2.2); return [x, z * 1.2 + y * 0.35, y, k]; }, 0xffe7c4, 1.4, 0.5);
 objects.push({name: 'Andromeda', sub: '2.5 million ly away', pos: andPos, r: 7e4 * LY, show: [22.0, 24.8]});
@@ -300,7 +314,7 @@ objects.push({name: 'Observable Universe', sub: '93 billion light-years', pos: g
 const space = {active: false, L: 9.7, targetL: 9.7, dir: new THREE.Vector3(0, 0, -1), up: new THREE.Vector3(0, 0, 1), aim: new THREE.Vector3()};
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 function zoomCentre(L) {
-  const c = new THREE.Vector3().lerp(sunPos, smooth(10.2, 12.4, L));
+  const c = new THREE.Vector3().lerp(sunPos, smooth(9.9, 11.4, L)); // the Sun is centred by the inner planets stop
   c.lerp(gcPos, smooth(19.4, 21.2, L));
   return c;
 }
@@ -348,6 +362,7 @@ canvas.addEventListener('pointermove', e => {
     return;
   }
   pinch.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  if (drag && !micro?.active) { showcase.dragAt = performance.now(); showcase.want = null; }
   if (drag) { // orbit around the zoom centre
     const dx = (e.clientX - prev.x) * 0.005, dy = (e.clientY - prev.y) * 0.005;
     const st = micro?.active ? micro.state : space;
@@ -393,6 +408,51 @@ earthEl.addEventListener('touchmove', e => {
 earthEl.addEventListener('touchstart', () => { if (!earthPinch.has('far')) earthPinch.set('far', nearLimit()); }, {capture: true, passive: true});
 earthEl.addEventListener('touchend', () => earthPinch.clear(), {capture: true});
 
+// ---------- showcase framing (graphics bar) ----------
+// Each band of space scales has a view that shows it best (look-rules.js showcaseBand, discPose): the planets from
+// above the ecliptic, the galaxy from above its disc, long axis up the screen. A ruler tap, or zooming into a new
+// band, eases the camera there; dragging to look around cancels it until the next band.
+const eclN = eclToFixed(0, 0, 1).normalize(), eclE1 = eclToFixed(Math.cos(sunEcl + Math.PI * 0.75), Math.sin(sunEcl + Math.PI * 0.75), 0).normalize();
+const galE1 = galX.clone(); // from the centre toward the Sun: foreshortened across the screen
+const showcase = {band: null, want: null, dragAt: -1e9};
+// Nearest stars: the direction (from a fixed set) that frames the most named neighbours, chosen once.
+let starsPose = null;
+function bestStarsPose() {
+  const dist = distForL(17.2), cam = new THREE.PerspectiveCamera(scam.fov, scam.aspect, 1, 1e30), pts = objects.filter(o => o.star), v = new THREE.Vector3();
+  let best = null, bestN = -1;
+  for (let i = 0; i < 400; i++) {
+    const y = 1 - (i + 0.5) / 400 * 2, r = Math.sqrt(1 - y * y), t = i * 2.39996;
+    const dir = new THREE.Vector3(Math.cos(t) * r, y, Math.sin(t) * r), up = new THREE.Vector3().crossVectors(dir, eclN).cross(dir).negate().normalize();
+    cam.position.copy(sunPos).addScaledVector(dir, -dist); cam.up.copy(up); cam.lookAt(sunPos); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+    let n = 0; for (const o of pts) { v.copy(o.pos).project(cam); if (v.z < 1 && Math.abs(v.x) < 0.75 && Math.abs(v.y) < 0.7) n++; }
+    if (n > bestN) { bestN = n; best = {dir, up}; }
+  }
+  return best;
+}
+function showcasePose(band) {
+  if (band === 'stars') return (starsPose ||= bestStarsPose());
+  const t = SHOWCASE[band].tilt;
+  // The galaxy tilts about the axis away from the Sun, so the Sun's side sits to the left, clear of the zoom rail
+  // (screen right is cos(tilt) e1 - sin(tilt) n for discPose).
+  const p = band === 'gal' ? discPose(galNormal, galE1.clone().negate(), t) : discPose(eclN, eclE1, t);
+  return {dir: new THREE.Vector3(p.dir.x, p.dir.y, p.dir.z), up: new THREE.Vector3(p.up.x, p.up.y, p.up.z)};
+}
+function showcaseFrame(dt, instant = false) {
+  const band = showcaseBand(space.L);
+  if (band !== showcase.band) { showcase.band = band; showcase.want = band && performance.now() - showcase.dragAt > 1500 ? showcasePose(band) : null; }
+  const w = showcase.want; if (!w) return;
+  const k = instant ? 1 : 1 - Math.exp(-dt * 2.4);
+  const d = easeDir(space.dir, w.dir, k), u = easeDir(space.up, w.up, k);
+  space.dir.set(d.x, d.y, d.z); space.up.set(u.x, u.y, u.z).addScaledVector(space.dir, -space.up.dot(space.dir)).normalize();
+  if (space.dir.dot(w.dir) > 0.99999 && space.up.dot(w.up) > 0.99999) showcase.want = null;
+}
+let railRect = null, statusRect = null, trackRect = null, rectsAt = 0; addEventListener('resize', () => { railRect = statusRect = trackRect = null; });
+function railShift() {
+  railRect ||= document.getElementById('ruler')?.getBoundingClientRect();
+  if (!railRect || !railRect.width || innerWidth > 900) return 0;
+  return Math.round((innerWidth - railRect.left) / 2);
+}
+
 // ---------- fly to a scale (ruler) ----------
 let flight = null;
 function flyToL(L, instant = false) {
@@ -405,6 +465,8 @@ function flyToL(L, instant = false) {
   if (L > LforDist(SWITCH_M)) {
     if (!space.active) enterSpace();
     space.targetL = L; if (instant) space.L = L;
+    showcase.dragAt = -1e9; showcase.band = null; // a ruler tap always shows the stop at its best
+    if (instant) { showcaseFrame(0, true); }
     return;
   }
   if (space.active) { space.targetL = Math.max(L, EARTH_MIN_L); flight = {L}; return; } // zoom in, then hand back to Earth
@@ -425,21 +487,28 @@ const LABEL_PRIO = {Sun: 0, Earth: 1, Jupiter: 2, Saturn: 3, Moon: 4}; // close 
 const labelCands = [];
 function drawLabels(L, camPos) {
   labelCands.length = 0;
+  if (performance.now() - rectsAt > 1000) { rectsAt = performance.now(); railRect = statusRect = trackRect = null; } // the HUD can re-lay itself out
+  railRect ||= document.getElementById('ruler')?.getBoundingClientRect();
+  statusRect ||= document.getElementById('status')?.getBoundingClientRect();
+  trackRect ||= track.getBoundingClientRect(); // the thumb moves along the track, not the whole rail
+  const railLeft = (railRect?.width ? railRect.left : innerWidth) - 6;
+  const top = (statusRect?.height ? statusRect.bottom : 0) + 8, bottom = railRect?.height ? railRect.bottom - 8 : innerHeight;
+  const thumbY = trackRect?.height ? trackRect.top + 12 + (trackRect.height - 24) * (RULER_TOP - L) / (RULER_TOP - RULER_BOTTOM) : -1e4;
   for (const o of objects) {
     let vis = space.active && L >= o.show[0] && L <= o.show[1];
     if (vis) {
       tmp.copy(o.pos).project(scam);
       vis = tmp.z < 1 && Math.abs(tmp.x) < 1.05 && Math.abs(tmp.y) < 1.05 && camPos.distanceTo(o.pos) > o.r * 1.5;
-      if (vis) { o.sx = Math.round((tmp.x + 1) / 2 * innerWidth); o.sy = Math.round((1 - tmp.y) / 2 * innerHeight); labelCands.push({x: o.sx, y: o.sy, prio: LABEL_PRIO[o.name] ?? 5, o}); }
+      if (vis) { o.sx = Math.round((tmp.x + 1) / 2 * innerWidth); o.sy = Math.round((1 - tmp.y) / 2 * innerHeight); vis = o.sx > 4 && o.sx < railLeft && o.sy > top && o.sy < bottom; } // nothing named under the zoom rail or the status panel
+      if (vis) labelCands.push({x: o.sx, y: o.sy, prio: LABEL_PRIO[o.name] ?? (o.star ? 6 : 5), o});
     }
     o.want = vis;
   }
-  const keep = declutter(labelCands, 34);
+  const keep = declutter(labelCands, 34, {w: 118, h: 34});
   labelCands.forEach((c, i) => { if (!keep.has(i)) c.o.want = false; });
-  const railLeft = (document.getElementById('ruler')?.getBoundingClientRect().left || innerWidth) - 6;
   for (const o of objects) {
     const vis = o.want;
-    if (vis) { o.w ||= o.el.offsetWidth; const flip = o.sx + 14 + o.w > railLeft; if (flip !== o.flip) { o.flip = flip; o.el.classList.toggle('left', flip); } } // clear of the zoom rail
+    if (vis) { o.w ||= o.el.offsetWidth; const flip = (o.left && o.sx - 14 - o.w > 4) || o.sx + 14 + o.w > railLeft - (Math.abs(o.sy - thumbY) < 30 ? 130 : 0); if (flip !== o.flip) { o.flip = flip; o.el.classList.toggle('left', flip); } } // clear of the zoom rail
     if (vis) { if (o.sx !== o.x) { o.x = o.sx; o.el.style.left = `${o.sx}px`; } if (o.sy !== o.y) { o.y = o.sy; o.el.style.top = `${o.sy}px`; } }
     if (o.vis !== vis) { o.vis = vis; o.el.style.opacity = vis ? 1 : 0; } // only on a change: no DOM writes while hidden
   }
@@ -460,14 +529,22 @@ function frame(t) {
       requestAnimationFrame(frame); return;
     }
     space.aim.multiplyScalar(Math.exp(-rawDt * 2.2));
+    showcaseFrame(rawDt);
     const dist = distForL(space.L), centre = zoomCentre(space.L).add(space.aim);
     const camPos = centre.clone().addScaledVector(space.dir, -dist);
     scam.position.copy(camPos); scam.up.copy(space.up); scam.lookAt(centre);
-    scam.near = Math.max(1, dist * 1e-6); scam.far = dist * 1e5; scam.updateProjectionMatrix();
+    scam.near = Math.max(1, dist * 1e-6); scam.far = dist * 1e5;
+    const off = railShift(); if (off) scam.setViewOffset(innerWidth, innerHeight, off, 0, innerWidth, innerHeight); else scam.clearViewOffset(); // centre the scene in the space left of the zoom rail
+    scam.updateProjectionMatrix();
     look.frame(camPos, dist, space.L, THREE.MathUtils.degToRad(scam.fov));
     kuiper.material.opacity = 0.5 * smooth(12.6, 13.2, space.L) * (1 - smooth(16, 17, space.L));
-    oort.material.opacity = 0.6 * smooth(14.3, 15, space.L) * (1 - smooth(17.5, 18.5, space.L));
-    neighbours.material.opacity = smooth(16.0, 16.8, space.L) * (1 - smooth(20, 21, space.L));
+    oort.material.opacity = 0.6 * smooth(14.3, 15, space.L) * (1 - 0.75 * smooth(15.6, 16.4, space.L)) * (1 - smooth(17.5, 18.5, space.L));
+    for (const m of innerOrbits) m.opacity = (m.userData.base ?? 0.42) * (1 - smooth(12.3, 12.9, space.L));
+    for (const m of outerOrbits) m.opacity = 0.42 * (1 - smooth(14.6, 15.4, space.L)); // past the planets they shrink into a ring on the Sun
+    belt.material.opacity = 0.7 * smooth(10.9, 11.4, space.L) * (1 - smooth(12.4, 12.9, space.L)); // gone by the Solar System stop, where it rings the Sun
+    namedStars.material.opacity = smooth(15.7, 16.2, space.L) * (1 - smooth(18.2, 19.0, space.L));
+    galaxy.haze.material.opacity = 0.5 * smooth(18.6, 19.8, space.L);
+    neighbours.material.opacity = smooth(16.0, 16.8, space.L) * (1 - smooth(19.2, 19.9, space.L)); // gone before they shrink into a knot on the Sun
     gal.material.opacity = 0.6 * smooth(18.6, 19.8, space.L);
     galaxy.lanes.material.opacity = 0.35 * smooth(18.6, 19.8, space.L); galaxy.core.material.opacity = 0.8 * smooth(18.8, 20.2, space.L);
     localGroup.material.opacity = smooth(22, 22.8, space.L);

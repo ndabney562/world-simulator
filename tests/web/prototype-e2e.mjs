@@ -897,11 +897,17 @@ async function graphicsBar(browser, url) {
     check(globe.lit, `${name}: the globe is lit by the sun`);
     check(globe.night, `${name}: the city-lights layer shows only on the night side`);
     check(globe.clouds, `${name}: the cloud layer shows from a whole-globe view (${JSON.stringify(globe)})`);
+    const graded = await page.evaluate(() => !!worldSim.viewer.scene.primitives._primitives.find(p => p instanceof Cesium.Cesium3DTileset)?.customShader);
+    check(graded, `${name}: the photoreal tiles are lit by the same sun, so a night-side dive stays night`);
     await page.evaluate(() => worldSim.flyToL(13.1, true));
     await page.waitForFunction(() => worldSim.spaceLook.bodies.filter(b => b.mesh.visible && b.mesh.scale.x > b.r * 1.5).length >= 6, null, {timeout: 60000}).catch(() => {});
     const shown = await page.evaluate(() => worldSim.spaceLook.bodies.filter(b => b.mesh.visible && b.mesh.scale.x > b.r * 1.5).length);
     check(shown >= 6, `${name}: planets are drawn larger than life at Solar System scale so they read (${shown} bodies)`);
     await page.screenshot({path: path.join(out, `graphics-${name}-solar.png`)});
+    await page.evaluate(() => worldSim.flyToL(17.2, true));
+    await page.waitForTimeout(2500);
+    const named = await page.evaluate(() => [...document.querySelectorAll('.lbl')].filter(e => e.style.opacity === '1' && /light-years/.test(e.textContent)).length);
+    check(named >= 3, `${name}: the Nearest stars stop names its stars (${named} named)`);
     await page.evaluate(() => { worldSim.exitSpace?.(); worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(-30, 25, 9000)}); });
     await page.waitForTimeout(1500);
     await page.evaluate(() => worldSim.flyToL(0.3));

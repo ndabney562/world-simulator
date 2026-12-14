@@ -47,9 +47,45 @@ const unit = (raDeg, decDeg) => { const a = raDeg * Math.PI / 180, d = decDeg * 
 export const GAL_CENTRE_EQ = unit(266.405, -28.936), GAL_NORTH_EQ = unit(192.859, 27.128);
 
 // Space labels: of labels closer than minPx on screen, only the most important one shows (lower prio first; ties
-// keep list order). items: [{x, y, prio}] in CSS pixels; returns a Set of the indices to show.
-export function declutter(items, minPx) {
+// keep list order). items: [{x, y, prio}] in CSS pixels; returns a Set of the indices to show. With box {w, h}, two
+// labels also clash when their anchors are within w across and h up or down (labels are wide pills).
+export function declutter(items, minPx, box = null) {
   const order = items.map((it, i) => i).sort((a, b) => (items[a].prio - items[b].prio) || a - b), kept = [];
-  for (const i of order) if (kept.every(j => Math.hypot(items[i].x - items[j].x, items[i].y - items[j].y) >= minPx)) kept.push(i);
+  const clear = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) >= minPx && (!box || Math.abs(a.x - b.x) >= box.w || Math.abs(a.y - b.y) >= box.h);
+  for (const i of order) if (kept.every(j => clear(items[i], items[j]))) kept.push(i);
   return new Set(kept);
 }
+
+// Space framing (graphics bar): each band of space scales has a showcase view that a ruler tap or zoom eases into.
+// Planets ('ecl', from the Moon's orbit out to the Oort Cloud) are seen from 58 deg above the
+// ecliptic; the nearest stars ('stars') from the side that frames the most named neighbours; the galaxy ('gal') from 52 deg above its disc. Below the Moon's orbit the camera keeps its own pose.
+export const SHOWCASE = {ecl: {from: 10.6, to: 15.8, tilt: 58 * Math.PI / 180}, stars: {from: 15.8, to: 18.4}, gal: {from: 18.4, to: 23.5, tilt: 52 * Math.PI / 180}};
+export function showcaseBand(L) {
+  for (const [k, b] of Object.entries(SHOWCASE)) if (L >= b.from && L < b.to) return k;
+  return null;
+}
+// The pose looking at a disc (unit normal n, unit in-plane axis e1) tilted by `tilt` about the disc's other in-plane
+// axis e2 = n x e1, which is kept upright on screen: on a phone held upright the disc's long axis runs up the screen
+// and its short axis (along e1, foreshortened) across it. Returns unit {dir, up} (dir from the camera to the centre).
+export function discPose(n, e1, tilt) {
+  const c = Math.cos(tilt), s = Math.sin(tilt);
+  const dir = {x: -(n.x * c + e1.x * s), y: -(n.y * c + e1.y * s), z: -(n.z * c + e1.z * s)};
+  const up = {x: n.y * e1.z - n.z * e1.y, y: n.z * e1.x - n.x * e1.z, z: n.x * e1.y - n.y * e1.x};
+  return {dir, up};
+}
+// Ease a unit direction toward a target (k in 0..1 per frame); returns a unit vector. Opposite vectors jump straight.
+export function easeDir(a, b, k) {
+  if (a.x * b.x + a.y * b.y + a.z * b.z < -0.95) return {...b};
+  const x = a.x + (b.x - a.x) * k, y = a.y + (b.y - a.y) * k, z = a.z + (b.z - a.z) * k, m = Math.hypot(x, y, z) || 1;
+  return {x: x / m, y: y / m, z: z / m};
+}
+
+// Named neighbours (RA, Dec in degrees, J2000; distance in light-years; colour by spectral type).
+export const NAMED_STARS = [
+  ['Alpha Centauri', 219.90, -60.83, 4.37, 0xfff1dc], ["Barnard's Star", 269.45, 4.69, 5.96, 0xffa36b],
+  ['Wolf 359', 164.12, 7.01, 7.86, 0xff9a62], ['Sirius', 101.29, -16.72, 8.6, 0xcfdcff],
+  ['Epsilon Eridani', 53.23, -9.46, 10.5, 0xffcf9e], ['Procyon', 114.83, 5.22, 11.46, 0xf6f8ff],
+  ['Tau Ceti', 26.02, -15.94, 11.9, 0xfff1dc], ['Altair', 297.70, 8.87, 16.7, 0xf6f8ff],
+  ['Vega', 279.23, 38.78, 25.0, 0xcfdcff], ['Arcturus', 213.92, 19.18, 36.7, 0xffcf9e],
+];
+export const equatorialUnit = (raDeg, decDeg) => { const a = raDeg * Math.PI / 180, d = decDeg * Math.PI / 180; return {x: Math.cos(d) * Math.cos(a), y: Math.cos(d) * Math.sin(a), z: Math.sin(d)}; };

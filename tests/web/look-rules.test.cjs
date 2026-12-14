@@ -56,3 +56,49 @@ test('space labels: the more important of two close labels wins, far ones all sh
   assert.deepEqual([...keep].sort(), [1, 2]);
   assert.equal(declutter([{x: 0, y: 0, prio: 1}, {x: 0, y: 0, prio: 1}], 10).has(0), true);
 });
+
+test('space showcase: planets band, galaxy band, none near Earth', async () => {
+  const {showcaseBand} = await load();
+  assert.equal(showcaseBand(9.0), null);
+  assert.equal(showcaseBand(11.5), 'ecl');
+  assert.equal(showcaseBand(16.6), 'stars');
+  assert.equal(showcaseBand(21.0), 'gal');
+  assert.equal(showcaseBand(26), null);
+});
+
+test('disc pose: tilted from the normal by the angle, long axis upright, unit vectors', async () => {
+  const {discPose} = await load();
+  const n = {x: 0, y: 0, z: 1}, e1 = {x: 1, y: 0, z: 0}, t = 58 * Math.PI / 180;
+  const {dir, up} = discPose(n, e1, t);
+  const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+  assert.ok(Math.abs(Math.hypot(dir.x, dir.y, dir.z) - 1) < 1e-9);
+  assert.ok(Math.abs(-dot(dir, n) - Math.cos(t)) < 1e-9); // looking down at the disc from `t` off its normal
+  assert.ok(Math.abs(dot(up, dir)) < 1e-9);              // up is square to the view
+  assert.ok(Math.abs(dot(up, n)) < 1e-9);                // and lies in the disc: the long axis runs up the screen
+});
+
+test('easeDir: moves toward the target, stays unit, jumps when opposite', async () => {
+  const {easeDir} = await load();
+  const a = {x: 1, y: 0, z: 0}, b = {x: 0, y: 1, z: 0};
+  const h = easeDir(a, b, 0.5);
+  assert.ok(Math.abs(Math.hypot(h.x, h.y, h.z) - 1) < 1e-9 && h.x > 0 && h.y > 0);
+  assert.deepEqual(easeDir(a, {x: -1, y: 0, z: 0}, 0.1), {x: -1, y: 0, z: 0});
+});
+
+test('named stars: real neighbours within 40 ly, unit directions', async () => {
+  const {NAMED_STARS, equatorialUnit} = await load();
+  assert.ok(NAMED_STARS.length >= 8);
+  for (const [name, ra, dec, ly] of NAMED_STARS) {
+    const u = equatorialUnit(ra, dec);
+    assert.ok(Math.abs(Math.hypot(u.x, u.y, u.z) - 1) < 1e-9, name);
+    assert.ok(ly > 4 && ly < 40, name);
+  }
+  assert.equal(NAMED_STARS[0][0], 'Alpha Centauri');
+});
+
+test('declutter box: wide labels on one line clash, stacked ones do not', async () => {
+  const {declutter} = await load();
+  const items = [{x: 100, y: 100, prio: 0}, {x: 180, y: 105, prio: 1}, {x: 180, y: 160, prio: 1}];
+  assert.deepEqual([...declutter(items, 34)].sort(), [0, 1, 2]);
+  assert.deepEqual([...declutter(items, 34, {w: 118, h: 34})].sort(), [0, 2]);
+});

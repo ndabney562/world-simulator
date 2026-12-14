@@ -7,7 +7,7 @@ import {shownRadius, smooth, GAL_CENTRE_EQ, GAL_NORTH_EQ} from './look-rules.js'
 
 const TEX = 'textures/';
 export const PLANET_TEX = {Mercury: 'mercury', Venus: 'venus', Mars: 'mars', Jupiter: 'jupiter', Saturn: 'saturn', Uranus: 'uranus', Neptune: 'neptune', Moon: 'moon'};
-const MIN_PX = {planet: 4.2, earth: 4.6, moon: 2.6, sun: 7};
+const MIN_PX = {planet: 6, earth: 6.5, moon: 3.4, sun: 13};
 
 function glowTexture(THREE) {
   const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
@@ -15,12 +15,19 @@ function glowTexture(THREE) {
   gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.18, 'rgba(255,255,255,.5)'); gr.addColorStop(0.45, 'rgba(255,255,255,.12)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = gr; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c);
 }
+// A star: a round, soft-edged dot (points are squares without a map).
+function starTexture(THREE) {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.32, 'rgba(255,255,255,.85)'); gr.addColorStop(0.6, 'rgba(255,255,255,.22)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c);
+}
 
 export function initSpaceLook({THREE, renderer, sscene, sunPos, i2f}) {
   const loader = new THREE.TextureLoader(), pending = [];
   const lazy = (file, apply) => pending.push(() => loader.load(TEX + file, t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; apply(t); }));
   let loaded = false;
-  const glowTex = glowTexture(THREE);
+  const glowTex = glowTexture(THREE), starTex = starTexture(THREE);
   const bodies = []; // {mesh, r, minPx, glow}
 
   function glowSprite(color, opacity) {
@@ -114,11 +121,11 @@ export function initSpaceLook({THREE, renderer, sscene, sunPos, i2f}) {
   // knots, and dark dust lanes on the arms' inner edges (normal blending over the additive stars).
   function galaxy(n, origin, basis, radiusLy, twist, rnd, gauss, LY, {dust = true} = {}) {
     const [gx, gy, gz] = basis;
-    const mk = (count, gen, blending, size, opacity) => {
+    const mk = (count, gen, blending, size, opacity, attenuate = false) => {
       const pos = new Float32Array(count * 3), col = new Float32Array(count * 3), c = new THREE.Color(), v = new THREE.Vector3();
       for (let i = 0; i < count; i++) { const [x, y, z, hex, k] = gen(); v.copy(gx).multiplyScalar(x).addScaledVector(gy, y).addScaledVector(gz, z); pos.set([v.x, v.y, v.z], i * 3); c.set(hex).multiplyScalar(k); col.set([c.r, c.g, c.b], i * 3); }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      const pts = new THREE.Points(g, new THREE.PointsMaterial({size, sizeAttenuation: false, vertexColors: true, transparent: true, opacity, depthWrite: false, blending}));
+      const pts = new THREE.Points(g, new THREE.PointsMaterial({size, sizeAttenuation: attenuate, map: starTex, vertexColors: true, transparent: true, opacity, depthWrite: false, blending}));
       pts.position.copy(origin); sscene.add(pts); return pts;
     };
     const armPoint = () => {
@@ -134,19 +141,24 @@ export function initSpaceLook({THREE, renderer, sscene, sunPos, i2f}) {
       const {rr, theta} = armPoint(), knot = rnd() < 0.05;
       const hex = knot ? 0xff7fb8 : rr < radiusLy * 0.3 ? 0xfff0d8 : rnd() < 0.6 ? 0xbcd2ff : 0xeef3ff;
       return [rr * Math.cos(theta) * LY, rr * Math.sin(theta) * LY, gauss() * 500 * LY, hex, knot ? 1.4 : 0.55 + rnd() * 0.6];
-    }, THREE.AdditiveBlending, 1.7, 0.6);
+    }, THREE.AdditiveBlending, 2.6, 0.6);
+    // A soft glow along the arms and over the bulge (large world-sized sprites): the arms read as light, not as dots.
+    const haze = mk(Math.round(n * 0.05), () => {
+      if (rnd() < 0.25) { const r = Math.abs(gauss()) * radiusLy * 0.07, t = rnd() * Math.PI * 2; return [r * Math.cos(t) * 1.5 * LY, r * Math.sin(t) * LY, 0, 0xffc98a, 0.5]; }
+      const {rr, theta} = armPoint(); return [rr * Math.cos(theta) * LY, rr * Math.sin(theta) * LY, 0, rr < radiusLy * 0.3 ? 0xffe2b8 : 0x8fb0ff, 0.22];
+    }, THREE.AdditiveBlending, 5200 * LY, 0.5, true);
     let lanes = null;
     if (dust) lanes = mk(Math.round(n * 0.22), () => {
       const {rr, theta} = armPoint(), t = theta - 0.22; // the inner, trailing edge of the arm
       return [rr * Math.cos(t) * LY, rr * Math.sin(t) * LY, gauss() * 250 * LY, 0x1a0c06, 1];
-    }, THREE.NormalBlending, 2.4, 0.35);
+    }, THREE.NormalBlending, 1400 * LY, 0.35, true);
     if (lanes) lanes.renderOrder = 2;
     const core = glowSprite(0xffcf8a, 0.8); core.position.copy(origin); core.scale.setScalar(radiusLy * 0.55 * LY);
-    return {stars, lanes, core};
+    return {stars, lanes, core, haze};
   }
 
   return {
-    earth, sun, sky, planet, galaxy, bodies,
+    earth, sun, sky, planet, galaxy, bodies, starTex, glowSprite,
     // The first time space is shown: fetch the textures (about 1.4 MB for space).
     load() { if (loaded) return; loaded = true; for (const f of pending.splice(0)) f(); },
     get loaded() { return loaded; },
@@ -154,12 +166,12 @@ export function initSpaceLook({THREE, renderer, sscene, sunPos, i2f}) {
       const H = renderer.domElement.clientHeight || innerHeight;
       for (const b of bodies) {
         const d = Math.max(1, camPos.distanceTo(b.mesh.position));
-        const shown = shownRadius(b.r, d, fovy, H, b.minPx);
+        const shown = shownRadius(b.r, d, fovy, H, b === sunBody ? b.minPx * (1 - 0.72 * smooth(16.5, 18.5, L)) : b.minPx); // a small marker, not a giant ball, across the galaxy
         b.mesh.scale.setScalar(shown);
         if (b.glow) {
           const metresPerPx = 2 * d * Math.tan(fovy / 2) / H, px = b.r / metresPerPx;
           b.glow.scale.setScalar(shown * (b === sunBody ? 9 : 5.5));
-          b.glow.material.opacity = (b === sunBody ? 1 : 0.6) * (1 - smooth(8, 40, px)) * (b === sunBody ? 1 - smooth(16, 18, L) : 1 - smooth(14.5, 15.5, L));
+          b.glow.material.opacity = (b === sunBody ? 1 : 0.6) * (1 - smooth(8, 40, px)) * (b === sunBody ? 1 - 0.55 * smooth(16, 18, L) : 1 - smooth(14.5, 15.5, L));
         }
       }
       halo.scale.setScalar(Math.max(6.957e8 * 30, dist * 0.12)); halo.material.opacity = 0.35 * (1 - smooth(15.5, 17.5, L));
