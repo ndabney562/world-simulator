@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-14
 - Decided by: Claude under the [standing delegation](../process/human-approval-gates.md#standing-delegation-2026-10-29); Noah picked both follow-ups of ADR 0046 ("Continue on with 1-5")
-- Builds on: [ADR 0046](0046-micro-scales.md) (micro scales), [ADR 0041](0041-planet-simulation.md) (planet sim), [ADR 0045](0045-campaign-mode.md) (campaign)
+- Builds on: [ADR 0046](0046-micro-scales.md) (micro scales), [ADR 0041](0041-secular-global-world-simulator.md) (planet sim), [ADR 0045](0045-campaign-mode.md) (campaign)
 
 ## Context
 ADR 0046 left two follow-ups. The Person, Cell and Virus stops worked only where a city had living streets loaded (a resident to follow), so most of the planet, and every city at normal zoom, ended in "Nobody is out on the street" or a flight to Bay Ridge. And the plague was one virus.
