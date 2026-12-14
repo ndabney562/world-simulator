@@ -3,10 +3,11 @@
 // Default base URL: the live site. Uses the machine's real GPU (no SwiftShader), so numbers are
 // only comparable on one machine at a similar load (the load average is printed).
 // For each view and device: frames per second, median and 95th-percentile frame interval, the
-// share of frames over 33 ms, main-thread ms per frame in Cesium's render (preUpdate..postRender)
-// and in the page's own frame loop, and (--gpu) a gl.finish() wait after Cesium's render as a GPU
-// cost proxy. --cpu adds the top self-time functions per view from a CPU profile. --guard exits 1
-// when a view falls under the frame budget (BUDGET below) or the collision throttle is missing.
+// share of frames over 33 ms, and main-thread ms per frame in Cesium's render (preUpdate..postRender),
+// in the page's own code (all rAF callbacks minus Cesium's render) and in all rAF callbacks.
+// --gpu adds a gl.finish() wait after Cesium's render as a GPU cost proxy; --cpu the top self-time
+// functions per view from a CPU profile. --guard exits 1 when a view falls under the frame budget
+// (BUDGET below) or the collision throttle is missing.
 import {createRequire} from 'node:module';
 import os from 'node:os';
 import fs from 'node:fs';
@@ -73,7 +74,8 @@ async function measure(page, cdp) {
   const q = f => gaps.length ? gaps[Math.min(gaps.length - 1, Math.floor(f * gaps.length))] : NaN;
   const n = Math.max(1, gaps.length);
   return {fps: ts.length > 1 ? 1000 * gaps.length / (ts.at(-1) - ts[0]) : 0, p50: q(0.5), p95: q(0.95), slow: 100 * gaps.filter(g => g > 33.4).length / n,
-    cesiumMs: r.cesiumN ? r.cesium / r.cesiumN : 0, ownMs: r.own / n, gpuMs: r.cesiumN ? r.gpu / r.cesiumN : 0, top};
+    // rafMs: every requestAnimationFrame callback, Cesium's render loop included; pageMs: without Cesium's render.
+    cesiumMs: r.cesiumN ? r.cesium / r.cesiumN : 0, rafMs: r.own / n, pageMs: Math.max(0, (r.own - r.cesium) / n), gpuMs: r.cesiumN ? r.gpu / r.cesiumN : 0, top};
 }
 
 const devices = [['desktop', {viewport: {width: 1280, height: 800}}], ['iPhone', {viewport: {width: 402, height: 874}, deviceScaleFactor: 3, isMobile: true, hasTouch: true}]]
@@ -110,7 +112,7 @@ try {
       await page.evaluate(() => { window.__pan = false; });
       await go(page); await page.waitForTimeout(name === 'pan' ? 1500 : 6000); // let tiles and figures arrive
       const m = await measure(page, cdp);
-      console.log(`  ${name.padEnd(8)} ${m.fps.toFixed(1).padStart(5)} fps  p50 ${m.p50.toFixed(1).padStart(5)} ms  p95 ${m.p95.toFixed(1).padStart(6)} ms  >33ms ${m.slow.toFixed(0).padStart(3)}%  cesium ${m.cesiumMs.toFixed(1).padStart(5)} ms  own ${m.ownMs.toFixed(1).padStart(5)} ms${GPU ? `  gpu-wait ${m.gpuMs.toFixed(1)} ms` : ''}`);
+      console.log(`  ${name.padEnd(8)} ${m.fps.toFixed(1).padStart(5)} fps  p50 ${m.p50.toFixed(1).padStart(5)} ms  p95 ${m.p95.toFixed(1).padStart(6)} ms  >33ms ${m.slow.toFixed(0).padStart(3)}%  cesium ${m.cesiumMs.toFixed(1).padStart(5)} ms  page ${m.pageMs.toFixed(1).padStart(5)} ms  all rAF ${m.rafMs.toFixed(1).padStart(5)} ms${GPU ? `  gpu-wait ${m.gpuMs.toFixed(1)} ms` : ''}`);
       const col = await page.evaluate(() => worldSim.collision ? [worldSim.collision.real, worldSim.collision.n, worldSim.collision.ms] : null);
       if (col) console.log(`        collision height asks: ${col[0]} real of ${col[1]} (since load), ${(col[2] / Math.max(1, col[0])).toFixed(1)} ms each`);
       const floor = name === 'pan' ? BUDGET.panFps : BUDGET.fps;
