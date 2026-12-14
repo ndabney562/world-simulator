@@ -233,7 +233,8 @@ export function initFx({C, viewer, sfx, streets = null, phone = false, plague = 
   // ---- sparks: the outbreak travelling to a new place ----
   const sparks = [];
   function addSpark(from, to) {
-    if (sparks.length >= B.sparks) return;
+    // Full: the newest spread replaces the oldest spark, so fresh spread always shows.
+    if (sparks.length >= B.sparks) { const o = sparks.shift(); give(o.head); o.trail.forEach(give); }
     const g = new C.EllipsoidGeodesic(C.Cartographic.fromDegrees(from.lon, from.lat), C.Cartographic.fromDegrees(to.lon, to.lat));
     const pts = [];
     for (let i = 0; i <= 24; i++) { const t = i / 24, p = g.interpolateUsingFraction(t); pts.push(C.Cartesian3.fromRadians(p.longitude, p.latitude, Math.sin(Math.PI * t) * g.surfaceDistance * 0.12 + 2e4)); }
