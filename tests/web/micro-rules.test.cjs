@@ -102,3 +102,32 @@ test('figure colours: steady per person, tinged when sick, grey when dead', asyn
   const d = figureColours(5, 2), grey = c => { const r = c >> 16, g = (c >> 8) & 255, b = c & 255; return Math.max(r, g, b) - Math.min(r, g, b) < 30; };
   for (const v of Object.values(d)) assert.ok(grey(v), `dead colour ${v.toString(16)} is grey`);
 });
+
+test('figure colours: Arcade status colours, the same rule for icons and figures', async () => {
+  const {figureColours, ARCADE} = await rules();
+  assert.equal(figureColours(3, 1).shirt, ARCADE.sick, 'the sick wear sick green');
+  assert.equal(figureColours(3, 0, true).shirt, ARCADE.fleeing, 'people fleeing wear warning orange');
+  assert.notEqual(figureColours(3, 2, true).shirt, ARCADE.fleeing, 'the dead stay grey');
+  const shirts = new Set(Array.from({length: 8}, (_, i) => figureColours(i, 0).shirt));
+  assert.equal(shirts.size, 8, 'eight shirt colours');
+  assert.ok(!shirts.has(ARCADE.sick) && !shirts.has(ARCADE.fleeing), 'no healthy shirt looks sick or fleeing');
+});
+
+test('crowd tiers: nearest full figures, then simple ones, within budget and range', async () => {
+  const {figureTiers, crowdBudget, CROWD} = await rules();
+  const cands = Array.from({length: 60}, (_, i) => ({id: i, dist: 5 + i * 4})); // 5 m .. 241 m
+  const t = figureTiers(cands, {full: 4, simple: 6});
+  const full = [...t].filter(([, k]) => k === 'full').map(([id]) => id), simple = [...t].filter(([, k]) => k === 'simple').map(([id]) => id);
+  assert.deepEqual(full, [0, 1, 2, 3], 'the nearest four are full figures');
+  assert.deepEqual(simple, [4, 5, 6, 7, 8, 9], 'the next six are simple');
+  // Range limits hold even with budget to spare.
+  const wide = figureTiers(cands, {full: 100, simple: 100});
+  for (const [id, k] of wide) assert.ok(cands[id].dist < (k === 'full' ? CROWD.fullM : CROWD.simpleM), `${id} ${k} in range`);
+  assert.ok(!wide.has(59), 'far residents keep their icon');
+  // A resident already drawn keeps their tier a little past the edge (no flicker).
+  const edge = [{id: 1, dist: CROWD.fullM + 2}];
+  assert.equal(figureTiers(edge, {full: 1, simple: 1}).get(1), 'simple');
+  assert.equal(figureTiers(edge, {full: 1, simple: 1}, new Map([[1, 'full']])).get(1), 'full');
+  // A phone draws fewer figures than a desktop, at most a few dozen full ones.
+  assert.ok(crowdBudget(true).full < crowdBudget(false).full && crowdBudget(false).full <= 36);
+});

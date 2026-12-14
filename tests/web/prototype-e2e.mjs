@@ -447,6 +447,34 @@ async function followInto(page, id, L) {
   return await settle(page, L) && await page.evaluate(i => worldSim.micro.person === i, id);
 }
 const residentWith = (page, health) => page.evaluate(h => { const s = worldSim.streets; const n = worldSim.sim.streets.view()[1]; for (let i = 0; i < n; i++) if (s.healthOf(i) === h) return i; return -1; }, health);
+// Nearby residents in the Person view (#227 follow-up): the nearest as full 3D figures like the
+// followed person, the next ring as simple ones, within the device's budget and range, their flat
+// icons hidden; everyone further keeps a tinted Arcade icon (never the old flat white one).
+async function crowdFigures(page, phone) {
+  const c = await page.evaluate(() => {
+    const s = worldSim.streets, f = worldSim.figure.crowd, cam = worldSim.viewer.camera.positionWC, p = new Cesium.Cartesian3(), me = worldSim.micro.person;
+    const dist = id => (s.footOf(id, p), Cesium.Cartesian3.distance(cam, p));
+    const drawn = new Set([...f.full, ...f.simple, me]);
+    const icons = s.onScreen().filter(o => !drawn.has(o.id)).map(o => s.iconOf(o.id));
+    return {full: f.full.map(dist), simple: f.simple.map(dist), pooled: f.pooled, ms: f.ms, budget: s.budget,
+      hidden: [...f.full, ...f.simple].every(id => s.iconOf(id).rgba[3] === 0),
+      icons: icons.length, white: icons.filter(i => i.rgba && i.rgba[3] > 0 && i.rgba[0] > 0.95 && i.rgba[1] > 0.95 && i.rgba[2] > 0.95 && i.look !== 'well').length,
+      invisible: icons.filter(i => !i.rgba || i.rgba[3] === 0).length};
+  });
+  const want = phone ? {full: 8, simple: 16} : {full: 16, simple: 32}, fmt = a => a.map(d => d.toFixed(0)).join(',');
+  console.log(`     crowd: full [${fmt(c.full)}] m, simple [${fmt(c.simple)}] m, pooled ${JSON.stringify(c.pooled)}, ${c.icons} icons, figure frame ${c.ms.toFixed(2)} ms`);
+  let ok = true;
+  const t = (cond, msg) => { check(cond, `${phone ? 'iPhone: ' : ''}${msg}`); ok = ok && cond; };
+  t(c.full.length >= 1, `the residents nearest the person are full 3D figures (${c.full.length} full, ${c.simple.length} simple)`);
+  t(c.budget.full === want.full && c.budget.simple === want.simple && c.full.length <= want.full && c.simple.length <= want.simple && c.pooled.full <= want.full && c.pooled.simple <= want.simple,
+    `the crowd keeps to the ${phone ? 'phone' : 'desktop'} budget (${c.full.length}/${c.budget.full} full, ${c.simple.length}/${c.budget.simple} simple)`);
+  t(c.full.every(d => d < 45 / 0.85) && c.simple.every(d => d < 140 / 0.85) && Math.max(0, ...c.full) <= Math.min(Infinity, ...c.simple) + 8,
+    'full figures stand nearest, simple ones further out, nobody past the range');
+  t(c.hidden, 'a resident drawn as a figure has no flat icon over them');
+  t(c.invisible === 0 && c.white === 0, `everyone further keeps a tinted icon, none flat white (${c.icons} icons)`);
+  t(c.ms < (phone ? 12 : 8), `the figures cost little per frame (${c.ms.toFixed(2)} ms in software rendering)`);
+  return ok;
+}
 async function microScales(browser, url) {
   const page = await browser.newPage({viewport: {width: 1280, height: 800}});
   const errors = await ready(page, url);
@@ -466,6 +494,7 @@ async function microScales(browser, url) {
   check(await page.evaluate(() => worldSim.micro.person) === who && Math.abs(kept.x - kept.W / 2) < 30 && kept.y > kept.H / 2 && kept.y < kept.dock - 4, `the camera stays on them as they walk, feet just above the dock (moved ${kept.moved.toFixed(1)} m, at ${kept.x?.toFixed(0)},${kept.y?.toFixed(0)})`);
   const fig = await page.evaluate(() => ({shown: worldSim.figure.shown, pose: worldSim.figure.pose}));
   check(fig.shown && fig.pose.speed >= 0, `the person is a 3D figure, walking (${fig.pose.speed.toFixed(2)} m/s)`);
+  check(await crowdFigures(page, false), 'nearby residents are 3D figures too, within the desktop budget');
   let ovp = await boxOverlaps(page, ['#search-bar', '#status', '#powers', '#readout', '#ruler', '#resident', '#credits']);
   check(ovp.length === 0, `person mode HUD has no overlaps on desktop${ovp.length ? ': ' + ovp.join(', ') : ''}`);
   await page.screenshot({path: path.join(out, 'micro-desktop-person.png')});
@@ -543,6 +572,7 @@ async function microScales(browser, url) {
     const head = Cesium.Cartesian3.add(f, up, new Cesium.Cartesian3()), sc = p => Cesium.SceneTransforms.worldToWindowCoordinates(v.scene, p, new Cesium.Cartesian2())?.y;
     return {foot: sc(f), head: sc(head), top: document.querySelector('#status').getBoundingClientRect().bottom, card: document.querySelector('#resident').getBoundingClientRect().top}; });
   check(body.head > body.top && body.foot < body.card && body.foot - body.head > 120, `iPhone: the whole person shows between the status panel and the card (head ${body.head?.toFixed(0)}, feet ${body.foot?.toFixed(0)}, clear ${body.top.toFixed(0)}-${body.card.toFixed(0)})`);
+  await crowdFigures(phone, true);
   let ov = await boxOverlaps(phone, hud);
   check(ov.length === 0, `iPhone: person mode HUD has no overlaps${ov.length ? ': ' + ov.join(', ') : ''}`);
   await phone.screenshot({path: path.join(out, 'micro-iphone-person.png')});
