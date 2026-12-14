@@ -106,7 +106,8 @@ export function initGoals({sim, plague}) {
     document.body.dataset.campaign = g.side;
     panel.hidden = false;
     badge.textContent = `${SIDES[g.side].icon} ${SIDES[g.side].name}`;
-    if (g.side === 'order' || sim.snapshot().day > 0) plague.start?.();
+    // plague.resume already restarted the clock for any world with activity; Order's strikes need it from day 0. A paused clock stays paused.
+    if (g.side === 'order') plague.start?.(true);
     update();
   }
   function explore() {

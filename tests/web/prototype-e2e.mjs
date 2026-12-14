@@ -744,7 +744,7 @@ async function lookPerson(browser, url) {
 
 // Saves (ADR 0047): play a campaign, reload, Continue lands on the same day with the same counts;
 // a save from another version is dropped with a message.
-const worldState = page => page.evaluate(() => { const s = worldSim.sim.snapshot(); return JSON.stringify({day: s.day, events: s.eventCount, hash: worldSim.sim.hash().toString(), cities: s.cities.map(c => [c.infected, c.dead]), goals: worldSim.sim.goals()}); });
+const worldState = page => page.evaluate(() => { const s = worldSim.sim.snapshot(); return JSON.stringify({day: s.day, events: s.eventCount, hash: worldSim.sim.hash().toString(), reached: worldSim.plague.reached, cities: s.cities.map(c => [c.infected, c.dead]), goals: worldSim.sim.goals()}); });
 async function saves(browser, url) {
   for (const [name, opts] of [['desktop', {viewport: {width: 1280, height: 800}}], ['iPhone', {viewport: {width: 402, height: 874}, deviceScaleFactor: 2, isMobile: true, hasTouch: true}]]) {
     const ctx = await browser.newContext(opts); let page = await ctx.newPage();
@@ -767,7 +767,7 @@ async function saves(browser, url) {
     await tap('#goals-picker-continue');
     await page.waitForFunction(() => document.body.dataset.campaign === 'disorder', null, {timeout: 120000});
     const after = await worldState(page);
-    check(after === before, `${name}: Continue resumes the same day, counts and points`);
+    check(after === before, `${name}: Continue resumes the same day, counts and points${after === before ? '' : ` (${before} vs ${after})`}`);
     check(await page.isHidden('#goals-picker') && await page.isVisible('#goals'), `${name}: the campaign panel is back`);
     const infected = await page.evaluate(() => worldSim.plague.snapshot.infected);
     check(infected > 0, `${name}: the outbreak is drawn again (${infected} sick)`);
@@ -802,6 +802,23 @@ async function saves(browser, url) {
     await page.waitForFunction(() => /older version/.test(document.querySelector('#toast')?.textContent || ''), null, {timeout: 20000}).catch(() => {});
     check(/older version/.test(await page.textContent('#toast')) && await page.isVisible('#goals-picker') && await page.isHidden('#goals-picker-continue') && await page.evaluate(() => localStorage.getItem('worldsim.save') === null), `${name}: a save the simulation refuses is dropped and the player starts fresh`);
     check(await page.evaluate(() => worldSim.sim.goals() === null && worldSim.sim.snapshot().day === 0), `${name}: the refused load left a fresh world`);
+    // Damaged base64 in an otherwise readable envelope: dropped with a message, not a silent failure.
+    await page.evaluate(() => localStorage.setItem('worldsim.save', JSON.stringify({v: 1, at: 0, mode: 'order', day: 1, played: 1, limit: 365, data: '***not base64***'})));
+    await page.goto(page.url(), {waitUntil: 'load'});
+    await page.waitForFunction(() => globalThis.worldSim && worldSim.saves, null, {timeout: 60000});
+    await tap('#goals-picker-continue');
+    await page.waitForFunction(() => /damaged/.test(document.querySelector('#toast')?.textContent || ''), null, {timeout: 20000}).catch(() => {});
+    check(/damaged/.test(await page.textContent('#toast')) && await page.evaluate(() => localStorage.getItem('worldsim.save') === null), `${name}: damaged save data is dropped with a message`);
+    // A cast on day 0 saved on page hide: Continue still restarts the clock.
+    await tap('#goals-picker [data-side="disorder"]');
+    await page.evaluate(() => { const p = worldSim.plague; p.arm('outbreak'); p.castAt(51.5, -0.1); p.setRate(0); worldSim.saves.saveNow(true); });
+    check(await page.evaluate(() => worldSim.sim.snapshot().day) === 0, `${name}: the cast was saved on day 0`);
+    await page.goto(page.url(), {waitUntil: 'load'});
+    await page.waitForFunction(() => globalThis.worldSim && worldSim.saves, null, {timeout: 60000});
+    await tap('#goals-picker-continue');
+    await page.waitForFunction(() => document.body.dataset.campaign === 'disorder', null, {timeout: 120000});
+    await page.waitForTimeout(3000);
+    check(await page.evaluate(() => worldSim.sim.snapshot().day) > 0, `${name}: a resumed day-0 outbreak starts spreading again`);
     check(errors.length === 0, `${name}: no page errors with saves${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await ctx.close();
   }

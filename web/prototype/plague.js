@@ -217,9 +217,13 @@ export function initPlague({C, viewer, sim, toast, cityNames, onCast = () => {},
     for (const e of byId.values()) e.level = 0;
     ui.feed.innerHTML = '';
     const s = sim.snapshot();
-    // An outbreak that has burned out leaves the city immune: it still counts as reached.
-    for (const c of s.cities) if (c.infected > 0 || c.immuneDays > 0) state.reached.add(c.id);
-    if (s.day > 0) state.started = true;
+    // Cities the outbreak ever reached come from the replayed event log (a recovered city is no longer infected or immune).
+    for (let i = 0; i < s.eventCount; i++) {
+      const e = sim.event(i);
+      if (e && (e.kind === 'pandemic_outbreak' || e.kind === 'pandemic_spread')) state.reached.add(e.subject);
+    }
+    // Anything already happening (even on day 0) means the clock was running.
+    if (s.day > 0 || s.infected > 0 || s.disasters > 0) state.started = true;
     refresh();
     for (const f of resetHooks) f();
     return r;
@@ -230,7 +234,7 @@ export function initPlague({C, viewer, sim, toast, cityNames, onCast = () => {},
   refresh();
   // Campaign hooks (goals.js): run the clock before any cast, stop it when a campaign ends.
   const setRate = r => { if (state.rate !== r) { state.rate = (r + DAY_RATES.length - 1) % DAY_RATES.length; ui.speed.click(); } };
-  const start = () => { state.started = true; if (state.rate === 0) setRate(1); refresh(); };
+  const start = (keepRate = false) => { state.started = true; if (!keepRate && state.rate === 0) setRate(1); refresh(); };
   return {tick, castAt, arm, reset, resume, onReset, start, setRate, refresh, get armed() { return state.armed; }, get reached() { return state.reached.size; }, get snapshot() { return state.snap; }, STATUS};
 }
 
