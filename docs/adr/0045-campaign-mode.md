@@ -24,4 +24,4 @@ Option 2.
 
 ## Consequences
 - Easier: the prototype is a game with a start and an end; balance numbers live in one Rust file with tests; the page stays a reader.
-- Harder: balance is a first guess (365 and 730 days, costs, refill) and will need play-testing; campaigns are not saved yet (web saves are a follow-up).
+- Harder: balance was a first guess; ADR 0047 tunes it against scripted players and guards it in a test, and adds saves.

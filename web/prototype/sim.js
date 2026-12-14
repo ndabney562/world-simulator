@@ -42,6 +42,7 @@ export const OUTCOMES = ['playing', 'won', 'lost'];
 export const POWER_TAGS = {outbreak: 1, disaster: 2, aid: 3};
 const POWER_SIDE = {order: 1, disorder: 2};
 export const CAST_ERRORS = {[-1]: 'finished', [-2]: 'wrong-side', [-3]: 'no-points', [-4]: 'no-campaign', [-5]: 'bad-power'};
+export const LOAD_ERRORS = {[-1]: 'format', [-2]: 'version', [-3]: 'mismatch'};
 export function parseCampaign(a) {
   if (!a[0]) return null;
   return {side: SIDES[a[0]], outcome: OUTCOMES[a[1]] ?? 'playing', points: a[2], maxPoints: a[3], daysToNextPoint: a[4],
@@ -88,6 +89,16 @@ export async function loadSim(bytes, seed = 1) {
     campaignStart: side => x.ws_campaign_start(POWER_SIDE[side] ?? 0) === 1,
     campaignEnd: () => x.ws_campaign_end(),
     campaignCast(power, lat, lon) { const r = x.ws_campaign_cast(POWER_TAGS[power] ?? 0, lat, lon); return r > 0 ? {city: r} : {error: CAST_ERRORS[r] ?? 'refused'}; },
+    // Saves (ADR 0047): the seed plus the command log, replayed on load. save() copies the bytes out;
+    // load(bytes) returns {ok: true} or {error: 'format' | 'version' | 'mismatch'} and a refused load changes nothing.
+    save() { const n = x.ws_save(); return new Uint8Array(mem(), x.ws_save_ptr(), n).slice(); },
+    load(bytes) {
+      const ptr = x.ws_load_input(bytes.length);
+      new Uint8Array(mem(), ptr, bytes.length).set(bytes);
+      const r = x.ws_load();
+      if (r === 0) { lastEvent = Math.max(0, this.snapshot().eventCount - 3); return {ok: true}; } // the feed shows the last few events
+      return {error: LOAD_ERRORS[r] ?? 'format'};
+    },
     goals() { const n = x.ws_campaign_state(); return parseCampaign(new Float64Array(mem(), x.ws_campaign_state_ptr(), n)); },
     snapshot() { const n = x.ws_snapshot(); return parseSnapshot(new Float64Array(mem(), x.ws_snapshot_ptr(), n)); },
     event(i) { const n = x.ws_event(i >>> 0); if (!n) return null; const [day, kind, subject, ...rest] = dec.decode(new Uint8Array(mem(), x.ws_text_ptr(), n)).split('|'); return {day: +day, kind, subject: +subject, detail: rest.join('|')}; },
