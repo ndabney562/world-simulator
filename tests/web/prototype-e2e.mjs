@@ -1,0 +1,166 @@
+// Headless end-to-end check of the web front end (ADR 0044). Not part of `node --test`
+// (needs Playwright and network for the CesiumJS / three.js CDNs):
+//   NODE_PATH=$(npm root -g) node tests/web/prototype-e2e.mjs [base-url]
+// Without a base URL it serves web/ locally (no tiles key: the offline globe is used).
+// Screenshots go to $E2E_OUT (default: the system temp dir).
+import {createRequire} from 'node:module';
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const require = createRequire(import.meta.url);
+const {chromium, webkit, devices} = require('playwright');
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../web');
+const out = process.env.E2E_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'ws-e2e-'));
+const failures = [];
+const check = (ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${msg}`); if (!ok) failures.push(msg); };
+
+function serve() {
+  const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.png': 'image/png', '.webmanifest': 'application/manifest+json'};
+  const srv = http.createServer((req, res) => {
+    const p = path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/\/$/, '/index.html'));
+    if (!p.startsWith(root) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404).end(); return; }
+    res.writeHead(200, {'content-type': types[path.extname(p)] || 'application/octet-stream'}).end(fs.readFileSync(p));
+  });
+  return new Promise(r => srv.listen(0, '127.0.0.1', () => r(srv)));
+}
+
+async function ready(page, url) {
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto(url, {waitUntil: 'load'});
+  await page.waitForFunction(() => globalThis.worldSim && worldSim.plague, null, {timeout: 60000});
+  return errors;
+}
+const L = page => page.evaluate(() => parseFloat(document.querySelector('#scale-main').textContent.replace('10', '')));
+
+async function desktop(browser, url) {
+  const page = await browser.newPage({viewport: {width: 1280, height: 800}});
+  const errors = await ready(page, url);
+  check(await page.evaluate(() => worldSim.sim.engine) === 'rust-wasm', 'simulation is the Rust core via WebAssembly');
+  // Look down on the Atlantic from 15,000 km, arm Outbreak, tap the Earth.
+  await page.evaluate(() => worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(-40, 25, 1.5e7)}));
+  await page.waitForTimeout(2500);
+  await page.click('#powers button[data-power="outbreak"]');
+  check(await page.evaluate(() => worldSim.plague.armed) === 'outbreak', 'Outbreak power arms');
+  await page.mouse.click(640, 400);
+  await page.waitForTimeout(400);
+  const s1 = await page.evaluate(() => worldSim.plague.snapshot);
+  check(s1.infected > 0, `a tap on the globe casts an outbreak (${s1.infected} infected)`);
+  check(await page.evaluate(() => worldSim.plague.armed) === null, 'the power disarms after one cast');
+  await page.click('#speed'); // 1x -> 4x
+  await page.waitForTimeout(6000);
+  const s2 = await page.evaluate(() => worldSim.plague.snapshot);
+  check(s2.day >= 20, `the clock runs (day ${s2.day})`);
+  check(s2.cities.filter(c => c.infected > 0 || c.dead > 0).length > 1, 'the outbreak spreads to another city');
+  check(await page.locator('#st-feed li').count() > 0, 'the event feed shows causal events');
+  await page.screenshot({path: path.join(out, 'desktop-outbreak.png')});
+  // Infection discs: every infected city's ground disc has finished building and is drawn.
+  await page.click('#speed'); // 4x -> pause, so the discs stop changing size
+  await page.waitForTimeout(3000);
+  const discs = await page.evaluate(() => worldSim.viewer.entities.values.filter(e => e.ellipse && e.show)
+    .map(e => worldSim.viewer.dataSourceDisplay.getBoundingSphere(e, false, new Cesium.BoundingSphere()) === Cesium.BoundingSphereState.DONE));
+  check(discs.length > 0 && discs.every(Boolean), `infected cities show a red disc (${discs.length} drawn)`);
+  await page.evaluate(() => worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(-74, 36, 3.5e6)}));
+  await page.waitForTimeout(2500);
+  await page.screenshot({path: path.join(out, 'desktop-new-york.png')});
+
+  // Earth -> space hand-off: the first space frame keeps Cesium's camera pose (no snap).
+  await page.evaluate(() => worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(-40, 25, 2.05e9), orientation: {heading: 0.6, pitch: -1.2, roll: 0}}));
+  await page.waitForTimeout(300);
+  // Read Cesium's pose and the pose the space view will draw in one synchronous step, before any frame eases it.
+  const {before, after} = await page.evaluate(() => {
+    const c = worldSim.viewer.camera, before = {p: [c.positionWC.x, c.positionWC.y, c.positionWC.z], d: [c.directionWC.x, c.directionWC.y, c.directionWC.z]};
+    worldSim.enterSpace();
+    return {before, after: worldSim.spacePose()};
+  });
+  check(await page.evaluate(() => document.body.classList.contains('space')), 'zooming past the switch distance enters the space view');
+  const dist = Math.hypot(...before.p.map((v, i) => v - after.p[i])), mag = Math.hypot(...before.p);
+  const dot = before.d.reduce((s, v, i) => s + v * after.d[i], 0);
+  check(dist / mag < 0.02, `hand-off keeps the camera position (moved ${(100 * dist / mag).toFixed(2)}%)`);
+  check(dot > 0.995, `hand-off keeps the view direction (dot ${dot.toFixed(4)})`);
+  check(await page.evaluate(() => getComputedStyle(document.getElementById('earth')).transitionDuration.includes('0.5s')), 'Earth view cross-fades instead of vanishing');
+  await page.waitForTimeout(2500);
+  const aim = await page.evaluate(() => worldSim.space.aim.length());
+  check(aim < 2e8, `space view settles onto Earth (aim offset ${aim.toExponential(1)} m)`);
+  await page.screenshot({path: path.join(out, 'desktop-space.png')});
+  check(errors.length === 0, `no page errors on desktop${errors.length ? ': ' + errors.join(' | ') : ''}`);
+  await page.close();
+}
+
+async function iphonePinch(browser, url) {
+  // iPhone 16 Pro size with touch; pinch is driven through real two-finger CDP touch events.
+  const ctx = await browser.newContext({viewport: {width: 402, height: 874}, deviceScaleFactor: 3, isMobile: true, hasTouch: true});
+  const page = await ctx.newPage();
+  const errors = await ready(page, url);
+  // Wait until every primitive (globe or photoreal tiles) has finished streaming: the readout comes
+  // from the distance to the surface under the screen centre, which moves while tiles arrive.
+  await page.waitForFunction(() => { const sc = worldSim.viewer.scene;
+    for (let i = 0; i < sc.primitives.length; i++) if (sc.primitives.get(i).tilesLoaded === false) return false;
+    return !sc.globe.show || sc.globe.tilesLoaded; }, null, {timeout: 45000}).catch(() => {});
+  await page.waitForTimeout(2500);
+  const cdp = await ctx.newCDPSession(page);
+  const pinch = async (from, to, steps = 12) => {
+    const cx = 180, cy = 437, pts = s => // left of the right-edge ruler so neither finger lands on it
+      [{x: cx - s, y: cy, id: 1}, {x: cx + s, y: cy, id: 2}];
+    await cdp.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: pts(from)});
+    for (let i = 1; i <= steps; i++) { await cdp.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: pts(from + (to - from) * i / steps)}); await page.waitForTimeout(16); }
+    await cdp.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+    await page.waitForTimeout(700);
+  };
+  const L0 = await L(page);
+  await pinch(120, 20); await pinch(120, 20);
+  const L1 = await L(page);
+  check(L1 > L0 + 0.1, `pinch-in on the Earth zooms out (10^${L0} -> 10^${L1})`);
+  // Pinch from near the hand-off distance carries on into space.
+  await page.evaluate(() => worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(-74, 40.6, 2.1e9)}));
+  await page.waitForTimeout(300);
+  await pinch(120, 30);
+  check(await page.evaluate(() => document.body.classList.contains('space')), 'pinching out past the Earth hands over to space');
+  const Ls0 = await L(page); await pinch(120, 30); const Ls1 = await L(page);
+  check(Ls1 > Ls0 + 0.2, `pinch in space zooms out further (10^${Ls0} -> 10^${Ls1})`);
+  await pinch(30, 120); await pinch(30, 120);
+  check(await L(page) < Ls1, 'pinch-out in space zooms back in');
+  // HUD panels must not overlap at phone size.
+  const boxes = await page.evaluate(() => Object.fromEntries(['#search-bar', '#status', '#powers', '#readout', '#ruler'].map(s => { const r = document.querySelector(s).getBoundingClientRect(); return [s, [r.left, r.top, r.right, r.bottom]]; })));
+  const keys = Object.keys(boxes); let overlap = [];
+  for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) { const [a, b] = [boxes[keys[i]], boxes[keys[j]]]; if (a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]) overlap.push(`${keys[i]}/${keys[j]}`); }
+  check(overlap.length === 0, `HUD panels do not overlap on iPhone size${overlap.length ? ': ' + overlap.join(', ') : ''}`);
+  await page.screenshot({path: path.join(out, 'iphone-space.png')});
+  check(errors.length === 0, `no page errors on iPhone size${errors.length ? ': ' + errors.join(' | ') : ''}`);
+  await ctx.close();
+}
+
+async function iphoneSafari(url) {
+  // WebKit with the iPhone descriptor: the page loads, the Rust sim runs, a tap casts.
+  const browser = await webkit.launch();
+  const dev = devices['iPhone 15 Pro'] || devices['iPhone 14 Pro'];
+  const ctx = await browser.newContext({...dev});
+  const page = await ctx.newPage();
+  const errors = await ready(page, url);
+  await page.evaluate(() => worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(10, 20, 1.6e7)}));
+  await page.waitForTimeout(2500);
+  await page.tap('#powers button[data-power="disaster"]');
+  const vp = page.viewportSize();
+  await page.touchscreen.tap(vp.width / 2, vp.height / 2);
+  await page.waitForTimeout(500);
+  const s = await page.evaluate(() => worldSim.plague.snapshot);
+  check(s.disasters > 0 || s.dead > 0, 'WebKit (Safari engine) on an iPhone: a tap casts a disaster');
+  await page.screenshot({path: path.join(out, 'iphone-safari.png')});
+  check(errors.length === 0, `no page errors in WebKit${errors.length ? ': ' + errors.join(' | ') : ''}`);
+  await browser.close();
+}
+
+const srv = process.argv[2] ? null : await serve();
+const url = process.argv[2] || `http://127.0.0.1:${srv.address().port}/prototype/`;
+console.log(`testing ${url}\nscreenshots: ${out}`);
+const browser = await chromium.launch({args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']});
+try {
+  await desktop(browser, url);
+  await iphonePinch(browser, url);
+  await iphoneSafari(url);
+} finally { await browser.close(); srv?.close(); }
+console.log(failures.length ? `\n${failures.length} failure(s)` : '\nall checks passed');
+process.exit(failures.length ? 1 : 0);

@@ -36,7 +36,7 @@ The full loop is in [ai-development-workflow](docs/process/ai-development-workfl
 Unless superseded by an accepted ADR:
 
 - Rust owns authoritative simulation state.
-- Unity owns rendering, presentation, input, and platform integration.
+- The web front end (`web/prototype/`, CesiumJS + three.js, ADR 0044) owns rendering, presentation, input, and platform integration; the Unity client is retired.
 - Communication uses a coarse-grained commands-in / snapshots-out boundary; no per-entity calls across the FFI.
 - Visual providers never modify simulation state (ADR 0008).
 - Simulation LOD and rendering LOD are separate concepts.
@@ -44,14 +44,14 @@ Unless superseded by an accepted ADR:
 - Events, history, and causal provenance are first-class (ADRs 0011, 0012).
 - Player interventions are structured commands, never arbitrary code execution.
 - Mobile performance (iPhone 16 Pro, ADR 0037) is a design constraint from the beginning.
-- Geospatial and visual-provider work does not block the core Rust → FFI → Unity → iPhone path (ADR 0013).
+- Geospatial and visual-provider work does not block the core Rust → WebAssembly → web front end → iPhone Safari path (ADRs 0013, 0044).
 - Do not prematurely implement the city, planet, solar system, LLM NPCs, detailed economics, or polished graphics.
 
 ## Code rules (Rust core)
 
 - Nothing under `core/` depends on Unity, rendering, platform APIs, or providers. It builds and tests on Linux.
-- Dependency direction: `ws-math`, `ws-time`, `ws-rng` → `ws-world`, `ws-events` → domain crates → `ws-sim` → `ws-persist` → `ws-ffi` ([17-repository-structure](docs/architecture/17-repository-structure.md) §18.2). Crates are created only when an issue needs them.
-- `ws-ffi` is the only crate Unity links, and the only place `unsafe` is expected.
+- Dependency direction: `ws-math`, `ws-time`, `ws-rng` → `ws-world`, `ws-events` → domain crates → `ws-sim` → `ws-persist` → `ws-ffi`, and `ws-sim` → `ws-wasm` ([17-repository-structure](docs/architecture/17-repository-structure.md) §18.2). Crates are created only when an issue needs them.
+- `ws-wasm` is the only crate the browser loads (ADR 0044); it and `ws-ffi` are the only places `unsafe` is expected.
 - Simulation logic uses integer simulation time, never the wall clock; iteration order is canonical (no unordered hash-map iteration affecting results); randomness comes from counter-based streams keyed by stable IDs.
 - Each crate has a README stating its responsibility, owned state, emitted event types, and invariants.
 - Dependencies must be free and permissively licensed (ADR 0007).

@@ -832,6 +832,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ws-wasm"
+version = "0.1.0"
+dependencies = [
+ "ws-sim",
+]
+
+[[package]]
 name = "ws-world"
 version = "0.1.0"
 dependencies = [

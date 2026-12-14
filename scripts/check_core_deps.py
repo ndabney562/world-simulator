@@ -56,6 +56,8 @@ LAYERS = {
     # Host adapters: C ABI Unity links and headless CLI
     "ws-ffi": 6,
     "ws-cli": 6,
+    # Browser adapter: the WebAssembly module the web front end loads (ADR 0044); ws-sim -> ws-wasm.
+    "ws-wasm": 6,
 }
 
 # Crates that may only be dev-dependencies of other workspace crates.

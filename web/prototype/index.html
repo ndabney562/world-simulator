@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="World Sim">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>World Simulator · unified zoom prototype</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/Widgets/widgets.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="earth"></div>
+<canvas id="space"></canvas>
+<div id="labels"></div>
+
+<header class="glass" id="search-bar">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+  <input id="search" type="search" placeholder="Fly to any place on Earth" autocomplete="off" spellcheck="false">
+</header>
+
+<div id="readout" class="glass">
+  <div id="scale-main">10<sup>2</sup> m</div>
+  <div id="scale-sub">100 m across</div>
+  <div id="scale-ref"></div>
+</div>
+
+<nav id="ruler" class="glass" aria-label="Scale">
+  <div id="ruler-track"></div>
+  <div id="ruler-thumb"></div>
+</nav>
+
+<section id="status" class="glass" data-level="0" aria-live="polite">
+  <div class="st-top"><span id="st-day">Day 0</span><span id="st-level">Stable</span><button id="speed" type="button" aria-label="Simulation speed">1×</button></div>
+  <div class="st-nums">
+    <div><b id="st-infected">0</b><small>infected</small></div>
+    <div><b id="st-dead">0</b><small>dead</small></div>
+    <div><b id="st-cities">0/12</b><small>cities hit</small></div>
+  </div>
+  <ul id="st-feed"></ul>
+</section>
+
+<nav id="powers" class="glass" aria-label="Powers">
+  <button type="button" data-power="outbreak"><span class="ico">🦠</span>Outbreak</button>
+  <button type="button" data-power="disaster"><span class="ico">🌋</span>Disaster</button>
+  <button type="button" data-power="aid"><span class="ico">✚</span>Aid</button>
+</nav>
+
+<div id="credits"></div>
+<div id="toast" class="glass"></div>
+
+<script src="../tiles-config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/Cesium.js"></script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+[package]
+name = "ws-wasm"
+version = "0.1.0"
+description = "WebAssembly boundary for the World Simulator web front end: commands in, snapshots out."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+ws-sim = { path = "../ws-sim" }
+
+[lints]
+workspace = true
