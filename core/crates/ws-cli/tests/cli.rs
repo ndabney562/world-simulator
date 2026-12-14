@@ -186,7 +186,7 @@ fn planet_run_warps_deterministically() {
     assert_eq!(a.stdout, b.stdout);
     let text = String::from_utf8(a.stdout).unwrap();
     assert!(text.contains("day=365"), "{text}");
-    assert!(text.contains("cities=12"), "{text}");
+    assert!(text.contains("places=3000"), "{text}");
 }
 
 #[test]

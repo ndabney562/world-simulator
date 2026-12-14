@@ -14,7 +14,8 @@
 pub const MAGIC: [u8; 4] = *b"WSV1";
 /// Bump when the format, the planet rules or the campaign rules change in a way that changes
 /// replays; older saves are then refused with [`LoadFailure::Version`] instead of drifting.
-pub const FORMAT_VERSION: u16 = 1;
+/// Version 2 (ADR 0050): the board became the whole Earth's places, and a cast's place id a `u16`.
+pub const FORMAT_VERSION: u16 = 2;
 /// Most ops a save may hold (a long free-play session still fits well under this).
 pub const MAX_OPS: usize = 100_000;
 /// Most days a save may span (a load replays them all on the page's thread).
@@ -29,13 +30,13 @@ pub enum Op {
     Start(u8),
     /// Campaign ended; the planet runs on as a sandbox.
     End,
-    /// A power cast at a city: power tag (1 Outbreak, 2 Disaster, 3 Aid), city id, disaster kind
-    /// tag (0 = by climate).
+    /// A power cast at a place: power tag (1 Outbreak, 2 Disaster, 3 Aid), place id, disaster
+    /// kind tag (0 = by climate).
     Cast {
         /// Power tag.
         power: u8,
-        /// City id.
-        city: u8,
+        /// Place id.
+        place: u16,
         /// Disaster kind tag.
         kind: u8,
     },
@@ -97,7 +98,10 @@ impl Save {
                 }
                 Op::Start(side) => out.extend_from_slice(&[2, side]),
                 Op::End => out.push(3),
-                Op::Cast { power, city, kind } => out.extend_from_slice(&[4, power, city, kind]),
+                Op::Cast { power, place, kind } => {
+                    let [lo, hi] = place.to_le_bytes();
+                    out.extend_from_slice(&[4, power, lo, hi, kind]);
+                }
             }
         }
         out
@@ -131,11 +135,11 @@ impl Save {
                 2 => Op::Start(r.take(1)?[0]),
                 3 => Op::End,
                 4 => {
-                    let b = r.take(3)?;
+                    let b = r.take(4)?;
                     Op::Cast {
                         power: b[0],
-                        city: b[1],
-                        kind: b[2],
+                        place: u16::from_le_bytes([b[1], b[2]]),
+                        kind: b[3],
                     }
                 }
                 _ => return Err(LoadFailure::Format),
@@ -188,7 +192,7 @@ mod tests {
             &mut ops,
             Op::Cast {
                 power: 1,
-                city: 6,
+                place: 2_999,
                 kind: 0,
             },
         );
@@ -224,7 +228,7 @@ mod tests {
         junk[0] = b'X';
         assert_eq!(Save::decode(&junk), Err(LoadFailure::Format));
         let mut old = good.clone();
-        old[4] = 0; // version 0
+        old[4] = 1; // version 1, the twelve-city board
         assert_eq!(Save::decode(&old), Err(LoadFailure::Version));
         let mut trailing = good;
         trailing.push(0);

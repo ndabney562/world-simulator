@@ -4,7 +4,7 @@
 //! * **Order:** hold civilization together for [`ORDER_DAYS`] days. The world strikes on its own
 //!   (a seeded schedule of outbreaks and disasters); the player answers with Aid.
 //! * **Disorder:** bring civilization to collapse. The player casts outbreaks and disasters;
-//!   responders treat the worst-hit city and researchers race to a cure.
+//!   responders treat the worst-hit place and researchers race to a cure.
 //!
 //! Points refill over time, so a power is a choice, not a spam button. Everything here is
 //! deterministic: hazards come from a counter-based hash of the seed, never the wall clock.
@@ -30,7 +30,7 @@ pub const FIRST_HAZARD_DAY: u64 = 6;
 pub const HAZARD_GAP_DAYS: (u64, u64) = (18, 34);
 /// Order: from this campaign day on, hazards come twice as often.
 pub const ESCALATE_DAY: u64 = 180;
-/// Disorder: responders treat the worst-hit city every this many days at first (the first
+/// Disorder: responders treat the worst-hit place every this many days at first (the first
 /// beat is at this many days; the world then wakes up and the beat shortens, see
 /// [`response_gap`]).
 pub const RESPONSE_EVERY_DAYS: u64 = 37;
@@ -39,10 +39,10 @@ pub const RESPONSE_MIN_DAYS: u64 = 20;
 /// Disorder: the beat shortens by one day every this many days of the campaign.
 pub const RESPONSE_TIGHTEN_DAYS: u64 = 30;
 /// Disorder: cure research per day while anyone is infected, in permille: base plus a share per
-/// two infected cities.
-pub const CURE_BASE_PERMILLE: u32 = 2;
-/// See [`CURE_BASE_PERMILLE`].
-pub const CURE_PER_CITY_PERMILLE: u32 = 1;
+/// every [`CURE_PLACES_PER_PERMILLE`] infected places.
+pub const CURE_BASE_PERMILLE: u32 = 1;
+/// See [`CURE_BASE_PERMILLE`]: the wider it spreads, the harder the world works on a cure.
+pub const CURE_PLACES_PER_PERMILLE: u32 = 200;
 /// Disorder: the outbreak counts as wiped out after this many days with nobody infected.
 pub const ERADICATED_AFTER_DAYS: u64 = 45;
 
@@ -72,11 +72,11 @@ impl Side {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Power {
-    /// Seed an outbreak in a city.
+    /// Seed an outbreak in a place.
     Outbreak = 1,
-    /// Strike a city with the disaster that suits its climate.
+    /// Strike a place with the disaster that suits its climate.
     Disaster = 2,
-    /// Treat a city: ends its outbreak and lifts its order.
+    /// Treat a place and the places around it: ends their outbreaks and lifts their order.
     Aid = 3,
 }
 
@@ -158,7 +158,7 @@ impl Campaign {
     /// A campaign for `side`, starting on the planet's current day.
     #[must_use]
     pub fn new(seed: u64, side: Side, sim: &PlanetSimulation) -> Self {
-        let day = sim.snapshot().day;
+        let day = sim.day();
         Self {
             seed,
             side,
@@ -222,8 +222,7 @@ impl Campaign {
     /// Campaign days played, frozen at the day the outcome was decided.
     #[must_use]
     pub fn days_played(&self, sim: &PlanetSimulation) -> u64 {
-        self.end_day
-            .unwrap_or_else(|| sim.snapshot().day - self.start_day)
+        self.end_day.unwrap_or_else(|| sim.day() - self.start_day)
     }
 
     /// Days the side must reach (Order wins there, Disorder loses there).
@@ -250,7 +249,7 @@ impl Campaign {
         self.outcome
     }
 
-    /// Spends points on `power` against `city`. Returns the root event sequence number.
+    /// Spends points on `power` against place `place`. Returns the root event sequence number.
     ///
     /// # Errors
     /// [`CastError`] when the campaign is over, the side cannot use the power, or points are short.
@@ -258,7 +257,7 @@ impl Campaign {
         &mut self,
         sim: &mut PlanetSimulation,
         power: Power,
-        city: u32,
+        place: u32,
     ) -> Result<u64, CastError> {
         if self.outcome != Outcome::Playing {
             return Err(CastError::Finished);
@@ -270,7 +269,7 @@ impl Campaign {
             return Err(CastError::NoPoints);
         }
         self.points -= power.cost();
-        let seq = sim.apply(intervention(power, city));
+        let seq = sim.apply(intervention(power, place));
         if self.side == Side::Disorder && power == Power::Outbreak {
             self.clean_days = Some(0);
         }
@@ -286,7 +285,7 @@ impl Campaign {
                 continue;
             }
             sim.step_days(1);
-            let day = sim.snapshot().day;
+            let day = sim.day();
             self.earn_points();
             match self.side {
                 Side::Order => self.strike_if_due(sim, day),
@@ -308,16 +307,15 @@ impl Campaign {
         }
     }
 
-    /// Order: the world strikes on a seeded schedule, 7 in 10 times with an outbreak.
+    /// Order: the world strikes on a seeded schedule, 7 in 10 times with an outbreak, at a place
+    /// picked in proportion to its people (anywhere on Earth, big cities more often).
     fn strike_if_due(&mut self, sim: &mut PlanetSimulation, day: u64) {
         if day < self.next_hazard_day {
             return;
         }
         self.hazards += 1;
         let roll = mix(self.seed, self.hazards);
-        let cities = sim.cities();
-        let target = &cities[(roll % cities.len() as u64) as usize];
-        let (city, name) = (target.id, target.name);
+        let (city, name) = weighted_place(sim, mix(roll, 0x5eed));
         let power = if (roll >> 16) % 10 < 7 {
             Power::Outbreak
         } else {
@@ -327,13 +325,26 @@ impl Campaign {
             Power::Disaster => "a disaster",
             _ => "an outbreak",
         };
-        let root = sim.record_event(
-            "world_strikes",
-            u64::from(city),
-            None,
-            format!("the world strikes {name} with {what}"),
-        );
+        // An outbreak is found late: it has already reached one of the place's land neighbours,
+        // which may lie beyond one Aid's reach.
+        let hidden = (power == Power::Outbreak)
+            .then(|| {
+                let near = sim.table().land(city as usize - 1);
+                (!near.is_empty()).then(|| near[((roll >> 40) % near.len() as u64) as usize] + 1)
+            })
+            .flatten();
+        let detail = match hidden.and_then(|h| sim.place(h)) {
+            Some(h) => format!(
+                "the world strikes {name} with {what}, already in {}",
+                h.name
+            ),
+            None => format!("the world strikes {name} with {what}"),
+        };
+        let root = sim.record_event("world_strikes", u64::from(city), None, detail);
         sim.apply_caused_by(intervention(power, city), Some(root));
+        if let Some(h) = hidden {
+            sim.apply_caused_by(intervention(power, h), Some(root));
+        }
         let (lo, hi) = HAZARD_GAP_DAYS;
         let mut gap = lo + (roll >> 32) % (hi - lo + 1);
         if day - self.start_day >= ESCALATE_DAY {
@@ -342,13 +353,13 @@ impl Campaign {
         self.next_hazard_day = day + gap;
     }
 
-    /// Disorder: responders treat the worst-hit city on a fixed beat, and the cure advances while
-    /// anyone is infected. A finished cure treats every city.
+    /// Disorder: responders treat the worst-hit place (and the places around it) on a fixed beat,
+    /// and the cure advances while anyone is infected. A finished cure treats every place.
     fn respond(&mut self, sim: &mut PlanetSimulation, day: u64) {
-        let (infected_cities, worst) = {
-            let cities = sim.cities();
-            let infected = cities.iter().filter(|c| c.infected > 0).count() as u32;
-            let worst = cities
+        let (infected_places, worst) = {
+            let places = sim.places();
+            let infected = places.iter().filter(|c| c.infected > 0).count() as u32;
+            let worst = places
                 .iter()
                 .filter(|c| c.infected > 0)
                 .max_by_key(|c| (c.infected, std::cmp::Reverse(c.id)))
@@ -364,28 +375,25 @@ impl Campaign {
                     None,
                     format!("responders treat the sick in {name}"),
                 );
-                sim.apply_caused_by(
-                    PlanetIntervention::GlobalAid { target_city: city },
-                    Some(root),
-                );
+                sim.apply_caused_by(PlanetIntervention::GlobalAid { target: city }, Some(root));
             }
         }
         if let Some(clean) = self.clean_days.as_mut() {
-            *clean = if infected_cities == 0 { *clean + 1 } else { 0 };
+            *clean = if infected_places == 0 { *clean + 1 } else { 0 };
         }
-        if infected_cities > 0 && self.cure_permille < 1_000 {
+        if infected_places > 0 && self.cure_permille < 1_000 {
             self.cure_permille = (self.cure_permille
                 + CURE_BASE_PERMILLE
-                + CURE_PER_CITY_PERMILLE * (infected_cities / 2))
+                + infected_places / CURE_PLACES_PER_PERMILLE)
                 .min(1_000);
             if self.cure_permille == 1_000 {
                 let root = sim.record_event(
                     "cure_deployed",
                     0,
                     None,
-                    "a cure reaches every city".to_owned(),
+                    "a cure reaches every place".to_owned(),
                 );
-                sim.apply_caused_by(PlanetIntervention::GlobalAid { target_city: 0 }, Some(root));
+                sim.apply_caused_by(PlanetIntervention::GlobalAid { target: 0 }, Some(root));
             }
         }
     }
@@ -435,15 +443,29 @@ pub fn response_gap(played: u64) -> u64 {
         .max(RESPONSE_MIN_DAYS)
 }
 
-fn intervention(power: Power, city: u32) -> PlanetIntervention {
+fn intervention(power: Power, place: u32) -> PlanetIntervention {
     match power {
         Power::Outbreak => PlanetIntervention::Pandemic {
-            origin_city: city,
+            origin: place,
             duration_days: OUTBREAK_DAYS,
         },
-        Power::Disaster => PlanetIntervention::Disaster { city, kind: None },
-        Power::Aid => PlanetIntervention::GlobalAid { target_city: city },
+        Power::Disaster => PlanetIntervention::Disaster { place, kind: None },
+        Power::Aid => PlanetIntervention::GlobalAid { target: place },
     }
+}
+
+/// A place picked in proportion to its living people by `roll` (id order, so deterministic).
+fn weighted_place(sim: &PlanetSimulation, roll: u64) -> (u32, &'static str) {
+    let places = sim.places();
+    let total: u64 = places.iter().map(|p| p.population).sum();
+    let mut left = roll % total.max(1);
+    for p in places {
+        if left < p.population {
+            return (p.id, p.name);
+        }
+        left -= p.population;
+    }
+    (places[0].id, places[0].name)
 }
 
 /// Counter-based 64-bit mix (splitmix64 finalizer) of the seed and a stable counter.

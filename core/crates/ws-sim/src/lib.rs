@@ -19,6 +19,7 @@ mod clock;
 mod environment;
 pub mod micro;
 pub mod pathogen;
+pub mod places;
 pub mod planet;
 pub mod region;
 pub mod slice;

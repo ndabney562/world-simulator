@@ -278,9 +278,9 @@ fn planet_run(opts: &std::collections::BTreeMap<&str, &str>) -> Result<()> {
         .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
     let snap = sim.snapshot();
     println!(
-        "day={} cities={} pop={} order={} temp_mdeg={} state={:016x}",
+        "day={} places={} pop={} order={} temp_mdeg={} state={:016x}",
         snap.day,
-        snap.city_count,
+        snap.place_count,
         snap.total_population,
         snap.global_order,
         snap.temp_anomaly_mdeg_c,

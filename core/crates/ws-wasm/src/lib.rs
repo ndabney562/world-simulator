@@ -1,8 +1,11 @@
 //! WebAssembly boundary for the web front end (ADR 0044): commands in, snapshots out.
 //!
 //! The page drives one [`PlanetSimulation`] through numeric exports and reads snapshots
-//! from buffers in linear memory. The pure helpers ([`nearest_city`], [`Session`]) carry
-//! the logic and are tested natively; the `ws_*` exports are thin wrappers.
+//! from buffers in linear memory. [`Session`] carries the logic and is tested natively; the
+//! `ws_*` exports are thin wrappers.
+//!
+//! The board is the whole Earth's places (ADR 0050): a static table ([`Session::write_places`],
+//! read once) plus a dynamic per-place block in every snapshot.
 #![allow(unsafe_code)] // Only `#[unsafe(no_mangle)]` on exports; no pointer dereferences.
 
 use std::cell::RefCell;
@@ -19,16 +22,23 @@ use ws_sim::planet::{DisasterKind, PlanetIntervention, PlanetSimulation};
 
 /// Snapshot header values, in order:
 /// day, total population, total infected, total dead, world status (0..=3), global order,
-/// active pandemics, active disasters, city count, corridor count, event count,
-/// goals completed, goals total, temperature anomaly (millidegrees C).
-pub const HEADER_LEN: usize = 14;
-/// Per city: id, lat, lon, population, infected, dead, disaster days left,
-/// disaster kind (0 = none), order score, immune days left, pathogen tag (0 virus, 1 bacterium,
-/// 2 fungus, 3 prion; ADR 0048).
-pub const CITY_STRIDE: usize = 11;
-/// Per corridor: from city id, to city id, daily trade index, carrying (1 when exactly one
-/// end is infected, so the outbreak can cross it).
-pub const CORRIDOR_STRIDE: usize = 4;
+/// active pandemics, active disasters, place count, flight count, event count,
+/// goals completed, goals total, temperature anomaly (millidegrees C), places reached,
+/// countries reached, continents reached, country count, land link count, air link count.
+pub const HEADER_LEN: usize = 20;
+/// Per place, in id order (id = index + 1): population, infected, dead, disaster days left,
+/// flags (bits 0-2 disaster kind, 0 = none; bit 3 immune; bit 4 reached), pathogen tag
+/// (0 virus, 1 bacterium, 2 fungus, 3 prion; ADR 0048).
+pub const PLACE_STRIDE: usize = 6;
+/// Per recent air spread (oldest first, after the places): day, from place id, to place id.
+pub const FLIGHT_STRIDE: usize = 3;
+/// Static per-place values from [`Session::write_places`], in id order: lat, lon, metro
+/// population, country index, continent tag (0 Africa .. 6 Antarctica), climate tag.
+pub const PLACE_INFO_STRIDE: usize = 6;
+/// Flag bit: the place has natural immunity left.
+pub const FLAG_IMMUNE: u32 = 1 << 3;
+/// Flag bit: an outbreak has reached the place at some point.
+pub const FLAG_REACHED: u32 = 1 << 4;
 /// Outbreak length for a cast, in days (the planet tier's pandemic duration).
 pub const OUTBREAK_DAYS: u32 = 120;
 /// Campaign state values, in order (all 0 when no campaign runs, ADR 0045):
@@ -40,29 +50,6 @@ pub const CAMPAIGN_LEN: usize = 13;
 pub const CAST_NO_CAMPAIGN: i32 = -4;
 /// [`Session::campaign_cast`] refusal: unknown power tag.
 pub const CAST_BAD_POWER: i32 = -5;
-
-/// Great-circle distance between two points in kilometres.
-#[must_use]
-pub fn great_circle_km(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
-    let (r1, r2) = (lat1.to_radians(), lat2.to_radians());
-    let dlat = (lat2 - lat1).to_radians();
-    let dlon = (lon2 - lon1).to_radians();
-    let a = (dlat * 0.5).sin().powi(2) + r1.cos() * r2.cos() * (dlon * 0.5).sin().powi(2);
-    6_371.0 * 2.0 * a.sqrt().atan2((1.0 - a).sqrt())
-}
-
-/// The modeled city nearest to a tap, as `(city id, distance km)`. Ties keep the lower id.
-#[must_use]
-pub fn nearest_city(sim: &PlanetSimulation, lat: f64, lon: f64) -> (u32, f64) {
-    let mut best = (1, f64::INFINITY);
-    for c in sim.cities() {
-        let d = great_circle_km(lat, lon, c.lat_deg, c.lon_deg);
-        if d < best.1 {
-            best = (c.id, d);
-        }
-    }
-    best
-}
 
 /// One page's simulation plus its output buffers.
 #[derive(Debug)]
@@ -78,6 +65,8 @@ pub struct Session {
     /// Encoded save written by [`Session::write_save`], and the buffer a load is read from.
     save_buf: Vec<u8>,
     load_buf: Vec<u8>,
+    /// Static place table written by [`Session::write_places`].
+    places_buf: Vec<f64>,
 }
 
 impl Session {
@@ -94,6 +83,7 @@ impl Session {
             log: Vec::new(),
             save_buf: Vec::new(),
             load_buf: Vec::new(),
+            places_buf: Vec::new(),
         }
     }
 
@@ -103,26 +93,34 @@ impl Session {
         &self.sim
     }
 
-    /// Applies a power to a city, through the campaign rules when one runs, and records it.
+    /// The real place nearest a tap, as `(place id, distance km)`; on open ocean the nearest coast
+    /// or island place, never a far city (ADR 0050).
+    #[must_use]
+    pub fn nearest_place(&self, lat: f64, lon: f64) -> (u32, f64) {
+        self.sim.nearest_place(lat, lon)
+    }
+
+    /// Applies a power to a place, through the campaign rules when one runs, and records it.
     /// Returns the refusal code (`-(CastError as i32)`) on failure.
-    fn do_cast(&mut self, power: Power, city: u32, kind: u32) -> Result<(), i32> {
+    fn do_cast(&mut self, power: Power, place: u32, kind: u32) -> Result<(), i32> {
+        let saved = u16::try_from(place).map_err(|_| CAST_BAD_POWER)?;
         match self.campaign.as_mut() {
             Some(c) => c
-                .cast(&mut self.sim, power, city)
+                .cast(&mut self.sim, power, place)
                 .map(|_| ())
                 .map_err(|e| -(e as i32))?,
             None => {
                 self.sim.apply(match power {
                     Power::Outbreak => PlanetIntervention::PandemicOf {
-                        origin_city: city,
+                        origin: place,
                         duration_days: OUTBREAK_DAYS,
                         pathogen: Pathogen::from_tag(kind),
                     },
                     Power::Disaster => PlanetIntervention::Disaster {
-                        city,
+                        place,
                         kind: DisasterKind::from_tag(kind),
                     },
-                    Power::Aid => PlanetIntervention::GlobalAid { target_city: city },
+                    Power::Aid => PlanetIntervention::GlobalAid { target: place },
                 });
             }
         }
@@ -130,14 +128,14 @@ impl Session {
             &mut self.log,
             Op::Cast {
                 power: power as u8,
-                city: city as u8,
+                place: saved,
                 kind: kind as u8,
             },
         );
         Ok(())
     }
 
-    /// Casts an outbreak at a point; returns the city it seeds. While a campaign runs this goes
+    /// Casts an outbreak at a point; returns the place it seeds. While a campaign runs this goes
     /// through its rules and returns 0 when refused.
     pub fn cast_outbreak(&mut self, lat: f64, lon: f64) -> u32 {
         self.cast_outbreak_of(lat, lon, 0)
@@ -147,40 +145,48 @@ impl Session {
     /// 3 prion; ADR 0048). A running campaign always casts the virus, whose numbers its balance
     /// is tuned for.
     pub fn cast_outbreak_of(&mut self, lat: f64, lon: f64, pathogen: u32) -> u32 {
-        let (city, _) = nearest_city(&self.sim, lat, lon);
+        let (place, _) = self.nearest_place(lat, lon);
         // The tag rides in the cast's `kind` slot (saved with it); a campaign always casts the virus.
         let pathogen = if self.campaign.is_some() { 0 } else { pathogen };
-        self.do_cast(Power::Outbreak, city, pathogen)
-            .map_or(0, |()| city)
+        self.do_cast(Power::Outbreak, place, pathogen)
+            .map_or(0, |()| place)
     }
 
     /// Strikes a disaster at a point (`kind` 1..=4, anything else picks by climate).
     /// While a campaign runs this goes through its rules (climate picks the kind) and returns 0
     /// when refused.
     pub fn disaster(&mut self, lat: f64, lon: f64, kind: u32) -> u32 {
-        let (city, _) = nearest_city(&self.sim, lat, lon);
+        let (place, _) = self.nearest_place(lat, lon);
         let kind = if self.campaign.is_some() { 0 } else { kind };
-        self.do_cast(Power::Disaster, city, kind)
-            .map_or(0, |()| city)
+        self.do_cast(Power::Disaster, place, kind)
+            .map_or(0, |()| place)
     }
 
-    /// Sends aid to the city nearest a point. While a campaign runs this goes through its rules
-    /// and returns 0 when refused.
+    /// Sends aid to the place nearest a point (it reaches the places around it too). While a
+    /// campaign runs this goes through its rules and returns 0 when refused.
     pub fn aid(&mut self, lat: f64, lon: f64) -> u32 {
-        let (city, _) = nearest_city(&self.sim, lat, lon);
-        self.do_cast(Power::Aid, city, 0).map_or(0, |()| city)
+        let (place, _) = self.nearest_place(lat, lon);
+        self.do_cast(Power::Aid, place, 0).map_or(0, |()| place)
     }
 
-    /// Days of Aid still acting in `city` (micro scales, ADR 0046): [`ws_sim::micro::AID_DAYS`]
-    /// after the latest `aid_stabilized` event for that city or for every city, else 0.
+    /// Days of Aid still acting in `place` (micro scales, ADR 0046): [`ws_sim::micro::AID_DAYS`]
+    /// after the latest `aid_stabilized` event whose reach covers that place (every place for a
+    /// global one), else 0.
     #[must_use]
-    pub fn aid_days(&self, city: u32) -> u32 {
+    pub fn aid_days(&self, place: u32) -> u32 {
+        if self.sim.place(place).is_none() {
+            return 0;
+        }
         let Some(e) = self.sim.events().iter().rev().find(|e| {
-            e.kind == "aid_stabilized" && (e.subject == 0 || e.subject == u64::from(city))
+            e.kind == "aid_stabilized"
+                && (e.subject == 0
+                    || u32::try_from(e.subject).is_ok_and(|c| {
+                        self.sim.place(c).is_some() && self.sim.within_aid_radius(c, place)
+                    }))
         }) else {
             return 0;
         };
-        let today = self.sim.snapshot().day;
+        let today = self.sim.day();
         ws_sim::micro::AID_DAYS.saturating_sub(today.saturating_sub(e.day)) as u32
     }
 
@@ -219,8 +225,8 @@ impl Session {
         self.campaign.as_ref()
     }
 
-    /// Spends campaign points on power tag `power` (1 Outbreak, 2 Disaster, 3 Aid) at the city
-    /// nearest a point. Returns the city id, or a negative refusal: `-(CastError as i32)`,
+    /// Spends campaign points on power tag `power` (1 Outbreak, 2 Disaster, 3 Aid) at the place
+    /// nearest a point. Returns the place id, or a negative refusal: `-(CastError as i32)`,
     /// [`CAST_NO_CAMPAIGN`] or [`CAST_BAD_POWER`].
     pub fn campaign_cast(&mut self, power: u32, lat: f64, lon: f64) -> i32 {
         if self.campaign.is_none() {
@@ -229,9 +235,9 @@ impl Session {
         let Some(power) = Power::from_tag(power) else {
             return CAST_BAD_POWER;
         };
-        let (city, _) = nearest_city(&self.sim, lat, lon);
-        match self.do_cast(power, city, 0) {
-            Ok(()) => city as i32,
+        let (place, _) = self.nearest_place(lat, lon);
+        match self.do_cast(power, place, 0) {
+            Ok(()) => place as i32,
             Err(code) => code,
         }
     }
@@ -261,10 +267,40 @@ impl Session {
         &self.campaign_state
     }
 
+    /// Writes the static place table ([`PLACE_INFO_STRIDE`] values per place, id order) and
+    /// returns it. It never changes, so the page reads it once.
+    pub fn write_places(&mut self) -> &[f64] {
+        let t = self.sim.table();
+        let out = &mut self.places_buf;
+        out.clear();
+        out.reserve(t.places.len() * PLACE_INFO_STRIDE);
+        for (i, p) in t.places.iter().enumerate() {
+            out.extend_from_slice(&[
+                p.lat_deg,
+                p.lon_deg,
+                p.metro as f64,
+                f64::from(p.country),
+                f64::from(t.continent(i)),
+                f64::from(p.climate as u8),
+            ]);
+        }
+        &self.places_buf
+    }
+
+    /// Writes the name of country index `index` as UTF-8; returns its length, or 0 when unknown.
+    pub fn write_country_name(&mut self, index: u32) -> usize {
+        self.text.clear();
+        if let Some(c) = self.sim.table().countries.get(index as usize) {
+            self.text.extend_from_slice(c.name.as_bytes());
+        }
+        self.text.len()
+    }
+
     /// Writes the snapshot buffer and returns it.
     pub fn write_snapshot(&mut self) -> &[f64] {
         let s = self.sim.snapshot();
-        let cities = self.sim.cities();
+        let places = self.sim.places();
+        let flights = self.sim.flights();
         let out = &mut self.snapshot;
         out.clear();
         out.extend_from_slice(&[
@@ -276,37 +312,39 @@ impl Session {
             f64::from(s.global_order),
             f64::from(s.active_pandemics),
             f64::from(s.active_disasters),
-            f64::from(s.city_count),
-            f64::from(s.corridor_count),
+            f64::from(s.place_count),
+            flights.len() as f64,
             s.event_count as f64,
             f64::from(s.goals_completed),
             f64::from(s.goals_total),
             f64::from(s.temp_anomaly_mdeg_c),
+            f64::from(s.places_reached),
+            f64::from(s.countries_reached),
+            f64::from(s.continents_reached),
+            self.sim.table().countries.len() as f64,
+            f64::from(s.land_link_count),
+            f64::from(s.air_link_count),
         ]);
-        for c in cities {
+        out.reserve(places.len() * PLACE_STRIDE + flights.len() * FLIGHT_STRIDE);
+        for p in places {
+            let mut flags = p.disaster.map_or(0, |k| u32::from(k as u8));
+            if p.immune_days_remaining > 0 {
+                flags |= FLAG_IMMUNE;
+            }
+            if p.reached {
+                flags |= FLAG_REACHED;
+            }
             out.extend_from_slice(&[
-                f64::from(c.id),
-                c.lat_deg,
-                c.lon_deg,
-                c.population as f64,
-                c.infected as f64,
-                c.dead as f64,
-                f64::from(c.disaster_days_remaining),
-                c.disaster.map_or(0.0, |k| f64::from(k as u8)),
-                f64::from(c.order_score),
-                f64::from(c.immune_days_remaining),
-                f64::from(c.pathogen as u8),
+                p.population as f64,
+                p.infected as f64,
+                p.dead as f64,
+                f64::from(p.disaster_days_remaining),
+                f64::from(flags),
+                f64::from(p.pathogen as u8),
             ]);
         }
-        let infected = |id: u32| cities.iter().any(|c| c.id == id && c.infected > 0);
-        for k in self.sim.corridors() {
-            let carrying = infected(k.from_city) != infected(k.to_city);
-            out.extend_from_slice(&[
-                f64::from(k.from_city),
-                f64::from(k.to_city),
-                f64::from(k.daily_trade_index),
-                if carrying { 1.0 } else { 0.0 },
-            ]);
+        for f in flights {
+            out.extend_from_slice(&[f.day as f64, f64::from(f.from), f64::from(f.to)]);
         }
         &self.snapshot
     }
@@ -411,12 +449,12 @@ impl Session {
                     }
                 }
                 Op::End => fresh.campaign_end(),
-                Op::Cast { power, city, kind } => {
+                Op::Cast { power, place, kind } => {
                     let power = Power::from_tag(u32::from(power)).ok_or(LoadFailure::Mismatch)?;
-                    let known = fresh.sim.cities().iter().any(|c| c.id == u32::from(city));
+                    let known = fresh.sim.place(u32::from(place)).is_some();
                     if !known
                         || fresh
-                            .do_cast(power, u32::from(city), u32::from(kind))
+                            .do_cast(power, u32::from(place), u32::from(kind))
                             .is_err()
                     {
                         return Err(LoadFailure::Mismatch);
@@ -435,11 +473,11 @@ impl Session {
         Ok(())
     }
 
-    /// Writes the name of city `id` as UTF-8; returns its length, or 0 for an unknown id.
-    pub fn write_city_name(&mut self, id: u32) -> usize {
+    /// Writes the name of place `id` as UTF-8; returns its length, or 0 for an unknown id.
+    pub fn write_place_name(&mut self, id: u32) -> usize {
         self.text.clear();
-        if let Some(c) = self.sim.cities().iter().find(|c| c.id == id) {
-            self.text.extend_from_slice(c.name.as_bytes());
+        if let Some(p) = self.sim.place(id) {
+            self.text.extend_from_slice(p.name.as_bytes());
         }
         self.text.len()
     }
@@ -459,26 +497,26 @@ pub extern "C" fn ws_init(seed: u32) {
     with(|s| *s = Session::new(u64::from(seed)));
 }
 
-/// Casts an outbreak at a point; returns the seeded city id.
+/// Casts an outbreak at a point; returns the seeded place id.
 #[unsafe(no_mangle)]
 pub extern "C" fn ws_cast_outbreak(lat: f64, lon: f64) -> u32 {
     with(|s| s.cast_outbreak(lat, lon))
 }
 
 /// Casts an outbreak of pathogen `pathogen` (0 virus, 1 bacterium, 2 fungus, 3 prion) at a point;
-/// returns the seeded city id.
+/// returns the seeded place id.
 #[unsafe(no_mangle)]
 pub extern "C" fn ws_cast_outbreak_of(lat: f64, lon: f64, pathogen: u32) -> u32 {
     with(|s| s.cast_outbreak_of(lat, lon, pathogen))
 }
 
-/// Strikes a disaster at a point; returns the city id.
+/// Strikes a disaster at a point; returns the place id.
 #[unsafe(no_mangle)]
 pub extern "C" fn ws_disaster(lat: f64, lon: f64, kind: u32) -> u32 {
     with(|s| s.disaster(lat, lon, kind))
 }
 
-/// Sends aid near a point; returns the city id.
+/// Sends aid near a point; returns the place id.
 #[unsafe(no_mangle)]
 pub extern "C" fn ws_aid(lat: f64, lon: f64) -> u32 {
     with(|s| s.aid(lat, lon))
@@ -514,10 +552,42 @@ pub extern "C" fn ws_text_ptr() -> *const u8 {
     with(|s| s.text.as_ptr())
 }
 
-/// Writes the name of city `id`; returns its byte length. Read it at [`ws_text_ptr`].
+/// Writes the name of place `id`; returns its byte length. Read it at [`ws_text_ptr`].
+#[unsafe(no_mangle)]
+pub extern "C" fn ws_place_name(id: u32) -> u32 {
+    with(|s| s.write_place_name(id) as u32)
+}
+
+/// Old name of [`ws_place_name`], kept so older page code keeps working.
 #[unsafe(no_mangle)]
 pub extern "C" fn ws_city_name(id: u32) -> u32 {
-    with(|s| s.write_city_name(id) as u32)
+    ws_place_name(id)
+}
+
+/// Writes the name of country index `index`; returns its byte length. Read it at
+/// [`ws_text_ptr`].
+#[unsafe(no_mangle)]
+pub extern "C" fn ws_country_name(index: u32) -> u32 {
+    with(|s| s.write_country_name(index) as u32)
+}
+
+/// Writes the static place table; returns its length in `f64` values. Read it at
+/// [`ws_places_ptr`].
+#[unsafe(no_mangle)]
+pub extern "C" fn ws_places() -> u32 {
+    with(|s| s.write_places().len() as u32)
+}
+
+/// Address of the place table written by the last [`ws_places`].
+#[unsafe(no_mangle)]
+pub extern "C" fn ws_places_ptr() -> *const f64 {
+    with(|s| s.places_buf.as_ptr())
+}
+
+/// The real place nearest a point (on open ocean the nearest coast or island place).
+#[unsafe(no_mangle)]
+pub extern "C" fn ws_nearest_place(lat: f64, lon: f64) -> u32 {
+    with(|s| s.nearest_place(lat, lon).0)
 }
 
 /// Starts a campaign (`side` 1 Order, 2 Disorder); returns 1, or 0 for an unknown side.
@@ -532,7 +602,7 @@ pub extern "C" fn ws_campaign_end() {
     with(Session::campaign_end);
 }
 
-/// Casts a campaign power at a point; returns the city id or a negative refusal code.
+/// Casts a campaign power at a point; returns the place id or a negative refusal code.
 #[unsafe(no_mangle)]
 pub extern "C" fn ws_campaign_cast(power: u32, lat: f64, lon: f64) -> i32 {
     with(|s| s.campaign_cast(power, lat, lon))
@@ -607,61 +677,91 @@ mod tests {
     use ws_sim::campaign::CastError;
 
     #[test]
-    fn a_tap_near_a_city_seeds_that_city() {
+    fn a_tap_seeds_the_real_place_under_it() {
         let mut s = Session::new(7);
-        // Ikeja, a few km north of Lagos.
-        let city = s.cast_outbreak(6.60, 3.35);
-        let lagos = s
-            .sim()
-            .cities()
-            .iter()
-            .find(|c| c.name == "Lagos")
-            .unwrap()
-            .id;
-        assert_eq!(city, lagos);
-        assert!(s.sim().cities()[(lagos - 1) as usize].infected > 0);
+        for (lat, lon, name) in [
+            (6.45, 3.39, "Lagos"),
+            (-1.29, 36.82, "Nairobi"),
+            (-12.05, -77.04, "Lima"),
+        ] {
+            let id = s.cast_outbreak(lat, lon);
+            let p = s.sim().place(id).unwrap();
+            assert_eq!(p.name, name);
+            assert!(p.infected > 0);
+        }
+        // A rural tap lands on a nearby town, not on the nearest big city.
+        let (id, km) = s.nearest_place(48.0, 67.0);
+        assert!(km < 150.0, "{km}");
+        assert_eq!(
+            s.sim().table().countries[usize::from(s.sim().place(id).unwrap().country)].a3,
+            "KAZ"
+        );
     }
 
     #[test]
-    fn a_tap_in_open_ocean_still_resolves_to_the_nearest_city() {
+    fn a_tap_in_open_ocean_lands_on_the_nearest_coast_or_island() {
         let s = Session::new(7);
-        // Mid-Atlantic: far from every city, yet it still picks one.
-        let (id, km) = nearest_city(s.sim(), 30.0, -45.0);
-        assert!((1..=12).contains(&id));
-        assert!(km.is_finite() && km > 1_000.0);
+        // Mid-Pacific: the nearest island place (Hawaii), not a far mainland city.
+        let (id, km) = s.nearest_place(5.0, -160.0);
+        let p = s.sim().place(id).unwrap();
+        assert!((18.0..23.0).contains(&p.lat_deg), "{}", p.name);
+        assert!(km < 2_500.0);
+        // Mid-Atlantic still resolves to some real place.
+        let (id, km) = s.nearest_place(30.0, -45.0);
+        assert!(s.sim().place(id).is_some() && km.is_finite());
     }
 
     #[test]
     fn the_outbreak_spreads_beyond_its_origin_over_time() {
         let mut s = Session::new(42);
-        s.cast_outbreak(40.63, -74.03);
-        s.step(120);
+        s.cast_outbreak(-1.29, 36.82);
+        s.step(60);
         let hit = s
             .sim()
-            .cities()
+            .places()
             .iter()
-            .filter(|c| c.infected > 0 || c.dead > 0)
+            .filter(|p| p.infected > 0 || p.dead > 0)
             .count();
-        assert!(hit > 1, "outbreak stayed in one city");
+        assert!(hit > 5, "outbreak stayed in {hit} places");
     }
 
     #[test]
     fn snapshot_layout_matches_the_documented_strides() {
         let mut s = Session::new(3);
         s.cast_outbreak(35.66, 139.70);
-        s.step(10);
-        let (cities, corridors) = (s.sim().cities().len(), s.sim().corridors().len());
+        s.step(40);
+        let (places, flights) = (s.sim().places().len(), s.sim().flights().len());
+        assert!(flights > 0, "Tokyo is a hub: something flew in 40 days");
         let snap = s.write_snapshot().to_vec();
         assert_eq!(
             snap.len(),
-            HEADER_LEN + cities * CITY_STRIDE + corridors * CORRIDOR_STRIDE
+            HEADER_LEN + places * PLACE_STRIDE + flights * FLIGHT_STRIDE
         );
-        assert_eq!(snap[8] as usize, cities);
-        assert_eq!(snap[9] as usize, corridors);
-        let infected: f64 = (0..cities)
-            .map(|i| snap[HEADER_LEN + i * CITY_STRIDE + 4])
-            .sum();
+        assert_eq!(snap[8] as usize, places);
+        assert_eq!(snap[9] as usize, flights);
+        let at = |i: usize, k: usize| snap[HEADER_LEN + i * PLACE_STRIDE + k];
+        let infected: f64 = (0..places).map(|i| at(i, 1)).sum();
         assert_eq!(infected, snap[2]);
+        let reached = (0..places)
+            .filter(|&i| at(i, 4) as u32 & FLAG_REACHED != 0)
+            .count();
+        assert_eq!(reached as f64, snap[14]);
+        assert!(snap[15] >= 1.0 && snap[16] >= 1.0);
+        let tail = HEADER_LEN + places * PLACE_STRIDE;
+        let f = s.sim().flights()[0];
+        assert_eq!(
+            &snap[tail..tail + 3],
+            &[f.day as f64, f64::from(f.from), f64::from(f.to)]
+        );
+        // The static table lines up with the places, in id order.
+        let info = s.write_places().to_vec();
+        assert_eq!(info.len(), places * PLACE_INFO_STRIDE);
+        let tokyo = s.nearest_place(35.66, 139.70).0 as usize - 1;
+        assert!((info[tokyo * PLACE_INFO_STRIDE] - 35.66).abs() < 0.5);
+        assert_eq!(info[tokyo * PLACE_INFO_STRIDE + 4], 1.0, "Asia");
+        let japan = info[tokyo * PLACE_INFO_STRIDE + 3] as u32;
+        s.write_country_name(japan);
+        assert_eq!(s.text, b"Japan");
     }
 
     #[test]
@@ -830,12 +930,25 @@ mod tests {
                 Op::Start(1),
                 Op::Cast {
                     power: 1,
-                    city: 1,
+                    place: 1,
                     kind: 0,
                 },
             ],
         };
         assert_eq!(a.load(&forged.encode()), Err(LoadFailure::Mismatch));
+        // A cast at a place id off the board is a mismatch too.
+        let off_board = Save {
+            seed: 8,
+            day: 0,
+            hash: 0,
+            campaign: 0,
+            ops: vec![Op::Cast {
+                power: 1,
+                place: 60_000,
+                kind: 0,
+            }],
+        };
+        assert_eq!(a.load(&off_board.encode()), Err(LoadFailure::Mismatch));
         assert_eq!(state(&a), before);
         assert!(a.load(&good).is_ok());
     }
@@ -886,7 +999,9 @@ mod tests {
         assert_eq!(n, text.len());
         assert!(text.starts_with("0|pandemic_started|"), "{text}");
         assert_eq!(s.write_event(10_000), 0);
-        assert_eq!(s.write_city_name(6), "Lagos".len());
-        assert_eq!(s.write_city_name(99), 0);
+        let paris = s.nearest_place(48.85, 2.35).0;
+        assert_eq!(s.write_place_name(paris), "Paris".len());
+        assert_eq!(s.write_place_name(99_999), 0);
+        assert_eq!(s.write_place_name(0), 0);
     }
 }

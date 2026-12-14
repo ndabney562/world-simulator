@@ -1,33 +1,51 @@
-//! Planet-scale L4–L6 continuous globe simulation (ADR 0041).
+//! Planet-scale continuous globe simulation over the whole Earth (ADR 0041, ADR 0050).
 //!
-//! Models 12 real-world cities connected by great-circle trade and migration
-//! corridors, climate zones, multi-year time-warp stepping, planetary interventions
-//! (`GlobalHeatwave`, `Pandemic`, `GlobalAid`, `EconomicShock`, `ClimateAccord`),
-//! exact global population conservation, and planetary societal goals.
+//! The board is every place in [`crate::places`]: a few thousand real towns and cities covering
+//! every inhabited region, each standing for its share of the world's people. Outbreaks grow in a
+//! place, spread to its land neighbours and fly along air links between big cities; disasters,
+//! aid and the other interventions act on a place (aid on the places around it too). Population
+//! is conserved exactly (alive + dead), iteration is in place-id order, and every roll comes from
+//! a counter-based hash keyed by the seed, the day and the place ids involved.
 
 use crate::pathogen::Pathogen;
+use crate::places::{self, PlaceTable, great_circle_km};
 use ws_time::SimTime;
 
 const DAY_US: i64 = 86_400_000_000;
 /// A new outbreak (or a spread) infects one resident in this many.
 const SEED_DIVISOR: u64 = 20_000;
 
-/// Residents infected when an outbreak is seeded: a sliver of the city, at least one, never more
+/// Residents infected when an outbreak is seeded: a sliver of the place, at least one, never more
 /// than live there.
 fn seed_count(population: u64) -> u64 {
     (population / SEED_DIVISOR).max(1).min(population)
 }
-/// Days after burning out that a recovered city resists reinfection.
+/// Days after burning out that a recovered place resists reinfection.
 const IMMUNITY_DAYS: u32 = 150;
-/// World status thresholds: deaths in basis points of the starting population.
+/// World status: deaths in basis points of the starting population that mean Crisis and Collapse.
 const CRISIS_DEAD_BP: u64 = 5;
-const COLLAPSE_DEAD_BP: u64 = 50;
-/// Cities with an active outbreak that turn Alert into Crisis, and the global order that does.
-const CRISIS_CITIES: usize = 4;
+const COLLAPSE_DEAD_BP: u64 = 30;
+/// World status: infected people, parts per million of the living, that mean Crisis.
+const CRISIS_INFECTED_PPM: u64 = 500;
+/// World status: the global order that means Crisis.
 const CRISIS_ORDER: i32 = -25;
-const EARTH_RADIUS_KM: f64 = 6_371.0;
+/// Aid treats the target place and every place within this distance of it.
+pub const AID_RADIUS_KM: f64 = 350.0;
+/// Land spread: a neighbour's daily chance is the pathogen's base divided by this ...
+const LAND_BASE_DIVISOR: u64 = 8;
+/// ... plus this many ppm per part per million of the source's people infected (capped by the
+/// pathogen's `spread_max_ppm`).
+const LAND_PREVALENCE_FACTOR: u64 = 20;
+/// Air spread: a hub's daily chance per air link is the pathogen's base divided by this, plus
+/// prevalence (capped at half the land maximum).
+const AIR_BASE_DIVISOR: u64 = 16;
+const AIR_PREVALENCE_FACTOR: u64 = 10;
+/// An outbreak carried to a new place runs this percentage of the pathogen's spread duration.
+const SPREAD_DURATION_PCT: u32 = 165;
+/// Recent flights the snapshot can show (oldest dropped first).
+const FLIGHT_MEMORY: usize = 48;
 
-/// Köppen-level macro climate zone for planetary cities.
+/// Köppen-level macro climate zone of a place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum ClimateZone {
@@ -41,22 +59,24 @@ pub enum ClimateZone {
     Subarctic = 3,
 }
 
-/// One city node on the planetary globe.
+/// One place on the planetary board.
 #[derive(Debug, Clone, PartialEq)]
-pub struct PlanetCity {
-    /// 1-based city ID (`1..=12`).
+pub struct Place {
+    /// 1-based place id (index in [`places::table`] + 1).
     pub id: u32,
-    /// Stable region identifier (matches `data/regions/*.tile.json` when `playable_tile` is true).
-    pub region_id: &'static str,
-    /// Human-readable city name.
+    /// Place name.
     pub name: &'static str,
     /// WGS84 latitude in degrees.
     pub lat_deg: f64,
     /// WGS84 longitude in degrees.
     pub lon_deg: f64,
+    /// Country index in [`places::table`]`().countries`.
+    pub country: u16,
+    /// Continent tag (index into [`places::CONTINENTS`]).
+    pub continent: u8,
     /// Macro climate zone.
     pub climate: ClimateZone,
-    /// Simulated urban population.
+    /// Living people the place stands for.
     pub population: u64,
     /// Nominal GDP per capita in USD.
     pub gdp_per_capita_usd: u32,
@@ -64,27 +84,27 @@ pub struct PlanetCity {
     pub order_score: i16,
     /// Climate stress index (`0..=100`).
     pub climate_stress: u8,
-    /// Remaining days of active pandemic (`0` = none).
+    /// Remaining days of active outbreak (`0` = none).
     pub pandemic_days_remaining: u32,
-    /// Causal root event sequence for active pandemic.
+    /// Causal root event sequence for the active outbreak.
     pub pandemic_root: Option<u64>,
-    /// True if a playable L0–L3 tile exists in `Resources/Regions/`.
-    pub playable_tile: bool,
-    /// People currently infected by the active outbreak (`0` = none). Always `<= population`.
+    /// People currently infected (`0` = none). Always `<= population`.
     pub infected: u64,
-    /// People this city has lost to outbreaks and disasters. Removed from `population`.
+    /// People this place has lost to outbreaks and disasters. Removed from `population`.
     pub dead: u64,
     /// Remaining days of an active natural disaster (`0` = none).
     pub disaster_days_remaining: u32,
     /// The active or most recent disaster kind (`None` = never struck).
     pub disaster: Option<DisasterKind>,
-    /// Days of immunity left after an outbreak burned out; the city cannot be reinfected.
+    /// Days of immunity left after an outbreak burned out; the place cannot be reinfected.
     pub immune_days_remaining: u32,
     /// What the active outbreak is (`Virus` when none; ADR 0048).
     pub pathogen: Pathogen,
+    /// Whether an outbreak has ever reached this place in this run.
+    pub reached: bool,
 }
 
-/// Natural disaster kinds a god can unleash on a city.
+/// Natural disaster kinds a god can unleash on a place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum DisasterKind {
@@ -150,28 +170,15 @@ impl DisasterKind {
 pub enum WorldStatus {
     /// No outbreak or disaster is active.
     Stable = 0,
-    /// Something is active but contained to a few cities.
+    /// Something is active but contained.
     Alert = 1,
-    /// Spreading: many cities hit, heavy losses or collapsing order.
+    /// Spreading: a large share infected, heavy losses or collapsing order.
     Crisis = 2,
     /// Civilization has collapsed. Latched: the run is lost.
     Collapse = 3,
 }
 
-/// Great-circle trade and migration corridor between two cities.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TradeCorridor {
-    /// First city ID.
-    pub from_city: u32,
-    /// Second city ID.
-    pub to_city: u32,
-    /// Great-circle distance in km.
-    pub distance_km: u32,
-    /// Relative daily trade volume index.
-    pub daily_trade_index: u32,
-}
-
-/// Grounded planetary-scale interventions.
+/// Grounded planetary-scale interventions. Place ids out of range fall back to place 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlanetIntervention {
     /// Global heatwave shifting temperature anomaly by `delta_mdeg_c` millidegrees Celsius.
@@ -181,40 +188,40 @@ pub enum PlanetIntervention {
         /// Duration in days.
         duration_days: u32,
     },
-    /// Pandemic outbreak starting at `origin_city`.
+    /// Outbreak of the virus starting at place `origin`.
     Pandemic {
-        /// Origin city ID (`1..=12`; defaults to 1 if invalid).
-        origin_city: u32,
+        /// Origin place id.
+        origin: u32,
         /// Duration in days.
         duration_days: u32,
     },
-    /// Pandemic outbreak of a chosen [`Pathogen`] (ADR 0048); `Pandemic` is the same with the
-    /// virus.
+    /// Outbreak of a chosen [`Pathogen`] (ADR 0048); `Pandemic` is the same with the virus.
     PandemicOf {
-        /// Origin city ID (`1..=12`; defaults to 1 if invalid).
-        origin_city: u32,
+        /// Origin place id.
+        origin: u32,
         /// Duration in days.
         duration_days: u32,
         /// What spreads.
         pathogen: Pathogen,
     },
-    /// Global humanitarian & medical aid (`target_city == 0` aids all cities).
+    /// Humanitarian & medical aid to place `target` and every place within [`AID_RADIUS_KM`]
+    /// (`target == 0` aids every place).
     GlobalAid {
-        /// Target city ID, or `0` for all cities.
-        target_city: u32,
+        /// Target place id, or `0` for all places.
+        target: u32,
     },
-    /// Macro-economic shock originating at `origin_city` and radiating across corridors.
+    /// Macro-economic shock at place `origin`, radiating to its land neighbours.
     EconomicShock {
-        /// Origin city ID (`1..=12`; defaults to 1 if invalid).
-        origin_city: u32,
+        /// Origin place id.
+        origin: u32,
     },
     /// International climate accord reducing warming anomaly and boosting order.
     ClimateAccord,
-    /// Natural disaster striking one city; survivors flee along the corridors.
+    /// Natural disaster striking one place; survivors flee to a neighbour.
     Disaster {
-        /// Target city ID (`1..=12`; defaults to 1 if invalid).
-        city: u32,
-        /// Disaster kind; `None` picks the one that suits the city's climate.
+        /// Target place id.
+        place: u32,
+        /// Disaster kind; `None` picks the one that suits the place's climate.
         kind: Option<DisasterKind>,
     },
 }
@@ -228,12 +235,23 @@ pub struct PlanetEvent {
     pub day: u64,
     /// Event category label.
     pub kind: &'static str,
-    /// Subject city or goal ID.
+    /// Subject place or goal ID.
     pub subject: u64,
     /// Root intervention sequence number if downstream consequence.
     pub cause_seq: Option<u64>,
     /// Human-readable factual detail.
     pub detail: String,
+}
+
+/// An outbreak carried along an air link (the page draws an arc for the recent ones).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Flight {
+    /// Day it landed.
+    pub day: u64,
+    /// Place id it left.
+    pub from: u32,
+    /// Place id it seeded.
+    pub to: u32,
 }
 
 /// Planetary societal order/disorder/climate goal.
@@ -262,7 +280,7 @@ pub struct PlanetSnapshot {
     pub day: u64,
     /// Current simulation time in microseconds since J2000 epoch.
     pub sim_time_us: i64,
-    /// Total conserved global population across all cities.
+    /// Living people across all places.
     pub total_population: u64,
     /// Population-weighted global order score (`-100..=100`).
     pub global_order: i32,
@@ -270,12 +288,14 @@ pub struct PlanetSnapshot {
     pub global_gdp_per_capita: u32,
     /// Global temperature anomaly in millidegrees Celsius (e.g. `1200` = `+1.20°C`).
     pub temp_anomaly_mdeg_c: i32,
-    /// Number of cities currently experiencing a pandemic.
+    /// Places with an active outbreak.
     pub active_pandemics: u32,
-    /// Total cities modeled.
-    pub city_count: u32,
-    /// Total trade/migration corridors.
-    pub corridor_count: u32,
+    /// Places modelled.
+    pub place_count: u32,
+    /// Undirected land links.
+    pub land_link_count: u32,
+    /// Undirected air links.
+    pub air_link_count: u32,
     /// Completed planetary goals.
     pub goals_completed: u32,
     /// Total planetary goals.
@@ -284,26 +304,32 @@ pub struct PlanetSnapshot {
     pub event_count: u64,
     /// Deterministic 64-bit FNV-1a digest of planetary state.
     pub state_hash: u64,
-    /// People infected right now across all cities.
+    /// People infected right now.
     pub total_infected: u64,
     /// People lost so far to outbreaks and disasters.
     pub total_dead: u64,
-    /// Cities with a disaster still unfolding.
+    /// Places with a disaster still unfolding.
     pub active_disasters: u32,
     /// World status meter (latched at `Collapse`).
     pub world_status: WorldStatus,
+    /// Places an outbreak has ever reached this run.
+    pub places_reached: u32,
+    /// Countries with a reached place.
+    pub countries_reached: u32,
+    /// Continents with a reached place.
+    pub continents_reached: u32,
 }
 
-/// Continuous-globe L4–L6 planetary simulation driver.
+/// Continuous-globe planetary simulation driver.
 #[derive(Debug, Clone)]
 pub struct PlanetSimulation {
     seed: u64,
     day: u64,
     sim_time: SimTime,
-    cities: Vec<PlanetCity>,
-    corridors: Vec<TradeCorridor>,
+    places: Vec<Place>,
     goals: Vec<PlanetGoal>,
     events: Vec<PlanetEvent>,
+    flights: Vec<Flight>,
     next_seq: u64,
     initial_total_population: u64,
     temp_anomaly_mdeg_c: i32,
@@ -314,183 +340,35 @@ pub struct PlanetSimulation {
     collapsed: bool,
 }
 
-fn haversine_km(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> u32 {
-    let r1 = lat1.to_radians();
-    let r2 = lat2.to_radians();
-    let dlat = (lat2 - lat1).to_radians();
-    let dlon = (lon2 - lon1).to_radians();
-    let a = (dlat * 0.5).sin().powi(2) + r1.cos() * r2.cos() * (dlon * 0.5).sin().powi(2);
-    let c = 2.0 * a.sqrt().atan2((1.0 - a).sqrt());
-    (EARTH_RADIUS_KM * c).round().max(1.0) as u32
+fn fnv(hash: u64, word: u64) -> u64 {
+    (hash ^ word).wrapping_mul(0x0000_0100_0000_01b3)
 }
 
 impl PlanetSimulation {
-    /// Creates a deterministic 12-city planetary simulation with 18 global corridors.
+    /// Creates a deterministic planet over every place in [`places::table`].
     #[must_use]
     pub fn new(seed: u64, start_time: SimTime) -> Self {
-        type CitySpec = (
-            u32,
-            &'static str,
-            &'static str,
-            f64,
-            f64,
-            ClimateZone,
-            u64,
-            u32,
-            bool,
-        );
-        let specs: [CitySpec; 12] = [
-            (
-                1,
-                "us-nyc-bay-ridge",
-                "New York (Bay Ridge)",
-                40.625,
-                -74.029,
-                ClimateZone::Temperate,
-                8_336_000,
-                78_000,
-                true,
-            ),
-            (
-                2,
-                "jp-tokyo-shibuya",
-                "Tokyo (Shibuya)",
-                35.659,
-                139.701,
-                ClimateZone::Temperate,
-                13_960_000,
-                52_000,
-                true,
-            ),
-            (
-                3,
-                "gb-london-soho",
-                "London (Soho)",
-                51.513,
-                -0.136,
-                ClimateZone::Temperate,
-                8_982_000,
-                64_000,
-                true,
-            ),
-            (
-                4,
-                "fr-paris",
-                "Paris",
-                48.856,
-                2.352,
-                ClimateZone::Temperate,
-                11_020_000,
-                61_000,
-                true,
-            ),
-            (
-                5,
-                "br-sao-paulo",
-                "Sao Paulo",
-                -23.550,
-                -46.633,
-                ClimateZone::Tropical,
-                12_330_000,
-                21_000,
-                true,
-            ),
-            (
-                6,
-                "ng-lagos",
-                "Lagos",
-                6.524,
-                3.379,
-                ClimateZone::Tropical,
-                15_390_000,
-                9_500,
-                true,
-            ),
-            (
-                7,
-                "eg-cairo",
-                "Cairo",
-                30.044,
-                31.235,
-                ClimateZone::Arid,
-                10_100_000,
-                14_000,
-                true,
-            ),
-            (
-                8,
-                "in-mumbai",
-                "Mumbai",
-                19.076,
-                72.877,
-                ClimateZone::Tropical,
-                12_480_000,
-                15_500,
-                true,
-            ),
-            (
-                9,
-                "au-sydney",
-                "Sydney",
-                -33.868,
-                151.209,
-                ClimateZone::Temperate,
-                5_312_000,
-                66_000,
-                true,
-            ),
-            (
-                10,
-                "us-los-angeles",
-                "Los Angeles",
-                34.052,
-                -118.243,
-                ClimateZone::Arid,
-                3_898_000,
-                74_000,
-                true,
-            ),
-            (
-                11,
-                "sg-singapore",
-                "Singapore",
-                1.352,
-                103.819,
-                ClimateZone::Tropical,
-                5_686_000,
-                82_000,
-                true,
-            ),
-            (
-                12,
-                "no-oslo",
-                "Oslo",
-                59.913,
-                10.752,
-                ClimateZone::Subarctic,
-                709_000,
-                89_000,
-                true,
-            ),
-        ];
-
-        let mut cities = Vec::with_capacity(specs.len());
+        let table = places::table();
+        let mut places = Vec::with_capacity(table.places.len());
         let mut initial_total_population = 0u64;
-        for (id, region_id, name, lat_deg, lon_deg, climate, pop, gdp, playable) in specs {
+        for (i, p) in table.places.iter().enumerate() {
+            let id = i as u32 + 1;
             let jitter =
                 ((seed ^ u64::from(id).wrapping_mul(0x9e37_79b9_7f4a_7c15)) % 9) as i16 - 4;
-            initial_total_population = initial_total_population.saturating_add(pop);
-            cities.push(PlanetCity {
+            let country = &table.countries[usize::from(p.country)];
+            initial_total_population += p.population;
+            places.push(Place {
                 id,
-                region_id,
-                name,
-                lat_deg,
-                lon_deg,
-                climate,
-                population: pop,
-                gdp_per_capita_usd: gdp,
+                name: p.name.as_str(),
+                lat_deg: p.lat_deg,
+                lon_deg: p.lon_deg,
+                country: p.country,
+                continent: country.continent,
+                climate: p.climate,
+                population: p.population,
+                gdp_per_capita_usd: country.gdp_per_capita_usd,
                 order_score: jitter,
-                climate_stress: match climate {
+                climate_stress: match p.climate {
                     ClimateZone::Arid => 28,
                     ClimateZone::Tropical => 22,
                     ClimateZone::Temperate => 14,
@@ -498,47 +376,13 @@ impl PlanetSimulation {
                 },
                 pandemic_days_remaining: 0,
                 pandemic_root: None,
-                playable_tile: playable,
                 infected: 0,
                 dead: 0,
                 disaster_days_remaining: 0,
                 disaster: None,
                 immune_days_remaining: 0,
                 pathogen: Pathogen::Virus,
-            });
-        }
-
-        let pairs: [(u32, u32); 18] = [
-            (1, 3),
-            (1, 5),
-            (1, 10),
-            (3, 4),
-            (3, 12),
-            (4, 7),
-            (4, 6),
-            (5, 6),
-            (6, 7),
-            (7, 8),
-            (8, 11),
-            (11, 2),
-            (11, 9),
-            (2, 10),
-            (2, 9),
-            (10, 9),
-            (5, 10),
-            (4, 12),
-        ];
-        let mut corridors = Vec::with_capacity(pairs.len());
-        for (a, b) in pairs {
-            let ca = &cities[(a - 1) as usize];
-            let cb = &cities[(b - 1) as usize];
-            let dist = haversine_km(ca.lat_deg, ca.lon_deg, cb.lat_deg, cb.lon_deg);
-            let trade = ((ca.gdp_per_capita_usd + cb.gdp_per_capita_usd) / 2_000).max(10);
-            corridors.push(TradeCorridor {
-                from_city: a,
-                to_city: b,
-                distance_km: dist,
-                daily_trade_index: trade,
+                reached: false,
             });
         }
 
@@ -585,10 +429,10 @@ impl PlanetSimulation {
             seed,
             day: 0,
             sim_time: start_time,
-            cities,
-            corridors,
+            places,
             goals,
             events: Vec::new(),
+            flights: Vec::new(),
             next_seq: 1,
             initial_total_population,
             temp_anomaly_mdeg_c: 1_200,
@@ -600,12 +444,20 @@ impl PlanetSimulation {
         }
     }
 
-    fn city_idx(&self, city_id: u32) -> usize {
-        if city_id >= 1 && (city_id as usize) <= self.cities.len() {
-            (city_id - 1) as usize
+    fn idx(&self, place_id: u32) -> usize {
+        if place_id >= 1 && (place_id as usize) <= self.places.len() {
+            (place_id - 1) as usize
         } else {
             0
         }
+    }
+
+    /// The place nearest to a point, as `(place id, km)` (the nearest coast or island place on
+    /// open ocean). Ties keep the lower id.
+    #[must_use]
+    pub fn nearest_place(&self, lat: f64, lon: f64) -> (u32, f64) {
+        let (i, km) = places::table().nearest(lat, lon);
+        (i as u32 + 1, km)
     }
 
     /// Applies a planetary-scale intervention and returns the root event sequence number.
@@ -621,21 +473,21 @@ impl PlanetSimulation {
         intervention: PlanetIntervention,
         cause_seq: Option<u64>,
     ) -> u64 {
-        // City subjects name the city the intervention actually hits (out-of-range ids fall back to
-        // the first city in `city_idx`), so the root event and its consequences agree.
-        let resolved = |id: u32| u64::from(self.cities[self.city_idx(id)].id);
+        // Place subjects name the place the intervention actually hits (out-of-range ids fall back
+        // to the first place in `idx`), so the root event and its consequences agree.
+        let resolved = |id: u32| u64::from(self.places[self.idx(id)].id);
         let (kind, subject) = match intervention {
             PlanetIntervention::GlobalHeatwave { .. } => ("global_heatwave", 0),
-            PlanetIntervention::Pandemic { origin_city, .. }
-            | PlanetIntervention::PandemicOf { origin_city, .. } => {
-                ("pandemic_started", resolved(origin_city))
+            PlanetIntervention::Pandemic { origin, .. }
+            | PlanetIntervention::PandemicOf { origin, .. } => {
+                ("pandemic_started", resolved(origin))
             }
-            PlanetIntervention::GlobalAid { target_city } => ("global_aid", u64::from(target_city)),
-            PlanetIntervention::EconomicShock { origin_city } => {
-                ("economic_shock", resolved(origin_city))
+            PlanetIntervention::GlobalAid { target } => {
+                ("global_aid", if target == 0 { 0 } else { resolved(target) })
             }
+            PlanetIntervention::EconomicShock { origin } => ("economic_shock", resolved(origin)),
             PlanetIntervention::ClimateAccord => ("climate_accord", 0),
-            PlanetIntervention::Disaster { city, .. } => ("disaster_struck", resolved(city)),
+            PlanetIntervention::Disaster { place, .. } => ("disaster_struck", resolved(place)),
         };
         let root_seq = self.push_event(kind, subject, cause_seq, format!("{intervention:?}"));
 
@@ -650,7 +502,7 @@ impl PlanetSimulation {
                 self.heatwave_delta_mdeg_c = self.heatwave_delta_mdeg_c.saturating_add(delta);
                 self.heatwave_days_remaining = self.heatwave_days_remaining.max(dur);
                 self.heatwave_root = Some(root_seq);
-                for c in &mut self.cities {
+                for c in &mut self.places {
                     let mult = match c.climate {
                         ClimateZone::Arid | ClimateZone::Tropical => 14,
                         ClimateZone::Temperate => 9,
@@ -670,11 +522,11 @@ impl PlanetSimulation {
                 );
             }
             PlanetIntervention::Pandemic {
-                origin_city,
+                origin,
                 duration_days,
             }
             | PlanetIntervention::PandemicOf {
-                origin_city,
+                origin,
                 duration_days,
                 ..
             } => {
@@ -682,88 +534,73 @@ impl PlanetSimulation {
                     PlanetIntervention::PandemicOf { pathogen, .. } => pathogen,
                     _ => Pathogen::Virus,
                 };
-                let idx = self.city_idx(origin_city);
+                let idx = self.idx(origin);
                 let dur = duration_days.max(1);
                 self.had_pandemic = true;
-                let city_id = self.cities[idx].id;
-                let city_name = self.cities[idx].name;
-                self.cities[idx].pandemic_days_remaining =
-                    self.cities[idx].pandemic_days_remaining.max(dur);
-                self.cities[idx].pandemic_root = Some(root_seq);
-                if self.cities[idx].infected == 0 {
-                    self.cities[idx].pathogen = pathogen;
+                let p = &mut self.places[idx];
+                p.pandemic_days_remaining = p.pandemic_days_remaining.max(dur);
+                p.pandemic_root = Some(root_seq);
+                if p.infected == 0 {
+                    p.pathogen = pathogen;
                 }
-                self.cities[idx].order_score = (self.cities[idx].order_score - 16).clamp(-100, 100);
-                let seeded = seed_count(self.cities[idx].population);
-                self.cities[idx].infected = self.cities[idx].infected.max(seeded);
+                p.order_score = (p.order_score - 16).clamp(-100, 100);
+                let seeded = seed_count(p.population);
+                p.infected = p.infected.max(seeded);
+                p.reached |= p.infected > 0;
+                let (id, name) = (p.id, p.name);
                 self.push_event(
                     "pandemic_outbreak",
-                    u64::from(city_id),
+                    u64::from(id),
                     Some(root_seq),
                     match pathogen {
-                        Pathogen::Virus => format!("outbreak in {city_name} for {dur}d"),
+                        Pathogen::Virus => format!("outbreak in {name} for {dur}d"),
                         other => format!(
-                            "{} outbreak in {city_name} for {dur}d",
+                            "{} outbreak in {name} for {dur}d",
                             other.label().to_lowercase()
                         ),
                     },
                 );
             }
-            PlanetIntervention::GlobalAid { target_city } => {
-                let mut aided = 0u32;
-                for c in &mut self.cities {
-                    if target_city == 0 || c.id == target_city {
-                        c.pandemic_days_remaining = 0;
-                        c.pandemic_root = None;
-                        c.infected = 0;
-                        c.pathogen = Pathogen::Virus;
-                        c.order_score = (c.order_score + 16).clamp(-100, 100);
-                        c.climate_stress = c.climate_stress.saturating_sub(10);
-                        aided += 1;
-                    }
-                }
+            PlanetIntervention::GlobalAid { target } => {
+                let (aided, name) = self.aid(target);
                 self.push_event(
                     "aid_stabilized",
-                    u64::from(target_city),
+                    subject,
                     Some(root_seq),
-                    format!("{aided} cities stabilized and treated"),
+                    match name {
+                        Some(name) => {
+                            format!("{aided} places around {name} stabilized and treated")
+                        }
+                        None => format!("{aided} places stabilized and treated"),
+                    },
                 );
             }
-            PlanetIntervention::EconomicShock { origin_city } => {
-                let idx = self.city_idx(origin_city);
-                let origin_id = self.cities[idx].id;
-                let origin_name = self.cities[idx].name;
-                self.cities[idx].gdp_per_capita_usd =
-                    (self.cities[idx].gdp_per_capita_usd * 85 / 100).max(2_000);
-                self.cities[idx].order_score = (self.cities[idx].order_score - 22).clamp(-100, 100);
-                let mut neighbors = Vec::new();
-                for cor in &self.corridors {
-                    if cor.from_city == origin_id {
-                        neighbors.push(cor.to_city);
-                    } else if cor.to_city == origin_id {
-                        neighbors.push(cor.from_city);
-                    }
-                }
-                for nid in &neighbors {
-                    let nidx = self.city_idx(*nid);
-                    self.cities[nidx].gdp_per_capita_usd =
-                        (self.cities[nidx].gdp_per_capita_usd * 95 / 100).max(2_000);
-                    self.cities[nidx].order_score =
-                        (self.cities[nidx].order_score - 10).clamp(-100, 100);
+            PlanetIntervention::EconomicShock { origin } => {
+                let idx = self.idx(origin);
+                let table = places::table();
+                let p = &mut self.places[idx];
+                let (origin_id, origin_name) = (p.id, p.name);
+                p.gdp_per_capita_usd = (p.gdp_per_capita_usd * 85 / 100).max(500);
+                p.order_score = (p.order_score - 22).clamp(-100, 100);
+                let neighbours = table.land(idx);
+                for &n in neighbours {
+                    let q = &mut self.places[n as usize];
+                    q.gdp_per_capita_usd = (q.gdp_per_capita_usd * 95 / 100).max(500);
+                    q.order_score = (q.order_score - 10).clamp(-100, 100);
                 }
                 self.push_event(
                     "shock_contagion",
                     u64::from(origin_id),
                     Some(root_seq),
-                    format!("{origin_name} shock hit {} trade partners", neighbors.len()),
+                    format!("{origin_name} shock hit {} neighbours", neighbours.len()),
                 );
             }
-            PlanetIntervention::Disaster { city, kind } => {
-                self.strike_disaster(city, kind, root_seq);
+            PlanetIntervention::Disaster { place, kind } => {
+                self.strike_disaster(place, kind, root_seq);
             }
             PlanetIntervention::ClimateAccord => {
                 self.temp_anomaly_mdeg_c = (self.temp_anomaly_mdeg_c - 250).clamp(-2_000, 6_000);
-                for c in &mut self.cities {
+                for c in &mut self.places {
                     c.climate_stress = c.climate_stress.saturating_sub(15);
                     c.order_score = (c.order_score + 10).clamp(-100, 100);
                 }
@@ -780,6 +617,38 @@ impl PlanetSimulation {
         }
         self.evaluate_goals();
         root_seq
+    }
+
+    /// Whether place `id` lies within [`AID_RADIUS_KM`] of place `centre` (aid's reach).
+    #[must_use]
+    pub fn within_aid_radius(&self, centre: u32, id: u32) -> bool {
+        let (a, b) = (&self.places[self.idx(centre)], &self.places[self.idx(id)]);
+        great_circle_km(a.lat_deg, a.lon_deg, b.lat_deg, b.lon_deg) <= AID_RADIUS_KM
+    }
+
+    /// Treats `target` and the places within [`AID_RADIUS_KM`] (every place for `0`): ends their
+    /// outbreaks and lifts their order. Returns how many places and the target's name.
+    fn aid(&mut self, target: u32) -> (u32, Option<&'static str>) {
+        let centre = (target != 0).then(|| {
+            let p = &self.places[self.idx(target)];
+            (p.lat_deg, p.lon_deg, p.name)
+        });
+        let mut aided = 0u32;
+        for c in &mut self.places {
+            if let Some((lat, lon, _)) = centre
+                && great_circle_km(lat, lon, c.lat_deg, c.lon_deg) > AID_RADIUS_KM
+            {
+                continue;
+            }
+            c.pandemic_days_remaining = 0;
+            c.pandemic_root = None;
+            c.infected = 0;
+            c.pathogen = Pathogen::Virus;
+            c.order_score = (c.order_score + 16).clamp(-100, 100);
+            c.climate_stress = c.climate_stress.saturating_sub(10);
+            aided += 1;
+        }
+        (aided, centre.map(|c| c.2))
     }
 
     /// Advances the planetary simulation by `days` days (deterministic multi-year warp).
@@ -809,32 +678,14 @@ impl PlanetSimulation {
             self.step_outbreaks();
             self.step_disasters();
 
-            // Exact zero-sum inter-city migration every 10 days.
-            if self.day.is_multiple_of(10) {
-                for cor in &self.corridors {
-                    let i_a = (cor.from_city - 1) as usize;
-                    let i_b = (cor.to_city - 1) as usize;
-                    let diff = i32::from(self.cities[i_a].order_score)
-                        - i32::from(self.cities[i_b].order_score);
-                    if diff.abs() >= 10 {
-                        let (src, dst) = if diff > 0 { (i_b, i_a) } else { (i_a, i_b) };
-                        let delta = (self.cities[src].population / 200).min(1_000);
-                        if delta > 0 {
-                            self.cities[src].population -= delta;
-                            self.cities[dst].population += delta;
-                            let pop = self.cities[src].population;
-                            self.cities[src].infected = self.cities[src].infected.min(pop);
-                        }
-                    }
-                }
-            }
-
             // Slow climate & GDP drift.
             if self.day.is_multiple_of(30) {
-                for c in &mut self.cities {
-                    if self.temp_anomaly_mdeg_c > 1_400 {
+                let warm = self.temp_anomaly_mdeg_c > 1_400;
+                let cool = self.temp_anomaly_mdeg_c <= 1_000;
+                for c in &mut self.places {
+                    if warm {
                         c.climate_stress = c.climate_stress.saturating_add(1).min(100);
-                    } else if self.temp_anomaly_mdeg_c <= 1_000 {
+                    } else if cool {
                         c.climate_stress = c.climate_stress.saturating_sub(1);
                     }
                     if c.pandemic_days_remaining == 0 && c.order_score >= 0 {
@@ -849,11 +700,7 @@ impl PlanetSimulation {
 
     fn evaluate_goals(&mut self) {
         let snap_order = self.compute_global_order();
-        let active_pandemics = self
-            .cities
-            .iter()
-            .filter(|c| c.pandemic_days_remaining > 0)
-            .count();
+        let active = self.places.iter().any(|c| c.pandemic_days_remaining > 0);
         let mut newly_completed: Vec<(u32, &'static str)> = Vec::new();
         for g in &mut self.goals {
             let met = match g.kind {
@@ -866,7 +713,7 @@ impl PlanetSimulation {
                     snap_order <= g.target
                 }
                 3 => {
-                    let done = self.had_pandemic && active_pandemics == 0;
+                    let done = self.had_pandemic && !active;
                     g.progress = i32::from(done);
                     done
                 }
@@ -894,7 +741,7 @@ impl PlanetSimulation {
     fn compute_global_order(&self) -> i32 {
         let mut weighted: i128 = 0;
         let mut total_pop: i128 = 0;
-        for c in &self.cities {
+        for c in &self.places {
             weighted += i128::from(c.order_score) * i128::from(c.population);
             total_pop += i128::from(c.population);
         }
@@ -905,45 +752,29 @@ impl PlanetSimulation {
         }
     }
 
-    /// Returns a read-only planetary snapshot with deterministic FNV-1a state hash.
+    /// The day reached (cheaper than [`PlanetSimulation::snapshot`]).
     #[must_use]
-    pub fn snapshot(&self) -> PlanetSnapshot {
-        let mut total_population = 0u64;
-        let mut gdp_sum: u128 = 0;
-        let mut active_pandemics = 0u32;
-        for c in &self.cities {
-            total_population = total_population.saturating_add(c.population);
-            gdp_sum += u128::from(c.gdp_per_capita_usd) * u128::from(c.population);
-            if c.pandemic_days_remaining > 0 {
-                active_pandemics += 1;
-            }
-        }
-        let global_gdp_per_capita = if total_population == 0 {
-            0
-        } else {
-            (gdp_sum / u128::from(total_population)) as u32
-        };
-        let global_order = self.compute_global_order();
-        let total_infected: u64 = self.cities.iter().map(|c| c.infected).sum();
-        let total_dead: u64 = self.cities.iter().map(|c| c.dead).sum();
-        let active_disasters = self
-            .cities
-            .iter()
-            .filter(|c| c.disaster_days_remaining > 0)
-            .count() as u32;
-        let goals_completed = self.goals.iter().filter(|g| g.completed).count() as u32;
+    pub fn day(&self) -> u64 {
+        self.day
+    }
 
-        let mut hash: u64 = 0xcbf2_9ce4_8422_2325
-            ^ self.seed
-            ^ self.day
-            ^ (self.sim_time.as_micros_since_epoch() as u64)
-            ^ (self.temp_anomaly_mdeg_c as u64);
-        for c in &self.cities {
+    /// Deterministic FNV-1a digest of the planet's state (word-wise).
+    #[must_use]
+    pub fn state_hash(&self) -> u64 {
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for w in [
+            self.seed,
+            self.day,
+            self.sim_time.as_micros_since_epoch() as u64,
+            i64::from(self.temp_anomaly_mdeg_c) as u64,
+        ] {
+            hash = fnv(hash, w);
+        }
+        for c in &self.places {
             for w in [
-                u64::from(c.id),
                 c.population,
                 u64::from(c.gdp_per_capita_usd),
-                (c.order_score as i64) as u64,
+                i64::from(c.order_score) as u64,
                 u64::from(c.climate_stress),
                 u64::from(c.pandemic_days_remaining),
                 c.infected,
@@ -951,75 +782,117 @@ impl PlanetSimulation {
                 u64::from(c.disaster_days_remaining),
                 c.disaster.map_or(0, |d| u64::from(d as u8)),
                 u64::from(c.immune_days_remaining),
-            ]
-            .into_iter()
-            .chain((c.pathogen != Pathogen::Virus).then_some(u64::from(c.pathogen as u8)))
-            {
-                for b in w.to_le_bytes() {
-                    hash ^= u64::from(b);
-                    hash = hash.wrapping_mul(0x1000_0000_01b3);
-                }
+                (u64::from(c.pathogen as u8) << 1) | u64::from(c.reached),
+            ] {
+                hash = fnv(hash, w);
             }
         }
         for g in &self.goals {
-            for w in [u64::from(g.id), u64::from(g.completed), g.progress as u64] {
-                for b in w.to_le_bytes() {
-                    hash ^= u64::from(b);
-                    hash = hash.wrapping_mul(0x1000_0000_01b3);
-                }
+            for w in [
+                u64::from(g.id),
+                u64::from(g.completed),
+                i64::from(g.progress) as u64,
+            ] {
+                hash = fnv(hash, w);
             }
         }
+        fnv(hash, u64::from(self.collapsed))
+    }
 
+    /// Returns a read-only planetary snapshot with deterministic state hash.
+    #[must_use]
+    pub fn snapshot(&self) -> PlanetSnapshot {
+        let table = places::table();
+        let mut total_population = 0u64;
+        let mut gdp_sum: u128 = 0;
+        let (mut active_pandemics, mut active_disasters, mut reached) = (0u32, 0u32, 0u32);
+        let (mut total_infected, mut total_dead) = (0u64, 0u64);
+        let mut countries = vec![false; table.countries.len()];
+        let mut continents = [false; places::CONTINENTS.len()];
+        for c in &self.places {
+            total_population += c.population;
+            total_infected += c.infected;
+            total_dead += c.dead;
+            gdp_sum += u128::from(c.gdp_per_capita_usd) * u128::from(c.population);
+            active_pandemics += u32::from(c.pandemic_days_remaining > 0);
+            active_disasters += u32::from(c.disaster_days_remaining > 0);
+            if c.reached {
+                reached += 1;
+                countries[usize::from(c.country)] = true;
+                continents[usize::from(c.continent)] = true;
+            }
+        }
+        let global_gdp_per_capita = if total_population == 0 {
+            0
+        } else {
+            (gdp_sum / u128::from(total_population)) as u32
+        };
         PlanetSnapshot {
             day: self.day,
             sim_time_us: self.sim_time.as_micros_since_epoch(),
             total_population,
-            global_order,
+            global_order: self.compute_global_order(),
             global_gdp_per_capita,
             temp_anomaly_mdeg_c: self.temp_anomaly_mdeg_c,
             active_pandemics,
-            city_count: self.cities.len() as u32,
-            corridor_count: self.corridors.len() as u32,
-            goals_completed,
+            place_count: self.places.len() as u32,
+            land_link_count: table.land_link_count as u32,
+            air_link_count: table.air_link_count as u32,
+            goals_completed: self.goals.iter().filter(|g| g.completed).count() as u32,
             goals_total: self.goals.len() as u32,
             event_count: self.events.len() as u64,
-            state_hash: hash,
+            state_hash: self.state_hash(),
             total_infected,
             total_dead,
             active_disasters,
             world_status: self.world_status(),
+            places_reached: reached,
+            countries_reached: countries.iter().filter(|&&c| c).count() as u32,
+            continents_reached: continents.iter().filter(|&&c| c).count() as u32,
         }
     }
 
-    /// Asserts exact global population conservation across all migration steps.
+    /// Asserts exact global population conservation.
     ///
     /// # Errors
     /// Returns an error description if total population diverges from initialization.
     pub fn assert_conservation(&self) -> Result<(), String> {
-        let alive: u64 = self.cities.iter().map(|c| c.population).sum();
-        let dead: u64 = self.cities.iter().map(|c| c.dead).sum();
+        let alive: u64 = self.places.iter().map(|c| c.population).sum();
+        let dead: u64 = self.places.iter().map(|c| c.dead).sum();
         if alive + dead != self.initial_total_population {
             return Err(format!(
                 "planet population {alive} + dead {dead} != initial {}",
                 self.initial_total_population
             ));
         }
-        if let Some(c) = self.cities.iter().find(|c| c.infected > c.population) {
-            return Err(format!("city {} has more infected than residents", c.id));
+        if let Some(c) = self.places.iter().find(|c| c.infected > c.population) {
+            return Err(format!("place {} has more infected than residents", c.id));
         }
         Ok(())
     }
 
-    /// Returns all modeled cities.
+    /// Every place on the board, by id order.
     #[must_use]
-    pub fn cities(&self) -> &[PlanetCity] {
-        &self.cities
+    pub fn places(&self) -> &[Place] {
+        &self.places
     }
 
-    /// Returns all trade/migration corridors.
+    /// Place `id`, if it exists.
     #[must_use]
-    pub fn corridors(&self) -> &[TradeCorridor] {
-        &self.corridors
+    pub fn place(&self, id: u32) -> Option<&Place> {
+        id.checked_sub(1).and_then(|i| self.places.get(i as usize))
+    }
+
+    /// The static place table the board is built on (links, countries).
+    #[must_use]
+    pub fn table(&self) -> &'static PlaceTable {
+        places::table()
+    }
+
+    /// Recent air spreads, oldest first (at most the last few dozen).
+    #[must_use]
+    pub fn flights(&self) -> &[Flight] {
+        &self.flights
     }
 
     /// Returns all planetary goals.
@@ -1043,26 +916,25 @@ impl PlanetSimulation {
             .collect()
     }
 
-    /// Current world status: latched `Collapse`, else read live from the cities.
+    /// Current world status: latched `Collapse`, else read live from the global shares.
     #[must_use]
     pub fn world_status(&self) -> WorldStatus {
         if self.collapsed {
             return WorldStatus::Collapse;
         }
-        let infected_cities = self.cities.iter().filter(|c| c.infected > 0).count();
-        let disasters = self
-            .cities
-            .iter()
-            .filter(|c| c.disaster_days_remaining > 0)
-            .count();
-        let dead: u64 = self.cities.iter().map(|c| c.dead).sum();
-        let order = self.compute_global_order();
-        if infected_cities >= CRISIS_CITIES
+        let (mut alive, mut infected, mut dead, mut disasters) = (0u64, 0u64, 0u64, false);
+        for c in &self.places {
+            alive += c.population;
+            infected += c.infected;
+            dead += c.dead;
+            disasters |= c.disaster_days_remaining > 0;
+        }
+        if u128::from(infected) * 1_000_000 >= u128::from(alive) * u128::from(CRISIS_INFECTED_PPM)
             || dead * 10_000 >= self.initial_total_population * CRISIS_DEAD_BP
-            || order <= CRISIS_ORDER
+            || self.compute_global_order() <= CRISIS_ORDER
         {
             WorldStatus::Crisis
-        } else if infected_cities > 0 || disasters > 0 {
+        } else if infected > 0 || disasters {
             WorldStatus::Alert
         } else {
             WorldStatus::Stable
@@ -1082,29 +954,43 @@ impl PlanetSimulation {
         x % 1_000_000
     }
 
-    /// Moves `n` residents from city `from` to `to` (zero-sum).
+    /// Moves `n` residents from place `from` to `to` (zero-sum).
     fn move_people(&mut self, from: usize, to: usize, n: u64) {
-        let n = n.min(self.cities[from].population);
-        self.cities[from].population -= n;
-        self.cities[to].population += n;
-        let carried = self.cities[from].infected.min(self.cities[from].population);
-        self.cities[from].infected = carried;
+        let n = n.min(self.places[from].population);
+        self.places[from].population -= n;
+        self.places[to].population += n;
+        let kept = self.places[from].infected.min(self.places[from].population);
+        self.places[from].infected = kept;
     }
 
-    /// Records `n` deaths in city `idx`, clamped so population never underflows.
+    /// Records `n` deaths in place `idx`, clamped so population never underflows.
     fn kill(&mut self, idx: usize, n: u64) -> u64 {
-        let n = n.min(self.cities[idx].population);
-        self.cities[idx].population -= n;
-        self.cities[idx].dead += n;
-        self.cities[idx].infected = self.cities[idx].infected.min(self.cities[idx].population);
+        let p = &mut self.places[idx];
+        let n = n.min(p.population);
+        p.population -= n;
+        p.dead += n;
+        p.infected = p.infected.min(p.population);
         n
     }
 
-    /// Daily outbreak step: growth, deaths, burn-out, and corridor transmission.
+    /// Seeds an outbreak carried from `src` into `dst` (a spread, a flight or refugees).
+    fn seed_from(&mut self, src: usize, dst: usize) {
+        let (pathogen, root) = (self.places[src].pathogen, self.places[src].pandemic_root);
+        let d = &mut self.places[dst];
+        d.infected = seed_count(d.population);
+        d.pathogen = pathogen;
+        d.pandemic_days_remaining =
+            pathogen.profile().spread_duration_days * SPREAD_DURATION_PCT / 100;
+        d.pandemic_root = root;
+        d.order_score = (d.order_score - 10).clamp(-100, 100);
+        d.reached |= d.infected > 0;
+    }
+
+    /// Daily outbreak step: growth, deaths, burn-out, and spread over land and air.
     fn step_outbreaks(&mut self) {
-        let mut ended: Vec<(usize, u64, Option<u64>)> = Vec::new();
-        for idx in 0..self.cities.len() {
-            let c = &self.cities[idx];
+        let mut ended: Vec<usize> = Vec::new();
+        for idx in 0..self.places.len() {
+            let c = &self.places[idx];
             if c.pandemic_days_remaining == 0 {
                 continue;
             }
@@ -1118,24 +1004,22 @@ impl PlanetSimulation {
             };
             let fresh = (infected * rate * (pop - infected.min(pop)) / (100 * pop)) as u64;
             let deaths = (c.infected * profile.lethality_per_mille).div_ceil(1_000);
-            let c = &mut self.cities[idx];
+            let c = &mut self.places[idx];
             c.infected = (c.infected + fresh).min(c.population);
             // Outbreak victims come out of the infected, not the healthy; subtract before
             // `kill` clamps infected to the surviving population so nobody is counted twice.
-            let c = &mut self.cities[idx];
             c.infected -= deaths.min(c.infected);
             self.kill(idx, deaths);
-            let c = &mut self.cities[idx];
+            let c = &mut self.places[idx];
             c.pandemic_days_remaining -= 1;
             if c.pandemic_days_remaining == 0 || c.infected == 0 {
-                ended.push((idx, c.infected, c.pandemic_root));
+                ended.push(idx);
             }
         }
-        let just_recovered: Vec<usize> = ended.iter().map(|e| e.0).collect();
-        for (idx, _, root) in ended {
-            let c = &mut self.cities[idx];
+        for &idx in &ended {
+            let c = &mut self.places[idx];
+            let root = c.pandemic_root.take();
             c.pandemic_days_remaining = 0;
-            c.pandemic_root = None;
             c.infected = 0;
             c.pathogen = Pathogen::Virus;
             c.immune_days_remaining = IMMUNITY_DAYS;
@@ -1148,57 +1032,84 @@ impl PlanetSimulation {
             );
         }
 
-        // Transmission along corridors: only a city with infected residents can seed a neighbour.
-        let mut spreads: Vec<(usize, usize, u64)> = Vec::new();
-        for (ci, cor) in self.corridors.iter().enumerate() {
-            let a = (cor.from_city - 1) as usize;
-            let b = (cor.to_city - 1) as usize;
-            for (src, dst) in [(a, b), (b, a)] {
-                let s = &self.cities[src];
-                if s.infected == 0
-                    || self.cities[dst].infected > 0
-                    || s.pandemic_days_remaining == 0
-                {
-                    continue;
-                }
-                let prevalence_ppm = u64::try_from(
-                    u128::from(s.infected) * 1_000_000 / u128::from(s.population.max(1)),
-                )
-                .unwrap_or(u64::MAX);
-                let profile = s.pathogen.profile();
-                let chance = (profile.spread_base_ppm
-                    + prevalence_ppm * u64::from(cor.daily_trade_index) / 4)
-                    .min(profile.spread_max_ppm);
-                if self.roll_ppm((ci as u64) << 8 | (src as u64)) < chance {
-                    spreads.push((src, dst, s.pandemic_root.unwrap_or(0)));
-                }
-            }
-        }
-        for (src, dst, root) in spreads {
-            if self.cities[dst].infected > 0 || self.cities[dst].immune_days_remaining > 0 {
+        // Spread: every infected place rolls once a day for each land neighbour and air link that
+        // could still catch it, in id order. Rolls are keyed by (source, destination, route).
+        let table = places::table();
+        let mut spreads: Vec<(usize, usize, bool)> = Vec::new();
+        for src in 0..self.places.len() {
+            let s = &self.places[src];
+            if s.infected == 0 || s.pandemic_days_remaining == 0 {
                 continue;
             }
-            let seeded = seed_count(self.cities[dst].population);
-            let pathogen = self.cities[src].pathogen;
-            let d = &mut self.cities[dst];
-            d.infected = seeded;
-            d.pathogen = pathogen;
-            d.pandemic_days_remaining = pathogen.profile().spread_duration_days;
-            d.pandemic_root = (root != 0).then_some(root);
-            d.order_score = (d.order_score - 10).clamp(-100, 100);
-            let (to_id, to_name) = (d.id, d.name);
-            let from_name = self.cities[src].name;
+            let prevalence_ppm =
+                u64::try_from(u128::from(s.infected) * 1_000_000 / u128::from(s.population.max(1)))
+                    .unwrap_or(u64::MAX);
+            let profile = s.pathogen.profile();
+            let land = (profile.spread_base_ppm / LAND_BASE_DIVISOR
+                + prevalence_ppm.saturating_mul(LAND_PREVALENCE_FACTOR))
+            .min(profile.spread_max_ppm);
+            let air = (profile.spread_base_ppm / AIR_BASE_DIVISOR
+                + prevalence_ppm.saturating_mul(AIR_PREVALENCE_FACTOR))
+            .min(profile.spread_max_ppm / 2);
+            for (by_air, route, chance) in
+                [(false, table.land(src), land), (true, table.air(src), air)]
+            {
+                for &dst in route {
+                    let d = &self.places[dst as usize];
+                    if d.infected > 0 || d.immune_days_remaining > 0 || d.population == 0 {
+                        continue;
+                    }
+                    let salt = ((src as u64) << 33) | (u64::from(dst) << 1) | u64::from(by_air);
+                    if self.roll_ppm(salt) < chance {
+                        spreads.push((src, dst as usize, by_air));
+                    }
+                }
+            }
+        }
+        for (src, dst, by_air) in spreads {
+            if self.places[dst].infected > 0 {
+                continue; // an earlier source in id order got there first today
+            }
+            self.seed_from(src, dst);
+            let (root, to_id, to_name, from_name) = (
+                self.places[dst].pandemic_root,
+                self.places[dst].id,
+                self.places[dst].name,
+                self.places[src].name,
+            );
+            if by_air {
+                if self.flights.len() == FLIGHT_MEMORY {
+                    self.flights.remove(0);
+                }
+                self.flights.push(Flight {
+                    day: self.day,
+                    from: self.places[src].id,
+                    to: to_id,
+                });
+            }
             self.push_event(
-                "pandemic_spread",
+                if by_air {
+                    "pandemic_flight"
+                } else {
+                    "pandemic_spread"
+                },
                 u64::from(to_id),
-                (root != 0).then_some(root),
-                format!("spread from {from_name} to {to_name}"),
+                root,
+                if by_air {
+                    format!("a flight carried it from {from_name} to {to_name}")
+                } else {
+                    format!("spread from {from_name} to {to_name}")
+                },
             );
         }
-        // A day of immunity passes (after today's spread checks) for every city except those that burned out today, so a
-        // recovered city resists reinfection for the next IMMUNITY_DAYS days, not one fewer.
-        for (i, c) in self.cities.iter_mut().enumerate() {
-            if !just_recovered.contains(&i) {
+        // A day of immunity passes (after today's spread checks) for every place except those that
+        // burned out today, so a recovered place resists reinfection for the next IMMUNITY_DAYS
+        // days, not one fewer.
+        let mut e = ended.iter().peekable();
+        for (i, c) in self.places.iter_mut().enumerate() {
+            if e.peek() == Some(&&i) {
+                e.next();
+            } else {
                 c.immune_days_remaining = c.immune_days_remaining.saturating_sub(1);
             }
         }
@@ -1207,17 +1118,17 @@ impl PlanetSimulation {
 
     /// Ticks disaster aftermath timers down.
     fn step_disasters(&mut self) {
-        for c in &mut self.cities {
+        for c in &mut self.places {
             c.disaster_days_remaining = c.disaster_days_remaining.saturating_sub(1);
         }
     }
 
-    /// Latches `Collapse` the first time losses or disorder pass the line.
+    /// Latches `Collapse` the first time losses pass the line.
     fn check_collapse(&mut self) {
         if self.collapsed {
             return;
         }
-        let dead: u64 = self.cities.iter().map(|c| c.dead).sum();
+        let dead: u64 = self.places.iter().map(|c| c.dead).sum();
         if dead * 10_000 >= self.initial_total_population * COLLAPSE_DEAD_BP {
             self.collapsed = true;
             self.push_event(
@@ -1229,21 +1140,21 @@ impl PlanetSimulation {
         }
     }
 
-    /// Applies a disaster to one city and sends survivors fleeing along corridors.
-    fn strike_disaster(&mut self, city: u32, kind: Option<DisasterKind>, root_seq: u64) {
-        let idx = self.city_idx(city);
-        let kind = kind.unwrap_or_else(|| DisasterKind::for_climate(self.cities[idx].climate));
+    /// Applies a disaster to one place and sends survivors fleeing to a land neighbour.
+    fn strike_disaster(&mut self, place: u32, kind: Option<DisasterKind>, root_seq: u64) {
+        let idx = self.idx(place);
+        let kind = kind.unwrap_or_else(|| DisasterKind::for_climate(self.places[idx].climate));
         let (per_100k, days, gdp_loss) = kind.profile();
         let toll =
-            u64::try_from(u128::from(self.cities[idx].population) * u128::from(per_100k) / 100_000)
+            u64::try_from(u128::from(self.places[idx].population) * u128::from(per_100k) / 100_000)
                 .unwrap_or(0)
                 .max(1);
         let killed = self.kill(idx, toll);
-        let c = &mut self.cities[idx];
+        let c = &mut self.places[idx];
         c.disaster = Some(kind);
         c.disaster_days_remaining = days;
         c.order_score = (c.order_score - 18).clamp(-100, 100);
-        c.gdp_per_capita_usd = (c.gdp_per_capita_usd * (100 - gdp_loss) / 100).max(2_000);
+        c.gdp_per_capita_usd = (c.gdp_per_capita_usd * (100 - gdp_loss) / 100).max(500);
         let (id, name, pop) = (c.id, c.name, c.population);
         self.push_event(
             "disaster_struck",
@@ -1251,50 +1162,33 @@ impl PlanetSimulation {
             Some(root_seq),
             format!("{} in {name}: {killed} dead", kind.label()),
         );
-        // Survivors flee to the best-ordered trade partner (ties: lowest id).
+        // Survivors flee to the best-ordered land neighbour (ties: lowest id).
         let mut best: Option<usize> = None;
-        for cor in &self.corridors {
-            let other = if cor.from_city == id {
-                cor.to_city
-            } else if cor.to_city == id {
-                cor.from_city
-            } else {
-                continue;
-            };
-            let o = (other - 1) as usize;
-            if best.is_none_or(|b| {
-                self.cities[o].order_score > self.cities[b].order_score
-                    || (self.cities[o].order_score == self.cities[b].order_score && o < b)
-            }) {
+        for &o in places::table().land(idx) {
+            let o = o as usize;
+            if best.is_none_or(|b| self.places[o].order_score > self.places[b].order_score) {
                 best = Some(o);
             }
         }
         let displaced = (pop / 200).min(5_000);
         if let Some(to) = best.filter(|_| displaced > 0) {
-            let carries = self.cities[idx].infected > 0
-                && self.cities[to].infected == 0
-                && self.cities[to].immune_days_remaining == 0;
+            let carries = self.places[idx].infected > 0
+                && self.places[to].infected == 0
+                && self.places[to].immune_days_remaining == 0;
             self.move_people(idx, to, displaced);
-            let to_name = self.cities[to].name;
+            let to_name = self.places[to].name;
             self.push_event(
                 "disaster_refugees",
-                u64::from(self.cities[to].id),
+                u64::from(self.places[to].id),
                 Some(root_seq),
                 format!("{displaced} flee {name} for {to_name}"),
             );
             if carries {
-                let seeded = seed_count(self.cities[to].population);
-                let root = self.cities[idx].pandemic_root;
-                let pathogen = self.cities[idx].pathogen;
-                let t = &mut self.cities[to];
-                t.infected = seeded;
-                t.pathogen = pathogen;
-                t.pandemic_days_remaining = pathogen.profile().spread_duration_days;
-                t.pandemic_root = root;
-                let tid = u64::from(t.id);
+                self.seed_from(idx, to);
+                let (tid, root) = (self.places[to].id, self.places[to].pandemic_root);
                 self.push_event(
                     "pandemic_spread",
-                    tid,
+                    u64::from(tid),
                     root,
                     format!("refugees carried the outbreak from {name} to {to_name}"),
                 );
@@ -1341,27 +1235,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn seeding_never_infects_more_than_live_in_the_city() {
+    fn seeding_never_infects_more_than_live_in_the_place() {
         assert_eq!(seed_count(0), 0);
         assert_eq!(seed_count(1), 1);
         assert_eq!(seed_count(19_999), 1);
         assert_eq!(seed_count(40_000), 2);
 
         let mut sim = PlanetSimulation::new(42, SimTime::EPOCH);
-        sim.cities[0].population = 0;
+        sim.places[0].population = 0;
         sim.apply(PlanetIntervention::Pandemic {
-            origin_city: 1,
+            origin: 1,
             duration_days: 30,
         });
-        assert_eq!(sim.cities[0].infected, 0);
+        assert_eq!(sim.places[0].infected, 0);
+        assert!(!sim.places[0].reached);
     }
 
     #[test]
     fn a_disaster_that_displaces_nobody_logs_no_refugees() {
         let mut sim = PlanetSimulation::new(42, SimTime::EPOCH);
-        sim.cities[3].population = 150; // after the toll, fewer than 200 live: nobody flees
+        sim.places[3].population = 150; // after the toll, fewer than 200 live: nobody flees
         let root = sim.apply(PlanetIntervention::Disaster {
-            city: 4,
+            place: 4,
             kind: Some(DisasterKind::Flood),
         });
         assert!(
