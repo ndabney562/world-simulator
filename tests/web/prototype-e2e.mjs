@@ -371,7 +371,8 @@ const simState = page => page.evaluate(() => { const s = worldSim.sim.snapshot()
 async function hudLayout(browser, url) {
   for (const [name, opts] of [['desktop', {viewport: {width: 1280, height: 800}}], ['iPhone', {viewport: {width: 402, height: 874}, deviceScaleFactor: 3, isMobile: true, hasTouch: true}]]) {
     const ctx = await browser.newContext(opts); const page = await ctx.newPage();
-    const tap = sel => opts.hasTouch ? page.tap(sel) : page.click(sel);
+    // With real tiles at 3x pixel density, software rendering takes ~46 s to deliver one tap, past Playwright's 30 s default.
+    const tap = sel => opts.hasTouch ? page.tap(sel, {timeout: 120000}) : page.click(sel, {timeout: 120000});
     const errors = await ready(page, url, {side: null, keepWelcome: true});
     let small = await smallTargets(page);
     check(small.length === 0, `${name}: side picker controls are thumb-size${small.length ? ': ' + small.join(', ') : ''}`);
@@ -614,7 +615,8 @@ const lookOf = page => page.evaluate(() => {
 async function lookArcade(browser, url) {
   for (const [name, opts] of [['desktop', {viewport: {width: 1280, height: 800}}], ['iPhone', {viewport: {width: 402, height: 874}, deviceScaleFactor: 3, isMobile: true, hasTouch: true}]]) {
     const ctx = await browser.newContext(opts); const page = await ctx.newPage();
-    const tap = sel => opts.hasTouch ? page.tap(sel) : page.click(sel);
+    // With real tiles at 3x pixel density, software rendering takes ~46 s to deliver one tap, past Playwright's 30 s default.
+    const tap = sel => opts.hasTouch ? page.tap(sel, {timeout: 120000}) : page.click(sel, {timeout: 120000});
     const errors = await ready(page, url, {side: null, keepWelcome: true});
     const card = await page.evaluate(() => { const c = getComputedStyle(document.querySelector('#goals-picker .goals-card')); return [c.backgroundColor, c.borderTopWidth, c.backdropFilter]; });
     check(card[0] === 'rgb(21, 27, 49)' && card[1] === '2px' && (!card[2] || card[2] === 'none'), `${name}: the side picker is a solid Arcade card (${card.join(', ')})`);
