@@ -304,6 +304,6 @@ mod tests {
             disaster_days: 3,
         });
         s.step(20_000);
-        assert_eq!(s.sim().unwrap().state_hash(), 13_661_099_010_801_473_040);
+        assert_eq!(s.sim().unwrap().state_hash(), 568_080_781_280_562_385);
     }
 }

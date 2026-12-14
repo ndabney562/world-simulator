@@ -324,3 +324,37 @@ fn residents_have_names_ages_and_jobs_from_their_city() {
         }
     }
 }
+
+#[test]
+fn rerouting_for_a_disaster_keeps_walkers_on_their_edge() {
+    // Codex review of #224: a disaster used to snap walkers to their next corner.
+    let max_step = RUN_MPS * 0.2 + 2.0 * PAVEMENT_M + 1e-6;
+    for disaster_kind in [1, 2] {
+        let mut s = StreetSimulation::new(1, bay_ridge(), 240, 3).unwrap();
+        s.step(15_000);
+        let before: Vec<[f64; 2]> = s.residents().iter().map(|r| [r.east, r.north]).collect();
+        s.set_conditions(StreetConditions {
+            disaster_kind,
+            disaster_days: 3,
+            ..Default::default()
+        });
+        s.step(200);
+        for (r, b) in s.residents().iter().zip(&before) {
+            let moved = dist(*b, [r.east, r.north]);
+            assert!(moved <= max_step, "resident {} jumped {moved:.1} m", r.id);
+        }
+        // And again when it ends.
+        s.step(20_000);
+        let before: Vec<[f64; 2]> = s.residents().iter().map(|r| [r.east, r.north]).collect();
+        s.set_conditions(StreetConditions::default());
+        s.step(200);
+        for (r, b) in s.residents().iter().zip(&before) {
+            let moved = dist(*b, [r.east, r.north]);
+            assert!(
+                moved <= max_step,
+                "resident {} jumped {moved:.1} m at the end",
+                r.id
+            );
+        }
+    }
+}

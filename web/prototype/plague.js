@@ -204,12 +204,16 @@ export function initPlague({C, viewer, sim, toast, cityNames, onCast = () => {},
     for (const e of byId.values()) e.level = 0;
     ui.feed.innerHTML = '';
     refresh();
+    for (const f of resetHooks) f();
   }
+  // Layers that keep their own copy of the world (streets.js) start over with it.
+  const resetHooks = [];
+  const onReset = f => { resetHooks.push(f); };
   refresh();
   // Campaign hooks (goals.js): run the clock before any cast, stop it when a campaign ends.
   const setRate = r => { if (state.rate !== r) { state.rate = (r + DAY_RATES.length - 1) % DAY_RATES.length; ui.speed.click(); } };
   const start = () => { state.started = true; if (state.rate === 0) setRate(1); refresh(); };
-  return {tick, castAt, arm, reset, start, setRate, refresh, get armed() { return state.armed; }, get reached() { return state.reached.size; }, get snapshot() { return state.snap; }, STATUS};
+  return {tick, castAt, arm, reset, onReset, start, setRate, refresh, get armed() { return state.armed; }, get reached() { return state.reached.size; }, get snapshot() { return state.snap; }, STATUS};
 }
 
 export function greatCircleKm(lat1, lon1, lat2, lon2) {

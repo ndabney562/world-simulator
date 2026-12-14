@@ -32,7 +32,7 @@ test('the same scenario gives the same hash as the native Rust build', async () 
   sim.streets.step(30000);
   sim.streets.conditions(40000, 2000, 1, 3);
   sim.streets.step(20000);
-  assert.equal(sim.streets.hash(), 13661099010801473040n);
+  assert.equal(sim.streets.hash(), 568080781280562385n);
 });
 
 test('planet conditions show in the street: sick, dead, fleeing, damage', async () => {

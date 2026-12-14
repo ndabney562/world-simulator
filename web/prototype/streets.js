@@ -118,6 +118,18 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     document.body.classList.remove('streets-on');
   }
 
+  // A fresh world (Play again): the same street starts over, with its ground heights kept.
+  function restart() {
+    if (!S.area) return;
+    closeCard();
+    sim.streets.load(S.area.id, S.graph, 240);
+    sim.streets.step(1500);
+    S.cond = null;
+    for (const e of S.damageEnts) viewer.entities.remove(e);
+    marks.removeAll(); S.damageEnts = []; S.damageKey = '';
+  }
+  plague.onReset?.(restart);
+
   // Local metres (east, north, up) to Earth-fixed, into `out`.
   function place(e, n, h, out) {
     out.x = S.origin.x + e * S.east.x + n * S.north.x + h * S.up.x;

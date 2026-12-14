@@ -283,6 +283,7 @@ async function castAndReturn(page, power) {
   await page.evaluate(() => { const c = worldSim.viewer.camera; c.cancelFlight();
     c.setView({destination: Cesium.Cartesian3.fromDegrees(-74.0255, 40.6300, 300), orientation: {heading: 0, pitch: Cesium.Math.toRadians(-35), roll: 0}}); });
 }
+const worldSimActive = s => !!s && s.residents > 0;
 async function livingStreets(browser, url) {
   const page = await browser.newPage({viewport: {width: 1280, height: 800}});
   const errors = await ready(page, url);
@@ -317,6 +318,12 @@ async function livingStreets(browser, url) {
   check(s2.disaster && s2.fleeing > 0 && (l2.fleeing || 0) > 0, `a disaster sends residents fleeing (${s2.fleeing}; on screen ${JSON.stringify(l2)})`);
   check(s2.damageCount > 0 && await page.evaluate(() => worldSim.viewer.entities.values.filter(e => e.show && e.ellipse && e.ellipse.semiMajorAxis?.getValue() < 200).length) === s2.damageCount, `the street shows its damage (${s2.damageCount} marks)`);
   await page.screenshot({path: path.join(out, 'streets-desktop-disaster.png')});
+  // Play again: the street starts over with the world (no bodies, no damage, nobody fleeing).
+  await page.evaluate(() => worldSim.plague.reset());
+  await page.waitForTimeout(500);
+  const s3 = await page.evaluate(() => worldSim.streets.snapshot());
+  const marks3 = await page.evaluate(() => worldSim.viewer.entities.values.filter(e => e.show && e.ellipse && e.ellipse.semiMajorAxis?.getValue() < 200).length);
+  check(worldSimActive(s3) && s3.dead === 0 && s3.sick === 0 && s3.fleeing === 0 && s3.damageCount === 0 && marks3 === 0, `a fresh world resets the street (${s3?.dead} dead, ${s3?.damageCount} marks, ${marks3} drawn)`);
   // Leaving: high above, the streets unload and the banner goes.
   await page.evaluate(() => worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(-74, 40.6, 2e6)}));
   await page.waitForTimeout(500);

@@ -835,22 +835,37 @@ impl StreetSimulation {
 
     fn walk_to(&mut self, i: usize, to: u32, activity: Activity) {
         let r = &self.residents[i];
-        let from = if r.activity.moving() && r.leg + 1 < r.path.len() {
-            // Turn round at the next corner.
-            r.path[r.leg + 1]
-        } else {
-            r.path.get(r.leg).copied().unwrap_or(r.home)
+        // A walker mid-edge finishes that edge first: the new route starts at its next corner,
+        // and the edge it is on stays in front of it so it never jumps there.
+        let current = (r.activity.moving() && r.leg + 1 < r.path.len())
+            .then(|| (r.path[r.leg], r.path[r.leg + 1], r.along));
+        let from = match current {
+            Some((_, b, _)) => b,
+            None => r.path.get(r.leg).copied().unwrap_or(r.home),
         };
         let path = self.graph.route(from, to).filter(|p| p.len() > 1);
         let r = &mut self.residents[i];
-        match path {
-            Some(p) => {
+        match (path, current) {
+            (Some(p), Some((a, _, along))) => {
+                r.path = core::iter::once(a).chain(p).collect();
+                r.leg = 0;
+                r.along = along;
+                r.activity = activity;
+            }
+            (Some(p), None) => {
                 r.path = p;
                 r.leg = 0;
                 r.along = 0.0;
                 r.activity = activity;
             }
-            None => {
+            // Already heading for that corner (or nothing further reachable): finish the edge.
+            (None, Some((a, b, along))) => {
+                r.path = vec![a, b];
+                r.leg = 0;
+                r.along = along;
+                r.activity = activity;
+            }
+            (None, None) => {
                 // Unreachable (or already there): wait a little and pick again.
                 r.path = vec![from];
                 r.leg = 0;
