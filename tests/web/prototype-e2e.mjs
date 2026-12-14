@@ -497,13 +497,39 @@ async function microScales(browser, url) {
   await ctx.close();
 }
 
+// A slow device (#227): at about 1 frame a second the fly-in to a person still takes seconds, not
+// minutes. Easing used the frame time clamped to 0.05 s, so below 20 fps it slowed down with the
+// frame rate (the live site with real tiles renders at ~1 fps headless and timed out).
+async function microSlowFrames(browser, url) {
+  const page = await browser.newPage({viewport: {width: 1280, height: 800}});
+  await page.addInitScript(() => {
+    const raf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = cb => raf(t => { const ms = window.__slowMs || 0; if (ms && t !== window.__slowT) { window.__slowT = t; window.__slowFrames = (window.__slowFrames || 0) + 1; } const end = performance.now() + ms; while (performance.now() < end) { /* a slow frame */ } cb(t + ms); });
+  });
+  const errors = await ready(page, url);
+  await page.waitForFunction(() => worldSim.streets?.active && worldSim.micro, null, {timeout: 30000}).catch(() => {});
+  const id = await page.evaluate(() => { const n = worldSim.sim.streets.view()[1]; return n > 0 ? 0 : -1; });
+  await page.evaluate(i => { const m = worldSim.micro; m.leavePerson(); worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(-74.0255, 40.6300, 300), orientation: {heading: 0, pitch: Cesium.Math.toRadians(-35), roll: 0}}); window.__slowMs = 900; window.__slowFrames = 0; m.enterPerson(i); }, id);
+  const t0 = Date.now();
+  // Counted in frames, not seconds: each slow frame costs 1 to 3 s of wall time depending on the machine.
+  await page.waitForFunction(() => (worldSim.micro.following && !worldSim.micro.easing) || window.__slowFrames > 10, null, {timeout: 90000, polling: 250}).catch(() => {});
+  const [done, frames] = await page.evaluate(() => [worldSim.micro.following && !worldSim.micro.easing && window.__slowFrames <= 10, window.__slowFrames]);
+  const took = (Date.now() - t0) / 1000;
+  const fps = await page.evaluate(() => new Promise(r => { let n = 0; const t0 = performance.now(); const f = () => { if (++n < 4) requestAnimationFrame(f); else r(1000 * n / (performance.now() - t0)); }; requestAnimationFrame(f); }));
+  const range = await page.evaluate(() => Cesium.Cartesian3.magnitude(worldSim.viewer.camera.position));
+  check(id >= 0 && done, `at ${fps.toFixed(1)} fps the fly-in to a person finishes within 10 frames (${frames} frames, ${took.toFixed(1)} s, ${range.toFixed(1)} m away)`);
+  await page.evaluate(() => { window.__slowMs = 0; });
+  check(errors.length === 0, `no page errors at a slow frame rate${errors.length ? ': ' + errors.join(' | ') : ''}`);
+  await page.close();
+}
+
 const srv = process.argv[2] ? null : await serve();
 const url = process.argv[2] || `http://127.0.0.1:${srv.address().port}/prototype/`;
 console.log(`testing ${url}\nscreenshots: ${out}`);
 const browser = await chromium.launch({args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']});
 try {
   // E2E_ONLY=name,name runs just those parts (e.g. E2E_ONLY=livingStreets).
-  const parts = {firstRunIphone, desktop, iphonePinch, iphoneSafari: (b, u) => iphoneSafari(u), campaign, livingStreets, microScales};
+  const parts = {firstRunIphone, desktop, iphonePinch, iphoneSafari: (b, u) => iphoneSafari(u), campaign, livingStreets, microScales, microSlowFrames};
   const only = process.env.E2E_ONLY?.split(',');
   for (const [name, run] of Object.entries(parts)) if (!only || only.includes(name)) await run(browser, url);
 } finally { await browser.close(); srv?.close(); }
