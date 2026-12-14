@@ -47,7 +47,7 @@ export function initHud(world = globalThis.worldSim) {
   const shown = el => el && !el.hidden && el.getClientRects().length > 0;
 
   const thumb = $('ruler-thumb'), scaleRef = $('scale-ref');
-  let last = null;
+  let last = null, lastCtxH = '';
   function update() {
     if (thumb.dataset.name !== scaleRef.textContent) thumb.dataset.name = scaleRef.textContent;
     const w = globalThis.worldSim || world;
@@ -65,11 +65,12 @@ export function initHud(world = globalThis.worldSim) {
     };
     last = state; const text = nextStep(state);
     const busy = slot.some(shown);
-    next.hidden = busy || !text;
+    const hide = busy || !text; if (next.hidden !== hide) next.hidden = hide; // setting the same value still wakes every observer
     if (next.textContent !== text) next.textContent = text;
     const aside = el => el?.id === 'resident' && document.body.classList.contains('person') && matchMedia('(min-width:1250px)').matches;
     const vis = [...slot, next].find(el => shown(el) && !aside(el));
-    document.documentElement.style.setProperty('--ctx-h', `${vis ? Math.ceil(vis.getBoundingClientRect().height) + 6 : 0}px`);
+    const ctxH = `${vis ? Math.ceil(vis.getBoundingClientRect().height) + 6 : 0}px`;
+    if (ctxH !== lastCtxH) { lastCtxH = ctxH; document.documentElement.style.setProperty('--ctx-h', ctxH); } // a write restyles the page: only when it changes
   }
   update();
   setInterval(update, 200);
