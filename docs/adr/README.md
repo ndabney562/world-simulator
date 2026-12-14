@@ -48,3 +48,4 @@ One file per decision: `NNNN-short-title.md`, with Status (Proposed / Accepted /
 | [0042](0042-outbreak-and-disaster-engine.md) | Outbreak and disaster engine with a world-status meter | Accepted |
 | [0043](0043-per-scale-action-visuals.md) | Per-scale action visuals | Accepted |
 | [0044](0044-web-front-end-and-wasm-sim.md) | Web front end on CesiumJS and three.js, Rust simulation through WebAssembly | Accepted |
+| [0045](0045-campaign-mode.md) | Campaign mode: Order and Disorder goals on the planet simulation | Accepted |

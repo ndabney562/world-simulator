@@ -1,0 +1,50 @@
+/* Campaign mode (ADR 0045): side picker, goals panel, point pips, win/lose screen. */
+:root{--order:#5be3a0;--disorder:#ff4d4d}
+.goals-sheet{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));background:rgba(0,0,0,.45)}
+.goals-sheet[hidden]{display:none}
+.goals-card{width:min(560px,100%);max-height:100%;overflow:auto;padding:22px 20px 16px;text-align:center}
+.goals-card h1{margin:0 0 6px;font-size:24px;letter-spacing:-.02em}
+.goals-lede{margin:0 0 16px;color:var(--dim);font-size:14.5px}
+.goals-sides{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.goals-side{display:flex;flex-direction:column;align-items:center;gap:6px;padding:16px 12px 14px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--ink);font:inherit;cursor:pointer;text-align:center;min-height:44px}
+.goals-side b{font-size:19px}
+.goals-icon{font-size:30px;line-height:1}
+.goals-goal{font-weight:600;font-size:14px}
+.goals-side small{color:var(--dim);font-size:12.5px;line-height:1.35}
+.goals-go{margin-top:6px;padding:8px 14px;border-radius:999px;font-weight:700;font-size:13.5px}
+.goals-order{border-color:rgba(91,227,160,.45)}
+.goals-order .goals-go{background:var(--order);color:#062417}
+.goals-disorder{border-color:rgba(255,77,77,.5)}
+.goals-disorder .goals-go{background:var(--disorder);color:#2a0303}
+.goals-side:hover,.goals-side:focus-visible{background:rgba(255,255,255,.1);outline:none}
+.goals-link{margin-top:12px;background:none;border:0;color:var(--dim);font:inherit;font-size:13.5px;text-decoration:underline;cursor:pointer;min-height:44px;padding:0 10px}
+.goals-actions{display:flex;flex-direction:column;align-items:center;gap:8px}
+.goals-primary,.goals-secondary{min-width:220px;min-height:46px;border-radius:999px;font:700 15px/1 inherit;cursor:pointer}
+.goals-primary{background:var(--ink);color:#0b0f17;border:0}
+.goals-secondary{background:rgba(255,255,255,.08);color:var(--ink);border:1px solid var(--line)}
+#goals-end[data-won="true"] h1{color:var(--order)}
+#goals-end[data-won="false"] h1{color:#ff7a5c}
+
+#goals{margin-top:8px;padding-top:8px;border-top:1px solid var(--line);font-size:12.5px}
+#goals[hidden]{display:none}
+.goals-row{display:flex;align-items:center;gap:8px}
+.goals-badge{font-weight:700;font-size:12px;letter-spacing:.02em}
+body[data-campaign="order"] .goals-badge{color:var(--order)}
+body[data-campaign="disorder"] .goals-badge{color:var(--disorder)}
+.goals-pips{display:flex;gap:3px;margin-left:auto}
+.goals-pips b{width:9px;height:9px;border-radius:50%;border:1px solid rgba(255,255,255,.4)}
+.goals-pips b.on{background:#ffd24a;border-color:#ffd24a;box-shadow:0 0 6px rgba(255,210,74,.6)}
+.goals-pts{font-variant-numeric:tabular-nums;font-weight:600;min-width:40px;text-align:right}
+.goals-bar{position:relative;height:20px;margin-top:7px;border-radius:7px;background:rgba(255,255,255,.08);overflow:hidden}
+.goals-bar i{position:absolute;inset:0 auto 0 0;width:0;transition:width .3s ease}
+body[data-campaign="order"] .goals-bar i{background:rgba(91,227,160,.55)}
+body[data-campaign="disorder"] .goals-bar i{background:rgba(124,196,255,.6)}
+.goals-bar-label{position:relative;display:block;text-align:center;line-height:20px;font-weight:600;font-variant-numeric:tabular-nums;text-shadow:0 1px 2px #000}
+.goals-lines{list-style:none;margin:6px 0 0;padding:0;color:var(--dim)}
+#goals.danger .goals-lines li:first-child{color:#ffd24a}
+
+#powers button[hidden]{display:none}
+#powers button:disabled{opacity:.45;cursor:not-allowed}
+.goals-cost{font-size:10.5px;font-weight:600;color:var(--dim);min-height:12px}
+#powers button.goals-short .goals-cost{color:#ffd24a}
+@media (max-width:600px){.goals-sides{grid-template-columns:1fr}.goals-card{padding:18px 14px 12px}.goals-card h1{font-size:21px}}

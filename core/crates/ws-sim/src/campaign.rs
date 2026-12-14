@@ -142,6 +142,8 @@ pub struct Campaign {
     next_response_day: u64,
     outcome: Outcome,
     start_day: u64,
+    /// Campaign day the outcome was decided (`None` while playing); the clock freezes there.
+    end_day: Option<u64>,
     /// Disorder: days in a row with nobody infected since the first cast (`None` before it).
     clean_days: Option<u64>,
 }
@@ -162,6 +164,7 @@ impl Campaign {
             next_response_day: day + RESPONSE_EVERY_DAYS,
             outcome: Outcome::Playing,
             start_day: day,
+            end_day: None,
             clean_days: None,
         }
     }
@@ -210,10 +213,11 @@ impl Campaign {
         self.cure_permille
     }
 
-    /// Campaign days played.
+    /// Campaign days played, frozen at the day the outcome was decided.
     #[must_use]
     pub fn days_played(&self, sim: &PlanetSimulation) -> u64 {
-        sim.snapshot().day - self.start_day
+        self.end_day
+            .unwrap_or_else(|| sim.snapshot().day - self.start_day)
     }
 
     /// Days the side must reach (Order wins there, Disorder loses there).
@@ -306,17 +310,22 @@ impl Campaign {
         self.hazards += 1;
         let roll = mix(self.seed, self.hazards);
         let cities = sim.cities();
-        let city = cities[(roll % cities.len() as u64) as usize].id;
+        let target = &cities[(roll % cities.len() as u64) as usize];
+        let (city, name) = (target.id, target.name);
         let power = if (roll >> 16) % 10 < 7 {
             Power::Outbreak
         } else {
             Power::Disaster
         };
+        let what = match power {
+            Power::Disaster => "a disaster",
+            _ => "an outbreak",
+        };
         let root = sim.record_event(
             "world_strikes",
             u64::from(city),
             None,
-            format!("the world strikes: {power:?} in city {city}"),
+            format!("the world strikes {name} with {what}"),
         );
         let seq = sim.apply(intervention(power, city));
         let _ = (root, seq);
@@ -338,17 +347,17 @@ impl Campaign {
                 .iter()
                 .filter(|c| c.infected > 0)
                 .max_by_key(|c| (c.infected, std::cmp::Reverse(c.id)))
-                .map(|c| c.id);
+                .map(|c| (c.id, c.name));
             (infected, worst)
         };
         if day >= self.next_response_day {
             self.next_response_day = day + RESPONSE_EVERY_DAYS;
-            if let Some(city) = worst {
+            if let Some((city, name)) = worst {
                 let root = sim.record_event(
                     "responders_deployed",
                     u64::from(city),
                     None,
-                    format!("responders treat city {city}"),
+                    format!("responders treat the sick in {name}"),
                 );
                 let _ = root;
                 sim.apply(PlanetIntervention::GlobalAid { target_city: city });
@@ -393,6 +402,7 @@ impl Campaign {
         };
         if outcome != Outcome::Playing {
             self.outcome = outcome;
+            self.end_day = Some(played);
             let (kind, detail) = match (self.side, outcome) {
                 (Side::Order, Outcome::Won) => ("campaign_won", "civilization held for a year"),
                 (Side::Order, _) => ("campaign_lost", "civilization collapsed"),
@@ -611,6 +621,28 @@ mod tests {
         );
         order.step_days(&mut sim, POINT_EVERY_DAYS as u32);
         assert_eq!(order.points(), START_POINTS - 2 * Power::Aid.cost() + 1);
+    }
+
+    #[test]
+    fn the_campaign_clock_stops_when_the_run_ends() {
+        // One big step runs far past the loss; the days played stay at the deciding day.
+        let mut sim = PlanetSimulation::new(7, SimTime::EPOCH);
+        let mut c = Campaign::new(7, Side::Disorder, &sim);
+        let mut step = sim.clone();
+        let mut one = c.clone();
+        c.cast(&mut sim, Power::Outbreak, 1).unwrap();
+        one.cast(&mut step, Power::Outbreak, 1).unwrap();
+        while one.outcome() == Outcome::Playing {
+            one.step_days(&mut step, 1);
+        }
+        let ended = one.days_played(&step);
+        c.step_days(&mut sim, 800);
+        assert_ne!(c.outcome(), Outcome::Playing);
+        assert!(
+            ended < 800,
+            "run should end well before day 800, ended {ended}"
+        );
+        assert_eq!(c.days_played(&sim), ended);
     }
 
     #[test]
