@@ -410,8 +410,28 @@ impl MicroSimulation {
             }
             self.virions[i] = v;
         }
-        self.virions.retain(|v| v.fade_ms < NEUTRALISE_MS);
+        self.drop_faded();
         self.hunt(dt, target);
+    }
+
+    /// Removes fully faded virions and moves each antibody's target index with its virion, so a
+    /// target keeps meaning the same particle (a target that faded away is cleared).
+    fn drop_faded(&mut self) {
+        let mut new_index = vec![None; self.virions.len()];
+        let mut kept = 0;
+        for (i, v) in self.virions.iter().enumerate() {
+            if v.fade_ms < NEUTRALISE_MS {
+                new_index[i] = Some(kept);
+                kept += 1;
+            }
+        }
+        if kept == self.virions.len() {
+            return;
+        }
+        for a in &mut self.antibodies {
+            a.target = a.target.and_then(|i| new_index.get(i).copied().flatten());
+        }
+        self.virions.retain(|v| v.fade_ms < NEUTRALISE_MS);
     }
 
     fn hunt(&mut self, dt: f64, target: usize) {
@@ -644,6 +664,31 @@ mod tests {
             target_virions(Health::Well, 50_000),
             "cleared to a healthy host's few"
         );
+    }
+
+    #[test]
+    fn removing_a_faded_virion_keeps_antibody_targets_on_the_same_virion() {
+        let mut s = MicroSimulation::new(6, 9, cond(Health::Sick, 50_000, AID_DAYS as u32));
+        s.step(3_000);
+        assert!(
+            s.virions.len() >= 3 && !s.antibodies.is_empty(),
+            "{:?}",
+            s.counts()
+        );
+        // Virion 0 finishes fading this substep; antibody 0 hunts virion 1, whose index shifts.
+        s.virions[0].state = VirionState::Neutralised;
+        s.virions[0].fade_ms = NEUTRALISE_MS - SUBSTEP_MS;
+        s.virions[1].state = VirionState::Free;
+        s.virions[1].fade_ms = 0;
+        s.virions[1].pos = [0.0, 0.0, 30.0];
+        s.virions[2].pos = [0.0, 0.0, -30.0];
+        s.antibodies[0].target = Some(1);
+        s.antibodies[0].pos = [0.0, 30.0, 0.0];
+        let was = s.virions[1].pos;
+        s.step(SUBSTEP_MS);
+        let t = s.antibodies[0].target.expect("still hunting");
+        let moved = len(sub(s.virions[t].pos, was));
+        assert!(moved < 1.0, "target jumped to another virion ({moved} um)");
     }
 
     #[test]

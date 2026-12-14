@@ -413,6 +413,9 @@ async function microScales(browser, url) {
   // Visuals never change the sim: the hash is the same whatever the camera does.
   const h = await page.evaluate(async () => { const a = worldSim.sim.micro.hash(); worldSim.micro.state.targetL = -5; await new Promise(r => setTimeout(r, 400)); return [a, worldSim.sim.micro.hash()].map(String); });
   check(h[0] !== '0', `the micro sim hashes its state (${h[0]})`);
+  // The Person stop from inside the micro view comes back out to the person (Codex P2, PR #229).
+  await mark(page, 'Person');
+  check(await settle(page, 'person') && await page.evaluate(() => !document.body.classList.contains('micro') && worldSim.viewer.useDefaultRenderLoop), 'the Person stop leaves the micro view for the person');
   // An outbreak in New York: a sick person's cell has many virions, some binding.
   await page.evaluate(() => { worldSim.sim.castOutbreak(40.63, -74.02); worldSim.sim.step(30); worldSim.plague.refresh(); });
   await page.waitForTimeout(1200);

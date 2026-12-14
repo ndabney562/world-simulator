@@ -17,7 +17,7 @@ test('the same scenario gives the same hash as the native Rust build', async () 
   sim.micro.conditions(0, 0, 1);
   sim.micro.step(20000);
   assert.equal(sim.micro.snapshot().aidDays, 20);
-  assert.equal(sim.micro.hash(), 4135952352354379081n);
+  assert.equal(sim.micro.hash(), 3043693475725938005n);
 });
 
 test('healthy hosts show a few virions, sick ones many, the dead keep them still', async () => {

@@ -203,7 +203,10 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   // A ruler stop (or button) at or below Person: follow someone, then dive to L.
   function goDown(L, instant) {
     L = Math.max(MICRO_MIN_L, L);
-    if (M.active) { M.targetL = L; if (instant) M.L = L; return; }
+    if (M.active) {
+      if (L < 0) { M.targetL = L; if (instant) M.L = L; return; }
+      exit(true); // the Person stop leaves the micro view and frames the person (M.top can sit above 0)
+    }
     if (!streets.active) {
       if (P.pending === null) {
         toast('Going down to Bay Ridge, New York, to meet someone.', 3200);

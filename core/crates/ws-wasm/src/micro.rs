@@ -242,7 +242,7 @@ mod tests {
         m.step(20_000);
         assert_eq!(
             m.sim().map(MicroSimulation::state_hash),
-            Some(4_135_952_352_354_379_081)
+            Some(3_043_693_475_725_938_005)
         );
     }
 }
