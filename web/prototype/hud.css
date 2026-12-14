@@ -78,12 +78,12 @@ body.hud.space #powers button,body.hud.micro #powers button{opacity:.38;pointer-
 body.hud.space #powers,body.hud.micro #powers{opacity:1}
 
 /* ---- one context slot above the dock ---- */
-body.hud #hint,body.hud #resident,body.hud #streets-banner,#next{left:50%;right:auto;transform:translateX(-50%);bottom:var(--ctx-b);width:min(420px,calc(100vw - 2 * var(--edge)));max-width:none}
+body.hud #hint,body.hud #resident,body.hud #host-card,body.hud #streets-banner,#next{left:50%;right:auto;transform:translateX(-50%);bottom:var(--ctx-b);width:min(420px,calc(100vw - 2 * var(--edge)));max-width:none}
 #next{position:fixed;z-index:9;padding:8px 14px;font-size:13.5px;font-weight:600;text-align:center;pointer-events:none}
 #next[hidden]{display:none}
 body.hud #streets-banner{text-align:center}
 body.hud #toast{bottom:calc(var(--ctx-b) + var(--ctx-h,0px) + 8px);max-width:min(420px,calc(100vw - 2 * var(--edge)))}
-body.hud.arming #toast,body.hud.streets-on #toast,body.hud.resident-open #toast{bottom:calc(var(--ctx-b) + var(--ctx-h,0px) + 8px)}
+body.hud.arming #toast,body.hud.streets-on #toast,body.hud.resident-open #toast,body.hud.host-open #toast{bottom:calc(var(--ctx-b) + var(--ctx-h,0px) + 8px)}
 /* the toast fades and lifts, but jumps straight to its new height so it never slides across the slot */
 body.hud #toast{transition:opacity .25s,transform .25s}
 
@@ -119,14 +119,14 @@ body.hud #credits *{white-space:normal}
   body.hud #goals{margin-top:6px;padding-top:6px}
   body.hud[data-campaign] #ruler{top:calc(var(--top) + 2 * var(--tap) + 16px)}
   /* with a resident card open the rail ends above it, so the stop name by the thumb never runs under the card */
-  body.resident-open.hud #ruler{bottom:calc(var(--ctx-b) + var(--ctx-h,0px) + 8px)}
+  body.resident-open.hud #ruler,body.host-open.hud #ruler{bottom:calc(var(--ctx-b) + var(--ctx-h,0px) + 8px)}
   #dock{width:calc(100vw - 2 * var(--edge))}
   body.hud #readout{flex-basis:116px;padding:6px 9px}
   body.hud #scale-sub{overflow:hidden;text-overflow:ellipsis}
   body.hud #scale-ref{font-size:13.5px}
   body.hud #scale-sub{font-size:11px}
   body.hud #powers button{padding:4px 4px;font-size:12.5px}
-  body.hud #hint,body.hud #resident,body.hud #streets-banner,#next{left:var(--edge);right:var(--right-col);width:auto;transform:none}
+  body.hud #hint,body.hud #resident,body.hud #host-card,body.hud #streets-banner,#next{left:var(--edge);right:var(--right-col);width:auto;transform:none}
   body.hud #toast{left:var(--edge);right:var(--right-col);transform:translateY(8px);max-width:none}
   body.hud #toast.show{transform:none}
 }
@@ -171,7 +171,15 @@ body.hud #readout #scale-sub,body.hud #readout #scale-main{color:#3d2f00;opacity
 body.hud #hint{border-color:var(--accent);box-shadow:0 4px 0 #8a6a0c}
 body.hud #hint p b{font-weight:800}
 body.hud #hint-cancel{background:var(--panel-2);border:2px solid var(--line);border-radius:12px;font-weight:800}
-body.hud #resident{border-color:var(--line)}
+body.hud #resident,body.hud #host-card{border-color:var(--line)}
+body.hud #host-card h2{font-weight:800}
+/* the pathogen picker inside the Outbreak hint: four chunky buttons, look B */
+body.hud #hint{flex-wrap:wrap}
+body.hud #pathogens{flex:1 0 100%;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:2px}
+body.hud #pathogens button{min-height:var(--tap);padding:4px 2px;border-radius:12px;border:2px solid var(--line);background:var(--panel-2);color:var(--ink);font-weight:800;font-size:12.5px;line-height:1.1;cursor:pointer;box-shadow:0 3px 0 var(--drop);transition:transform .08s,box-shadow .08s;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
+body.hud #pathogens button .ico{font-size:17px;line-height:1}
+body.hud #pathogens button[aria-checked="true"]{background:#d93a3a;border-color:rgba(0,0,0,.25);color:#fff;box-shadow:0 1px 0 rgba(0,0,0,.45),0 0 0 3px var(--accent);transform:translateY(2px)}
+body.hud #pathogen-blurb{display:block;font-weight:500;font-size:12.5px;opacity:.85}
 body.hud #resident h2{font-weight:800}
 body.hud #resident-close{background:var(--panel-2);border:2px solid var(--line)}
 body.hud #resident-note{background:var(--panel-2)}
