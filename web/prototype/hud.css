@@ -91,9 +91,6 @@ body.hud #toast{transition:opacity .25s,transform .25s}
 body.hud #credits{left:var(--edge);right:var(--edge);bottom:max(2px,env(safe-area-inset-bottom));max-width:none;height:var(--credits-h);display:flex;flex-wrap:wrap;align-content:center;align-items:center;justify-content:center;column-gap:4px;overflow:hidden;font-size:8px;line-height:10px;text-align:center;z-index:6}
 body.hud #credits *{white-space:normal}
 
-/* city labels pile into one unreadable dot from space */
-body.hud.space #labels{display:none}
-
 /* ---- desktop: status top-left under the search, help beside the search ---- */
 @media (min-width:601px){
   body.hud #search-bar{padding-left:14px;gap:8px}

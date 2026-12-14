@@ -425,6 +425,8 @@ async function hudLayout(browser, url) {
     check(await page.evaluate(() => !!document.querySelector('#ruler-thumb').dataset.name), `${name}: the zoom thumb names where you are (${await page.evaluate(() => document.querySelector('#ruler-thumb').dataset.name)})`);
     ov = await boxOverlaps(page, HUD_ZONES);
     check(ov.length === 0, `${name}: space HUD has no overlaps${ov.length ? ': ' + ov.join(', ') : ''}`);
+    const lbls = await page.evaluate(() => getComputedStyle(document.getElementById('labels')).display !== 'none' && [...document.querySelectorAll('#labels .lbl')].filter(e => e.getBoundingClientRect().width > 0).length);
+    check(lbls > 0, `${name}: space keeps its landmark labels (${lbls} shown)`);
     await page.screenshot({path: path.join(out, `hud-${name}-space.png`)});
     check(errors.length === 0, `${name}: no page errors with the new HUD${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await ctx.close();
