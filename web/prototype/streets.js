@@ -1,0 +1,248 @@
+// Living streets on the real Earth (issue #221, ADR 0044): when the camera comes down over one of
+// the 12 planet cities, its real OpenStreetMap street graph loads into the Rust street walker
+// (ws-wasm ws_streets_*), and its residents walk the streets as billboards on the photoreal
+// tiles' ground. The planet sim's outbreak and disasters for that city show up in the street:
+// sick residents, the dead, people fleeing, damaged spots. Tap a resident to meet them.
+import {STREET_HEADER_LEN, RESIDENT_STRIDE} from './sim.js';
+import {areaNear, conditionsFor, sameConditions, samplePlan, cleanHeights, fillHeights, lookOf, pixelHeight, bannerText, cardOf, toLatLon, PERSON_M} from './streets-rules.js';
+
+const LOOK_COLORS = {well: '#eef3fb', sick: '#3fdc6a', fleeing: '#ff8a1f', dead: '#8d939c'};
+const DAMAGE_COLORS = ['#7a5a3a', '#6b4a2b', '#5a6b7d', '#2b1a10', '#2f6fb5']; // by disaster kind
+const TAP_PX = 30;           // a tap this close (CSS px) to a resident picks them
+const SAMPLE_TIMEOUT_MS = 15000;
+const MAX_STEP_MS = 250;
+
+// A standing person (head and body) or a lying one, drawn once per look into a canvas.
+function personImage(color, lying) {
+  const c = document.createElement('canvas'), w = lying ? 96 : 40, h = lying ? 30 : 96, g = c.getContext('2d');
+  c.width = w; c.height = h;
+  g.fillStyle = color; g.strokeStyle = 'rgba(0,0,0,.75)'; g.lineWidth = 4;
+  g.beginPath();
+  if (lying) { g.arc(14, 15, 10, 0, 7); g.roundRect(28, 6, 64, 18, 8); }
+  else { g.arc(20, 14, 11, 0, 7); g.roundRect(6, 28, 28, 64, 11); }
+  g.stroke(); g.fill();
+  return c;
+}
+function ringImage() {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  g.strokeStyle = '#7cc4ff'; g.lineWidth = 6; g.shadowColor = '#7cc4ff'; g.shadowBlur = 8;
+  g.beginPath(); g.arc(32, 32, 24, 0, 7); g.stroke();
+  return c;
+}
+function damageImage(kind) {
+  const c = document.createElement('canvas'); c.width = c.height = 48; const g = c.getContext('2d');
+  g.fillStyle = ['#ffb347', '#d98c4a', '#9fb3c8', '#ff6a2b', '#4a9be8'][kind] || '#ffb347';
+  g.strokeStyle = '#000'; g.lineWidth = 3;
+  g.beginPath(); g.moveTo(24, 4); g.lineTo(45, 42); g.lineTo(3, 42); g.closePath(); g.fill(); g.stroke();
+  g.fillStyle = '#000'; g.font = 'bold 26px sans-serif'; g.textAlign = 'center'; g.fillText('!', 24, 38);
+  return c;
+}
+
+export function initStreets({C, viewer, sim, plague, toast, tileset = () => null, wantsTiles = () => false}) {
+  const scene = viewer.scene, cam = viewer.camera;
+  const ui = {
+    banner: document.getElementById('streets-banner'),
+    card: document.getElementById('resident'), name: document.getElementById('resident-name'),
+    meta: document.getElementById('resident-meta'), rows: document.getElementById('resident-rows'),
+  };
+  const images = {well: personImage(LOOK_COLORS.well), sick: personImage(LOOK_COLORS.sick), fleeing: personImage(LOOK_COLORS.fleeing), dead: personImage(LOOK_COLORS.dead, true)};
+  const ring = ringImage();
+  const people = scene.primitives.add(new C.BillboardCollection({scene}));
+  const marks = scene.primitives.add(new C.BillboardCollection({scene}));
+  const osm = new C.Credit('© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors', true);
+  const graphs = new Map();     // city id -> fetched graph (kept: a second visit loads at once)
+  const S = {area: null, loading: null, graph: null, heights: null, bbs: [], selected: -1, selRing: null,
+    cond: null, damageKey: '', damageEnts: [], origin: null, east: null, north: null, up: null, lastCard: 0, credited: false};
+  const scratch = new C.Cartesian3(), tmp = new C.Cartesian3();
+
+  async function graphFor(id) {
+    if (!graphs.has(id)) graphs.set(id, fetch(new URL(`./streets/${id}.json`, import.meta.url)).then(r => { if (!r.ok) throw new Error(`streets/${id}.json: ${r.status}`); return r.json(); }));
+    return graphs.get(id);
+  }
+
+  // Ground height (metres above the ellipsoid) at each node: tiles sampled at up to 500 nodes,
+  // cleaned of trees and roofs, filled in between. No tiles: 0, the offline globe's surface.
+  async function groundHeights(area, graph) {
+    const nodes = graph.nodes, plan = samplePlan(nodes.length / 2);
+    let set = wantsTiles() ? tileset() : null;
+    for (let waited = 0; wantsTiles() && !set && waited < 15000; waited += 500) { await new Promise(r => setTimeout(r, 500)); set = tileset(); }
+    if (!set || !scene.sampleHeightSupported) return new Float64Array(nodes.length / 2);
+    const carto = plan.map(i => { const [lat, lon] = toLatLon(area.lat, area.lon, nodes[2 * i] / 10, nodes[2 * i + 1] / 10); return C.Cartographic.fromDegrees(lon, lat); });
+    let got = null;
+    try {
+      got = await Promise.race([scene.sampleHeightMostDetailed(carto.map(c => c.clone()), [people, marks]), new Promise(r => setTimeout(() => r(null), SAMPLE_TIMEOUT_MS))]);
+    } catch (e) { console.warn('street heights', e); }
+    // Too slow (a phone on a slow link): take what the tiles on screen already know.
+    if (!got) got = carto.map(c => scene.sampleHeight(c, [people, marks]));
+    const heights = Array.isArray(got) && got[0] instanceof C.Cartographic ? got.map(c => c.height) : got;
+    const pts = plan.map(i => [nodes[2 * i] / 10, nodes[2 * i + 1] / 10]);
+    return fillHeights(nodes, plan, cleanHeights(pts, heights));
+  }
+
+  async function enter(area) {
+    const token = S.loading = {area};
+    let graph;
+    try { graph = await graphFor(area.id); } catch (e) { console.error(e); graphs.delete(area.id); S.loading = null; return; }
+    if (S.loading !== token) return;
+    if (!sim.streets.load(area.id, graph, 240)) { S.loading = null; return; }
+    sim.streets.step(1500); // a moment in, so people are already out on the street
+    const frame = C.Transforms.eastNorthUpToFixedFrame(C.Cartesian3.fromDegrees(area.lon, area.lat, 0));
+    S.origin = C.Matrix4.getColumn(frame, 3, new C.Cartesian4());
+    S.east = C.Matrix4.getColumn(frame, 0, new C.Cartesian4());
+    S.north = C.Matrix4.getColumn(frame, 1, new C.Cartesian4());
+    S.up = C.Matrix4.getColumn(frame, 2, new C.Cartesian4());
+    const heights = await groundHeights(area, graph);
+    if (S.loading !== token) return;
+    S.loading = null; S.area = area; S.graph = graph; S.heights = heights; S.cond = null;
+    const n = sim.streets.snapshot().residents;
+    S.bbs = [];
+    for (let i = 0; i < n; i++) S.bbs.push(people.add({id: {resident: i}, show: false, image: images.well, verticalOrigin: C.VerticalOrigin.BOTTOM,
+      eyeOffset: new C.Cartesian3(0, 0, -1.5), width: 8, height: 18}));
+    S.selRing = people.add({show: false, image: ring, verticalOrigin: C.VerticalOrigin.CENTER, width: 40, height: 40, eyeOffset: new C.Cartesian3(0, 0, -1)});
+    if (!S.credited) { viewer.creditDisplay.addStaticCredit(osm); S.credited = true; }
+    ui.banner.textContent = bannerText(area, n);
+    ui.banner.hidden = false;
+    document.body.classList.add('streets-on');
+  }
+
+  function leave() {
+    S.loading = null;
+    if (!S.area) return;
+    closeCard();
+    people.removeAll(); marks.removeAll(); S.bbs = []; S.selRing = null;
+    for (const e of S.damageEnts) viewer.entities.remove(e);
+    S.damageEnts = []; S.damageKey = '';
+    if (S.credited) { viewer.creditDisplay.removeStaticCredit(osm); S.credited = false; }
+    S.area = null; S.graph = null;
+    ui.banner.hidden = true;
+    document.body.classList.remove('streets-on');
+  }
+
+  // Local metres (east, north, up) to Earth-fixed, into `out`.
+  function place(e, n, h, out) {
+    out.x = S.origin.x + e * S.east.x + n * S.north.x + h * S.up.x;
+    out.y = S.origin.y + e * S.east.y + n * S.north.y + h * S.up.y;
+    out.z = S.origin.z + e * S.east.z + n * S.north.z + h * S.up.z;
+    return out;
+  }
+  const groundAt = (from, to, t) => { const H = S.heights, a = H[from] ?? 0, b = H[to] ?? a; return a + (b - a) * Math.min(1, Math.max(0, t)); };
+
+  function syncDamage(snap) {
+    const key = snap.damage.map(d => `${d.east.toFixed(0)},${d.north.toFixed(0)},${d.radius.toFixed(0)},${d.kind}`).join(';');
+    if (key === S.damageKey) return;
+    S.damageKey = key;
+    for (const e of S.damageEnts) viewer.entities.remove(e);
+    marks.removeAll(); S.damageEnts = [];
+    for (const d of snap.damage) {
+      const [lat, lon] = toLatLon(S.area.lat, S.area.lon, d.east, d.north);
+      S.damageEnts.push(viewer.entities.add({position: C.Cartesian3.fromDegrees(lon, lat, 0), ellipse: {semiMajorAxis: d.radius, semiMinorAxis: d.radius,
+        material: C.Color.fromCssColorString(DAMAGE_COLORS[d.kind] || DAMAGE_COLORS[0]).withAlpha(0.6), classificationType: C.ClassificationType.BOTH}}));
+      const h = nearestGround(d.east, d.north);
+      marks.add({position: place(d.east, d.north, h + 6, new C.Cartesian3()), image: damageImage(d.kind), width: 26, height: 26, verticalOrigin: C.VerticalOrigin.BOTTOM, eyeOffset: new C.Cartesian3(0, 0, -3)});
+    }
+  }
+  function nearestGround(e, n) {
+    const nodes = S.graph.nodes; let best = 0, bd = Infinity;
+    for (let i = 0; i < nodes.length / 2; i++) { const d = (nodes[2 * i] / 10 - e) ** 2 + (nodes[2 * i + 1] / 10 - n) ** 2; if (d < bd) { bd = d; best = i; } }
+    return S.heights[best] ?? 0;
+  }
+
+  // ---- the resident card ----
+  function openCard(id) {
+    S.selected = id; S.lastCard = 0;
+    ui.card.hidden = false; document.body.classList.add('resident-open');
+    paintCard(true);
+  }
+  function closeCard() {
+    S.selected = -1; ui.card.hidden = true; document.body.classList.remove('resident-open');
+    if (S.selRing) S.selRing.show = false;
+  }
+  function paintCard(force) {
+    const now = performance.now();
+    if (S.selected < 0 || (!force && now - S.lastCard < 500)) return;
+    S.lastCard = now;
+    const c = cardOf(sim.streets.resident(S.selected), S.graph?.streets);
+    if (!c) { closeCard(); return; }
+    ui.name.textContent = c.name; ui.meta.textContent = c.meta; ui.card.dataset.health = c.health;
+    ui.rows.replaceChildren(...c.rows.flatMap(([k, v]) => [Object.assign(document.createElement('dt'), {textContent: k}), Object.assign(document.createElement('dd'), {textContent: v})]));
+    document.documentElement.style.setProperty('--resident-h', `${ui.card.offsetHeight}px`); // toasts sit above the card
+  }
+  document.getElementById('resident-close').addEventListener('click', closeCard);
+
+  // ---- taps: the nearest drawn resident within TAP_PX ----
+  let armedAtPress = null;
+  scene.canvas.addEventListener('pointerdown', () => { armedAtPress = plague.armed; }, true);
+  const handler = new C.ScreenSpaceEventHandler(scene.canvas);
+  handler.setInputAction(click => {
+    if (!S.area || armedAtPress || plague.armed) return;
+    const id = residentAt(click.position.x, click.position.y);
+    if (id >= 0) openCard(id); else if (S.selected >= 0) closeCard();
+  }, C.ScreenSpaceEventType.LEFT_CLICK);
+  function residentAt(x, y) {
+    let best = -1, bd = TAP_PX * TAP_PX;
+    const win = new C.Cartesian2();
+    for (let i = 0; i < S.bbs.length; i++) {
+      const b = S.bbs[i]; if (!b.show) continue;
+      // Aim at the middle of the figure, not its feet.
+      const mid = C.Cartesian3.add(b.position, C.Cartesian3.multiplyByScalar(S.up, PERSON_M / 2, tmp), tmp);
+      if (!C.SceneTransforms.worldToWindowCoordinates(scene, mid, win)) continue;
+      const d = (win.x - x) ** 2 + (win.y - y) ** 2;
+      if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+  }
+
+  // ---- per frame ----
+  let lastT = performance.now();
+  function update() {
+    const t = performance.now(), dt = Math.min(MAX_STEP_MS, t - lastT); lastT = t;
+    const c = cam.positionCartographic;
+    const want = document.body.classList.contains('space') ? null : areaNear(C.Math.toDegrees(c.latitude), C.Math.toDegrees(c.longitude), c.height, S.area || S.loading?.area || null);
+    if (want !== (S.area || S.loading?.area || null)) { leave(); if (want) enter(want); }
+    if (!S.area) return;
+    // The planet's state for this city drives the street: outbreak, deaths, disaster.
+    const city = plague.snapshot?.cities.find(k => k.id === S.area.id);
+    const cond = conditionsFor(city);
+    if (!sameConditions(cond, S.cond)) { S.cond = cond; sim.streets.conditions(cond.infectedPpm, cond.deadPpm, cond.kind, cond.days); }
+    sim.streets.step(dt);
+    const a = sim.streets.view(), n = Math.min(a[1], S.bbs.length);
+    const fovy = cam.frustum.fovy, cssH = scene.canvas.clientHeight, eye = cam.positionWC;
+    for (let i = 0; i < n; i++) {
+      const o = STREET_HEADER_LEN + i * RESIDENT_STRIDE, b = S.bbs[i];
+      const look = lookOf(a[o + 5], a[o + 6]);
+      if (!look) { if (b.show) b.show = false; continue; }
+      const p = place(a[o + 1], a[o + 2], groundAt(a[o + 7], a[o + 8], a[o + 9]) + 0.05, scratch);
+      b.position = p;
+      const px = pixelHeight(PERSON_M, C.Cartesian3.distance(eye, p), fovy, cssH);
+      if (b._look !== look) { b._look = look; b.image = images[look]; }
+      if (look === 'dead') { b.width = px; b.height = px * 0.31; } else { b.height = px; b.width = px * 0.42; }
+      b.show = true;
+    }
+    if (S.selected >= 0 && S.selRing) {
+      const b = S.bbs[S.selected];
+      S.selRing.show = !!b?.show;
+      if (b?.show) { S.selRing.position = C.Cartesian3.add(b.position, C.Cartesian3.multiplyByScalar(S.up, PERSON_M / 2, tmp), tmp); S.selRing.width = S.selRing.height = Math.max(28, b.height * 1.5); }
+      paintCard(false);
+    }
+    // Damage changes rarely: rebuild its marks only when the list changes (checked twice a second).
+    if (t - (S.lastDamage || 0) > 500) { S.lastDamage = t; syncDamage(sim.streets.snapshot()); }
+  }
+
+  return {
+    update, leave,
+    get active() { return !!S.area; }, get area() { return S.area; }, get loading() { return !!S.loading; },
+    get selected() { return S.selected; }, get graph() { return S.graph; },
+    snapshot: () => S.area ? sim.streets.snapshot() : null,
+    // Screen positions (CSS px) of the residents on screen, for tests and debugging.
+    onScreen() {
+      const out = [], win = new C.Cartesian2();
+      for (let i = 0; i < S.bbs.length; i++) {
+        const b = S.bbs[i]; if (!b.show) continue;
+        const mid = C.Cartesian3.add(b.position, C.Cartesian3.multiplyByScalar(S.up, PERSON_M / 2, tmp), tmp);
+        if (C.SceneTransforms.worldToWindowCoordinates(scene, mid, win) && win.x > 0 && win.y > 0 && win.x < scene.canvas.clientWidth && win.y < scene.canvas.clientHeight) out.push({id: i, x: win.x, y: win.y, look: b._look});
+      }
+      return out;
+    },
+    select: openCard, close: closeCard,
+  };
+}

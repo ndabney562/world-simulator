@@ -91,6 +91,8 @@ export async function loadSim(bytes, seed = 1) {
       conditions: (infectedPpm, deadPpm, disasterKind, disasterDays) => x.ws_streets_conditions(infectedPpm >>> 0, deadPpm >>> 0, disasterKind >>> 0, disasterDays >>> 0),
       step: ms => x.ws_streets_step(Math.max(0, Math.round(ms)) >>> 0),
       snapshot() { const n = x.ws_streets_snapshot(); return parseStreetSnapshot(new Float64Array(mem(), x.ws_streets_snapshot_ptr(), n)); },
+      // The same snapshot unparsed (a view into wasm memory, valid until the next call): for the per-frame draw.
+      view() { const n = x.ws_streets_snapshot(); return new Float64Array(mem(), x.ws_streets_snapshot_ptr(), n); },
       resident(id) {
         const n = x.ws_streets_resident(id >>> 0); if (!n) return null;
         const [name, age, job, health, activity, homeStreet, destStreet] = dec.decode(new Uint8Array(mem(), x.ws_streets_text_ptr(), n)).split('|');

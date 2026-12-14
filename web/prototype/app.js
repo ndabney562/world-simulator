@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import {loadSim} from './sim.js';
 import {initPlague, spaceLayer} from './plague.js';
+import {initStreets} from './streets.js';
 import {horizontalFov, heightForWidth} from './view-math.js';
 
 const C = globalThis.Cesium;
@@ -413,24 +414,28 @@ function frame(t) {
     localGroup.material.opacity = smooth(22, 22.8, space.L);
     web.material.opacity = 0.6 * smooth(23.8, 25, space.L);
     if (plague) plagueSpace(plague.snapshot, dist, space.L);
+    if (streets?.active) streets.leave();
     renderer.render(sscene, scam);
     drawLabels(space.L, camPos);
     updateReadout(space.L);
   } else {
     updateReadout(Math.min(MAX_L, Math.max(MIN_L, Math.log10(earthVisibleWidth(t)))));
     drawLabels(0, scam.position);
+    if (streets) streets.update();
   }
   requestAnimationFrame(frame);
 }
 // ---------- plague layer (Rust planet sim via WebAssembly) ----------
-let plague = null;
+let plague = null, streets = null;
 const plagueSpace = spaceLayer(THREE, sscene, C);
 loadSim(undefined, 20261213).then(sim => {
   const names = {}; for (const c of sim.snapshot().cities) names[c.id] = sim.cityName(c.id);
   plague = initPlague({C, viewer, sim, toast, cityNames: names, onCast, onCollapse});
   while (pendingPlague.length) pendingPlague.shift()(plague);
+  // Living streets (#221): residents of the city under the camera, on the tiles' ground.
+  streets = initStreets({C, viewer, sim, plague, toast, tileset: () => tileset, wantsTiles: () => !!ionToken});
   const spacePose = () => { const dist = distForL(space.L), c = zoomCentre(space.L).add(space.aim); return {p: c.clone().addScaledVector(space.dir, -dist).toArray(), d: space.dir.toArray()}; };
-  globalThis.worldSim = {spacePose, sim, plague, space, flyToL, enterSpace, exitSpace, viewer, scam}; // for tests and debugging
+  globalThis.worldSim = {spacePose, sim, plague, streets, space, flyToL, enterSpace, exitSpace, viewer, scam}; // for tests and debugging
 }).catch(err => { console.error(err); toast('Simulation failed to load.', 6000); });
 
 requestAnimationFrame(frame);
