@@ -95,6 +95,11 @@ async function iphonePinch(browser, url) {
   const ctx = await browser.newContext({viewport: {width: 402, height: 874}, deviceScaleFactor: 3, isMobile: true, hasTouch: true});
   const page = await ctx.newPage();
   const errors = await ready(page, url);
+  // Wait until every primitive (globe or photoreal tiles) has finished streaming: the readout comes
+  // from the distance to the surface under the screen centre, which moves while tiles arrive.
+  await page.waitForFunction(() => { const sc = worldSim.viewer.scene;
+    for (let i = 0; i < sc.primitives.length; i++) if (sc.primitives.get(i).tilesLoaded === false) return false;
+    return !sc.globe.show || sc.globe.tilesLoaded; }, null, {timeout: 45000}).catch(() => {});
   await page.waitForTimeout(2500);
   const cdp = await ctx.newCDPSession(page);
   const pinch = async (from, to, steps = 12) => {
