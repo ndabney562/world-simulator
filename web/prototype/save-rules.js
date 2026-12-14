@@ -50,6 +50,7 @@ export const worthSaving = (snap, goals) => !!goals || snap.day > 0 || snap.even
 export function shouldSave({snap, goals, last, now, force = false}) {
   if (!worthSaving(snap, goals)) return false;
   if (goals && goals.outcome !== 'playing') return false; // a finished run has nothing to continue
+  if (!goals && snap.statusLevel === 3) return false;      // so has a collapsed free-play world
   if (!last) return true;
   const moved = snap.day !== last.day || snap.eventCount !== last.events;
   if (!moved) return false;

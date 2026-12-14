@@ -41,9 +41,19 @@ test('a bad, old or tampered save fails safely and changes nothing', async () =>
   assert.deepEqual(sim.load(new Uint8Array([1, 2, 3])), {error: 'format'});
   const old = good.slice(); old[4] = 0;
   assert.deepEqual(sim.load(old), {error: 'version'});
-  const tampered = good.slice(); tampered[20] ^= 0xff;
+  const tampered = good.slice(); tampered[22] ^= 0xff; // the saved state hash
   assert.deepEqual(sim.load(tampered), {error: 'mismatch'});
   assert.equal(sig(sim), before);
+});
+
+test('a save whose campaign was edited is refused', async () => {
+  const a = await load(3);
+  a.campaignStart('order');
+  const bytes = a.save();
+  const side = bytes.slice(); side[43] = 2; // the Start op's side byte: Order -> Disorder
+  const b = await load(1);
+  assert.deepEqual(b.load(side), {error: 'mismatch'});
+  assert.deepEqual(b.load(bytes), {ok: true});
 });
 
 test('the base64 envelope round-trips and describes the save', async () => {
@@ -80,6 +90,7 @@ test('autosave policy: every few days, on a cast, on hide, never for a new world
   assert.equal(r.shouldSave({snap: snap(11, 4), goals: playing, last, now: 9e9, force: true}), true, 'page hide forces it');
   assert.equal(r.shouldSave({snap: snap(10, 4), goals: playing, last, now: 9e9, force: true}), false, 'nothing changed');
   assert.equal(r.shouldSave({snap: snap(300, 40), goals: {outcome: 'lost'}, last, now: 9e9, force: true}), false, 'a finished run');
+  assert.equal(r.shouldSave({snap: {day: 300, eventCount: 40, statusLevel: 3}, goals: null, last, now: 9e9, force: true}), false, 'a collapsed free-play world');
 });
 
 test('save.js loads without a DOM', async () => {

@@ -27,7 +27,8 @@ export function initSaves({sim, plague, goals, storage = globalThis.localStorage
 
   function saveNow(force = false) {
     const snap = sim.snapshot(), g = sim.goals(), now = Date.now();
-    if (g && g.outcome !== 'playing') { if (read() != null) clear(); return false; }
+    // A finished run (or a collapsed free-play world) has nothing to continue: drop its save.
+    if ((g && g.outcome !== 'playing') || (!g && snap.statusLevel === 3)) { if (read() != null) clear(); return false; }
     if (!shouldSave({snap, goals: g, last, now, force})) return false;
     if (!write(makeEnvelope({bytes: sim.save(), snap, goals: g, now}))) return false;
     last = {day: snap.day, events: snap.eventCount, at: now};

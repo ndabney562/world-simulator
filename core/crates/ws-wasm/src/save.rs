@@ -17,6 +17,8 @@ pub const MAGIC: [u8; 4] = *b"WSV1";
 pub const FORMAT_VERSION: u16 = 1;
 /// Most ops a save may hold (a long free-play session still fits well under this).
 pub const MAX_OPS: usize = 100_000;
+/// Most days a save may span (a load replays them all on the page's thread).
+pub const MAX_DAYS: u64 = 100_000;
 
 /// One recorded command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,6 +62,8 @@ pub struct Save {
     pub day: u64,
     /// State hash the replay must reproduce.
     pub hash: u64,
+    /// Fingerprint of the campaign (0 when none) the replay must reproduce.
+    pub campaign: u64,
     /// Commands, oldest first.
     pub ops: Vec<Op>,
 }
@@ -77,12 +81,13 @@ impl Save {
     /// Encodes the save.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(34 + self.ops.len() * 5);
+        let mut out = Vec::with_capacity(42 + self.ops.len() * 5);
         out.extend_from_slice(&MAGIC);
         out.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
         out.extend_from_slice(&self.seed.to_le_bytes());
         out.extend_from_slice(&self.day.to_le_bytes());
         out.extend_from_slice(&self.hash.to_le_bytes());
+        out.extend_from_slice(&self.campaign.to_le_bytes());
         out.extend_from_slice(&(self.ops.len() as u32).to_le_bytes());
         for op in &self.ops {
             match *op {
@@ -114,8 +119,9 @@ impl Save {
         let seed = u64::from_le_bytes(r.array()?);
         let day = u64::from_le_bytes(r.array()?);
         let hash = u64::from_le_bytes(r.array()?);
+        let campaign = u64::from_le_bytes(r.array()?);
         let count = u32::from_le_bytes(r.array()?) as usize;
-        if count > MAX_OPS {
+        if count > MAX_OPS || day > MAX_DAYS {
             return Err(LoadFailure::Format);
         }
         let mut ops = Vec::with_capacity(count);
@@ -143,6 +149,7 @@ impl Save {
             seed,
             day,
             hash,
+            campaign,
             ops,
         })
     }
@@ -192,6 +199,7 @@ mod tests {
             seed: 9,
             day: 3,
             hash: 0xDEAD_BEEF_0123_4567,
+            campaign: 77,
             ops,
         };
         assert_eq!(Save::decode(&save.encode()), Ok(save));
@@ -203,6 +211,7 @@ mod tests {
             seed: 1,
             day: 0,
             hash: 0,
+            campaign: 0,
             ops: vec![Op::Step(5)],
         };
         let good = save.encode();
@@ -220,5 +229,13 @@ mod tests {
         let mut trailing = good;
         trailing.push(0);
         assert_eq!(Save::decode(&trailing), Err(LoadFailure::Format));
+        let long = Save {
+            seed: 1,
+            day: MAX_DAYS + 1,
+            hash: 0,
+            campaign: 0,
+            ops: vec![Op::Step(u32::MAX)],
+        };
+        assert_eq!(Save::decode(&long.encode()), Err(LoadFailure::Format));
     }
 }

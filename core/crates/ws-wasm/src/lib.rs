@@ -317,6 +317,26 @@ impl Session {
         self.seed
     }
 
+    /// A digest of the campaign (side, outcome, points, cure and clocks); 0 with no campaign.
+    fn campaign_fingerprint(&self) -> u64 {
+        let Some(c) = self.campaign.as_ref() else {
+            return 0;
+        };
+        let parts = [
+            c.side() as u64,
+            c.outcome() as u64,
+            u64::from(c.points()),
+            u64::from(c.cure_permille()),
+            c.days_played(&self.sim),
+            c.next_hazard_day(),
+            c.days_to_next_point(),
+            c.days_to_eradication().unwrap_or(u64::MAX),
+        ];
+        parts.iter().fold(0xcbf2_9ce4_8422_2325, |h, p| {
+            (h ^ p).wrapping_mul(0x0000_0100_0000_01b3).rotate_left(5)
+        }) | 1
+    }
+
     /// The save of the current state (ADR 0047).
     #[must_use]
     pub fn save(&self) -> Save {
@@ -325,6 +345,7 @@ impl Session {
             seed: self.seed,
             day: snap.day,
             hash: snap.state_hash,
+            campaign: self.campaign_fingerprint(),
             ops: self.log.clone(),
         }
     }
@@ -343,6 +364,22 @@ impl Session {
     /// replay to the recorded state.
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), LoadFailure> {
         let save = Save::decode(bytes)?;
+        // Only steps move the clock: a save whose steps do not add up to its day is damaged, and
+        // checking before the replay keeps a forged huge step from running.
+        let steps: u64 = save
+            .ops
+            .iter()
+            .map(|op| {
+                if let Op::Step(n) = op {
+                    u64::from(*n)
+                } else {
+                    0
+                }
+            })
+            .sum();
+        if steps != save.day {
+            return Err(LoadFailure::Mismatch);
+        }
         let mut fresh = Session::new(save.seed);
         for op in &save.ops {
             match *op {
@@ -374,7 +411,10 @@ impl Session {
             }
         }
         let snap = fresh.sim.snapshot();
-        if snap.day != save.day || snap.state_hash != save.hash {
+        if snap.day != save.day
+            || snap.state_hash != save.hash
+            || fresh.campaign_fingerprint() != save.campaign
+        {
             return Err(LoadFailure::Mismatch);
         }
         *self = fresh;
@@ -746,6 +786,7 @@ mod tests {
             seed: 8,
             day: 0,
             hash: 0,
+            campaign: 0,
             ops: vec![
                 Op::Start(1),
                 Op::Cast {
@@ -758,6 +799,26 @@ mod tests {
         assert_eq!(a.load(&forged.encode()), Err(LoadFailure::Mismatch));
         assert_eq!(state(&a), before);
         assert!(a.load(&good).is_ok());
+    }
+
+    #[test]
+    fn a_forged_huge_step_or_side_is_refused_without_running() {
+        let huge = Save {
+            seed: 1,
+            day: 5,
+            hash: 0,
+            campaign: 0,
+            ops: vec![Op::Step(u32::MAX)],
+        };
+        let mut s = Session::new(1);
+        assert_eq!(s.load(&huge.encode()), Err(LoadFailure::Mismatch));
+        // Flip the campaign side in an Order save: the planet hash still matches, the campaign does not.
+        let mut a = Session::new(3);
+        a.campaign_start(1);
+        let mut forged = a.save();
+        forged.ops[0] = Op::Start(2);
+        assert_eq!(s.load(&forged.encode()), Err(LoadFailure::Mismatch));
+        assert!(s.load(&a.save().encode()).is_ok());
     }
 
     #[test]
