@@ -95,6 +95,20 @@ export function initGoals({sim, plague}) {
     toast(SIDES[side].goal, 4000);
     update();
   }
+  // Pick up a campaign the loaded save was in (plague.resume has already loaded the world).
+  function resume() {
+    picker.hidden = true; end.hidden = true;
+    for (const id of ['welcome', 'gameover']) { const n = document.getElementById(id); if (n) n.hidden = true; }
+    store('worldsim.welcomed', '1');
+    const g = sim.goals();
+    if (!g) { explore(); return; }
+    state.side = g.side; state.ended = false; state.lastEvent = sim.snapshot().eventCount;
+    document.body.dataset.campaign = g.side;
+    panel.hidden = false;
+    badge.textContent = `${SIDES[g.side].icon} ${SIDES[g.side].name}`;
+    if (g.side === 'order' || sim.snapshot().day > 0) plague.start?.();
+    update();
+  }
   function explore() {
     picker.hidden = true;
     sim.campaignEnd();
@@ -142,7 +156,7 @@ export function initGoals({sim, plague}) {
 
   const asked = new URLSearchParams(location.search).get('side');
   if (asked === 'explore') explore(); else if (SIDES[asked]) begin(asked); else picker.hidden = false;
-  return {begin, explore, replay, update, get side() { return state.side; }, get goals() { return state.goals; }};
+  return {begin, explore, resume, replay, update, get side() { return state.side; }, get goals() { return state.goals; }};
 }
 
 // Self-start: load the stylesheet, then wait for app.js to publish the simulation.
