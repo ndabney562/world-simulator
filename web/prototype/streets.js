@@ -6,7 +6,8 @@
 // sick residents, the dead, people fleeing, damaged spots. Tap a resident to meet them.
 import {STREET_HEADER_LEN, RESIDENT_STRIDE} from './sim.js';
 import {areaNear, conditionsFor, sameConditions, samplePlan, cleanHeights, fillHeights, lookOf, pixelHeight, bannerText, cardOf, toLatLon, PERSON_M} from './streets-rules.js';
-import {figureTiers, crowdBudget, figureColours, shirtOf, mixShirts, ARCADE, CROWD} from './micro-rules.js';
+import {figureTiers, crowdBudget, figureColours, shirtOf, mixShirts, sickColourFor, ARCADE, CROWD} from './micro-rules.js';
+import {cityPathogen} from './pathogen-rules.js';
 
 const DAMAGE_COLORS = ['#7a5a3a', '#6b4a2b', '#5a6b7d', '#2b1a10', '#2f6fb5']; // by disaster kind
 const TAP_PX = 30;           // a tap this close (CSS px) to a resident picks them
@@ -57,8 +58,8 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
   };
   const icons = female => { const standing = personImage(false, female), lying = personImage(true, female); return {well: standing, sick: standing, fleeing: standing, dead: lying}; };
   const imagesBy = {male: icons(false), female: icons(true)};
-  // A resident's icon colour: their shirt when well, else the status colour.
-  const iconColour = (id, look) => { const n = look === 'well' ? figureColours(id, 0, false, shirt(id)).shirt : ARCADE[look]; return C.Color.fromBytes((n >> 16) & 255, (n >> 8) & 255, n & 255, 255); };
+  // A resident's icon colour: their shirt when well, pathogen tint when sick, else the status colour.
+  const iconColour = (id, look, pathogen = 'virus') => { const n = look === 'well' ? figureColours(id, 0, false, shirt(id)).shirt : look === 'sick' ? sickColourFor(pathogen) : ARCADE[look]; return C.Color.fromBytes((n >> 16) & 255, (n >> 8) & 255, n & 255, 255); };
   const budget = crowdBudget(!!phone);
   let tiers = new Map(), exclude = () => [];
   let shirts = new Map(); // id -> shirt index, once a resident has been drawn as a figure (mixShirts)
@@ -72,7 +73,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
   // Each street area stands in the real place nearest its centre (ADR 0050), looked up once.
   const places = new Map(), placeOf = a => { if (!places.has(a.id)) places.set(a.id, sim.nearestPlace(a.lat, a.lon)); return places.get(a.id); };
   const S = {area: null, loading: null, graph: null, heights: null, bbs: [], selected: -1, selRing: null,
-    cond: null, damageKey: '', damageEnts: [], origin: null, east: null, north: null, up: null, lastCard: 0, credited: false,
+    cond: null, pathogen: 'virus', damageKey: '', damageEnts: [], origin: null, east: null, north: null, up: null, lastCard: 0, credited: false,
     follow: -1, closeHooks: [], hFrom: null, hTo: null, hT: 0, figureDrawn: () => true};
   const candPool = [], cands = [], distOf = new Float32Array(1024), drawnPool = [];
   const EYE = new C.Cartesian3(0, 0, -1.5), NO_EYE = new C.Cartesian3(0, 0, 0);
@@ -247,8 +248,9 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     const want = document.body.classList.contains('space') ? null : areaNear(C.Math.toDegrees(c.latitude), C.Math.toDegrees(c.longitude), c.height, S.area || S.loading?.area || null);
     if (want !== (S.area || S.loading?.area || null)) { leave(); if (want) enter(want); }
     if (!S.area) return;
-    // The planet's state for this city drives the street: outbreak, deaths, disaster.
+    // The planet's state for this city drives the street: outbreak, deaths, disaster, pathogen.
     const city = plague.snapshot?.place(placeOf(S.area)); // the real place this street stands in
+    S.pathogen = cityPathogen(city);
     const cond = conditionsFor(city);
     if (!sameConditions(cond, S.cond)) { S.cond = cond; sim.streets.conditions(cond.infectedPpm, cond.deadPpm, cond.kind, cond.days); }
     sim.streets.step(dt);
@@ -292,8 +294,9 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     for (let i = 0; i < n; i++) {
       const b = S.bbs[i]; if (!b.show) continue;
       // The flat icon goes only once the 3D figure is really on screen (a figure is a frame late, and unpainted for its first), so nobody flickers out.
-      const tint = i === S.follow || (tiers.has(i) && S.figureDrawn(i, tiers.get(i))) ? 'none' : b._look;
-      if (b._tint !== tint) { b._tint = tint; b.color = tint === 'none' ? C.Color.TRANSPARENT : iconColour(i, b._look); }
+      const hidden = i === S.follow || (tiers.has(i) && S.figureDrawn(i, tiers.get(i)));
+      const tint = hidden ? 'none' : (b._look === 'sick' ? `sick:${S.pathogen}` : b._look);
+      if (b._tint !== tint) { b._tint = tint; b.color = tint === 'none' ? C.Color.TRANSPARENT : iconColour(i, b._look, S.pathogen); }
     }
     if (S.selected >= 0 && S.selRing) {
       const b = S.bbs[S.selected];
@@ -307,7 +310,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
 
   return {
     update, leave,
-    get active() { return !!S.area; }, get area() { return S.area; }, get place() { return S.area ? placeOf(S.area) : 0; }, get loading() { return !!S.loading; },
+    get active() { return !!S.area; }, get area() { return S.area; }, get place() { return S.area ? placeOf(S.area) : 0; }, get pathogen() { return S.pathogen; }, get loading() { return !!S.loading; },
     get selected() { return S.selected; }, get graph() { return S.graph; },
     snapshot: () => S.area ? sim.streets.snapshot() : null,
     // Screen positions (CSS px) of the residents on screen, for tests and debugging.

@@ -93,6 +93,17 @@ test('autosave policy: every few days, on a cast, on hide, never for a new world
   assert.equal(r.shouldSave({snap: {day: 300, eventCount: 40, statusLevel: 3}, goals: null, last, now: 9e9, force: true}), false, 'a collapsed free-play world');
 });
 
+test('save envelope preserves optional cast pins and stays compatible with older saves', async () => {
+  const r = await rules();
+  const bytes = new Uint8Array([1, 2, 3, 4]);
+  const snap = {day: 25, eventCount: 4};
+  const casts = [{power: 'outbreak', lat: 48.86, lon: 2.35, placeId: 12}, {power: 'disaster', lat: 41.9, lon: 12.5, placeId: 44}];
+  const withCasts = r.parseEnvelope(r.makeEnvelope({bytes, snap, goals: null, now: 10, casts}));
+  assert.deepEqual(withCasts.env.casts, casts);
+  const withoutCasts = r.parseEnvelope(r.makeEnvelope({bytes, snap, goals: null, now: 10}));
+  assert.equal(withoutCasts.env.casts, undefined);
+});
+
 test('save.js loads without a DOM', async () => {
   const m = await import('../../web/prototype/save.js');
   assert.equal(typeof m.initSaves, 'function');
