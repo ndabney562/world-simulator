@@ -42,7 +42,7 @@ pub const RESPONSE_TIGHTEN_DAYS: u64 = 30;
 /// every [`CURE_PLACES_PER_PERMILLE`] infected places.
 pub const CURE_BASE_PERMILLE: u32 = 1;
 /// See [`CURE_BASE_PERMILLE`]: the wider it spreads, the harder the world works on a cure.
-pub const CURE_PLACES_PER_PERMILLE: u32 = 200;
+pub const CURE_PLACES_PER_PERMILLE: u32 = 300;
 /// Disorder: the outbreak counts as wiped out after this many days with nobody infected.
 pub const ERADICATED_AFTER_DAYS: u64 = 45;
 
