@@ -20,10 +20,16 @@ export function fromBase64(text) {
 
 const modeOf = goals => goals ? goals.side : 'explore';
 
-// The stored text: what the Continue button shows, plus the Rust save as base64.
-export function makeEnvelope({bytes, snap, goals, now}) {
-  return JSON.stringify({v: ENVELOPE_VERSION, at: now, mode: modeOf(goals), day: snap.day,
-    played: goals ? goals.daysPlayed : snap.day, limit: goals ? goals.dayLimit : 0, data: toBase64(bytes)});
+// The stored text: what the Continue button shows, plus the Rust save as base64 (and optional cast pins).
+export function makeEnvelope({bytes, snap, goals, now, casts = []}) {
+  const savedCasts = Array.isArray(casts)
+    ? casts.slice(-6).filter(c => c && typeof c.power === 'string' && Number.isFinite(c.lat) && Number.isFinite(c.lon) && Number.isInteger(c.placeId))
+      .map(({power, lat, lon, placeId}) => ({power, lat, lon, placeId}))
+    : [];
+  const env = {v: ENVELOPE_VERSION, at: now, mode: modeOf(goals), day: snap.day,
+    played: goals ? goals.daysPlayed : snap.day, limit: goals ? goals.dayLimit : 0, data: toBase64(bytes)};
+  if (savedCasts.length) env.casts = savedCasts;
+  return JSON.stringify(env);
 }
 
 // {env} for a readable save, else {error: 'empty' | 'unreadable' | 'version'}.
