@@ -82,6 +82,8 @@ export function initSfx({button = null} = {}) {
     pop(t) { tone(t, 0.12, {f: 900, f2: 300, peak: 0.12}); noise(t, 0.06, {type: 'highpass', f: 3000, peak: 0.06}); },
     click(t) { tone(t, 0.05, {type: 'square', f: 1400, f2: 900, peak: 0.05}); },
     arm(t) { tone(t, 0.09, {type: 'triangle', f: 520, f2: 780, peak: 0.12}); },
+    mission(t) { [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(t + i * 0.075, 0.35, {type: 'triangle', f, peak: 0.18})); },
+    unlock(t) { [587.33, 739.99, 880, 1174.66, 1479.98].forEach((f, i) => tone(t + i * 0.08, 0.5, {type: 'sine', f, peak: 0.2})); },
   };
   function play(name) {
     played.push(name); if (played.length > 20) played.shift();

@@ -191,6 +191,7 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
     toast(km > 60 ? `${verb} hits ${nameOf(placeId)}, the nearest town (${km.toLocaleString()} km away)` : `${verb} hits ${nameOf(placeId)}`, 3600);
     refresh();
     onCast(power, lat, lon, placeId);
+    for (const f of castHooks) f(power, lat, lon, placeId);
     return true;
   }
   function markCast(power, lat, lon, placeId, km) {
@@ -299,14 +300,15 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
     return r;
   }
   // Layers that keep their own copy of the world (streets.js) start over with it.
-  const resetHooks = [];
+  const resetHooks = [], castHooks = [];
   const onReset = f => { resetHooks.push(f); };
+  const addCastHook = f => { castHooks.push(f); };
   occlude();
   refresh();
   // Campaign hooks (goals.js): run the clock before any cast, stop it when a campaign ends.
   const setRate = r => { if (state.rate !== r) { state.rate = (r + DAY_RATES.length - 1) % DAY_RATES.length; ui.speed.click(); } };
   const start = (keepRate = false) => { state.started = true; if (!keepRate && state.rate === 0) setRate(1); refresh(); };
-  return {tick, castAt, arm, reset, resume, onReset, start, setRate, refresh, nameOf,
+  return {tick, castAt, arm, reset, resume, onReset, onCast: addCastHook, start, setRate, refresh, nameOf,
     get armed() { return state.armed; }, get reached() { return state.snap.placesReached; }, get snapshot() { return state.snap; },
     get flightArcs() { return arcs.size; }, get dotsShown() { return dot.reduce((n, d) => n + (d.show ? 1 : 0), 0); }, get hotDots() { return styleKey.reduce((n, k) => n + (k >= 1000 ? 1 : 0), 0); }, get lastCast() { const c = state.casts.at(-1); return c && {power: c.power, lat: c.lat, lon: c.lon, place: c.placeId}; }, get labelled() { return labels.filter(l => l.show).map(l => shortName(l.id)); }, STATUS};
 }

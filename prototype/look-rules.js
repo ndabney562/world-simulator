@@ -57,9 +57,10 @@ export function declutter(items, minPx, box = null) {
 }
 
 // Space framing (graphics bar): each band of space scales has a showcase view that a ruler tap or zoom eases into.
-// Planets ('ecl', from the Moon's orbit out to the Oort Cloud) are seen from 58 deg above the
-// ecliptic; the nearest stars ('stars') from the side that frames the most named neighbours; the galaxy ('gal') from 52 deg above its disc. Below the Moon's orbit the camera keeps its own pose.
-export const SHOWCASE = {ecl: {from: 10.6, to: 15.8, tilt: 58 * Math.PI / 180}, stars: {from: 15.8, to: 18.4}, gal: {from: 18.4, to: 23.5, tilt: 52 * Math.PI / 180}};
+// Planets ('ecl', from the Moon's orbit out to the Oort Cloud) are seen from 36 deg off the ecliptic normal (54 deg
+// elevation) so orbits read rounder and inner/outer planets separate cleanly; the nearest stars ('stars') from the
+// side that frames the most named neighbours; the galaxy ('gal') from 52 deg above its disc.
+export const SHOWCASE = {ecl: {from: 10.6, to: 15.8, tilt: 36 * Math.PI / 180}, stars: {from: 15.8, to: 18.4}, gal: {from: 18.4, to: 23.5, tilt: 52 * Math.PI / 180}};
 export function showcaseBand(L) {
   for (const [k, b] of Object.entries(SHOWCASE)) if (L >= b.from && L < b.to) return k;
   return null;

@@ -483,7 +483,7 @@ function flyToL(L, instant = false) {
 const labelsEl = document.getElementById('labels');
 for (const o of objects) { o.el = document.createElement('div'); o.el.className = 'lbl'; o.el.innerHTML = o.name + (o.sub ? `<small>${o.sub}</small>` : ''); labelsEl.appendChild(o.el); }
 const tmp = new THREE.Vector3();
-const LABEL_PRIO = {Sun: 0, Earth: 1, Jupiter: 2, Saturn: 3, Moon: 4}; // close labels: the most important one shows
+const LABEL_PRIO = {Sun: 0, Earth: 1, Jupiter: 2, Saturn: 3, Venus: 4, Mars: 4, Mercury: 4, Uranus: 4, Neptune: 4, Moon: 5, Pluto: 5}; // close labels: the most important one shows
 const labelCands = [];
 function drawLabels(L, camPos) {
   labelCands.length = 0;
@@ -504,7 +504,8 @@ function drawLabels(L, camPos) {
     }
     o.want = vis;
   }
-  const keep = declutter(labelCands, 34, {w: 118, h: 34});
+  const planetScale = L < 15.8;
+  const keep = declutter(labelCands, planetScale ? 22 : 34, planetScale ? {w: 72, h: 22} : {w: 118, h: 34});
   labelCands.forEach((c, i) => { if (!keep.has(i)) c.o.want = false; });
   for (const o of objects) {
     const vis = o.want;
