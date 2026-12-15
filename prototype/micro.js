@@ -527,8 +527,13 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     U.uOpacity.value = lay.cells; cells.visible = lay.cells > 0.01; U.uColor.value.set(pal.cell);
     U.uRim.value.set(dead ? 0xb4b7bc : 0xffe6ea); U.uNucleus.value.set(dead ? 0x55575c : health === 1 ? 0x4f7a55 : 0x6a3f8f);
     focus.visible = lay.cells > 0.01; membraneMat.uniforms.uColor.value.set(pal.focus); membraneMat.uniforms.uOpacity.value = 0.42 * lay.cells;
-    membraneMat.uniforms.uRim.value.set(dead ? 0xc4c7cc : 0xfff2f4);
-    rimMat.opacity = 0.5 * lay.cells * (1 - focusBlend(Lf)); rimMat.color.set(dead ? 0x9a9da3 : 0xffe3e6);
+    const fs = M.fightState;
+    const pulse = fs && !dead ? 1 + Math.sin(t / 1000 * fs.pulseHz * Math.PI * 2) * (0.015 + fs.stress * 0.035) : 1;
+    focus.scale.setScalar((fs && !dead ? fs.swellScale : 1) * pulse);
+    const shieldTint = fs && fs.defense > 0.15 && !dead;
+    membraneMat.uniforms.uRim.value.set(dead ? 0xc4c7cc : shieldTint ? 0x7efce0 : fs?.stress > 0.35 ? 0xff9b7a : 0xfff2f4);
+    rimMat.opacity = (0.5 + (shieldTint ? 0.25 * fs.defense : 0)) * lay.cells * (1 - focusBlend(Lf));
+    rimMat.color.set(dead ? 0x9a9da3 : shieldTint ? 0x5ef2d6 : fs?.stress > 0.35 ? 0xff7a66 : 0xffe3e6);
     nucleusMat.uniforms.uColor.value.set(dead ? 0x6c6e73 : 0x7a4fa0); nucleusMat.uniforms.uOpacity.value = 0.92 * lay.cells;
     mito.color.set(health === 2 ? 0x77797e : 0xd86a4a);
     bg.set(0xd99a86).lerp(tmpC.set(pal.bg), lay.tissue).lerp(tmpC.set(health === 2 ? 0x9a9ca2 : 0x8fc3ea), fig); ms.background = bg;
@@ -590,6 +595,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     get host() { return M.virtual ? V : null; }, // the made-up resident of a place without streets (tests read it)
     get pending() { return false; }, get easing() { return P.ease || P.dive !== null; },
     snapshot: () => (M.active ? sim.micro.snapshot() : null),
+    setFightState(s) { M.fightState = s; },
     // Screen position (CSS px) of every virion, for tests.
     virionsOnScreen() {
       const out = [], a = sim.micro.view(); if (!M.active || !a.length) return out;
