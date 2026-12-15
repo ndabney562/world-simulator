@@ -18,8 +18,8 @@ function toast(msg, ms = 3200) {
 }
 
 export function initGoals({sim, plague}) {
-  const cityNames = {}; for (const c of sim.snapshot().cities) cityNames[c.id] = sim.cityName(c.id);
-  const nameOf = id => cityNames[id] || `city ${id}`;
+  // "Nairobi, Kenya": every place on the board has a name and a country (ADR 0050).
+  const nameOf = id => sim.placeLabel?.(id) || sim.cityName(id) || `place ${id}`;
   const state = {side: null, ended: false, lastEvent: sim.snapshot().eventCount, goals: null};
 
   // ---- side picker ----
