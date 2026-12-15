@@ -305,7 +305,7 @@ export function initFx({C, viewer, sfx, streets = null, phone = false, plague = 
     const p = C.Cartesian3.fromDegrees(lon, lat, 0);
     if (!document.body.classList.contains('space') && visible(p) && C.SceneTransforms.worldToWindowCoordinates(scene, p, win) && win.x > 0 && win.y > 0 && win.x < innerWidth && win.y < innerHeight) return {x: win.x, y: win.y - 30};
     const r = document.getElementById('status')?.getBoundingClientRect();
-    return r ? {x: r.left + r.width / 2, y: r.bottom + 26} : {x: innerWidth / 2, y: 120};
+    return r ? {x: r.left + r.width / 2, y: r.bottom + 46} : {x: innerWidth / 2, y: 140};
   }
   function showJumps(prev, snap, at = null) {
     const now = performance.now();

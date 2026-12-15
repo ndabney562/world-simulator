@@ -235,7 +235,7 @@ export function initScaleVerbs(w) {
     if (mode !== 'micro') { scoreEl.hidden = true; return; }
     scoreEl.hidden = false;
     const combo = cellFight.combo > 1 ? ` · ${cellFight.combo}×` : '';
-    scoreEl.textContent = `Score ${cellFight.score}${combo}`;
+    scoreEl.textContent = `${cellFight.score} pts${combo}`;
   }
 
   // Listen to taps on #space canvas for Cell fight (and Space tap-to-fling when Earth is clicked)
@@ -354,6 +354,7 @@ export function initScaleVerbs(w) {
 
     if (!verbs.length) {
       barEl.hidden = true;
+      document.body.classList.remove('sv-open');
       return;
     }
     btns.clear();
@@ -374,6 +375,7 @@ export function initScaleVerbs(w) {
     kids.push(scoreEl);
     barEl.replaceChildren(...kids);
     barEl.hidden = false;
+    document.body.classList.add('sv-open');
     paintPressed();
     paintCellScore();
   }

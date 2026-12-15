@@ -22,7 +22,10 @@ const localRoot = path.join(rootDir, 'web/prototype');
 const outDir = path.join(rootDir, 'tmp/iphone-review');
 fs.mkdirSync(outDir, {recursive: true});
 
-const browser = await chromium.launch({args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist']});
+const launchArgs = process.env.PLAYWRIGHT_SINGLE_PROCESS
+  ? ['--single-process', '--no-zygote', '--no-sandbox', '--use-angle=swiftshader-webgl', '--enable-unsafe-swiftshader']
+  : ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'];
+const browser = await chromium.launch({args: launchArgs});
 try {
   const ctx = await browser.newContext({viewport: {width: 402, height: 874}, deviceScaleFactor: 3, isMobile: true, hasTouch: true});
   const page = await ctx.newPage();

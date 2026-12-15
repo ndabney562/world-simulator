@@ -2,7 +2,7 @@
 // state: {ready, where: 'earth'|'person'|'space'|'micro', side: null|'order'|'disorder', over, affordable, goalLines, started}
 export function nextStep(s) {
   if (!s.ready || s.over) return '';
-  if (s.where === 'space') return 'Zoom back to Earth to use your powers';
+  if (s.where === 'space') return 'Zoom back to Earth for powers, or fling below';
   if (s.where === 'micro') return 'Zoom out to the street to use your powers';
   if (s.where === 'person') return 'Tap + to look inside their cells';
   const [first = '', points = ''] = s.goalLines || [];

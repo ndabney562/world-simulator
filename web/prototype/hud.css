@@ -130,11 +130,13 @@ body.hud #credits *{white-space:normal}
   /* with a resident card open the rail ends above it, so the stop name by the thumb never runs under the card */
   body.resident-open.hud #ruler,body.host-open.hud #ruler{bottom:calc(var(--ctx-b) + var(--ctx-h,0px) + 8px)}
   #dock{width:calc(100vw - 2 * var(--edge))}
-  body.hud #readout{flex-basis:116px;padding:6px 9px}
+  body.hud #readout{flex-basis:98px;padding:6px 8px}
   body.hud #scale-sub{overflow:hidden;text-overflow:ellipsis}
-  body.hud #scale-ref{font-size:13.5px}
-  body.hud #scale-sub{font-size:11px}
-  body.hud #powers button{padding:4px 4px;font-size:12.5px}
+  body.hud #scale-ref{font-size:13px}
+  body.hud #scale-sub{font-size:10.5px}
+  body.hud #powers{overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;gap:5px}
+  body.hud #powers::-webkit-scrollbar{display:none}
+  body.hud #powers button{flex:0 0 auto;min-width:68px;padding:4px 7px;font-size:11.5px}
   body.hud #hint,body.hud #resident,body.hud #host-card,body.hud #streets-banner,#next{left:var(--edge);right:var(--right-col);width:auto;transform:none}
   body.hud #toast{left:var(--edge);right:var(--right-col);transform:translateY(8px);max-width:none}
   body.hud #toast.show{transform:none}
