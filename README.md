@@ -16,9 +16,15 @@
 
 **World Simulator** is a living 3D Earth simulation you can explore right in your web browser.
 
-- **Zoom anywhere:** Start on a real Brooklyn neighborhood block and zoom smoothly all the way out to the Earth and solar system.
+- **Continuous scale:** Zoom smoothly from a `63 µm` human cell to a real Bay Ridge, Brooklyn block, Planet Earth, and the `11 AU` solar system.
 - **Living people:** Residents follow daily schedules across homes, shops, schools, and transit.
 - **Click to inspect:** Tap any building or person to see real-time occupancy, activity, and neighborhood details.
+
+## Visual Preview
+
+| 63 µm Human Cell | Planet Earth | 11 AU Solar System |
+|---|---|---|
+| <img src="docs/screenshots/world-cell.jpg" width="280" alt="63 µm human cell with blood cells"> | <img src="docs/screenshots/world-earth.jpg" width="280" alt="Planet Earth at night with city lights"> | <img src="docs/screenshots/world-solar.jpg" width="280" alt="11 AU solar system and asteroid belt"> |
 
 ## How It Works
 
