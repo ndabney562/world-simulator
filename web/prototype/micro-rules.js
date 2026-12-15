@@ -95,6 +95,8 @@ export const STRIDE_M = 1.4;
 // the street icons did: the sick wear sick green and look green, people fleeing wear warning
 // orange, the dead are grey.
 export const ARCADE = {navy: 0x0a0f22, sick: 0x3fdc6a, fleeing: 0xff8a1f, dead: 0x8d939c};
+export const SICK_BY_PATHOGEN = {virus: 0x3fdc6a, bacterium: 0xe8f25a, fungus: 0xc08cff, prion: 0x5fe0ff};
+export const sickColourFor = (pathogen = 'virus') => SICK_BY_PATHOGEN[pathogen] ?? ARCADE.sick;
 const SHIRTS = [0x2f6fe0, 0xd93a3a, 0xffd23f, 0x8a4fd8, 0x1fb5c4, 0xff5a8a, 0xeef3fb, 0x5a6fd0];
 const TROUSERS = [0x1d2547, 0x151b31, 0x3a2a1c, 0x2e3b6b];
 const SKINS = [0xf1c7a8, 0xd9a07a, 0xa86b45, 0x6e4329, 0xe8b48f];
@@ -123,9 +125,9 @@ export function mixShirts(people, shirts = new Map(), near = NEIGHBOUR_M) {
   return shirts;
 }
 
-export function figureColours(id, health, fleeing = false, shirt = shirtOf(id)) {
+export function figureColours(id, health, fleeing = false, shirt = shirtOf(id), pathogen = 'virus') {
   let c = {shirt: SHIRTS[shirt % SHIRTS.length], trousers: TROUSERS[(id >> 3) % TROUSERS.length], skin: SKINS[(id * 7) % SKINS.length], hair: 0x2a1d16};
-  if (health === 1) c = {...c, shirt: ARCADE.sick, skin: mix(c.skin, 0x9bbf6a, 0.4)};
+  if (health === 1) { const sc = sickColourFor(pathogen); c = {...c, shirt: sc, skin: mix(c.skin, sc, 0.38)}; }
   if (fleeing && health !== 2) c = {...c, shirt: ARCADE.fleeing};
   if (health === 2) c = Object.fromEntries(Object.entries(c).map(([k, v]) => [k, mix(v, 0x8c8f94, 0.85)]));
   return c;

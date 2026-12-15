@@ -89,7 +89,7 @@ export function initPersonFigure({C, viewer, streets}) {
     const prims = parts.map(([name, shape, size]) => { const p = addPart(name, geometry(shape, size, simple, false), solid, C.Color.WHITE); p._name = name; return p; });
     if (!simple) { const s = addPart('shadow', geometry('ell', SHADOW, false, true), shade, C.Color.WHITE); s._name = 'shadow'; prims.push(s); }
     const byName = Object.fromEntries(prims.map(p => [p._name, p]));
-    const F = {kind, sex, id: -1, health: -1, fleeing: false, foot: new C.Cartesian3(), last: null, fwd: null, phase: 0, speed: 0, shown: false};
+    const F = {kind, sex, id: -1, health: -1, fleeing: false, pathogen: 'virus', foot: new C.Cartesian3(), last: null, fwd: null, phase: 0, speed: 0, shown: false};
     // Places part `name` at `centre` with its local z along `zAxis` (and x as close to R as it can be).
     function place(name, centre, zAxis) {
       C.Cartesian3.cross(zAxis, C.Cartesian3.cross(R, zAxis, t2), xA); // R minus its z part
@@ -100,7 +100,7 @@ export function initPersonFigure({C, viewer, streets}) {
     }
     const limb = (name, from, d, len) => { place(name, along(from, d, len / 2), d); return along(from, d, len); };
     function setColours() {
-      const c = figureColours(F.id, F.health, F.fleeing, F.shirt), shoe = F.health === 2 ? 0x6a6c70 : 0x1d1f24;
+      const c = figureColours(F.id, F.health, F.fleeing, F.shirt, F.pathogen), shoe = F.health === 2 ? 0x6a6c70 : 0x1d1f24;
       for (const p of prims) {
         const key = p._name === 'shadow' ? 'shadow' : parts.find(q => q[0] === p._name)[3];
         const hex = key === 'shoe' ? shoe : key === 'shadow' ? ARCADE.navy : c[key];
@@ -125,9 +125,9 @@ export function initPersonFigure({C, viewer, streets}) {
     function draw(id, dt) {
       if (!streets.footOf(id, F.foot)) { show(false); return false; }
       if (id !== F.id) { F.id = id; F.last = null; F.fwd = null; F.phase = 0; F.speed = 0; F.health = -1; }
-      const health = streets.healthOf(id), fleeing = streets.lookOf?.(id) === 'fleeing', shirt = streets.shirtOf ? streets.shirtOf(id) : undefined;
+      const health = streets.healthOf(id), fleeing = streets.lookOf?.(id) === 'fleeing', shirt = streets.shirtOf ? streets.shirtOf(id) : undefined, pathogen = streets.pathogen || 'virus';
       // A figure shows only once every part has its colours (a part Cesium has not built yet would flash white).
-      const left = health !== F.health || fleeing !== F.fleeing || shirt !== F.shirt ? (F.health = health, F.fleeing = fleeing, F.shirt = shirt, setColours()) : paint();
+      const left = health !== F.health || fleeing !== F.fleeing || shirt !== F.shirt || pathogen !== F.pathogen ? (F.health = health, F.fleeing = fleeing, F.shirt = shirt, F.pathogen = pathogen, setColours()) : paint();
       F.painted = left === 0;
       C.Ellipsoid.WGS84.geodeticSurfaceNormal(F.foot, U);
       // Heading and stride from the distance actually walked since the last frame.

@@ -104,8 +104,12 @@ test('figure colours: steady per person, tinged when sick, grey when dead', asyn
 });
 
 test('figure colours: Arcade status colours, the same rule for icons and figures', async () => {
-  const {figureColours, ARCADE} = await rules();
-  assert.equal(figureColours(3, 1).shirt, ARCADE.sick, 'the sick wear sick green');
+  const {figureColours, sickColourFor, SICK_BY_PATHOGEN, ARCADE} = await rules();
+  assert.equal(figureColours(3, 1).shirt, ARCADE.sick, 'the sick wear sick green by default (virus)');
+  assert.equal(figureColours(3, 1, false, 0, 'bacterium').shirt, SICK_BY_PATHOGEN.bacterium, 'bacterium wears acid gold');
+  assert.equal(figureColours(3, 1, false, 0, 'fungus').shirt, SICK_BY_PATHOGEN.fungus, 'fungus wears spore violet');
+  assert.equal(figureColours(3, 1, false, 0, 'prion').shirt, SICK_BY_PATHOGEN.prion, 'prion wears icy cyan');
+  assert.equal(sickColourFor('unknown'), ARCADE.sick, 'unknown pathogen falls back safely');
   assert.equal(figureColours(3, 0, true).shirt, ARCADE.fleeing, 'people fleeing wear warning orange');
   assert.notEqual(figureColours(3, 2, true).shirt, ARCADE.fleeing, 'the dead stay grey');
   const shirts = new Set(Array.from({length: 8}, (_, i) => figureColours(0, 0, false, i).shirt));

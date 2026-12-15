@@ -285,7 +285,7 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
   }
   // Continue a saved game (ADR 0047): Rust replays the save; the layer redraws from the new state.
   // Returns sim.load's {ok} or {error}; a refused load leaves the running world as it was.
-  function resume(bytes) {
+  function resume(bytes, savedCasts = []) {
     const r = sim.load(bytes);
     if (r.error) return r;
     arm(null);
@@ -295,6 +295,20 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
     const s = sim.snapshot();
     // Anything already happening (even on day 0) means the clock was running.
     if (s.day > 0 || s.infected > 0 || s.disasters > 0) state.started = true;
+    // Redraw patient-zero / cast pins after Continue (from saved envelope, or inferred from worst-hit place).
+    const restored = Array.isArray(savedCasts) ? savedCasts.filter(c => c && POWERS[c.power] && c.placeId >= 1 && c.placeId <= T.count) : [];
+    if (restored.length) {
+      for (const c of restored.slice(-6)) markCast(c.power, c.lat, c.lon, c.placeId, 0);
+    } else {
+      let topInf = -1, topInfN = 0, topDis = -1;
+      for (let i = 0; i < T.count; i++) {
+        const o = i * 6, inf = s.data[o + 1], dis = s.data[o + 3];
+        if (inf > topInfN) { topInfN = inf; topInf = i; }
+        if (dis > 0 && topDis < 0) topDis = i;
+      }
+      if (topInf >= 0) markCast('outbreak', T.lat[topInf], T.lon[topInf], topInf + 1, 0);
+      if (topDis >= 0) markCast('disaster', T.lat[topDis], T.lon[topDis], topDis + 1, 0);
+    }
     refresh();
     for (const f of resetHooks) f();
     return r;
@@ -310,7 +324,7 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
   const start = (keepRate = false) => { state.started = true; if (!keepRate && state.rate === 0) setRate(1); refresh(); };
   return {tick, castAt, arm, reset, resume, onReset, onCast: addCastHook, start, setRate, refresh, nameOf,
     get armed() { return state.armed; }, get reached() { return state.snap.placesReached; }, get snapshot() { return state.snap; },
-    get flightArcs() { return arcs.size; }, get dotsShown() { return dot.reduce((n, d) => n + (d.show ? 1 : 0), 0); }, get hotDots() { return styleKey.reduce((n, k) => n + (k >= 1000 ? 1 : 0), 0); }, get lastCast() { const c = state.casts.at(-1); return c && {power: c.power, lat: c.lat, lon: c.lon, place: c.placeId}; }, get labelled() { return labels.filter(l => l.show).map(l => shortName(l.id)); }, STATUS};
+    get casts() { return state.casts.map(({power, lat, lon, placeId}) => ({power, lat, lon, placeId})); }, get flightArcs() { return arcs.size; }, get dotsShown() { return dot.reduce((n, d) => n + (d.show ? 1 : 0), 0); }, get hotDots() { return styleKey.reduce((n, k) => n + (k >= 1000 ? 1 : 0), 0); }, get lastCast() { const c = state.casts.at(-1); return c && {power: c.power, lat: c.lat, lon: c.lon, place: c.placeId}; }, get labelled() { return labels.filter(l => l.show).map(l => shortName(l.id)); }, STATUS};
 }
 
 export function greatCircleKm(lat1, lon1, lat2, lon2) {

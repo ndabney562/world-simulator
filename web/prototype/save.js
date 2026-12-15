@@ -30,7 +30,7 @@ export function initSaves({sim, plague, goals, storage = globalThis.localStorage
     // A finished run (or a collapsed free-play world) has nothing to continue: drop its save.
     if ((g && g.outcome !== 'playing') || (!g && snap.statusLevel === 3)) { if (read() != null) clear(); return false; }
     if (!shouldSave({snap, goals: g, last, now, force})) return false;
-    if (!write(makeEnvelope({bytes: sim.save(), snap, goals: g, now}))) return false;
+    if (!write(makeEnvelope({bytes: sim.save(), snap, goals: g, now, casts: plague.casts || []}))) return false;
     last = {day: snap.day, events: snap.eventCount, at: now};
     return true;
   }
@@ -40,7 +40,7 @@ export function initSaves({sim, plague, goals, storage = globalThis.localStorage
     if (!env) return false;
     let bytes;
     try { bytes = fromBase64(env.data); } catch (e) { clear(); toast(MESSAGES.unreadable); return false; }
-    const r = plague.resume(bytes);
+    const r = plague.resume(bytes, env.casts);
     if (r.error) { clear(); toast(MESSAGES[r.error]); return false; }
     const s = sim.snapshot();
     last = {day: s.day, events: s.eventCount, at: Date.now()};
