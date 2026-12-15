@@ -34,7 +34,7 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
     dock: document.getElementById('powers'), status: document.getElementById('status'),
     day: document.getElementById('st-day'), level: document.getElementById('st-level'),
     infected: document.getElementById('st-infected'), dead: document.getElementById('st-dead'),
-    reach: document.getElementById('st-reach'), reachSub: document.getElementById('st-reach-sub'), feed: document.getElementById('st-feed'),
+    reach: document.getElementById('st-reach'), reachSub: document.getElementById('st-reach-sub'), reachMore: document.getElementById('st-reach-more'), feed: document.getElementById('st-feed'),
     speed: document.getElementById('speed'),
     hint: document.getElementById('hint'), hintText: document.getElementById('hint-text'), picker: document.getElementById('pathogens'),
   };
@@ -250,7 +250,7 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
     ui.level.textContent = s.status; ui.status.dataset.level = s.statusLevel;
     ui.infected.textContent = fmt(s.infected); ui.dead.textContent = fmt(s.dead);
     ui.reach.textContent = s.placesReached.toLocaleString();
-    ui.reachSub.textContent = `places · ${s.countriesReached} ${s.countriesReached === 1 ? 'country' : 'countries'} · ${s.continentsReached} ${s.continentsReached === 1 ? 'continent' : 'continents'}`;
+    ui.reachSub.textContent = s.placesReached === 1 ? 'place' : 'places'; ui.reachMore.textContent = ` · ${s.countriesReached} ${s.countriesReached === 1 ? 'country' : 'countries'} · ${s.continentsReached} ${s.continentsReached === 1 ? 'continent' : 'continents'}`;
     if (s.statusLevel === 3 && !state.collapsed) { state.collapsed = true; onCollapse(s); }
     for (const ev of sim.newEvents(s.eventCount).slice(-3)) {
       const li = document.createElement('li'); li.textContent = describe(ev); ui.feed.prepend(li);

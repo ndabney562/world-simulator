@@ -55,7 +55,7 @@ async function wholeEarth(browser, url) {
         const km = (a, b, x, y) => 12742 * Math.asin(Math.sqrt(Math.sin((x - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(x * r) * Math.sin((y - b) * r / 2) ** 2));
         let near = 0;
         for (let i = 0; i < s.placeCount; i++) if (i !== o && (s.data[i * 6 + 1] > 0 || s.data[i * 6 + 2] > 0) && km(t.lat[o], t.lon[o], t.lat[i], t.lon[i]) < 800) near++;
-        return {day: s.day, reached: s.placesReached, countries: s.countriesReached, near, hud: document.getElementById('status').innerText, reach: document.getElementById('st-reach').innerText, sub: document.getElementById('st-reach-sub').innerText};
+        return {day: s.day, reached: s.placesReached, countries: s.countriesReached, near, hud: document.getElementById('status').innerText, reach: document.getElementById('st-reach').innerText, sub: document.getElementById('st-reach-sub').textContent + document.getElementById('st-reach-more').textContent};
       }, cast.place);
       check(after.day >= 30 && after.reached >= 2 && after.near >= 1, `${tag}: ${name}: by day ${after.day} it spread to ${after.near} neighbour(s) within 800 km (${after.reached} places, ${after.countries} countries)`);
       check(!/\/\s*12\b/.test(after.hud) && Number(after.reach.replace(/,/g, '')) === after.reached && /countr/.test(after.sub) && /continent/.test(after.sub),
@@ -160,8 +160,8 @@ async function desktop(browser, url) {
   const page = await browser.newPage({viewport: {width: 1280, height: 800}});
   const errors = await ready(page, url);
   check(await page.evaluate(() => worldSim.sim.engine) === 'rust-wasm', 'simulation is the Rust core via WebAssembly');
-  // Look down on the Atlantic from 15,000 km, arm Outbreak, tap the Earth.
-  await page.evaluate(() => worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(-40, 25, 1.5e7)}));
+  // Look down on Europe from 15,000 km, arm Outbreak, tap the Earth (the Atlantic would land on Cabo Verde, an island slow to spread).
+  await page.evaluate(() => worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(10, 45, 1.5e7)}));
   await page.waitForTimeout(2500);
   await page.click('#powers button[data-power="outbreak"]');
   check(await page.evaluate(() => worldSim.plague.armed) === 'outbreak', 'Outbreak power arms');
@@ -281,7 +281,7 @@ async function campaign(browser, url) {
   check(await page.isHidden('#goals-picker') && await page.isVisible('#goals'), 'picking Disorder shows the goals panel');
   check(await page.isHidden('#powers button[data-power="aid"]'), 'Disorder has no Aid button');
   check((await page.textContent('#powers button[data-power="outbreak"] .goals-cost')).trim() === '3 pts', 'Outbreak shows its point cost');
-  await page.evaluate(() => worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(-40, 25, 1.5e7)}));
+  await page.evaluate(() => worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(10, 45, 1.5e7)}));
   await page.waitForTimeout(2000);
   await page.click('#powers button[data-power="outbreak"]');
   await page.mouse.click(640, 400);
@@ -331,7 +331,11 @@ const tappable = page => page.evaluate(() => {
 });
 async function castAndReturn(page, power) {
   await page.evaluate(p => { worldSim.plague.arm(p); worldSim.plague.castAt(40.63, -74.02); }, power);
-  await page.waitForTimeout(1300); // let the after-cast pull-back start, then come back down
+  // Let the after-cast pull-back (app.js onCast, 0.7 s timer) start, then come back down. Wait for the
+  // camera to actually climb: under load the page's timer can fire after a fixed wait, and the late
+  // flight then carried the camera away from the street.
+  await page.waitForTimeout(1300);
+  await page.waitForFunction(() => worldSim.viewer.camera.positionCartographic.height > 2000, null, {timeout: 15000}).catch(() => {});
   await page.evaluate(() => { const c = worldSim.viewer.camera; c.cancelFlight();
     c.setView({destination: Cesium.Cartesian3.fromDegrees(-74.0255, 40.6300, 300), orientation: {heading: 0, pitch: Cesium.Math.toRadians(-35), roll: 0}}); });
 }
