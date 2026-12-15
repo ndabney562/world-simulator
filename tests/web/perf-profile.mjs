@@ -47,6 +47,10 @@ const views = {
   // A drag across the streets: the camera moves every frame, as under a finger.
   pan: async page => { await page.evaluate(() => { worldSim.micro.leavePerson(); const c = worldSim.viewer.camera; c.setView({destination: Cesium.Cartesian3.fromDegrees(-74.0262, 40.6330, 120), orientation: {heading: Cesium.Math.toRadians(35), pitch: Cesium.Math.toRadians(-20), roll: 0}});
     window.__pan = true; let k = 0; const step = () => { if (!window.__pan) return; k++; c.moveRight(1.5 * Math.sign(Math.sin(k / 120)) || 1.5); requestAnimationFrame(step); }; requestAnimationFrame(step); }); },
+  // Casts every 0.9 s over Europe (ADR 0049 effects): impacts, marks, glows and sparks all running at their caps.
+  casts: async page => { await page.evaluate(() => { worldSim.micro.leavePerson(); worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(10, 40, 5e6)});
+    const P = ['outbreak', 'disaster', 'disaster', 'aid'], at = [[48.86, 2.35], [41.9, 12.5], [52.5, 13.4], [40.4, -3.7], [51.5, -0.1]]; let k = 0;
+    window.__casts = setInterval(() => { const p = worldSim.plague, [la, lo] = at[k % at.length]; p.arm(P[k % P.length]); p.castAt(la, lo); k++; }, 900); }); },
   micro: async page => { await page.evaluate(() => worldSim.flyToL(-5.2, true)); },
   space: async page => { await page.evaluate(() => { worldSim.micro.leavePerson(); worldSim.flyToL(10, true); }); },
 };
@@ -87,10 +91,10 @@ try {
     const ctx = await browser.newContext(opts), page = await ctx.newPage();
     await page.addInitScript(probe);
     // PERF_LOCAL=1: the live page (its tiles key only works there) with this checkout's prototype files swapped in.
-    if (process.env.PERF_LOCAL) await page.route(/\/prototype\/[^?]+\.(js|css|wasm|json)(\?|$)/, async route => {
+    if (process.env.PERF_LOCAL) await page.route(/\/prototype\/[^?]+\.(js|css|wasm|json|jpg|png)(\?|$)/, async route => {
       const rel = new URL(route.request().url()).pathname.split('/prototype/')[1], f = path.join(localRoot, rel);
       if (!f.startsWith(localRoot) || !fs.existsSync(f)) return route.continue();
-      const type = {'.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json'}[path.extname(f)];
+      const type = {'.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png'}[path.extname(f)];
       return route.fulfill({status: 200, contentType: type, body: fs.readFileSync(f)});
     });
     const cdp = await ctx.newCDPSession(page);
@@ -109,7 +113,7 @@ try {
     await page.waitForTimeout(8000); // first tiles
     for (const [name, go] of Object.entries(views)) {
       if (only && !only.includes(name)) continue;
-      await page.evaluate(() => { window.__pan = false; });
+      await page.evaluate(() => { window.__pan = false; clearInterval(window.__casts); });
       await go(page); await page.waitForTimeout(name === 'pan' ? 1500 : 6000); // let tiles and figures arrive
       const m = await measure(page, cdp);
       console.log(`  ${name.padEnd(8)} ${m.fps.toFixed(1).padStart(5)} fps  p50 ${m.p50.toFixed(1).padStart(5)} ms  p95 ${m.p95.toFixed(1).padStart(6)} ms  >33ms ${m.slow.toFixed(0).padStart(3)}%  cesium ${m.cesiumMs.toFixed(1).padStart(5)} ms  page ${m.pageMs.toFixed(1).padStart(5)} ms  all rAF ${m.rafMs.toFixed(1).padStart(5)} ms${GPU ? `  gpu-wait ${m.gpuMs.toFixed(1)} ms` : ''}`);
