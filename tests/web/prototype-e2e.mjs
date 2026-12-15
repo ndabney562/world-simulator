@@ -17,8 +17,59 @@ const out = process.env.E2E_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'ws-e2e
 const failures = [];
 const check = (ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${msg}`); if (!ok) failures.push(msg); };
 
+// The whole Earth is the board (ADR 0050, #244): a tap anywhere lands on the nearest real place,
+// in a capital, a small steppe town or the middle of the Pacific, and the outbreak walks to its
+// neighbours over the days. The HUD counts places, countries and continents, never "x/12".
+const EARTH_SPOTS = [['Nairobi', -1.29, 36.82], ['Lima', -12.05, -77.04], ['rural Kazakhstan', 48, 67], ['mid-Pacific', 5, -160]];
+async function wholeEarth(browser, url) {
+  for (const phone of [false, true]) {
+    const tag = phone ? 'iPhone' : 'desktop';
+    const ctx = await browser.newContext(phone ? {viewport: {width: 402, height: 874}, deviceScaleFactor: 2, isMobile: true, hasTouch: true} : {viewport: {width: 1280, height: 800}});
+    const page = await ctx.newPage();
+    const errors = await ready(page, url);
+    for (const [name, lat, lon] of EARTH_SPOTS) {
+      await page.evaluate(() => worldSim.plague.reset());
+      await page.evaluate(([la, lo]) => { worldSim.viewer.camera.cancelFlight(); worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(lo, la, 4.0e6), orientation: {heading: 0, pitch: -Math.PI / 2, roll: 0}}); worldSim.plague.arm('outbreak'); }, [lat, lon]);
+      await page.waitForTimeout(800);
+      // A real tap on the middle of the globe canvas, straight down onto the spot.
+      const c = await page.evaluate(() => { const r = worldSim.viewer.scene.canvas.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; });
+      if (phone) await page.touchscreen.tap(c.x, c.y); else await page.mouse.click(c.x, c.y);
+      await page.waitForTimeout(500);
+      const cast = await page.evaluate(([la, lo]) => {
+        const c = worldSim.plague.lastCast; if (!c) return null;
+        const t = worldSim.sim.places, i = c.place - 1, r = Math.PI / 180;
+        const km = (a, b, x, y) => 12742 * Math.asin(Math.sqrt(Math.sin((x - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(x * r) * Math.sin((y - b) * r / 2) ** 2));
+        return {...c, label: worldSim.sim.placeLabel(c.place), name: t.names[i], plat: t.lat[i], plon: t.lon[i], tapKm: km(la, lo, c.lat, c.lon), placeKm: km(c.lat, c.lon, t.lat[i], t.lon[i]),
+          sick: worldSim.plague.snapshot.place(c.place).infected, toast: document.getElementById('toast')?.textContent || ''};
+      }, [lat, lon]);
+      check(cast && cast.power === 'outbreak' && cast.tapKm < 120, `${tag}: ${name}: the tap lands where the finger is (${cast ? Math.round(cast.tapKm) + ' km off' : 'no cast'})`);
+      if (!cast) continue;
+      const near = name === 'Nairobi' ? cast.name === 'Nairobi' : name === 'Lima' ? cast.name === 'Lima'
+        : name === 'rural Kazakhstan' ? cast.placeKm < 150 && /Kazakhstan/.test(cast.label)
+        : /United States/.test(cast.label) && cast.plat > 18 && cast.plat < 23 && cast.plon < -154 && cast.plon > -161; // the nearest island: Hawaii
+      check(near && cast.sick > 0, `${tag}: ${name}: the outbreak starts at the nearest real place (${cast.label}, ${Math.round(cast.placeKm)} km from the tap, ${cast.sick} sick; "${cast.toast}")`);
+      // 30 days on: the outbreak reaches the place's neighbours.
+      await page.evaluate(() => { worldSim.sim.step(30); worldSim.plague.refresh(); });
+      const after = await page.evaluate(id => {
+        const s = worldSim.plague.snapshot, t = worldSim.sim.places, r = Math.PI / 180, o = id - 1;
+        const km = (a, b, x, y) => 12742 * Math.asin(Math.sqrt(Math.sin((x - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(x * r) * Math.sin((y - b) * r / 2) ** 2));
+        let near = 0;
+        for (let i = 0; i < s.placeCount; i++) if (i !== o && (s.data[i * 6 + 1] > 0 || s.data[i * 6 + 2] > 0) && km(t.lat[o], t.lon[o], t.lat[i], t.lon[i]) < 800) near++;
+        return {day: s.day, reached: s.placesReached, countries: s.countriesReached, near, hud: document.getElementById('status').innerText, reach: document.getElementById('st-reach').innerText, sub: document.getElementById('st-reach-sub').textContent + document.getElementById('st-reach-more').textContent};
+      }, cast.place);
+      check(after.day >= 30 && after.reached >= 2 && after.near >= 1, `${tag}: ${name}: by day ${after.day} it spread to ${after.near} neighbour(s) within 800 km (${after.reached} places, ${after.countries} countries)`);
+      check(!/\/\s*12\b/.test(after.hud) && Number(after.reach.replace(/,/g, '')) === after.reached && /countr/.test(after.sub) && /continent/.test(after.sub),
+        `${tag}: ${name}: the HUD counts places, countries and continents (${after.reach} ${after.sub})`);
+      await page.waitForTimeout(400);
+      await page.screenshot({path: path.join(out, `whole-earth-${tag}-${name.replace(/\W+/g, '-').toLowerCase()}.png`)});
+    }
+    check(errors.length === 0, `no page errors on the whole-Earth board on ${tag}${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await ctx.close();
+  }
+}
+
 function serve() {
-  const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.png': 'image/png', '.webmanifest': 'application/manifest+json'};
+  const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.png': 'image/png', '.jpg': 'image/jpeg', '.webmanifest': 'application/manifest+json'};
   const srv = http.createServer((req, res) => {
     const p = path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/\/$/, '/index.html'));
     if (!p.startsWith(root) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404).end(); return; }
@@ -86,14 +137,16 @@ async function firstRunIphone(browser, url) {
   await page.tap('#gameover-again'); await page.waitForTimeout(300);
   const s = await page.evaluate(() => worldSim.plague.snapshot);
   check(s.day === 0 && s.infected === 0 && s.dead === 0 && !(await page.locator('#gameover').isVisible()), 'Play again starts a fresh world');
-  // "Cities hit" counts cities the outbreak reached: a disaster alone does not count, and Aid curing a city does not erase it.
-  const hit = () => page.locator('#st-cities').innerText();
+  // "Places hit" counts real places the outbreak reached (ADR 0050): a disaster alone does not count, and Aid curing a place does not erase it.
+  const hit = () => page.locator('#st-reach').innerText();
   await page.evaluate(() => { worldSim.plague.arm('disaster'); worldSim.plague.castAt(48.86, 2.35); });
-  check(await hit() === '0/12', `a disaster alone does not count as a city hit (${await hit()})`);
+  check(await hit() === '0', `a disaster alone does not count as a place hit (${await hit()})`);
   await page.evaluate(() => { worldSim.plague.arm('outbreak'); worldSim.plague.castAt(35.66, 139.70); worldSim.plague.arm('aid'); worldSim.plague.castAt(35.66, 139.70); });
-  check(await hit() === '1/12', `a city cured by Aid still counts as reached (${await hit()})`);
+  check(Number((await hit()).replace(/,/g, '')) >= 1, `a place cured by Aid still counts as reached (${await hit()})`);
+  const hud = await page.locator('#status').innerText();
+  check(!/\/\s*12\b/.test(hud), `the HUD never counts out of 12 cities (${hud.replace(/\s+/g, ' ')})`);
   await page.evaluate(() => worldSim.plague.reset());
-  check(await hit() === '0/12', 'Play again clears the cities-hit count');
+  check(await hit() === '0', 'Play again clears the places-hit count');
   await page.tap('#help');
   check(await page.locator('#welcome').isVisible(), 'the ? button reopens the guide');
   await page.tap('#welcome-explore');
@@ -107,8 +160,8 @@ async function desktop(browser, url) {
   const page = await browser.newPage({viewport: {width: 1280, height: 800}});
   const errors = await ready(page, url);
   check(await page.evaluate(() => worldSim.sim.engine) === 'rust-wasm', 'simulation is the Rust core via WebAssembly');
-  // Look down on the Atlantic from 15,000 km, arm Outbreak, tap the Earth.
-  await page.evaluate(() => worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(-40, 25, 1.5e7)}));
+  // Look down on Europe from 15,000 km, arm Outbreak, tap the Earth (the Atlantic would land on Cabo Verde, an island slow to spread).
+  await page.evaluate(() => worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(10, 45, 1.5e7)}));
   await page.waitForTimeout(2500);
   await page.click('#powers button[data-power="outbreak"]');
   check(await page.evaluate(() => worldSim.plague.armed) === 'outbreak', 'Outbreak power arms');
@@ -121,15 +174,14 @@ async function desktop(browser, url) {
   await page.waitForTimeout(6000);
   const s2 = await page.evaluate(() => worldSim.plague.snapshot);
   check(s2.day >= 20, `the clock runs (day ${s2.day})`);
-  check(s2.cities.filter(c => c.infected > 0 || c.dead > 0).length > 1, 'the outbreak spreads to another city');
+  check(s2.placesReached > 1, `the outbreak spreads to other places (${s2.placesReached} reached)`);
   check(await page.locator('#st-feed li').count() > 0, 'the event feed shows causal events');
   await page.screenshot({path: path.join(out, 'desktop-outbreak.png')});
-  // Infection discs: every infected city's ground disc has finished building and is drawn.
-  await page.click('#speed'); // 4x -> pause, so the discs stop changing size
-  await page.waitForTimeout(3000);
-  const discs = await page.evaluate(() => worldSim.viewer.entities.values.filter(e => e.ellipse && e.show)
-    .map(e => worldSim.viewer.dataSourceDisplay.getBoundingSphere(e, false, new Cesium.BoundingSphere()) === Cesium.BoundingSphereState.DONE));
-  check(discs.length > 0 && discs.every(Boolean), `infected cities show a red disc (${discs.length} drawn)`);
+  // The density layer: one dot per real place, the reached ones coloured, never one entity per place.
+  await page.click('#speed'); // 4x -> pause
+  await page.waitForTimeout(1000);
+  const layer = await page.evaluate(() => ({shown: worldSim.plague.dotsShown, hot: worldSim.plague.hotDots, places: worldSim.sim.places.count, ents: worldSim.viewer.entities.values.length}));
+  check(layer.shown > 300 && layer.hot >= 1 && layer.ents < 40, `places draw as one dot layer (${layer.shown} of ${layer.places} dots facing the camera, ${layer.hot} coloured, ${layer.ents} entities)`);
   await page.evaluate(() => worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(-74, 36, 3.5e6)}));
   await page.waitForTimeout(2500);
   await page.screenshot({path: path.join(out, 'desktop-new-york.png')});
@@ -229,7 +281,7 @@ async function campaign(browser, url) {
   check(await page.isHidden('#goals-picker') && await page.isVisible('#goals'), 'picking Disorder shows the goals panel');
   check(await page.isHidden('#powers button[data-power="aid"]'), 'Disorder has no Aid button');
   check((await page.textContent('#powers button[data-power="outbreak"] .goals-cost')).trim() === '3 pts', 'Outbreak shows its point cost');
-  await page.evaluate(() => worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(-40, 25, 1.5e7)}));
+  await page.evaluate(() => worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(10, 45, 1.5e7)}));
   await page.waitForTimeout(2000);
   await page.click('#powers button[data-power="outbreak"]');
   await page.mouse.click(640, 400);
@@ -279,7 +331,11 @@ const tappable = page => page.evaluate(() => {
 });
 async function castAndReturn(page, power) {
   await page.evaluate(p => { worldSim.plague.arm(p); worldSim.plague.castAt(40.63, -74.02); }, power);
-  await page.waitForTimeout(1300); // let the after-cast pull-back start, then come back down
+  // Let the after-cast pull-back (app.js onCast, 0.7 s timer) start, then come back down. Wait for the
+  // camera to actually climb: under load the page's timer can fire after a fixed wait, and the late
+  // flight then carried the camera away from the street.
+  await page.waitForTimeout(1300);
+  await page.waitForFunction(() => worldSim.viewer.camera.positionCartographic.height > 2000, null, {timeout: 15000}).catch(() => {});
   await page.evaluate(() => { const c = worldSim.viewer.camera; c.cancelFlight();
     c.setView({destination: Cesium.Cartesian3.fromDegrees(-74.0255, 40.6300, 300), orientation: {heading: 0, pitch: Cesium.Math.toRadians(-35), roll: 0}}); });
 }
@@ -367,7 +423,7 @@ const smallTargets = page => page.evaluate(() => [...document.querySelectorAll('
 // Share of the screen the standing HUD covers (no card open).
 const hudCover = page => page.evaluate(() => ['#search-bar', '#help', '#status', '#ruler', '#dock', '#credits'].map(q => document.querySelector(q)?.getBoundingClientRect())
   .filter(r => r && r.width).reduce((a, r) => a + r.width * r.height, 0) / (innerWidth * innerHeight));
-const simState = page => page.evaluate(() => { const s = worldSim.sim.snapshot(); return JSON.stringify([s.day, s.eventCount, s.cities.map(c => [c.infected, c.dead]), worldSim.sim.goals()]); });
+const simState = page => page.evaluate(() => { const s = worldSim.sim.snapshot(); return JSON.stringify([s.day, s.eventCount, Array.from(s.data), worldSim.sim.goals()]); });
 async function hudLayout(browser, url) {
   for (const [name, opts] of [['desktop', {viewport: {width: 1280, height: 800}}], ['iPhone', {viewport: {width: 402, height: 874}, deviceScaleFactor: 3, isMobile: true, hasTouch: true}]]) {
     const ctx = await browser.newContext(opts); const page = await ctx.newPage();
@@ -680,8 +736,8 @@ async function microEverywhere(browser, url) {
     // Person: a made-up resident of the nearest city, drawn as a figure; the card names them and the city.
     await mark(page, 'Person');
     check(await virtualAt(page, 0.3), `${tag}: the Person stop works without a street`);
-    let host = await page.evaluate(() => ({...worldSim.micro.host, active: worldSim.micro.active, body: [...document.body.classList]}));
-    check(host.city === 4, `${tag}: the host lives in the nearest modelled city (${host.name})`);
+    let host = await page.evaluate(() => ({...worldSim.micro.host, paris: worldSim.sim.nearestPlace(48.85, 2.35), active: worldSim.micro.active, body: [...document.body.classList]}));
+    check(host.city === host.paris, `${tag}: the host lives in the nearest real place (${host.name})`);
     const card = await page.evaluate(() => ({vis: !document.getElementById('host-card').hidden && document.getElementById('host-card').getClientRects().length > 0, name: document.getElementById('host-name').textContent, meta: document.getElementById('host-meta').textContent}));
     check(card.vis && /Paris/.test(card.name) && /Virus/.test(card.meta), `${tag}: the card names the person and the pathogen (${card.name}; ${card.meta})`);
     const hudBoxes = ['#search-bar', '#status', '#powers', '#readout', '#ruler', '#host-card'];
@@ -713,7 +769,7 @@ async function microEverywhere(browser, url) {
     check(await page.evaluate(() => !worldSim.micro.active && worldSim.viewer.useDefaultRenderLoop && !document.body.classList.contains('micro') && document.getElementById('host-card').hidden), `${tag}: the Street stop leaves the micro view and the host card`);
     // Hosts follow the city's own numbers; the pick is Rust's.
     await page.evaluate(() => { worldSim.sim.castOutbreak(48.85, 2.35); worldSim.sim.step(45); worldSim.plague.refresh(); });
-    const hosts = await page.evaluate(() => { const c = worldSim.plague.snapshot.cities.find(k => k.id === 4), ppm = Math.round(c.infected / c.population * 1e6); return {ppm, picks: Array.from({length: 24}, (_, k) => worldSim.sim.micro.pick(4000 + k, ppm, 0).health)}; });
+    const hosts = await page.evaluate(() => { const c = worldSim.plague.snapshot.place(worldSim.sim.nearestPlace(48.85, 2.35)), ppm = Math.round(c.infected / c.population * 1e6); return {ppm, picks: Array.from({length: 24}, (_, k) => worldSim.sim.micro.pick(4000 + k, ppm, 0).health)}; });
     check(hosts.picks.includes(1) && hosts.picks.includes(0), `${tag}: hosts in a city at ${hosts.ppm} ppm are a mix of sick and well (${hosts.picks.join('')})`);
     // Every pathogen in the cell view: its own look, a deepest stop named for it, never inside the particle.
     for (const [name, code] of PATHOGENS) {
@@ -722,8 +778,8 @@ async function microEverywhere(browser, url) {
       await overParis(page); await page.waitForTimeout(800);
       await mark(page, 'Person');
       check(await virtualAt(page, 0.3), `${tag}: ${name}: the Person stop meets a host`);
-      const st = await page.evaluate(() => { worldSim.micro.host.health = 1; return {pathogen: worldSim.micro.state.pathogen, snap: worldSim.micro.snapshot(), host: {...worldSim.micro.host}, city: worldSim.plague.snapshot.cities.find(k => k.id === 4)}; }); // a sick host shows the pathogen best
-      check(st.pathogen === name && st.snap.pathogen === name && st.host.city === 4, `${tag}: ${name}: the host carries the city's pathogen (${st.pathogen}; host in city ${st.host.city}, city ${st.city.infected} sick ${st.city.pathogen})`);
+      const st = await page.evaluate(() => { worldSim.micro.host.health = 1; return {pathogen: worldSim.micro.state.pathogen, snap: worldSim.micro.snapshot(), host: {...worldSim.micro.host}, city: worldSim.plague.snapshot.place(worldSim.sim.nearestPlace(48.85, 2.35))}; }); // a sick host shows the pathogen best
+      check(st.pathogen === name && st.snap.pathogen === name && st.host.city === st.city.id, `${tag}: ${name}: the host carries the city's pathogen (${st.pathogen}; host in city ${st.host.city}, city ${st.city.infected} sick ${st.city.pathogen})`);
       const want = name[0].toUpperCase() + name.slice(1);
       const label = await page.evaluate(() => [...document.querySelectorAll('.mark.key')].map(m => m.dataset.name));
       check(label.includes(want) && (name === 'virus' || !label.includes('Virus')), `${tag}: ${name}: the deepest ruler stop is named ${want} (${label.slice(0, 3).join(', ')})`);
@@ -754,7 +810,7 @@ async function microEverywhere(browser, url) {
     check(ov.length === 0, `${tag}: the picker leaves the HUD clear${ov.length ? ': ' + ov.join(', ') : ''}`);
     await page.screenshot({path: path.join(out, `micro-everywhere-${tag}-picker.png`)});
     await page.evaluate(() => worldSim.plague.castAt(48.85, 2.35));
-    const cast = await page.evaluate(() => worldSim.plague.snapshot.cities.find(c => c.id === 4));
+    const cast = await page.evaluate(() => worldSim.plague.snapshot.place(worldSim.sim.nearestPlace(48.85, 2.35)));
     check(cast.infected > 0 && cast.pathogen === 'fungus', `${tag}: the cast spreads the chosen pathogen (${cast.pathogen}, ${cast.infected} sick)`);
     // A campaign always casts the virus its balance is tuned for: no picker.
     await page.evaluate(() => { worldSim.plague.reset(); worldSim.sim.campaignStart('disorder'); worldSim.plague.arm('outbreak'); });
@@ -830,7 +886,7 @@ async function lookArcade(browser, url) {
     const snapped = await page.waitForFunction(() => document.querySelector('#scale-ref').textContent === 'Planet Earth', null, {timeout: 12000}).then(() => true, () => false);
     check(snapped, `${name}: a tap on the zoom rail near Earth flies to the Earth stop (${await page.textContent('#scale-ref')}, 10^${await page.evaluate(() => document.querySelector('#readout').dataset.l)})`);
     // Game over: the same solid card, a yellow Play again.
-    await page.evaluate(() => { document.getElementById('gameover-text').textContent = 'Day 120: 4.1M people died. The outbreak reached 12 of 12 cities.'; document.getElementById('gameover').hidden = false; });
+    await page.evaluate(() => { document.getElementById('gameover-text').textContent = 'Day 120: 4.1M people died. The outbreak reached 1,240 places in 96 countries on 6 continents.'; document.getElementById('gameover').hidden = false; });
     const go = await page.evaluate(() => [getComputedStyle(document.querySelector('#gameover .card')).backgroundColor, getComputedStyle(document.querySelector('#gameover-again')).backgroundColor]);
     check(go[0] === 'rgb(21, 27, 49)' && go[1] === 'rgb(255, 210, 63)', `${name}: the game-over sheet is an Arcade card with a yellow Play again (${go.join(', ')})`);
     const small = await smallTargets(page);
@@ -884,9 +940,45 @@ async function lookPerson(browser, url) {
   }
 }
 
+// Graphics bar (ADR 0049 item 6): the globe is lit with city lights and clouds, the planets show at Solar System scale,
+// and the Person stands on a street.
+async function graphicsBar(browser, url) {
+  for (const [name, opts] of [['desktop', {viewport: {width: 1280, height: 800}}], ['iPhone', {viewport: {width: 402, height: 874}, deviceScaleFactor: 2, isMobile: true, hasTouch: true}]]) {
+    const ctx = await browser.newContext(opts); const page = await ctx.newPage();
+    const errors = await ready(page, url);
+    await page.evaluate(() => worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(-30, 25, 1.6e7)}));
+    await page.waitForTimeout(2500);
+    const globe = await page.evaluate(() => { const g = worldSim.globeLook, sc = worldSim.viewer.scene;
+      return {lit: sc.globe.enableLighting, night: !!g.night && g.night.nightAlpha === 1 && g.night.dayAlpha === 0, clouds: !!g.clouds && g.clouds.show && g.cloudAlpha > 0.5}; });
+    check(globe.lit, `${name}: the globe is lit by the sun`);
+    check(globe.night, `${name}: the city-lights layer shows only on the night side`);
+    check(globe.clouds, `${name}: the cloud layer shows from a whole-globe view (${JSON.stringify(globe)})`);
+    const graded = await page.evaluate(() => !!worldSim.viewer.scene.primitives._primitives.find(p => p instanceof Cesium.Cesium3DTileset)?.customShader);
+    check(graded, `${name}: the photoreal tiles are lit by the same sun, so a night-side dive stays night`);
+    await page.evaluate(() => worldSim.flyToL(13.1, true));
+    await page.waitForFunction(() => worldSim.spaceLook.bodies.filter(b => b.mesh.visible && b.mesh.scale.x > b.r * 1.5).length >= 6, null, {timeout: 60000}).catch(() => {});
+    const shown = await page.evaluate(() => worldSim.spaceLook.bodies.filter(b => b.mesh.visible && b.mesh.scale.x > b.r * 1.5).length);
+    check(shown >= 6, `${name}: planets are drawn larger than life at Solar System scale so they read (${shown} bodies)`);
+    await page.screenshot({path: path.join(out, `graphics-${name}-solar.png`)});
+    await page.evaluate(() => worldSim.flyToL(17.2, true));
+    await page.waitForTimeout(2500);
+    const named = await page.evaluate(() => [...document.querySelectorAll('.lbl')].filter(e => e.style.opacity === '1' && /light-years/.test(e.textContent)).length);
+    check(named >= 3, `${name}: the Nearest stars stop names its stars (${named} named)`);
+    await page.evaluate(() => { worldSim.exitSpace?.(); worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(-30, 25, 9000)}); });
+    await page.waitForTimeout(1500);
+    await page.evaluate(() => worldSim.flyToL(0.3));
+    await page.waitForTimeout(6000);
+    const street = await page.evaluate(() => worldSim.micro.street);
+    check(!!street && street.textured && street.ground > 0.9 && street.facade > 0.9, `${name}: the Person stands on a lit street with a shop front behind (${JSON.stringify(street)})`);
+    await page.screenshot({path: path.join(out, `graphics-${name}-person.png`)});
+    check(errors.length === 0, `${name}: no page errors in the graphics checks${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await ctx.close();
+  }
+}
+
 // Saves (ADR 0047): play a campaign, reload, Continue lands on the same day with the same counts;
 // a save from another version is dropped with a message.
-const worldState = page => page.evaluate(() => { const s = worldSim.sim.snapshot(); return JSON.stringify({day: s.day, events: s.eventCount, hash: worldSim.sim.hash().toString(), reached: worldSim.plague.reached, cities: s.cities.map(c => [c.infected, c.dead]), goals: worldSim.sim.goals()}); });
+const worldState = page => page.evaluate(() => { const s = worldSim.sim.snapshot(); return JSON.stringify({day: s.day, events: s.eventCount, hash: worldSim.sim.hash().toString(), reached: worldSim.plague.reached, data: Array.from(s.data), goals: worldSim.sim.goals()}); });
 // Every cast reacts (ADR 0049 item 2): impact effects, marks, shake, hit-stop, sound, numbers, spread and
 // street panic, checked by counts of what is drawn (never by timings), on desktop and iPhone size.
 async function juice(browser, url) {
@@ -978,7 +1070,6 @@ async function juice(browser, url) {
     await ctx.close();
   }
 }
-
 async function saves(browser, url) {
   for (const [name, opts] of [['desktop', {viewport: {width: 1280, height: 800}}], ['iPhone', {viewport: {width: 402, height: 874}, deviceScaleFactor: 2, isMobile: true, hasTouch: true}]]) {
     const ctx = await browser.newContext(opts); let page = await ctx.newPage();
@@ -1064,7 +1155,7 @@ console.log(`testing ${url}\nscreenshots: ${out}`);
 const browser = await chromium.launch({args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']});
 try {
   // E2E_ONLY=name,name runs just those parts (e.g. E2E_ONLY=livingStreets).
-  const parts = {firstRunIphone, desktop, iphonePinch, iphoneSafari: (b, u) => iphoneSafari(u), campaign, livingStreets, microScales, microEverywhere, microSlowFrames, perfBudget, hudLayout, lookArcade, lookPerson, saves, juice};
+  const parts = {firstRunIphone, desktop, iphonePinch, iphoneSafari: (b, u) => iphoneSafari(u), campaign, livingStreets, microScales, microEverywhere, microSlowFrames, perfBudget, hudLayout, lookArcade, lookPerson, graphicsBar, saves, juice, wholeEarth};
   const only = process.env.E2E_ONLY?.split(',');
   for (const [name, run] of Object.entries(parts)) if (!only || only.includes(name)) await run(browser, url);
 } finally { await browser.close(); srv?.close(); }

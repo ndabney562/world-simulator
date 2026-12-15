@@ -164,6 +164,71 @@ export function glowList(cities, corridors = [], cap = 64) {
   return out.sort((x, y) => y.weight - x.weight || x.id - y.id).slice(0, cap);
 }
 
+// Whole-Earth packed snapshot helpers (ADR 0050: PLACE_STRIDE = 6 -> [pop, infected, dead, disasterDays, flags, pathogen]).
+const PLACE_STRIDE = 6, FLAG_IMMUNE = 8;
+export function biggestMoverPlace(prevData, nextData, placeCount, key) {
+  if (!prevData || !nextData || !placeCount) return null;
+  const off = key === 'dead' ? 2 : 1;
+  let best = null, bd = 0;
+  for (let i = 0; i < placeCount; i++) {
+    const o = i * PLACE_STRIDE, d = Math.abs(nextData[o + off] - prevData[o + off]);
+    if (d > bd) { bd = d; best = i + 1; }
+  }
+  return best;
+}
+
+export function newlyReachedPlaces(prevData, nextData, placeCount, table, flights = [], skip = new Set()) {
+  if (!prevData || !nextData || !placeCount) return [];
+  const newly = [], prevSick = [];
+  for (let i = 0; i < placeCount; i++) {
+    const o = i * PLACE_STRIDE, id = i + 1;
+    const was = prevData[o + 1] > 0, now = nextData[o + 1] > 0;
+    if (was) prevSick.push(i);
+    else if (now && !skip.has(id)) newly.push(i);
+  }
+  if (!newly.length) return [];
+  const flightFrom = new Map();
+  for (const f of flights || []) {
+    if (f.from >= 1 && f.from <= placeCount && prevData[(f.from - 1) * PLACE_STRIDE + 1] > 0) flightFrom.set(f.to, f.from);
+  }
+  const out = [];
+  for (const idx of newly) {
+    const id = idx + 1;
+    let from = flightFrom.get(id) ?? null;
+    if (from === null && prevSick.length && table) {
+      const la = table.lat[idx], lo = table.lon[idx], cl = Math.cos(la * Math.PI / 180);
+      let best = -1, bd = Infinity;
+      const step = prevSick.length > 160 ? Math.ceil(prevSick.length / 160) : 1;
+      for (let j = 0; j < prevSick.length; j += step) {
+        const s = prevSick[j], d = (table.lat[s] - la) ** 2 + ((table.lon[s] - lo) * cl) ** 2;
+        if (d < bd) { bd = d; best = s; }
+      }
+      if (best >= 0) from = best + 1;
+    }
+    out.push({to: id, from});
+  }
+  return out;
+}
+
+export function glowListPlaces(data, placeCount, flights = [], cap = 64) {
+  if (!data || !placeCount) return [];
+  const out = [];
+  for (let i = 0; i < placeCount; i++) {
+    const o = i * PLACE_STRIDE, pop = data[o], inf = data[o + 1], dd = data[o + 3], flags = data[o + 4];
+    if (dd > 0) out.push({id: i + 1, kind: (flags & 7) === 3 ? 'fire' : 'disaster', weight: 2 + dd / 10});
+    else if (inf > 0) out.push({id: i + 1, kind: 'sick', weight: 1 + Math.sqrt(Math.min(1, inf / Math.max(1, pop)))});
+  }
+  const next = new Set();
+  for (const f of flights || []) {
+    if (!(f.from >= 1 && f.from <= placeCount && f.to >= 1 && f.to <= placeCount)) continue;
+    const so = (f.from - 1) * PLACE_STRIDE, to = (f.to - 1) * PLACE_STRIDE;
+    if (data[so + 1] > 0 && !(data[to + 1] > 0) && (data[to + 4] & FLAG_IMMUNE) === 0 && !next.has(f.to)) {
+      next.add(f.to); out.push({id: f.to, kind: 'next', weight: 0.5});
+    }
+  }
+  return out.sort((x, y) => y.weight - x.weight || x.id - y.id).slice(0, cap);
+}
+
 // The tension drone: almost silent while the world is stable, louder, higher and brighter toward collapse.
 export function droneParams(level, started) {
   const l = clamp(level | 0, 0, 3);

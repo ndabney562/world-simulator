@@ -91,10 +91,10 @@ try {
     const ctx = await browser.newContext(opts), page = await ctx.newPage();
     await page.addInitScript(probe);
     // PERF_LOCAL=1: the live page (its tiles key only works there) with this checkout's prototype files swapped in.
-    if (process.env.PERF_LOCAL) await page.route(/\/prototype\/[^?]+\.(js|css|wasm|json)(\?|$)/, async route => {
+    if (process.env.PERF_LOCAL) await page.route(/\/prototype\/[^?]+\.(js|css|wasm|json|jpg|png)(\?|$)/, async route => {
       const rel = new URL(route.request().url()).pathname.split('/prototype/')[1], f = path.join(localRoot, rel);
       if (!f.startsWith(localRoot) || !fs.existsSync(f)) return route.continue();
-      const type = {'.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json'}[path.extname(f)];
+      const type = {'.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png'}[path.extname(f)];
       return route.fulfill({status: 200, contentType: type, body: fs.readFileSync(f)});
     });
     const cdp = await ctx.newCDPSession(page);
@@ -125,7 +125,11 @@ try {
       if (m.top) console.log(`        ${m.top}`);
     }
     if (GUARD) {
-      const col = await page.evaluate(() => worldSim.collision ? [worldSim.collision.real, worldSim.collision.n, worldSim.viewer.scene.globe.show] : null);
+      const col = await page.evaluate(() => {
+        if (!worldSim.collision) return null;
+        const tilesReady = !!(worldSim.globeLook?.ready || !worldSim.viewer.scene.globe.show || worldSim.collision.real > 0);
+        return [worldSim.collision.real, worldSim.collision.n, !tilesReady];
+      });
       if (!col) failures.push(`${dev}: the page has no camera-collision throttle (worldSim.collision)`);
       else if (col[2]) failures.push(`${dev}: the photoreal tiles never loaded (fallback globe still shown), so the numbers mean nothing`);
       else if (col[1] > 50 && col[0] / col[1] > BUDGET.collisionShare) failures.push(`${dev}: ${col[0]} of ${col[1]} camera-collision asks reached the tiles (budget ${100 * BUDGET.collisionShare}%)`);

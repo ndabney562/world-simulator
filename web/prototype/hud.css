@@ -36,6 +36,10 @@ body.hud #speed::before{content:"Speed ";font-weight:500;opacity:.7}
 #status.open #st-more svg{transform:rotate(180deg)}
 body.hud .st-nums{margin-top:4px}
 body.hud .st-nums small{white-space:nowrap}
+/* places reached gets its own row, so "1,240 places · 96 countries · 6 continents" never runs out of the panel (ADR 0050) */
+body.hud .st-nums{flex-wrap:wrap}
+body.hud .st-nums div:last-child{flex-basis:100%;display:flex;align-items:baseline;gap:0}
+body.hud #st-reach{margin-right:5px}
 body.hud #st-feed{display:none}
 body.hud #status.open #st-feed{display:block;max-height:58px}
 body.hud #st-feed:empty::before{content:none}
@@ -116,16 +120,23 @@ body.hud #credits *{white-space:normal}
   body.hud .st-nums div{display:flex;align-items:baseline;gap:4px;padding:2px 6px;background:none}
   body.hud .st-nums b{font-size:15px}
   body.hud .st-nums small{font-size:11px}
+  /* on a phone the places count stays on the one row; countries and continents show when the status is opened */
+  body.hud .st-nums div:last-child{flex-basis:auto}
+  body.hud #st-reach-more{display:none}
+  body.hud #status.open .st-nums div:last-child{flex-basis:100%}
+  body.hud #status.open #st-reach-more{display:inline}
   body.hud #goals{margin-top:6px;padding-top:6px}
   body.hud[data-campaign] #ruler{top:calc(var(--top) + 2 * var(--tap) + 16px)}
   /* with a resident card open the rail ends above it, so the stop name by the thumb never runs under the card */
   body.resident-open.hud #ruler,body.host-open.hud #ruler{bottom:calc(var(--ctx-b) + var(--ctx-h,0px) + 8px)}
   #dock{width:calc(100vw - 2 * var(--edge))}
-  body.hud #readout{flex-basis:116px;padding:6px 9px}
+  body.hud #readout{flex-basis:98px;padding:6px 8px}
   body.hud #scale-sub{overflow:hidden;text-overflow:ellipsis}
-  body.hud #scale-ref{font-size:13.5px}
-  body.hud #scale-sub{font-size:11px}
-  body.hud #powers button{padding:4px 4px;font-size:12.5px}
+  body.hud #scale-ref{font-size:13px}
+  body.hud #scale-sub{font-size:10.5px}
+  body.hud #powers{overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;gap:5px}
+  body.hud #powers::-webkit-scrollbar{display:none}
+  body.hud #powers button{flex:0 0 auto;min-width:68px;padding:4px 7px;font-size:11.5px}
   body.hud #hint,body.hud #resident,body.hud #host-card,body.hud #streets-banner,#next{left:var(--edge);right:var(--right-col);width:auto;transform:none}
   body.hud #toast{left:var(--edge);right:var(--right-col);transform:translateY(8px);max-width:none}
   body.hud #toast.show{transform:none}

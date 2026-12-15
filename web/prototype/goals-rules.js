@@ -5,13 +5,13 @@ export const SIDES = {
   order: {
     name: 'Order', icon: '🛡️', powers: ['aid'],
     goal: 'Keep civilization standing for one year.',
-    how: 'The world strikes with outbreaks and disasters. Send aid to cure cities and calm their streets.',
+    how: 'The world strikes with outbreaks and disasters. Send aid to cure the towns around it and calm their streets.',
     start: 'Defend the world',
   },
   disorder: {
     name: 'Disorder', icon: '☣️', powers: ['outbreak', 'disaster'],
     goal: 'Bring civilization down before the cure is ready.',
-    how: 'Seed outbreaks and strike cities. Responders and a cure fight back, and an outbreak left to die out ends your run.',
+    how: 'Seed outbreaks and strike towns and cities anywhere on Earth. Responders and a cure fight back, and an outbreak left to die out ends your run.',
     start: 'Break the world',
   },
 };
@@ -70,15 +70,15 @@ export function ending(goals, snap) {
       : {won, title: 'Civilization collapsed.', text: `It fell on day ${day} of ${goals.dayLimit}. ${lost} lives were lost.`};
   }
   if (won) return {won, title: 'Civilization has fallen.', text: `You brought the world down in ${plural(day, 'day')}. ${lost} lives were lost.`};
-  if (goals.curePermille >= 1000) return {won, title: 'The cure got out.', text: `Doctors reached every city on day ${day}. Strike harder and wider before the research finishes.`};
+  if (goals.curePermille >= 1000) return {won, title: 'The cure got out.', text: `Doctors reached every place on day ${day}. Strike harder and wider before the research finishes.`};
   if (goals.daysToEradication === 0) return {won, title: 'The outbreak died out.', text: `Nobody was sick for 45 days, so the world recovered on day ${day}. Keep a fresh outbreak going.`};
   return {won, title: 'The world outlasted you.', text: `Two years passed and civilization still stands. ${lost} lives were lost.`};
 }
 
-// A campaign event worth a toast, or null. nameOf maps a city id to its name.
+// A campaign event worth a toast, or null. nameOf maps a place id to its name.
 export function eventToast(ev, nameOf) {
   if (ev.kind === 'world_strikes') return `The world strikes ${nameOf(ev.subject)} with ${/disaster/i.test(ev.detail) ? 'a disaster' : 'an outbreak'}.`;
   if (ev.kind === 'responders_deployed') return `Responders reach ${nameOf(ev.subject)} and treat the sick.`;
-  if (ev.kind === 'cure_deployed') return 'A cure reaches every city.';
+  if (ev.kind === 'cure_deployed') return 'A cure reaches every place.';
   return null;
 }

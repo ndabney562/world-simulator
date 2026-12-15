@@ -1,0 +1,122 @@
+/* Contextual per-scale verb bar (ADR 0049 item 3) — Arcade Look B, iPhone-first */
+:root {
+  --sv-h: 48px;
+}
+
+#scale-bar {
+  position: fixed;
+  left: 50%;
+  bottom: var(--ctx-b, calc(max(12px, env(safe-area-inset-bottom)) + 98px));
+  transform: translateX(-50%);
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 7px;
+  border-radius: 16px;
+  max-width: min(440px, calc(100vw - 88px));
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+#scale-bar::-webkit-scrollbar { display: none; }
+#scale-bar[hidden] { display: none; }
+
+#scale-bar .sv-tag {
+  font-size: 9px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #151b31;
+  background: #ffd23f;
+  border: 2px solid #151b31;
+  border-radius: 9px;
+  padding: 2px 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+#scale-bar button.sv-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 12px;
+  border: 2px solid #151b31;
+  background: #ffffff;
+  color: #151b31;
+  font: 800 11px/1.1 system-ui, -apple-system, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  box-shadow: 0 2px 0 #151b31;
+  transition: transform 0.08s ease, background 0.12s ease;
+}
+#scale-bar button.sv-btn:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 #151b31;
+}
+#scale-bar button.sv-btn[aria-pressed="true"] {
+  background: #ffcf4d;
+  box-shadow: 0 0 0 2px #fff, 0 2px 0 #151b31;
+}
+#scale-bar button.sv-btn .sv-ico {
+  font-size: 12px;
+  line-height: 1;
+}
+
+#scale-bar .sv-score {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 7px;
+  border-radius: 10px;
+  background: #151b31;
+  color: #ffd23f;
+  font: 800 11px/1.1 system-ui, -apple-system, sans-serif;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+#scale-bar .sv-score[hidden] { display: none; }
+
+/* Lift the context slot (next prompt, streets banner, hint, resident/host card, toast) cleanly above #scale-bar */
+body.hud.sv-open #next,
+body.hud.sv-open #hint,
+body.hud.sv-open #streets-banner,
+body.hud.sv-open #resident,
+body.hud.sv-open #host-card {
+  bottom: calc(var(--ctx-b) + var(--sv-h));
+}
+body.hud.sv-open #toast,
+body.hud.sv-open.arming #toast,
+body.hud.sv-open.streets-on #toast,
+body.hud.sv-open.resident-open #toast,
+body.hud.sv-open.host-open #toast {
+  bottom: calc(var(--ctx-b) + var(--sv-h) + var(--ctx-h, 0px) + 8px);
+}
+
+/* Visual strike flash overlay for Smite / Asteroid Impact / Cell hit */
+#sv-flash {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 25;
+  opacity: 0;
+  transition: opacity 0.28s ease-out;
+}
+#sv-flash.go { opacity: 0.42; transition: none; }
+
+@media (max-width: 600px) {
+  #scale-bar {
+    left: var(--edge, 14px);
+    right: var(--right-col, 66px);
+    transform: none;
+    max-width: none;
+    padding: 4px 6px;
+    gap: 4px;
+  }
+  #scale-bar button.sv-btn {
+    padding: 4px 7px;
+    font-size: 11px;
+  }
+}

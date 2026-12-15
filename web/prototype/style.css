@@ -53,9 +53,12 @@ body.space #search-bar #help{pointer-events:auto}
 #ruler-thumb{position:absolute;left:5px;right:5px;height:3px;margin-top:-1.5px;border-radius:2px;background:var(--accent);box-shadow:0 0 10px var(--accent);pointer-events:none}
 
 #labels{position:fixed;inset:0;pointer-events:none;z-index:5}
-.lbl{position:absolute;transform:translate(10px,-50%);font-size:12px;color:var(--ink);text-shadow:0 1px 3px #000,0 0 8px #000;white-space:nowrap;transition:opacity .2s}
-.lbl::before{content:"";position:absolute;left:-10px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%;border:1px solid rgba(255,255,255,.8)}
-.lbl small{display:block;color:var(--dim);font-size:10.5px}
+/* space labels (graphics bar, ADR 0049): a navy pill with a gold tick, in the HUD's rounded font */
+.lbl{position:absolute;transform:translate(12px,-50%);font:700 12px/1.15 ui-rounded,"SF Pro Rounded",-apple-system,system-ui,sans-serif;color:#fff;background:rgba(21,27,49,.82);border:1px solid rgba(255,255,255,.14);padding:3px 8px 4px;border-radius:9px;white-space:nowrap;transition:opacity .2s;box-shadow:0 2px 8px rgba(0,0,0,.35)}
+.lbl::before{content:"";position:absolute;left:-9px;top:50%;width:8px;height:2px;margin-top:-1px;border-radius:1px;background:#ffd23f}
+.lbl small{display:block;color:#b8c2e0;font-size:10px;font-weight:600}
+.lbl.left{transform:translate(calc(-100% - 12px),-50%)}
+.lbl.left::before{left:auto;right:-9px}
 
 /* map data credits (Google requires them on screen): small, bottom-left, under the HUD */
 #credits{position:fixed;left:10px;bottom:max(4px,env(safe-area-inset-bottom));font-size:8.5px;color:rgba(255,255,255,.72);z-index:6;max-width:calc(50vw - 110px);line-height:1.15}

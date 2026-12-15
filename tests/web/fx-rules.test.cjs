@@ -172,3 +172,47 @@ test('street panic pushes the nearest hardest, then lets go', async () => {
   assert.equal(panicPush(0, PANIC.rush + PANIC.hold + PANIC.back + 0.1), 0);
   assert.ok(!panicDone(1) && panicDone(PANIC.rush + PANIC.hold + PANIC.back));
 });
+
+test('whole-earth packed place helpers match mover, spread, and glow rules', async () => {
+  const {biggestMoverPlace, newlyReachedPlaces, glowListPlaces} = await rules();
+  // 5 places, PLACE_STRIDE = 6: [pop, infected, dead, disasterDays, flags, pathogen]
+  const prev = new Float64Array([
+    1000, 100, 0, 0, 0, 0,  // id 1: sick
+    1000, 0, 0, 0, 0, 0,    // id 2: clean -> newly sick (nearest is 5)
+    1000, 0, 0, 5, 3, 0,    // id 3: wildfire (flags & 7 === 3) -> newly sick via flight from 1
+    1000, 0, 0, 0, 8, 0,    // id 4: immune (FLAG_IMMUNE = 8)
+    1000, 50, 0, 0, 0, 0,   // id 5: sick
+  ]);
+  const next = new Float64Array([
+    1000, 900, 200, 0, 0, 0,
+    1000, 12, 0, 0, 0, 0,
+    1000, 15, 0, 5, 3, 0,
+    1000, 0, 0, 0, 8, 0,
+    1000, 80, 10, 0, 0, 0,
+  ]);
+  const table = {
+    lat: new Float64Array([0, 0, 0, 0, 0]),
+    lon: new Float64Array([0, 10, 50, 60, 5]),
+  };
+  assert.equal(biggestMoverPlace(prev, next, 5, 'infected'), 1);
+  assert.equal(biggestMoverPlace(prev, next, 5, 'dead'), 1);
+  assert.equal(biggestMoverPlace(next, next, 5, 'infected'), null);
+
+  const flights = [{from: 1, to: 3}, {from: 1, to: 4}];
+  assert.deepEqual(
+    newlyReachedPlaces(prev, next, 5, table, flights, new Set()),
+    [{to: 2, from: 5}, {to: 3, from: 1}],
+  );
+  assert.deepEqual(
+    newlyReachedPlaces(prev, next, 5, table, flights, new Set([3])),
+    [{to: 2, from: 5}],
+  );
+
+  // Add a clean place 6 targeted by a flight from sick place 1 so 'next' glow is tested.
+  const next6 = new Float64Array(6 * 6);
+  next6.set(next);
+  next6.set([1000, 0, 0, 0, 0, 0], 5 * 6);
+  const g = glowListPlaces(next6, 6, [{from: 1, to: 4}, {from: 1, to: 6}]);
+  assert.deepEqual(g.map(x => `${x.id}:${x.kind}`), ['3:fire', '1:sick', '5:sick', '2:sick', '6:next']);
+  assert.equal(glowListPlaces(next6, 6, [{from: 1, to: 6}], 2).length, 2);
+});

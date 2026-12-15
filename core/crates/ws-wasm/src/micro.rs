@@ -271,13 +271,19 @@ mod tests {
     fn aid_days_come_from_the_planets_aid_event() {
         let mut s = Session::new(20_261_213);
         assert_eq!(s.aid_days(1), 0);
-        let city = s.aid(40.63, -74.02);
-        assert_eq!(s.aid_days(city), 20);
-        assert_eq!(s.aid_days(city + 1), 0, "only the city that got it");
+        let place = s.aid(40.63, -74.02);
+        assert_eq!(s.aid_days(place), 20);
+        // Aid reaches the places around the target (Philadelphia, 130 km), not across the world.
+        let philly = s.nearest_place(39.95, -75.17).0;
+        assert_ne!(philly, place);
+        assert_eq!(s.aid_days(philly), 20, "a neighbour inside the aid radius");
+        let sydney = s.nearest_place(-33.87, 151.21).0;
+        assert_eq!(s.aid_days(sydney), 0, "only the places it reached");
+        assert_eq!(s.aid_days(99_999), 0);
         s.step(5);
-        assert_eq!(s.aid_days(city), 15);
+        assert_eq!(s.aid_days(place), 15);
         s.step(30);
-        assert_eq!(s.aid_days(city), 0);
+        assert_eq!(s.aid_days(place), 0);
     }
 
     #[test]
