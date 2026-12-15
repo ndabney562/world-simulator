@@ -224,6 +224,12 @@ export function initMissions(w) {
     get run() { return run; },
     get progress() { return progress; },
     checkProgress,
+    // Record bonus score and mission casts from scale verbs (Street, Cell, Space).
+    recordAction(kind, bonusPoints = 0) {
+      if (kind) recordCast(run, kind);
+      if (bonusPoints > 0) run.score += Math.round(bonusPoints);
+      checkProgress();
+    },
   };
 }
 

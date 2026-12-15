@@ -457,5 +457,11 @@ export function initFx({C, viewer, sfx, streets = null, phone = false, plague = 
     },
     budget: B,
     spark: (fromId, toId) => { const s = plague?.snapshot; const a = placeOf(s, fromId), b = placeOf(s, toId); if (a && b) addSpark(a, b); },
+    // Scale-verb hooks (ADR 0049 item 3): custom burst, floating arcade popup, street panic/calm, shake.
+    spawn(kind, lat, lon) { if (!document.body.classList.contains('space') && !document.body.classList.contains('micro')) return spawn(kind, lat, lon); return null; },
+    float(text, kind, x, y) { float(text, kind, x, y); },
+    panicStreet(lat, lon, cityId) { return startPanic(lat, lon, cityId); },
+    calmStreet() { panic = null; for (const al of alarms) give(al.b); alarms.length = 0; },
+    shake(strength = 0.6) { shake = {amp: Math.min(0.02, 0.012 * strength), t0: performance.now(), dur: 0.35 + 0.25 * strength}; counts.shakes++; },
   };
 }
