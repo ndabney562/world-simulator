@@ -36,6 +36,10 @@ export function initPlague({C, viewer, sim, toast, cityNames, onCast = () => {},
   // ---- entities per city ----
   const RED = C.Color.fromCssColorString('#ff3b3b'), DARK = C.Color.fromCssColorString('#2a0505');
   const byId = new Map();
+  const GOLD = C.Color.fromCssColorString('#ffd23f'), NAVY = C.Color.fromCssColorString('#151b31');
+  const active = c => c.disasterDays > 0 || c.infected > 0 || c.dead > 0 || c.immuneDays > 0;
+  const shown = facing; // (one occluder per frame, shared)
+  const named = (pos, e) => { const f = shown(pos); return new C.CallbackProperty(t => f.getValue(t) && (active(e.c) || viewer.camera.positionCartographic.height < 9e6), false); };
   // Cesium writes label glyphs into a texture atlas as new characters first appear; a glyph first
   // needed mid-run (the "M" of "1.6M sick") could come out blank. One label holding every character
   // the HUD labels use puts them all in the atlas before the run starts.
@@ -48,10 +52,12 @@ export function initPlague({C, viewer, sim, toast, cityNames, onCast = () => {},
     e.level = 0;
     const top = C.Cartesian3.fromDegrees(c.lon, c.lat, 400);
     e.pin = viewer.entities.add({position: top,
-      point: {show: facing(top), pixelSize: 7, color: C.Color.WHITE.withAlpha(0.85), outlineColor: C.Color.BLACK.withAlpha(0.6), outlineWidth: 1, disableDepthTestDistance: Number.POSITIVE_INFINITY},
-      label: {show: facing(top), text: new C.CallbackProperty(() => cityLabel(e.c), false), font: '600 13px -apple-system, system-ui, sans-serif', fillColor: C.Color.WHITE,
-        outlineColor: C.Color.BLACK, outlineWidth: 3, style: C.LabelStyle.FILL_AND_OUTLINE, pixelOffset: new C.Cartesian2(0, -16),
-        disableDepthTestDistance: Number.POSITIVE_INFINITY, scaleByDistance: new C.NearFarScalar(2e5, 1.1, 2e7, 0.75)},
+      // Graphics bar (ADR 0049): small gold pins on a navy ring; from a whole-globe view a calm city shows only its pin, and
+      // its name comes back closer in or once something happens there (fewer white labels over the lit globe).
+      point: {show: facing(top), pixelSize: 6, color: GOLD, outlineColor: NAVY, outlineWidth: 2, disableDepthTestDistance: Number.POSITIVE_INFINITY},
+      label: {show: named(top, e), text: new C.CallbackProperty(() => cityLabel(e.c), false), font: '700 13px ui-rounded, "SF Pro Rounded", -apple-system, system-ui, sans-serif', fillColor: C.Color.WHITE,
+        showBackground: true, backgroundColor: NAVY.withAlpha(0.82), backgroundPadding: new C.Cartesian2(7, 4), pixelOffset: new C.Cartesian2(0, -17),
+        disableDepthTestDistance: Number.POSITIVE_INFINITY, scaleByDistance: new C.NearFarScalar(2e5, 1.0, 2e7, 0.8)},
     });
     e.ring = viewer.entities.add({position: C.Cartesian3.fromDegrees(c.lon, c.lat, 600), show: false,
       point: {show: facing(top), pixelSize: new C.CallbackProperty(() => 14 + 10 * Math.abs(Math.sin(performance.now() / 260)), false), color: C.Color.ORANGE.withAlpha(0.0),
@@ -75,7 +81,7 @@ export function initPlague({C, viewer, sim, toast, cityNames, onCast = () => {},
     for (let i = 0; i <= 48; i++) { const t = i / 48, p = g.interpolateUsingFraction(t); pts.push(C.Cartesian3.fromRadians(p.longitude, p.latitude, Math.sin(Math.PI * t) * g.surfaceDistance * 0.12 + 2e4)); }
     const arc = {k, pts};
     arc.line = viewer.entities.add({polyline: {positions: pts, width: new C.CallbackProperty(() => arc.k.carrying ? 3 : 1.2, false),
-      material: new C.ColorMaterialProperty(new C.CallbackProperty(() => arc.k.carrying ? RED.withAlpha(0.9) : C.Color.WHITE.withAlpha(0.16), false)), arcType: C.ArcType.NONE}});
+      material: new C.ColorMaterialProperty(new C.CallbackProperty(() => arc.k.carrying ? RED.withAlpha(0.9) : C.Color.fromCssColorString('#9fd0ff').withAlpha(0.1), false)), arcType: C.ArcType.NONE}});
     const here = new C.Cartesian3();
     arc.traveller = viewer.entities.add({show: false, position: new C.CallbackProperty(() => {
       const f = (performance.now() / 2600 + arc.k.from * 0.13) % 1, i = f * (pts.length - 1), j = Math.floor(i);

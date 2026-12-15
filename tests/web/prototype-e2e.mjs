@@ -18,7 +18,7 @@ const failures = [];
 const check = (ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${msg}`); if (!ok) failures.push(msg); };
 
 function serve() {
-  const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.png': 'image/png', '.webmanifest': 'application/manifest+json'};
+  const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.png': 'image/png', '.jpg': 'image/jpeg', '.webmanifest': 'application/manifest+json'};
   const srv = http.createServer((req, res) => {
     const p = path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/\/$/, '/index.html'));
     if (!p.startsWith(root) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404).end(); return; }
@@ -884,6 +884,42 @@ async function lookPerson(browser, url) {
   }
 }
 
+// Graphics bar (ADR 0049 item 6): the globe is lit with city lights and clouds, the planets show at Solar System scale,
+// and the Person stands on a street.
+async function graphicsBar(browser, url) {
+  for (const [name, opts] of [['desktop', {viewport: {width: 1280, height: 800}}], ['iPhone', {viewport: {width: 402, height: 874}, deviceScaleFactor: 2, isMobile: true, hasTouch: true}]]) {
+    const ctx = await browser.newContext(opts); const page = await ctx.newPage();
+    const errors = await ready(page, url);
+    await page.evaluate(() => worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(-30, 25, 1.6e7)}));
+    await page.waitForTimeout(2500);
+    const globe = await page.evaluate(() => { const g = worldSim.globeLook, sc = worldSim.viewer.scene;
+      return {lit: sc.globe.enableLighting, night: !!g.night && g.night.nightAlpha === 1 && g.night.dayAlpha === 0, clouds: !!g.clouds && g.clouds.show && g.cloudAlpha > 0.5}; });
+    check(globe.lit, `${name}: the globe is lit by the sun`);
+    check(globe.night, `${name}: the city-lights layer shows only on the night side`);
+    check(globe.clouds, `${name}: the cloud layer shows from a whole-globe view (${JSON.stringify(globe)})`);
+    const graded = await page.evaluate(() => !!worldSim.viewer.scene.primitives._primitives.find(p => p instanceof Cesium.Cesium3DTileset)?.customShader);
+    check(graded, `${name}: the photoreal tiles are lit by the same sun, so a night-side dive stays night`);
+    await page.evaluate(() => worldSim.flyToL(13.1, true));
+    await page.waitForFunction(() => worldSim.spaceLook.bodies.filter(b => b.mesh.visible && b.mesh.scale.x > b.r * 1.5).length >= 6, null, {timeout: 60000}).catch(() => {});
+    const shown = await page.evaluate(() => worldSim.spaceLook.bodies.filter(b => b.mesh.visible && b.mesh.scale.x > b.r * 1.5).length);
+    check(shown >= 6, `${name}: planets are drawn larger than life at Solar System scale so they read (${shown} bodies)`);
+    await page.screenshot({path: path.join(out, `graphics-${name}-solar.png`)});
+    await page.evaluate(() => worldSim.flyToL(17.2, true));
+    await page.waitForTimeout(2500);
+    const named = await page.evaluate(() => [...document.querySelectorAll('.lbl')].filter(e => e.style.opacity === '1' && /light-years/.test(e.textContent)).length);
+    check(named >= 3, `${name}: the Nearest stars stop names its stars (${named} named)`);
+    await page.evaluate(() => { worldSim.exitSpace?.(); worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(-30, 25, 9000)}); });
+    await page.waitForTimeout(1500);
+    await page.evaluate(() => worldSim.flyToL(0.3));
+    await page.waitForTimeout(6000);
+    const street = await page.evaluate(() => worldSim.micro.street);
+    check(!!street && street.textured && street.ground > 0.9 && street.facade > 0.9, `${name}: the Person stands on a lit street with a shop front behind (${JSON.stringify(street)})`);
+    await page.screenshot({path: path.join(out, `graphics-${name}-person.png`)});
+    check(errors.length === 0, `${name}: no page errors in the graphics checks${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await ctx.close();
+  }
+}
+
 // Saves (ADR 0047): play a campaign, reload, Continue lands on the same day with the same counts;
 // a save from another version is dropped with a message.
 const worldState = page => page.evaluate(() => { const s = worldSim.sim.snapshot(); return JSON.stringify({day: s.day, events: s.eventCount, hash: worldSim.sim.hash().toString(), reached: worldSim.plague.reached, cities: s.cities.map(c => [c.infected, c.dead]), goals: worldSim.sim.goals()}); });
@@ -1064,7 +1100,7 @@ console.log(`testing ${url}\nscreenshots: ${out}`);
 const browser = await chromium.launch({args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']});
 try {
   // E2E_ONLY=name,name runs just those parts (e.g. E2E_ONLY=livingStreets).
-  const parts = {firstRunIphone, desktop, iphonePinch, iphoneSafari: (b, u) => iphoneSafari(u), campaign, livingStreets, microScales, microEverywhere, microSlowFrames, perfBudget, hudLayout, lookArcade, lookPerson, saves, juice};
+  const parts = {firstRunIphone, desktop, iphonePinch, iphoneSafari: (b, u) => iphoneSafari(u), campaign, livingStreets, microScales, microEverywhere, microSlowFrames, perfBudget, hudLayout, lookArcade, lookPerson, graphicsBar, saves, juice};
   const only = process.env.E2E_ONLY?.split(',');
   for (const [name, run] of Object.entries(parts)) if (!only || only.includes(name)) await run(browser, url);
 } finally { await browser.close(); srv?.close(); }
