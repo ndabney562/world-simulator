@@ -125,6 +125,7 @@ export function initScaleVerbs(w) {
         screenFlash(isComet ? 'rgba(56,189,248,0.6)' : 'rgba(255,120,30,0.65)');
         sfx?.play?.(isComet ? 'flood' : 'fire');
         sim?.castDisaster?.(item.proj.lat, item.proj.lon);
+        w.scaleDepth?.addCrater?.(item.proj.kind, item.proj.lat, item.proj.lon);
         fx?.float?.(isComet ? '🌠 COMET IMPACT! +75' : '☄️ METEOR IMPACT! +75', 'dead', innerWidth * 0.5, innerHeight * 0.42);
         w.missions?.recordAction?.('disaster', 75);
       }
@@ -147,6 +148,7 @@ export function initScaleVerbs(w) {
     const cy = Number.isFinite(tapY) ? tapY : innerHeight * 0.45;
     stats.streetVerbs += 1;
     sfx?.play?.(meta.sfx);
+    w.scaleDepth?.noteStreetVerb?.(verbId);
 
     if (verbId === 'panic') {
       fx?.panicStreet?.(loc.lat, loc.lon, loc.placeId);
@@ -216,6 +218,7 @@ export function initScaleVerbs(w) {
       screenFlash(isAb ? 'rgba(90,240,190,0.28)' : 'rgba(255,90,90,0.28)');
       const comboText = res.combo > 1 ? ` x${res.combo}!` : '';
       fx?.float?.(`${isAb ? '🛡️' : '🦠'} +${res.points}${comboText}`, isAb ? 'aid' : 'infected', x, y - 16);
+      w.scaleDepth?.noteCellHit?.(cellFight.mode, hitCount);
       w.missions?.recordAction?.(isAb ? 'aid' : 'outbreak', res.points);
       if (res.triggerWorldEffect) {
         const loc = currentStreetCoords();
@@ -266,11 +269,13 @@ export function initScaleVerbs(w) {
     sfx?.play?.(v.sfx);
     if (v.id === 'tsunami') {
       fx?.spawn?.('flood', lat, lon);
+      w.scaleDepth?.addCrater?.('tsunami', lat, lon);
       fx?.shake?.(0.85);
       fx?.float?.('🌊 TSUNAMI!', 'dead', innerWidth * 0.5, innerHeight * 0.44);
     } else if (v.id === 'volcano') {
       fx?.spawn?.('fire', lat, lon);
       fx?.spawn?.('quake', lat, lon);
+      w.scaleDepth?.addCrater?.('volcano', lat, lon);
       fx?.shake?.(1.0);
       fx?.float?.('🌋 ERUPTION!', 'dead', innerWidth * 0.5, innerHeight * 0.44);
     } else if (v.id === 'vaccine') {
