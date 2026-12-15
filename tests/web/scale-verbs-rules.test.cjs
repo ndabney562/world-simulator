@@ -1,0 +1,92 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const {pathToFileURL} = require('node:url');
+
+const modUrl = pathToFileURL(path.resolve(__dirname, '../../web/prototype/scale-verbs-rules.js')).href;
+
+test('scaleModeFor and verbsForScale route every scale cleanly', async () => {
+  const {scaleModeFor, verbsForScale} = await import(modUrl);
+
+  assert.equal(scaleModeFor({spaceActive: true}), 'space');
+  assert.equal(scaleModeFor({microActive: true, microL: -4.2}), 'micro');
+  assert.equal(scaleModeFor({microActive: true, microL: 0.2}), 'street');
+  assert.equal(scaleModeFor({streetsActive: true}), 'street');
+  assert.equal(scaleModeFor({personFollowing: true}), 'street');
+  assert.equal(scaleModeFor({}), 'globe');
+
+  assert.equal(verbsForScale('globe', {inCampaign: false}).length, 4);
+  assert.equal(verbsForScale('globe', {inCampaign: true}).length, 0);
+  assert.deepEqual(verbsForScale('street').map(v => v.id), ['smite', 'bless', 'infect', 'panic', 'calm']);
+  assert.deepEqual(verbsForScale('micro').map(v => v.id), ['antibodies', 'virions']);
+  assert.deepEqual(verbsForScale('space').map(v => v.id), ['asteroid', 'comet']);
+});
+
+test('Space asteroid/comet projectile accelerates to Earth and impacts cleanly', async () => {
+  const {pickImpactLatLon, createSpaceProjectile, stepSpaceProjectile} = await import(modUrl);
+
+  const aimed = pickImpactLatLon(0, 35.68, 139.69);
+  assert.deepEqual(aimed, {lat: 35.68, lon: 139.69});
+  const fallback = pickImpactLatLon(2);
+  assert.ok(Number.isFinite(fallback.lat) && Number.isFinite(fallback.lon));
+
+  const p = createSpaceProjectile({kind: 'asteroid', start: [1e8, 0, 0], end: [0, 0, 0], dur: 1.0, lat: 40.7, lon: -74});
+  const s1 = stepSpaceProjectile(p, 0.5);
+  assert.equal(s1.justImpacted, false);
+  assert.ok(s1.pos[0] > 0 && s1.pos[0] < 1e8);
+  assert.ok(s1.pos[1] > 0, 'curved arc lifts mid-flight');
+
+  const s2 = stepSpaceProjectile(p, 0.6);
+  assert.equal(s2.justImpacted, true);
+  assert.deepEqual(s2.pos, [0, 0, 0]);
+  assert.equal(p.impacted, true);
+
+  // Subsequent ticks do not double-impact.
+  const s3 = stepSpaceProjectile(p, 0.5);
+  assert.equal(s3.justImpacted, false);
+});
+
+test('Cell fight hit detection, combo multiplier, and world-effect milestones', async () => {
+  const {createCellFight, findCellTargets, scoreCellShot, CELL_BASE_POINTS} = await import(modUrl);
+
+  const virions = [
+    {x: 100, y: 100, state: 0},
+    {x: 115, y: 105, state: 1},
+    {x: 102, y: 101, state: 2}, // already neutralized, ignored
+    {x: 350, y: 350, state: 0},
+  ];
+  const hits = findCellTargets(105, 102, virions, 50);
+  assert.equal(hits.length, 2);
+  assert.equal(hits[0].index, 0);
+
+  const fight = createCellFight('antibodies');
+  const r1 = scoreCellShot(fight, 2, 1000);
+  assert.equal(r1.combo, 1);
+  assert.equal(r1.points, CELL_BASE_POINTS * 2);
+  assert.equal(r1.triggerWorldEffect, false);
+
+  const r2 = scoreCellShot(fight, 2, 2000); // hits reaches 4 -> triggers Aid milestone
+  assert.equal(r2.combo, 2);
+  assert.equal(r2.points, CELL_BASE_POINTS * 2 * 2);
+  assert.equal(r2.triggerWorldEffect, true);
+
+  // Miss resets combo.
+  const r3 = scoreCellShot(fight, 0, 2500);
+  assert.equal(r3.combo, 0);
+  assert.equal(r3.points, 0);
+  assert.equal(fight.bestCombo, 2);
+});
+
+test('Street target picker prefers nearest tapped resident, then selected, then followed', async () => {
+  const {pickStreetTarget, streetVerbMeta} = await import(modUrl);
+
+  const crowd = [{id: 10, x: 50, y: 50}, {id: 22, x: 200, y: 200}];
+  assert.equal(pickStreetTarget(crowd, 205, 195), 22);
+  assert.equal(pickStreetTarget(crowd, 400, 400, {selectedId: 7}), 7);
+  assert.equal(pickStreetTarget(crowd, null, null, {followId: 9}), 9);
+  assert.equal(pickStreetTarget([], null, null), -1);
+
+  assert.equal(streetVerbMeta('smite').sfx, 'smite');
+  assert.equal(streetVerbMeta('bless').kind, 'aid');
+  assert.equal(streetVerbMeta('unknown'), null);
+});

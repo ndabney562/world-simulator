@@ -551,6 +551,7 @@ function frame(t) {
     localGroup.material.opacity = smooth(22, 22.8, space.L);
     web.material.opacity = 0.6 * smooth(23.8, 25, space.L);
     if (plague) plagueSpace(plague.snapshot, dist, space.L);
+    for (const hook of spaceFrameHooks) hook(rawDt, dist, space.L);
     if (streets?.active) streets.leave();
     micro?.leavePerson();
     renderer.render(sscene, scam);
@@ -572,6 +573,7 @@ function frame(t) {
 }
 // ---------- plague layer (Rust planet sim via WebAssembly) ----------
 let plague = null, streets = null, micro = null, figure = null, fx = null;
+const spaceFrameHooks = [];
 const sfx = initSfx({button: muteButton()}); // synthesized sound (ADR 0049): starts on the first tap
 const plagueSpace = spaceLayer(THREE, sscene, C);
 loadSim(undefined, 20261213).then(sim => {
@@ -599,7 +601,7 @@ loadSim(undefined, 20261213).then(sim => {
   // Every cast reacts (ADR 0049 item 2): impact, mark, shake, hit-stop, sound, numbers, spread.
   fx = initFx({C, viewer, sfx, streets, plague, phone: PHONE});
   plague.onReset(() => fx.clear());
-  globalThis.worldSim = {globeLook, spaceLook: look, spacePose, collision, sim, plague, streets, micro, fx, sfx, get figure() { return figure; }, space, flyToL, enterSpace, exitSpace, viewer, scam}; // for tests and debugging
+  globalThis.worldSim = {globeLook, spaceLook: look, spacePose, collision, sim, plague, streets, micro, fx, sfx, get figure() { return figure; }, space, flyToL, enterSpace, exitSpace, viewer, scam, THREE, sscene, earth, onSpaceFrame: f => spaceFrameHooks.push(f)}; // for tests and debugging
 }).catch(err => { console.error(err); toast('Simulation failed to load.', 6000); });
 
 requestAnimationFrame(frame);

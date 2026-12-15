@@ -1,0 +1,110 @@
+/* Contextual per-scale verb bar (ADR 0049 item 3) — Arcade Look B, iPhone-first */
+#scale-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 68px);
+  transform: translateX(-50%);
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 7px;
+  border-radius: 18px;
+  max-width: calc(100vw - 88px);
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+#scale-bar::-webkit-scrollbar { display: none; }
+#scale-bar[hidden] { display: none; }
+
+#scale-bar .sv-tag {
+  font-size: 9px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #151b31;
+  background: #ffd23f;
+  border: 2px solid #151b31;
+  border-radius: 10px;
+  padding: 2px 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+#scale-bar button.sv-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 9px;
+  border-radius: 13px;
+  border: 2px solid #151b31;
+  background: #ffffff;
+  color: #151b31;
+  font: 800 11px/1.1 system-ui, -apple-system, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  box-shadow: 0 2px 0 #151b31;
+  transition: transform 0.08s ease, background 0.12s ease;
+}
+#scale-bar button.sv-btn:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 #151b31;
+}
+#scale-bar button.sv-btn[aria-pressed="true"] {
+  background: #ffcf4d;
+  box-shadow: 0 0 0 2px #fff, 0 2px 0 #151b31;
+}
+#scale-bar button.sv-btn .sv-ico {
+  font-size: 13px;
+  line-height: 1;
+}
+
+#scale-bar .sv-score {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 11px;
+  background: #151b31;
+  color: #ffd23f;
+  font: 800 11px/1.1 system-ui, -apple-system, sans-serif;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+#scale-bar .sv-score[hidden] { display: none; }
+
+/* When resident card or host card is open at the bottom, shift scale bar above it */
+body.resident-open #scale-bar {
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--resident-h, 150px) + 18px);
+}
+body.host-open #scale-bar {
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 112px);
+}
+
+/* Visual strike flash overlay for Smite / Asteroid Impact / Cell hit */
+#sv-flash {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 25;
+  opacity: 0;
+  transition: opacity 0.28s ease-out;
+}
+#sv-flash.go { opacity: 0.42; transition: none; }
+
+@media (max-width: 600px) {
+  #scale-bar {
+    left: 12px;
+    transform: none;
+    max-width: calc(100vw - 84px);
+    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 64px);
+    padding: 4px 6px;
+    gap: 4px;
+  }
+  #scale-bar button.sv-btn {
+    padding: 5px 8px;
+    font-size: 11px;
+  }
+}
