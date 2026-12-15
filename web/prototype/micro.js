@@ -225,55 +225,71 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   function buildFigure(female) {
     const g = new THREE.Group(), mats = {};
     const mat = k => (mats[k] = new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 0.6, transparent: true}));
-    const add = (geo, m, x, y, z, sx = 1, sy = 1, sz = 1) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.scale.set(sx, sy, sz); g.add(o); return o; };
-    const skin = mat('skin'), shirt = mat('shirt'), legs = mat('trousers'), hair = mat('hair'), eye = mat('eye'), brow = mat('brow'), lip = mat('lip'), white = mat('white'), shoe = mat('shoe');
-    eye.color.set(0x2a1d16); white.color.set(0xf4f1ec); shoe.color.set(0x23252c);
-    // A smooth body from turned profiles (radius, height in metres), flattened front to back: shoulders, waist and hips,
-    // a flared dress for women, a shirt over trousers for men; tapered limbs with elbows and knees; short sleeves.
-    const lathe = (prof, m, sx = 1, sz = 0.7, y = 0) => { const o = add(new THREE.LatheGeometry(prof.map(([r, h]) => new THREE.Vector2(r, h)), 40), m, 0, y, 0, sx, 1, sz); return o; };
-    const sw = female ? 1 : 1.12;
+    const addTo = (parent, geo, m, x, y, z, sx = 1, sy = 1, sz = 1) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.scale.set(sx, sy, sz); parent.add(o); return o; };
+    const skin = mat('skin'), shirt = mat('shirt'), legs = mat('trousers'), hair = mat('hair'), eye = mat('eye'), brow = mat('brow'), lip = mat('lip'), white = mat('white'), shoe = mat('shoe'), trim = mat('trim'), sole = mat('sole');
+    eye.color.set(0x231914); white.color.set(0xffffff); shoe.color.set(0x24272f); trim.color.set(0x2c2e36); sole.color.set(0xe7e3da);
+    // Articulated stylized character with natural contrapposto weight shift, articulated torso/head/arms, and clothing trim.
+    const person = new THREE.Group(); g.add(person);
+    const upper = new THREE.Group(); upper.position.set(0.012, 0.9, 0); upper.rotation.z = -0.025; person.add(upper);
+    const lathe = (parent, prof, m, sx = 1, sz = 0.7, y = 0) => addTo(parent, new THREE.LatheGeometry(prof.map(([r, h]) => new THREE.Vector2(r, h)), 40), m, 0, y, 0, sx, 1, sz);
+    const sw = female ? 0.96 : 1.1;
     if (female) {
-      lathe([[0, 0.5], [0.3, 0.5], [0.27, 0.6], [0.2, 0.8], [0.14, 0.97], [0.125, 1.06], [0.145, 1.2], [0.16, 1.3], [0.155, 1.4], [0.1, 1.445], [0, 1.45]], shirt, sw, 0.72);
+      lathe(upper, [[0, -0.4], [0.28, -0.4], [0.25, -0.28], [0.19, -0.08], [0.135, 0.08], [0.122, 0.17], [0.145, 0.31], [0.16, 0.41], [0.15, 0.5], [0.095, 0.545], [0, 0.55]], shirt, sw, 0.7);
+      addTo(upper, new THREE.TorusGeometry(0.122 * sw, 0.012, 10, 28), trim, 0, 0.14, 0, 1, 1, 0.72).rotation.x = Math.PI / 2; // subtle waist sash
     } else {
-      lathe([[0, 0.86], [0.165, 0.87], [0.168, 0.98], [0.175, 1.12], [0.19, 1.28], [0.195, 1.38], [0.12, 1.445], [0, 1.45]], shirt, sw, 0.66);
-      lathe([[0, 0.8], [0.16, 0.8], [0.168, 0.9], [0.0, 0.905]], legs, sw, 0.68); // the trousers' seat
+      lathe(upper, [[0, -0.04], [0.162, -0.03], [0.166, 0.08], [0.174, 0.22], [0.192, 0.38], [0.194, 0.48], [0.115, 0.545], [0, 0.55]], shirt, sw, 0.65);
+      lathe(person, [[0, 0.79], [0.158, 0.795], [0.168, 0.905], [0, 0.91]], legs, sw, 0.67); // trousers seat
+      addTo(upper, new THREE.TorusGeometry(0.162 * sw, 0.014, 10, 28), trim, 0, -0.02, 0, 1, 1, 0.67).rotation.x = Math.PI / 2; // belt
     }
-    add(new THREE.CylinderGeometry(0.045, 0.055, 0.12, 16), skin, 0, 1.49, 0.005);                                  // neck
-    const head = add(new THREE.SphereGeometry(0.108, 32, 24), skin, 0, 1.6, 0.01, 0.9, 1.1, 0.98);                 // head
-    head.rotation.x = -0.05;
-    add(new THREE.SphereGeometry(0.06, 16, 12), skin, 0, 1.53, 0.045, 0.95, 0.7, 0.9);                            // jaw and chin
+    addTo(upper, new THREE.TorusGeometry(0.064, 0.013, 10, 24), shirt, 0, 0.542, 0.005, 1.05, 1, 0.92).rotation.x = Math.PI / 2; // neckline collar
+    // Head & neck group for subtle idle glances and breathing.
+    const headG = new THREE.Group(); headG.position.set(0, 0.56, 0.006); upper.add(headG);
+    addTo(headG, new THREE.CylinderGeometry(0.042, 0.052, 0.11, 16), skin, 0, 0.04, 0); // neck
+    const head = addTo(headG, new THREE.SphereGeometry(0.104, 32, 24), skin, 0, 0.155, 0.006, 0.88, 1.08, 0.96); head.rotation.x = -0.04;
+    addTo(headG, new THREE.SphereGeometry(0.056, 16, 12), skin, 0, 0.088, 0.038, 0.92, 0.68, 0.88); // soft jaw & chin
+    // Stylized, warm face (clean dark eyes with tiny catchlights, soft rounded nose bridge, gentle mouth).
     for (const sx of [-1, 1]) {
-      add(new THREE.SphereGeometry(0.022, 10, 8), skin, sx * 0.097, 1.59, 0.0, 0.5, 1, 0.8);                       // ears
-      add(new THREE.SphereGeometry(0.016, 12, 8), white, sx * 0.037, 1.605, 0.094, 1.25, 0.8, 0.5);              // eye whites
-      add(new THREE.SphereGeometry(0.0095, 10, 8), eye, sx * 0.037, 1.605, 0.101);                                // irises
-      add(new THREE.BoxGeometry(0.036, 0.008, 0.012), brow, sx * 0.039, 1.634, 0.098).rotation.z = -sx * 0.1;  // brows
-      // Arm: a shoulder joint, a short sleeve, a skin forearm bent a little forward, a hand.
-      const sh = new THREE.Group(); sh.position.set(sx * 0.175 * sw, 1.385, 0); sh.rotation.z = sx * 0.1; g.add(sh);
-      const up = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.044, 0.29, 16), skin); up.position.y = -0.145; sh.add(up);
-      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.055, 0.13, 16), shirt); sleeve.position.y = -0.05; sh.add(sleeve);
-      sh.add(Object.assign(new THREE.Mesh(new THREE.SphereGeometry(0.06, 16, 12), shirt), {}));
-      const el = new THREE.Group(); el.position.y = -0.29; el.rotation.x = -0.22; sh.add(el);
-      el.add(Object.assign(new THREE.Mesh(new THREE.SphereGeometry(0.04, 12, 10), skin)));
-      const fo = new THREE.Mesh(new THREE.CylinderGeometry(0.043, 0.033, 0.26, 16), skin); fo.position.y = -0.13; el.add(fo);
-      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.04, 14, 10), skin); hand.position.y = -0.3; hand.scale.set(0.75, 1.35, 0.55); el.add(hand);
-      // Leg: hip to knee to ankle, tapered (bare under a dress, trousers for men), and a rounded shoe.
-      const lx = sx * (female ? 0.078 : 0.09), r0 = female ? 0.07 : 0.082, legM = female ? skin : legs;
-      const th = add(new THREE.CylinderGeometry(r0, r0 * 0.78, 0.42, 16), legM, lx, female ? 0.66 : 0.64, 0); th.rotation.z = -sx * 0.02;
-      add(new THREE.SphereGeometry(r0 * 0.8, 14, 10), legM, lx, 0.44, 0.005);
-      add(new THREE.CylinderGeometry(r0 * 0.76, r0 * 0.55, 0.38, 16), legM, lx, 0.25, 0);
-      const foot = add(new THREE.CapsuleGeometry(0.042, 0.13, 6, 14), shoe, lx, 0.04, 0.045, 1.05, 1, 0.75); foot.rotation.x = Math.PI / 2;
+      addTo(headG, new THREE.SphereGeometry(0.02, 10, 8), skin, sx * 0.091, 0.145, -0.002, 0.45, 1, 0.78); // ears
+      addTo(headG, new THREE.SphereGeometry(0.0115, 12, 10), eye, sx * 0.034, 0.16, 0.095, 1.05, 1.15, 0.48); // stylized eyes
+      addTo(headG, new THREE.SphereGeometry(0.0032, 8, 6), white, sx * 0.034 + 0.004, 0.164, 0.101); // subtle catchlight
+      addTo(headG, new THREE.CapsuleGeometry(0.0042, 0.026, 4, 8), brow, sx * 0.035, 0.186, 0.094).rotation.set(0, 0, Math.PI / 2 - sx * 0.1);
     }
-    add(new THREE.ConeGeometry(0.014, 0.04, 10), skin, 0, 1.575, 0.112).rotation.x = Math.PI / 2 + 0.35;          // nose
-    add(new THREE.SphereGeometry(0.02, 14, 8), lip, 0, 1.535, 0.094, 1.25, 0.36, 0.6);                             // mouth
+    addTo(headG, new THREE.CapsuleGeometry(0.0085, 0.022, 4, 10), skin, 0, 0.132, 0.103).rotation.x = -0.2; // soft nose bridge
+    addTo(headG, new THREE.CapsuleGeometry(0.0048, 0.024, 4, 10), lip, 0, 0.094, 0.092).rotation.z = Math.PI / 2; // subtle relaxed mouth
     if (female) {
-      add(new THREE.SphereGeometry(0.118, 28, 20, 0, Math.PI * 2, 0, Math.PI * 0.42), hair, 0, 1.615, -0.004, 0.97, 1.06, 1.06); // crown, clear of the brows
-      add(new THREE.LatheGeometry([[0, 1.3], [0.1, 1.31], [0.125, 1.42], [0.122, 1.56], [0.09, 1.66], [0, 1.68]].map(([r, h]) => new THREE.Vector2(r, h)), 28, Math.PI * 0.3, Math.PI * 1.4), hair, 0, 0, -0.012, 1, 1, 0.88); // long hair, open at the face
+      addTo(headG, new THREE.SphereGeometry(0.114, 28, 20, 0, Math.PI * 2, 0, Math.PI * 0.44), hair, 0, 0.17, -0.004, 0.96, 1.05, 1.05);
+      addTo(headG, new THREE.LatheGeometry([[0, -0.14], [0.1, -0.13], [0.122, -0.02], [0.118, 0.12], [0.088, 0.22], [0, 0.24]].map(([r, h]) => new THREE.Vector2(r, h)), 28, Math.PI * 0.3, Math.PI * 1.4), hair, 0, 0, -0.012, 1, 1, 0.88);
     } else {
-      add(new THREE.SphereGeometry(0.116, 28, 20, 0, Math.PI * 2, 0, Math.PI * 0.4), hair, 0, 1.62, -0.006, 0.95, 1.08, 1.06);
-      add(new THREE.SphereGeometry(0.11, 20, 14), hair, 0, 1.6, -0.03, 0.92, 0.9, 0.9);                            // the back of the head
+      addTo(headG, new THREE.SphereGeometry(0.112, 28, 20, 0, Math.PI * 2, 0, Math.PI * 0.42), hair, 0, 0.175, -0.006, 0.94, 1.06, 1.05);
+      addTo(headG, new THREE.SphereGeometry(0.105, 20, 14), hair, 0, 0.155, -0.028, 0.91, 0.9, 0.88);
+    }
+    // Asymmetric relaxed arms attached to upper torso.
+    const arms = [];
+    for (const sx of [-1, 1]) {
+      const sh = new THREE.Group(); sh.position.set(sx * 0.172 * sw, 0.485, 0); sh.rotation.set(sx < 0 ? 0.06 : -0.08, 0, sx * (sx < 0 ? 0.09 : 0.13)); upper.add(sh);
+      addTo(sh, new THREE.CylinderGeometry(0.05, 0.042, 0.28, 16), skin, 0, -0.14, 0);
+      addTo(sh, new THREE.CylinderGeometry(0.058, 0.053, 0.135, 16), shirt, 0, -0.05, 0);
+      addTo(sh, new THREE.SphereGeometry(0.058, 16, 12), shirt, 0, 0, 0);
+      const el = new THREE.Group(); el.position.y = -0.28; el.rotation.set(sx < 0 ? -0.18 : -0.34, 0, -sx * 0.06); sh.add(el);
+      addTo(el, new THREE.SphereGeometry(0.039, 12, 10), skin, 0, 0, 0);
+      addTo(el, new THREE.CylinderGeometry(0.041, 0.031, 0.25, 16), skin, 0, -0.125, 0);
+      addTo(el, new THREE.SphereGeometry(0.037, 14, 10), skin, 0, -0.28, 0.008, 0.72, 1.3, 0.52);
+      arms.push({sh, el, sx});
+    }
+    // Contrapposto legs: left leg supports weight, right leg relaxed slightly forward with soft knee bend.
+    for (const sx of [-1, 1]) {
+      const lx = sx * (female ? 0.076 : 0.088), r0 = female ? 0.068 : 0.08, legM = female ? skin : legs;
+      const hip = new THREE.Group(); hip.position.set(lx + (sx < 0 ? 0.005 : 0.012), 0.86, 0); hip.rotation.set(sx > 0 ? -0.09 : 0.02, sx > 0 ? 0.12 : -0.04, -sx * 0.02); person.add(hip);
+      addTo(hip, new THREE.CylinderGeometry(r0, r0 * 0.78, 0.42, 16), legM, 0, -0.21, 0);
+      const knee = new THREE.Group(); knee.position.set(0, -0.42, 0.004); knee.rotation.x = sx > 0 ? 0.13 : 0.02; hip.add(knee);
+      addTo(knee, new THREE.SphereGeometry(r0 * 0.78, 14, 10), legM, 0, 0, 0);
+      addTo(knee, new THREE.CylinderGeometry(r0 * 0.75, r0 * 0.54, 0.39, 16), legM, 0, -0.195, 0);
+      const ankle = new THREE.Group(); ankle.position.set(0, -0.4, 0.042); ankle.rotation.x = sx > 0 ? -0.04 : -0.04; knee.add(ankle);
+      addTo(ankle, new THREE.CapsuleGeometry(0.04, 0.125, 6, 14), shoe, 0, 0.015, 0, 1.02, 1, 0.72).rotation.x = Math.PI / 2;
+      addTo(ankle, new THREE.CapsuleGeometry(0.042, 0.13, 6, 14), sole, 0, -0.012, 0, 1.04, 0.38, 0.74).rotation.x = Math.PI / 2;
     }
     for (const m of [hair]) m.side = THREE.DoubleSide;
-    skin.roughness = 0.55; hair.roughness = 0.75; shirt.roughness = 0.9; legs.roughness = 0.85; eye.roughness = 0.2; white.roughness = 0.3; shoe.roughness = 0.45;
+    skin.roughness = 0.62; hair.roughness = 0.78; shirt.roughness = 0.88; legs.roughness = 0.86; eye.roughness = 0.18; white.roughness = 0.2; shoe.roughness = 0.48; trim.roughness = 0.65; sole.roughness = 0.85;
     // Soft daylight from the sky and the street (lights only count while the figure shows).
     g.add(new THREE.HemisphereLight(0xcfe6ff, 0x8a7a66, 0.9));
     // The street they stand on (graphics bar, ADR 0049): a sidewalk with a curb and road toward the camera, a shop
@@ -284,10 +300,10 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     const facade = new THREE.Mesh(new THREE.PlaneGeometry(14, 7), new THREE.MeshBasicMaterial({map: street.facade, transparent: true}));
     facade.position.set(0, 3.6, -2.4); g.add(facade); mats.facade = facade.material;
     const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.42, 32), new THREE.MeshBasicMaterial({map: street.shadow, transparent: true, depthWrite: false}));
-    shadow.rotation.x = -Math.PI / 2; shadow.position.set(0.06, 0.003, -0.04); shadow.scale.set(1, 0.7, 1); g.add(shadow); mats.shadow = shadow.material;
+    shadow.rotation.x = -Math.PI / 2; shadow.position.set(0.04, 0.003, -0.02); shadow.scale.set(1.05, 0.72, 1); g.add(shadow); mats.shadow = shadow.material;
     const root = new THREE.Group(); root.add(g); g.position.set(0, -1.12, -0.116); // chest front (z = +0.115 of the torso) lands on the origin
     root.scale.setScalar(FIG_SCALE);
-    return {root, mats, body: g};
+    return {root, mats, body: g, rig: {person, upper, head: headG, arms}};
   }
   function dressFigure(f, id, health, female) {
     const c = figureColours(id, health, false, shirtOf(id));
@@ -494,7 +510,13 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       dressFigure(f, V.id, health, V.female);
       for (const m of Object.values(f.mats)) m.opacity = fig;
       f.mats.shadow.opacity = 0.8 * fig;
-      f.body.rotation.y = health === 2 ? 0.2 : Math.sin(t / 1600) * 0.28;
+      const alive = health !== 2, sick = health === 1, breath = alive ? Math.sin(t / 1150) : 0;
+      f.rig.person.rotation.y = 0.16 + (alive ? Math.sin(t / 3400) * 0.05 : 0);
+      f.rig.upper.position.y = 0.9 + breath * 0.006;
+      f.rig.upper.rotation.x = (sick ? 0.14 : 0) + breath * 0.015;
+      f.rig.head.rotation.y = alive ? Math.sin(t / 2400) * 0.12 : 0.1;
+      f.rig.head.rotation.x = (sick ? 0.16 : -0.02) + (alive ? Math.sin(t / 1900) * 0.03 : 0.08);
+      for (const a of f.rig.arms) a.sh.rotation.x = (a.sx < 0 ? 0.06 : -0.08) + (alive ? breath * 0.03 * a.sx : 0);
     }
     lay = {...lay, skin: lay.skin * (1 - fig)};
     virions.visible = glows.visible = antibodies.visible = fig < 0.35; // a person standing: the particles inside them are too small to show

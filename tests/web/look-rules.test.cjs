@@ -101,4 +101,11 @@ test('declutter box: wide labels on one line clash, stacked ones do not', async 
   const items = [{x: 100, y: 100, prio: 0}, {x: 180, y: 105, prio: 1}, {x: 180, y: 160, prio: 1}];
   assert.deepEqual([...declutter(items, 34)].sort(), [0, 1, 2]);
   assert.deepEqual([...declutter(items, 34, {w: 118, h: 34})].sort(), [0, 2]);
+  // Tighter planet-scale box keeps inner/outer planet labels (Mercury, Venus, Uranus) visible near Sun/Earth.
+  assert.deepEqual([...declutter(items, 22, {w: 72, h: 22})].sort(), [0, 1, 2]);
+});
+
+test('ecliptic showcase tilt stays rounder than 40 degrees for readable orbits', async () => {
+  const {SHOWCASE} = await load();
+  assert.ok(SHOWCASE.ecl.tilt <= 40 * Math.PI / 180, `ecl tilt ${SHOWCASE.ecl.tilt}`);
 });

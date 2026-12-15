@@ -7,7 +7,8 @@ import {shownRadius, smooth, GAL_CENTRE_EQ, GAL_NORTH_EQ} from './look-rules.js'
 
 const TEX = 'textures/';
 export const PLANET_TEX = {Mercury: 'mercury', Venus: 'venus', Mars: 'mars', Jupiter: 'jupiter', Saturn: 'saturn', Uranus: 'uranus', Neptune: 'neptune', Moon: 'moon'};
-const MIN_PX = {planet: 6, earth: 6.5, moon: 3.4, sun: 13};
+const MIN_PX = {planet: 8.5, giant: 10.5, ice: 9.2, earth: 9, moon: 4.5, sun: 15};
+const BODY_MIN_PX = {Moon: MIN_PX.moon, Jupiter: MIN_PX.giant, Saturn: MIN_PX.giant, Uranus: MIN_PX.ice, Neptune: MIN_PX.ice};
 
 function glowTexture(THREE) {
   const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
@@ -36,11 +37,11 @@ export function initSpaceLook({THREE, renderer, sscene, sunPos, i2f}) {
   }
   // A planet: lit by the Sun (the scene's point light), its texture loaded lazily, a soft glow that shows it from afar.
   function planet(name, r, color, pos) {
-    const mat = new THREE.MeshStandardMaterial({color, roughness: 0.92, metalness: 0, emissive: color, emissiveIntensity: 0.22}); // a faint self-glow: a few-pixel disc never reads as a black speck
+    const mat = new THREE.MeshStandardMaterial({color, roughness: 0.9, metalness: 0, emissive: color, emissiveIntensity: 0.34}); // self-glow keeps planet discs readable at Solar System scale
     const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), mat);
     mesh.rotation.x = Math.PI / 2; mesh.position.copy(pos); mesh.scale.setScalar(r); sscene.add(mesh);
     if (PLANET_TEX[name]) lazy(`${PLANET_TEX[name]}.jpg`, t => { mat.map = mat.emissiveMap = t; mat.color.set(0xffffff); mat.emissive.set(0xffffff); mat.needsUpdate = true; });
-    const b = {name, mesh, r, minPx: name === 'Moon' ? MIN_PX.moon : MIN_PX.planet, glow: glowSprite(color, 0.55)};
+    const b = {name, mesh, r, minPx: BODY_MIN_PX[name] ?? MIN_PX.planet, glow: glowSprite(color, 0.68)};
     b.glow.position.copy(pos);
     if (name === 'Saturn') {
       const g = new THREE.RingGeometry(1.24, 2.27, 96, 1), uv = g.attributes.uv, p = g.attributes.position;
