@@ -52,13 +52,14 @@ export function initGlobeLook({C, viewer, tileset, simDay}) {
     asynchronous: false,
   }));
 
-  const state = {tiles: false, clouds, day, night, cloudAlpha: 0};
+  const state = {tiles: false, ready: false, clouds, day, night, cloudAlpha: 0};
   let lastT = performance.now();
   scene.preRender.addEventListener(() => {
     const t = performance.now(), dt = Math.min(0.5, (t - lastT) / 1000); lastT = t;
     setClock(simDay());
     const height = viewer.camera.positionCartographic.height;
     const ts = tileset();
+    state.ready = !!ts?.__worldSimReady;
     state.tiles = !!ts && tilesShown(height, state.tiles);
     if (ts && ts.show !== state.tiles) ts.show = state.tiles;
     const globeOn = !state.tiles || !ts.__worldSimReady; // the lit globe stays under the tiles until they first load
