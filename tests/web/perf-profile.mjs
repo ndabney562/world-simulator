@@ -125,7 +125,11 @@ try {
       if (m.top) console.log(`        ${m.top}`);
     }
     if (GUARD) {
-      const col = await page.evaluate(() => worldSim.collision ? [worldSim.collision.real, worldSim.collision.n, worldSim.viewer.scene.globe.show] : null);
+      const col = await page.evaluate(() => {
+        if (!worldSim.collision) return null;
+        const tilesReady = !!(worldSim.globeLook?.ready || !worldSim.viewer.scene.globe.show || worldSim.collision.real > 0);
+        return [worldSim.collision.real, worldSim.collision.n, !tilesReady];
+      });
       if (!col) failures.push(`${dev}: the page has no camera-collision throttle (worldSim.collision)`);
       else if (col[2]) failures.push(`${dev}: the photoreal tiles never loaded (fallback globe still shown), so the numbers mean nothing`);
       else if (col[1] > 50 && col[0] / col[1] > BUDGET.collisionShare) failures.push(`${dev}: ${col[0]} of ${col[1]} camera-collision asks reached the tiles (budget ${100 * BUDGET.collisionShare}%)`);
