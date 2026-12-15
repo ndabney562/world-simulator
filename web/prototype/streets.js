@@ -1,5 +1,6 @@
 // Living streets on the real Earth (issue #221, ADR 0044): when the camera comes down over one of
-// the 12 planet cities, its real OpenStreetMap street graph loads into the Rust street walker
+// the walkable street areas (each stands in its nearest real place on the planet board, ADR 0050),
+// its real OpenStreetMap street graph loads into the Rust street walker
 // (ws-wasm ws_streets_*), and its residents walk the streets as billboards on the photoreal
 // tiles' ground. The planet sim's outbreak and disasters for that city show up in the street:
 // sick residents, the dead, people fleeing, damaged spots. Tap a resident to meet them.
@@ -68,6 +69,8 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
   const osm = new C.Credit('© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors', true);
   const graphs = new Map();     // city id -> fetched graph (kept: a second visit loads at once)
   const grounds = new Map();    // city id -> exact ground heights (kept: a second visit samples the tiles no more)
+  // Each street area stands in the real place nearest its centre (ADR 0050), looked up once.
+  const places = new Map(), placeOf = a => { if (!places.has(a.id)) places.set(a.id, sim.nearestPlace(a.lat, a.lon)); return places.get(a.id); };
   const S = {area: null, loading: null, graph: null, heights: null, bbs: [], selected: -1, selRing: null,
     cond: null, damageKey: '', damageEnts: [], origin: null, east: null, north: null, up: null, lastCard: 0, credited: false,
     follow: -1, closeHooks: [], hFrom: null, hTo: null, hT: 0, figureDrawn: () => true};
@@ -245,7 +248,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     if (want !== (S.area || S.loading?.area || null)) { leave(); if (want) enter(want); }
     if (!S.area) return;
     // The planet's state for this city drives the street: outbreak, deaths, disaster.
-    const city = plague.snapshot?.cities.find(k => k.id === S.area.id);
+    const city = plague.snapshot?.place(placeOf(S.area)); // the real place this street stands in
     const cond = conditionsFor(city);
     if (!sameConditions(cond, S.cond)) { S.cond = cond; sim.streets.conditions(cond.infectedPpm, cond.deadPpm, cond.kind, cond.days); }
     sim.streets.step(dt);
@@ -304,7 +307,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
 
   return {
     update, leave,
-    get active() { return !!S.area; }, get area() { return S.area; }, get loading() { return !!S.loading; },
+    get active() { return !!S.area; }, get area() { return S.area; }, get place() { return S.area ? placeOf(S.area) : 0; }, get loading() { return !!S.loading; },
     get selected() { return S.selected; }, get graph() { return S.graph; },
     snapshot: () => S.area ? sim.streets.snapshot() : null,
     // Screen positions (CSS px) of the residents on screen, for tests and debugging.

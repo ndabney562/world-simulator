@@ -41,59 +41,59 @@ fn idle(_: &Campaign, _: &PlanetSimulation) -> Option<(Power, u32)> {
     None
 }
 
-/// Order, greedy: aid the first infected city on the list the moment Aid is affordable.
+/// Order, greedy: aid the first infected place on the list the moment Aid is affordable.
 fn order_greedy(c: &Campaign, sim: &PlanetSimulation) -> Option<(Power, u32)> {
     if c.points() < Power::Aid.cost() {
         return None;
     }
-    sim.cities()
+    sim.places()
         .iter()
         .find(|x| x.infected > 0)
         .map(|x| (Power::Aid, x.id))
 }
 
-/// Order, sensible: aid the worst-hit city, but not a trickle, and keep a point in reserve
+/// Order, sensible: aid the worst-hit place, but not a trickle, and keep a point in reserve
 /// for a bigger fire.
 fn order_sensible(c: &Campaign, sim: &PlanetSimulation) -> Option<(Power, u32)> {
     if c.points() < Power::Aid.cost() {
         return None;
     }
-    sim.cities()
+    sim.places()
         .iter()
         .filter(|x| x.infected > 0)
         .max_by_key(|x| x.infected + x.population * u64::from(x.disaster_days_remaining > 0) / 50)
         .map(|x| (Power::Aid, x.id))
 }
 
-/// Disorder, lazy: one outbreak in the biggest city on day 0, then nothing.
+/// Disorder, lazy: one outbreak in the biggest place on day 0, then nothing.
 fn disorder_one_shot(c: &Campaign, sim: &PlanetSimulation) -> Option<(Power, u32)> {
     if c.days_played(sim) > 0 || c.points() < START_POINTS {
         return None;
     }
-    sim.cities()
+    sim.places()
         .iter()
         .max_by_key(|x| x.population)
         .map(|x| (Power::Outbreak, x.id))
 }
 
-/// Disorder, greedy: an outbreak in the biggest healthy city, again and again, never a disaster.
+/// Disorder, greedy: an outbreak in the biggest healthy place, again and again, never a disaster.
 fn disorder_greedy(c: &Campaign, sim: &PlanetSimulation) -> Option<(Power, u32)> {
     if c.points() < Power::Outbreak.cost() {
         return None;
     }
-    sim.cities()
+    sim.places()
         .iter()
         .filter(|x| x.infected == 0 && x.immune_days_remaining == 0)
         .max_by_key(|x| x.population)
         .map(|x| (Power::Outbreak, x.id))
 }
 
-/// Disorder, sensible: a disaster on a burning city speeds it up; otherwise a new outbreak in
-/// the biggest city that can catch it.
+/// Disorder, sensible: a disaster on a burning place speeds it up; otherwise a new outbreak in
+/// the biggest place that can catch it.
 fn disorder_sensible(c: &Campaign, sim: &PlanetSimulation) -> Option<(Power, u32)> {
     if c.points() >= Power::Disaster.cost()
         && let Some(x) = sim
-            .cities()
+            .places()
             .iter()
             .filter(|x| x.infected * 50 > x.population && x.disaster_days_remaining == 0)
             .max_by_key(|x| x.infected)

@@ -574,13 +574,12 @@ let plague = null, streets = null, micro = null, figure = null, fx = null;
 const sfx = initSfx({button: muteButton()}); // synthesized sound (ADR 0049): starts on the first tap
 const plagueSpace = spaceLayer(THREE, sscene, C);
 loadSim(undefined, 20261213).then(sim => {
-  const names = {}; for (const c of sim.snapshot().cities) names[c.id] = sim.cityName(c.id);
-  plague = initPlague({C, viewer, sim, toast, cityNames: names, onCast, onCollapse});
+  plague = initPlague({C, viewer, sim, toast, onCast, onCollapse});
   while (pendingPlague.length) pendingPlague.shift()(plague);
   // Living streets (#221): residents of the city under the camera, on the tiles' ground.
   streets = initStreets({C, viewer, sim, plague, toast, tileset: () => tileset, wantsTiles: () => !!ionToken});
   // Micro scales (#227, ADR 0046): follow one resident, then dive into their cells.
-  micro = initMicro({THREE, renderer, C, viewer, sim, streets, plague, toast, cityName: id => names[id] || `City ${id}`});
+  micro = initMicro({THREE, renderer, C, viewer, sim, streets, plague, toast, cityName: id => sim.placeName(id) || `Place ${id}`});
   // The deepest ruler stop is named for what lives there (ADR 0048): Virus, Bacterium, Fungus or Prion.
   micro.onPathogen(name => {
     const m = LANDMARKS[0], i = PATHOGEN_INFO[name]; m.name = m.key = i.label; m.L = stopLFor(name);
@@ -629,7 +628,7 @@ const gameover = document.getElementById('gameover');
 function onCollapse(s) {
   if (globalThis.worldSim?.sim?.goals?.()) return; // a campaign shows its own ending (goals.js)
   const fmtN = n => Math.round(n).toLocaleString();
-  document.getElementById('gameover-text').textContent = `Day ${s.day}: ${fmtN(s.dead)} people died. The outbreak reached ${plague.reached} of ${s.cities.length} cities.`;
+  document.getElementById('gameover-text').textContent = `Day ${s.day}: ${fmtN(s.dead)} people died. The outbreak reached ${fmtN(s.placesReached)} places in ${s.countriesReached} countries on ${s.continentsReached} continents.`;
   gameover.hidden = false; document.getElementById('gameover-again').focus();
 }
 document.getElementById('gameover-again').addEventListener('click', () => { gameover.hidden = true; plague.reset(); toast('New world. Pick a power below.'); });
@@ -640,7 +639,9 @@ function onCast(power, lat, lon, cityId) {
   document.body.classList.remove('first-run');
   fx?.cast(power, lat, lon, cityId, plague.snapshot);
   if (space.active || ccam.positionCartographic.height > 2.5e6) return;
-  if (power !== 'outbreak' && streets?.active && streets.area?.id === cityId) return; // stay in the street and watch it react
+  const nearStreet = streets?.active && streets.area && (streets.area.id === cityId
+    || (streets.area.lat != null && C.Cartesian3.distance(C.Cartesian3.fromDegrees(streets.area.lon, streets.area.lat, 0), C.Cartesian3.fromDegrees(lon, lat, 0)) < 30000));
+  if (power !== 'outbreak' && nearStreet) return; // stay in the street and watch it react
   micro?.leavePerson();
   const h = power === 'outbreak' ? 9e6 : 1.8e6;
   setTimeout(() => ccam.flyTo({destination: C.Cartesian3.fromDegrees(lon, lat - 8 * h / 9e6, h), orientation: {heading: 0, pitch: C.Math.toRadians(-80), roll: 0}, duration: 2.6}), 700);

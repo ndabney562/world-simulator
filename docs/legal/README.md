@@ -11,3 +11,7 @@ Checked 2026-10-28: [Unity's current Editor terms](https://unity.com/legal/edito
 Release review must check attribution visibility, any packages without collected license text, original-code authorship, and the version-specific engine notices. A collection script does not certify legal compliance. Native iPhone distribution and device gates remain separate.
 
 The web prototype's Earth, planet and sky textures are CC BY 4.0 from Solar System Scope: see [third-party-textures](third-party-textures.md).
+
+## Data: world places (ADR 0050)
+
+The planet board (`data/places/places.tsv`) is derived from [Natural Earth](https://www.naturalearthdata.com/) populated places and admin-0 countries, which are in the public domain ([terms of use](https://www.naturalearthdata.com/about/terms-of-use/)). No attribution is required; the source is credited in [data/places/README.md](../../data/places/README.md).

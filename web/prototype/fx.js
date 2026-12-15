@@ -6,7 +6,7 @@
 // Presentation only (ADR 0008): it reads the planet snapshot, never changes the simulation.
 // Everything drawn is pooled in one BillboardCollection and capped (smaller caps on a phone).
 import {RECIPES, budget, particleCount, effectKind, effectSizeM, ellipseFromConjugate, pxSize, ringAt, shakeAmp, shakeOffset,
-  hitStopMs, markAlpha, jumpLabels, biggestMover, newlyReached, glowList, panicPush, panicDone} from './fx-rules.js';
+  hitStopMs, markAlpha, jumpLabels, biggestMover, biggestMoverPlace, newlyReached, newlyReachedPlaces, glowList, glowListPlaces, panicPush, panicDone} from './fx-rules.js';
 
 // ---- textures, drawn once on small canvases ----
 function canvas(size, draw) { const c = document.createElement('canvas'); c.width = c.height = size; draw(c.getContext('2d'), size); return c; }
@@ -204,6 +204,7 @@ export function initFx({C, viewer, sfx, streets = null, phone = false, plague = 
   // ---- glowing places and the next to fall ----
   const glows = new Map(); // id -> billboard
   const posOf = new Map();
+  const placeOf = (snap, id) => (snap?.place ? snap.place(id) : snap?.cities?.find(c => c.id === id)) || null;
   const cityPos = c => { let p = posOf.get(c.id); if (!p) { p = C.Cartesian3.fromDegrees(c.lon, c.lat, 2000); posOf.set(c.id, p); } return p; };
   let glowSnap = null, glowCache = [], glowById = new Map(), glowWant = new Set();
   const EMPTY = new Set();
@@ -212,7 +213,17 @@ export function initFx({C, viewer, sfx, streets = null, phone = false, plague = 
     const h = camH();
     const fade = Math.min(1, Math.max(0, (h - 30e3) / 120e3)); // gone near the ground, where the city itself shows
     // The list changes only with the snapshot (a few times a second), not every frame.
-    if (snap !== glowSnap) { glowSnap = snap; glowCache = snap ? glowList(snap.cities, snap.corridors, B.glows) : []; glowById = new Map((snap?.cities || []).map(c => [c.id, c])); glowWant = new Set(glowCache.map(g => g.id)); }
+    if (snap !== glowSnap) {
+      glowSnap = snap;
+      if (snap?.data && snap?.table) {
+        glowCache = glowListPlaces(snap.data, snap.placeCount, snap.flights, B.glows);
+        glowById = new Map(glowCache.map(g => [g.id, snap.place(g.id)]));
+      } else {
+        glowCache = snap ? glowList(snap.cities || [], snap.corridors, B.glows) : [];
+        glowById = new Map((snap?.cities || []).map(c => [c.id, c]));
+      }
+      glowWant = new Set(glowCache.map(g => g.id));
+    }
     const list = fade > 0 ? glowCache : [];
     const want = fade > 0 ? glowWant : EMPTY;
     for (const [id, b] of glows) if (!want.has(id)) { give(b); glows.delete(id); }
@@ -221,7 +232,8 @@ export function initFx({C, viewer, sfx, streets = null, phone = false, plague = 
     for (const g of list) {
       let b = glows.get(g.id);
       if (!b) { b = take('soft'); if (!b) continue; glows.set(g.id, b); }
-      const c = byId.get(g.id), p = cityPos(c);
+      const c = byId.get(g.id); if (!c) { b.show = false; continue; }
+      const p = cityPos(c);
       if (!visible(p)) { b.show = false; continue; }
       const speed = g.kind === 'fire' ? 90 : g.kind === 'next' ? 160 : 420;
       const pulse = g.kind === 'fire' ? 0.75 + 0.25 * Math.sin(now / speed + g.id) * Math.sin(now / 37 + g.id * 3) : 0.7 + 0.3 * Math.sin(now / speed + g.id);
@@ -300,7 +312,8 @@ export function initFx({C, viewer, sfx, streets = null, phone = false, plague = 
     for (const l of jumpLabels(prev, snap)) {
       if (!at && now - (lastFloat[l.key] || 0) < 900) continue;
       lastFloat[l.key] = now;
-      const c = at || biggestMover(prev.cities, snap.cities, l.key === 'dead' ? 'dead' : 'infected');
+      const k = l.key === 'dead' ? 'dead' : 'infected';
+      const c = at || (snap?.data && prev?.data ? placeOf(snap, biggestMoverPlace(prev.data, snap.data, snap.placeCount, k)) : biggestMover(prev.cities, snap.cities, k));
       const s = c ? screenOf(c.lat, c.lon) : screenOf(0, 0);
       float(l.text, l.key, s.x, s.y + (l.key === 'dead' ? 26 : 0));
       flash(l.key === 'dead' ? 'st-dead' : 'st-infected');
@@ -334,11 +347,12 @@ export function initFx({C, viewer, sfx, streets = null, phone = false, plague = 
   });
   const alarms = [];
   function startPanic(lat, lon, cityId) {
-    if (!streets?.active || streets.area?.id !== cityId) return false;
+    if (!streets?.active) return false;
     const c = C.Cartesian3.fromDegrees(lon, lat, 0), a = streets.area;
-    // Only when the impact is on this street's city (casts snap to the nearest city).
+    const distM = a && Number.isFinite(a.lat) ? C.Cartesian3.distance(C.Cartesian3.fromDegrees(a.lon, a.lat, 0), c) : Infinity;
+    if (a?.id !== cityId && distM > 30000) return false;
     panic = {c, up: C.Ellipsoid.WGS84.geodeticSurfaceNormal(c, new C.Cartesian3()), t0: performance.now()};
-    if (a && Number.isFinite(a.lat)) { const ac = C.Cartesian3.fromDegrees(a.lon, a.lat, 0); if (C.Cartesian3.distance(ac, c) > 3000) { panic.c = streetCentre() || c; } }
+    if (distM > 3000) { panic.c = streetCentre() || c; }
     counts.panics++;
     for (const al of alarms) give(al.b); alarms.length = 0;
     const seen = (streets.onScreen?.() || []).filter(r => r.look !== 'dead').slice(0, B.panicMarks);
@@ -372,9 +386,12 @@ export function initFx({C, viewer, sfx, streets = null, phone = false, plague = 
     if (!snap || snap === prev) return;
     if (prev && snap.day >= prev.day) {
       showJumps(prev, snap);
-      for (const s of newlyReached(prev.cities, snap.cities, snap.corridors, castSkip)) {
-        counts.spreads++;
-        const to = snap.cities.find(c => c.id === s.to), from = snap.cities.find(c => c.id === s.from);
+      const reached = snap.data && prev.data
+        ? newlyReachedPlaces(prev.data, snap.data, snap.placeCount, snap.table, snap.flights, castSkip)
+        : newlyReached(prev.cities, snap.cities, snap.corridors, castSkip);
+      counts.spreads += reached.length;
+      for (const s of reached.slice(-B.sparks)) {
+        const to = placeOf(snap, s.to), from = s.from ? placeOf(snap, s.from) : null;
         if (from && to) addSpark(from, to); else if (to) pop(to);
       }
     }
@@ -386,7 +403,7 @@ export function initFx({C, viewer, sfx, streets = null, phone = false, plague = 
   return {
     // A cast landed (plague.js castAt -> app.js onCast). `snap` is the snapshot right after it.
     cast(power, lat, lon, cityId, snap) {
-      const city = snap?.cities.find(c => c.id === cityId);
+      const city = placeOf(snap, cityId);
       const kind = effectKind(power, city?.disaster);
       const R = RECIPES[kind];
       const space = document.body.classList.contains('space') || document.body.classList.contains('micro');
@@ -439,6 +456,6 @@ export function initFx({C, viewer, sfx, streets = null, phone = false, plague = 
         alarms: alarms.length, panic: !!panic, shaking: !!shake, holding: holding(), floatsBusy: floats.filter(f => f.busy).length, cap: B.billboards, totals: {...counts}};
     },
     budget: B,
-    spark: (fromId, toId) => { const s = plague?.snapshot; const a = s?.cities.find(c => c.id === fromId), b = s?.cities.find(c => c.id === toId); if (a && b) addSpark(a, b); },
+    spark: (fromId, toId) => { const s = plague?.snapshot; const a = placeOf(s, fromId), b = placeOf(s, toId); if (a && b) addSpark(a, b); },
   };
 }

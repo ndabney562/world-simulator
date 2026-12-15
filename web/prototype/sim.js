@@ -1,6 +1,10 @@
 // Browser side of the Rust planet simulation (ADR 0044): commands in, snapshots out.
 // Loads sim/ws_wasm.wasm (core/crates/ws-wasm) and mirrors its snapshot layout.
-export const HEADER_LEN = 14, CITY_STRIDE = 11, CORRIDOR_STRIDE = 4;
+// The board is the whole Earth's places (ADR 0050): a static table read once (placeTable) plus a
+// dynamic block per place in each snapshot. Mirrors the constants in core/crates/ws-wasm/src/lib.rs.
+export const HEADER_LEN = 20, PLACE_STRIDE = 6, FLIGHT_STRIDE = 3, PLACE_INFO_STRIDE = 6;
+export const FLAG_IMMUNE = 8, FLAG_REACHED = 16;
+export const CONTINENTS = ['Africa', 'Asia', 'Europe', 'North America', 'South America', 'Oceania', 'Antarctica'];
 export const STATUS = ['Stable', 'Alert', 'Crisis', 'Collapse'];
 export const DISASTERS = ['', 'Earthquake', 'Hurricane', 'Wildfire', 'Flood'];
 export const PATHOGENS = ['virus', 'bacterium', 'fungus', 'prion']; // ws_sim::pathogen tags (ADR 0048)
@@ -51,24 +55,56 @@ export function parseCampaign(a) {
     costs: {outbreak: a[10], disaster: a[11], aid: a[12]}};
 }
 
-export function parseSnapshot(a) {
+// The static place table (ws_places): typed arrays indexed by place id - 1, plus names.
+export function parsePlaceTable(a, nameOf = () => '', countryOf = () => '') {
+  const count = a.length / PLACE_INFO_STRIDE;
+  const t = {count, lat: new Float64Array(count), lon: new Float64Array(count), metro: new Float64Array(count),
+    country: new Uint16Array(count), continent: new Uint8Array(count), climate: new Uint8Array(count), names: [], countries: []};
+  for (let i = 0; i < count; i++) {
+    const o = i * PLACE_INFO_STRIDE;
+    t.lat[i] = a[o]; t.lon[i] = a[o + 1]; t.metro[i] = a[o + 2]; t.country[i] = a[o + 3]; t.continent[i] = a[o + 4]; t.climate[i] = a[o + 5];
+    t.names.push(nameOf(i + 1));
+  }
+  const nCountries = count ? Math.max(...t.country) + 1 : 0;
+  for (let k = 0; k < nCountries; k++) t.countries.push(countryOf(k));
+  return t;
+}
+
+// A snapshot: the header, the per-place block as one Float64Array (`data`, PLACE_STRIDE per place,
+// id order), recent air spreads, and place(id) for one place as an object (with lat/lon when a
+// place table is given).
+export function parseSnapshot(a, table = null) {
   const h = {
     day: a[0], population: a[1], infected: a[2], dead: a[3], status: STATUS[a[4]] ?? 'Stable', statusLevel: a[4],
-    order: a[5], pandemics: a[6], disasters: a[7], cityCount: a[8], corridorCount: a[9], eventCount: a[10],
-    goalsDone: a[11], goalsTotal: a[12], tempMdeg: a[13],
+    order: a[5], pandemics: a[6], disasters: a[7], placeCount: a[8], flightCount: a[9], eventCount: a[10],
+    goalsDone: a[11], goalsTotal: a[12], tempMdeg: a[13], placesReached: a[14], countriesReached: a[15],
+    continentsReached: a[16], countryCount: a[17], landLinks: a[18], airLinks: a[19],
   };
-  const cities = [];
-  for (let i = 0; i < h.cityCount; i++) {
-    const o = HEADER_LEN + i * CITY_STRIDE;
-    cities.push({id: a[o], lat: a[o + 1], lon: a[o + 2], population: a[o + 3], infected: a[o + 4], dead: a[o + 5],
-      disasterDays: a[o + 6], disaster: DISASTERS[a[o + 7]] || '', order: a[o + 8], immuneDays: a[o + 9], pathogen: PATHOGENS[a[o + 10]] ?? 'virus', pathogenTag: a[o + 10]});
+  const data = a.slice(HEADER_LEN, HEADER_LEN + h.placeCount * PLACE_STRIDE);
+  const flights = [], base = HEADER_LEN + h.placeCount * PLACE_STRIDE;
+  for (let i = 0; i < h.flightCount; i++) { const o = base + i * FLIGHT_STRIDE; flights.push({day: a[o], from: a[o + 1], to: a[o + 2]}); }
+  const place = id => {
+    if (!(id >= 1 && id <= h.placeCount)) return null;
+    const o = (id - 1) * PLACE_STRIDE, flags = data[o + 4];
+    return {id, lat: table?.lat[id - 1], lon: table?.lon[id - 1], name: table?.names[id - 1] ?? '',
+      population: data[o], infected: data[o + 1], dead: data[o + 2], disasterDays: data[o + 3],
+      disaster: DISASTERS[flags & 7] || '', immune: (flags & FLAG_IMMUNE) !== 0, reached: (flags & FLAG_REACHED) !== 0,
+      pathogen: PATHOGENS[data[o + 5]] ?? 'virus', pathogenTag: data[o + 5]};
+  };
+  return {...h, data, flights, place, table};
+}
+
+// The place nearest a point, from a place table (the page's own lookup; Rust's ws_nearest_place is
+// the authority for casts).
+export function nearestPlace(table, lat, lon) {
+  const r = Math.PI / 180, cl = Math.cos(lat * r);
+  let best = -1, bd = Infinity;
+  for (let i = 0; i < table.count; i++) {
+    const dlat = (table.lat[i] - lat) * r, dlon = (table.lon[i] - lon) * r;
+    const a = Math.sin(dlat / 2) ** 2 + cl * Math.cos(table.lat[i] * r) * Math.sin(dlon / 2) ** 2;
+    if (a < bd) { bd = a; best = i; }
   }
-  const corridors = [], base = HEADER_LEN + h.cityCount * CITY_STRIDE;
-  for (let i = 0; i < h.corridorCount; i++) {
-    const o = base + i * CORRIDOR_STRIDE;
-    corridors.push({from: a[o], to: a[o + 1], trade: a[o + 2], carrying: a[o + 3] === 1});
-  }
-  return {...h, cities, corridors};
+  return best < 0 ? null : {id: best + 1, km: 6371 * 2 * Math.atan2(Math.sqrt(bd), Math.sqrt(1 - bd))};
 }
 
 // bytes: an ArrayBuffer / Uint8Array of ws_wasm.wasm (Node tests), or omitted to fetch it.
@@ -79,8 +115,18 @@ export async function loadSim(bytes, seed = 1) {
   const dec = new TextDecoder();
   x.ws_init(seed >>> 0);
   let lastEvent = 0;
+  const text = n => (n ? dec.decode(new Uint8Array(mem(), x.ws_text_ptr(), n)) : '');
+  const placeName = id => text(x.ws_place_name(id >>> 0));
+  // The place table never changes: read it once (write it first, then take its address).
+  const nInfo = x.ws_places();
+  const table = parsePlaceTable(new Float64Array(mem(), x.ws_places_ptr(), nInfo).slice(), placeName, k => text(x.ws_country_name(k >>> 0)));
   return {
     engine: 'rust-wasm',
+    places: table,
+    placeName,
+    // "Nairobi, Kenya": a place with its country.
+    placeLabel: id => (id >= 1 && id <= table.count ? `${table.names[id - 1]}, ${table.countries[table.country[id - 1]]}` : ''),
+    nearestPlace: (lat, lon) => x.ws_nearest_place(lat, lon),
     reset(s = seed) { x.ws_init(s >>> 0); lastEvent = 0; },
     castOutbreak: (lat, lon, pathogen = 0) => (pathogen ? x.ws_cast_outbreak_of(lat, lon, pathogen) : x.ws_cast_outbreak(lat, lon)),
     disaster: (lat, lon, kind = 0) => x.ws_disaster(lat, lon, kind),
@@ -89,7 +135,7 @@ export async function loadSim(bytes, seed = 1) {
     // Campaign mode (ADR 0045): rules live in Rust; while one runs the casts above obey them too.
     campaignStart: side => x.ws_campaign_start(POWER_SIDE[side] ?? 0) === 1,
     campaignEnd: () => x.ws_campaign_end(),
-    campaignCast(power, lat, lon) { const r = x.ws_campaign_cast(POWER_TAGS[power] ?? 0, lat, lon); return r > 0 ? {city: r} : {error: CAST_ERRORS[r] ?? 'refused'}; },
+    campaignCast(power, lat, lon) { const r = x.ws_campaign_cast(POWER_TAGS[power] ?? 0, lat, lon); return r > 0 ? {place: r} : {error: CAST_ERRORS[r] ?? 'refused'}; },
     // Saves (ADR 0047): the seed plus the command log, replayed on load. save() copies the bytes out;
     // load(bytes) returns {ok: true} or {error: 'format' | 'version' | 'mismatch'} and a refused load changes nothing.
     save() { const n = x.ws_save(); return new Uint8Array(mem(), x.ws_save_ptr(), n).slice(); },
@@ -101,10 +147,10 @@ export async function loadSim(bytes, seed = 1) {
       return {error: LOAD_ERRORS[r] ?? 'format'};
     },
     goals() { const n = x.ws_campaign_state(); return parseCampaign(new Float64Array(mem(), x.ws_campaign_state_ptr(), n)); },
-    snapshot() { const n = x.ws_snapshot(); return parseSnapshot(new Float64Array(mem(), x.ws_snapshot_ptr(), n)); },
+    snapshot() { const n = x.ws_snapshot(); return parseSnapshot(new Float64Array(mem(), x.ws_snapshot_ptr(), n), table); },
     event(i) { const n = x.ws_event(i >>> 0); if (!n) return null; const [day, kind, subject, ...rest] = dec.decode(new Uint8Array(mem(), x.ws_text_ptr(), n)).split('|'); return {day: +day, kind, subject: +subject, detail: rest.join('|')}; },
     newEvents(count) { const out = []; for (; lastEvent < count; lastEvent++) { const e = this.event(lastEvent); if (e) out.push(e); } return out; },
-    cityName(id) { const n = x.ws_city_name(id >>> 0); return n ? dec.decode(new Uint8Array(mem(), x.ws_text_ptr(), n)) : ''; },
+    cityName: placeName, // old name, kept for callers that still say city
     streets: {
       // graph: {nodes: [east_dm, north_dm, ...], edges: [a, b, street, ...]} from streets/<city>.json.
       load(city, graph, residents = 240, streetSeed = seed) {

@@ -1,104 +1,142 @@
-// Plague layer on the real Earth (ADR 0044): arm a power, tap anywhere, watch the Rust planet
-// simulation spread it. Cesium draws the layer near Earth; spaceLayer() draws it on the three.js
-// Earth once the camera is out in space, so the outbreak stays visible at every zoom.
+// Plague layer on the real Earth (ADR 0044, ADR 0050): arm a power, tap anywhere, watch the Rust
+// planet simulation spread it over the whole Earth's places. Near Earth, Cesium draws every place as
+// one dot in a single PointPrimitiveCollection (a density layer, not thousands of entities), with
+// arcs only for live air spread; spaceLayer() draws the same places on the three.js Earth once the
+// camera is out in space, so the outbreak stays visible at every zoom.
 import {STATUS} from './sim.js';
 import {PATHOGEN_NAMES, PATHOGEN_INFO} from './pathogen-rules.js';
 
 export const DAY_RATES = [0, 1, 4];        // simulated days per real second: paused, 1x, 4x
 const SPEED_LABELS = ['Paused', '1 day per second', '4 days per second'];
 const fmt = n => n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}K` : `${Math.round(n)}`;
-// Discs grow in FIELD_STEPS fixed steps: Cesium builds ground geometry asynchronously, so a radius
-// that changed every sim tick was rebuilt before any build finished and never drew.
+// How hard a place is hit, in FIELD_STEPS steps of its infected share (0 = not infected).
 export const FIELD_STEPS = 8;
 export const fieldLevel = (infected, population) => infected > 0 ? Math.max(1, Math.ceil(FIELD_STEPS * Math.sqrt(Math.min(1, infected / Math.max(1, population))))) : 0;
-export const fieldRadiusM = (infected, population) => { const l = fieldLevel(infected, population); return l ? 45e3 + 900e3 * l / FIELD_STEPS : 0; };
+// Dot style for one place: [kind, size px]. Kinds: 0 quiet, 1 infected, 2 dead (outbreak passed),
+// 3 disaster, 4 immune. Bigger metros draw bigger; an outbreak grows the dot with its share.
+export function dotStyle(p, metro) {
+  const base = 1.6 + Math.min(3.4, Math.max(0, Math.log10(Math.max(1, metro) / 2e4)) * 1.3);
+  if (p.disasterDays > 0) return [3, base + 5];
+  const level = fieldLevel(p.infected, p.population);
+  if (level > 0) return [1, base + 2.5 + level * 1.1];
+  if (p.dead > 0) return [2, base + 1.5];
+  if (p.immune) return [4, base + 0.5];
+  return [0, base];
+}
+// Air spread shows as an arc for this many days after it flew.
+export const FLIGHT_SHOW_DAYS = 10;
+// Most place names drawn at once (the worst-hit places, then disasters).
+export const MAX_LABELS = 8;
 
-export function initPlague({C, viewer, sim, toast, cityNames, onCast = () => {}, onCollapse = () => {}}) {
-  const scene = viewer.scene;
+export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse = () => {}}) {
+  const scene = viewer.scene, T = sim.places;
   const ui = {
     dock: document.getElementById('powers'), status: document.getElementById('status'),
     day: document.getElementById('st-day'), level: document.getElementById('st-level'),
     infected: document.getElementById('st-infected'), dead: document.getElementById('st-dead'),
-    cities: document.getElementById('st-cities'), feed: document.getElementById('st-feed'),
+    reach: document.getElementById('st-reach'), reachSub: document.getElementById('st-reach-sub'), reachMore: document.getElementById('st-reach-more'), feed: document.getElementById('st-feed'),
     speed: document.getElementById('speed'),
     hint: document.getElementById('hint'), hintText: document.getElementById('hint-text'), picker: document.getElementById('pathogens'),
   };
-  // reached: ids of cities the outbreak has infected this run (deaths from disasters do not count; Aid curing a city does not erase it).
-  const state = {armed: null, pathogen: 'virus', rate: 1, acc: 0, started: false, snap: sim.snapshot(), casts: [], reached: new Set()};
-  const nameOf = id => cityNames[id] || `City ${id}`;
-  // Markers draw over the photoreal tiles (no depth test), so hide the ones behind the planet.
-  let occ = null, occFrame = -1;
-  const facing = pos => new C.CallbackProperty(() => {
-    if (occFrame !== scene.frameState.frameNumber) { occFrame = scene.frameState.frameNumber; occ = new C.EllipsoidalOccluder(C.Ellipsoid.WGS84, viewer.camera.positionWC); }
-    return occ.isPointVisible(pos);
-  }, false);
+  const state = {armed: null, pathogen: 'virus', rate: 1, acc: 0, started: false, snap: sim.snapshot(), casts: []};
+  const nameOf = id => sim.placeLabel(id) || `Place ${id}`;
+  const shortName = id => T.names[id - 1] || `Place ${id}`;
 
-  // ---- entities per city ----
-  const RED = C.Color.fromCssColorString('#ff3b3b'), DARK = C.Color.fromCssColorString('#2a0505');
-  const byId = new Map();
-  const GOLD = C.Color.fromCssColorString('#ffd23f'), NAVY = C.Color.fromCssColorString('#151b31');
-  const active = c => c.disasterDays > 0 || c.infected > 0 || c.dead > 0 || c.immuneDays > 0;
-  const shown = facing; // (one occluder per frame, shared)
-  const named = (pos, e) => { const f = shown(pos); return new C.CallbackProperty(t => f.getValue(t) && (active(e.c) || viewer.camera.positionCartographic.height < 9e6), false); };
-  // Cesium writes label glyphs into a texture atlas as new characters first appear; a glyph first
-  // needed mid-run (the "M" of "1.6M sick") could come out blank. One label holding every character
-  // the HUD labels use puts them all in the atlas before the run starts.
-  viewer.entities.add({position: C.Cartesian3.fromDegrees(0, -89.9, 0), label: {text: `${Object.values(cityNames).join('')}0123456789.KMB·sicklostimmune EarthquakeHurricaneWildfireFlood()-`,
-    font: '600 13px -apple-system, system-ui, sans-serif', style: C.LabelStyle.FILL_AND_OUTLINE, outlineWidth: 3, fillColor: C.Color.WHITE.withAlpha(0.004), outlineColor: C.Color.BLACK.withAlpha(0.004)}});
-  for (const c of state.snap.cities) {
-    const pos = C.Cartesian3.fromDegrees(c.lon, c.lat, 0);
-    const e = {c};
-    e.field = viewer.entities.add({position: pos, show: false, ellipse: {semiMajorAxis: 1, semiMinorAxis: 1, material: RED.withAlpha(0.3), classificationType: C.ClassificationType.BOTH}});
-    e.level = 0;
-    const top = C.Cartesian3.fromDegrees(c.lon, c.lat, 400);
-    e.pin = viewer.entities.add({position: top,
-      // Graphics bar (ADR 0049): small gold pins on a navy ring; from a whole-globe view a calm city shows only its pin, and
-      // its name comes back closer in or once something happens there (fewer white labels over the lit globe).
-      point: {show: facing(top), pixelSize: 6, color: GOLD, outlineColor: NAVY, outlineWidth: 2, disableDepthTestDistance: Number.POSITIVE_INFINITY},
-      label: {show: named(top, e), text: new C.CallbackProperty(() => cityLabel(e.c), false), font: '700 13px ui-rounded, "SF Pro Rounded", -apple-system, system-ui, sans-serif', fillColor: C.Color.WHITE,
-        showBackground: true, backgroundColor: NAVY.withAlpha(0.82), backgroundPadding: new C.Cartesian2(7, 4), pixelOffset: new C.Cartesian2(0, -17),
-        disableDepthTestDistance: Number.POSITIVE_INFINITY, scaleByDistance: new C.NearFarScalar(2e5, 1.0, 2e7, 0.8)},
-    });
-    e.ring = viewer.entities.add({position: C.Cartesian3.fromDegrees(c.lon, c.lat, 600), show: false,
-      point: {show: facing(top), pixelSize: new C.CallbackProperty(() => 14 + 10 * Math.abs(Math.sin(performance.now() / 260)), false), color: C.Color.ORANGE.withAlpha(0.0),
-        outlineColor: C.Color.ORANGE, outlineWidth: 3, disableDepthTestDistance: Number.POSITIVE_INFINITY}});
-    byId.set(c.id, e);
+  // ---- density layer: one dot per place ----
+  const RED = C.Color.fromCssColorString('#ff3b3b'), ORANGE = C.Color.ORANGE;
+  const KIND_COLOR = [C.Color.WHITE.withAlpha(0.32), RED.withAlpha(0.95), C.Color.fromCssColorString('#a01818').withAlpha(0.9), ORANGE.withAlpha(0.95), C.Color.fromCssColorString('#7fe0d0').withAlpha(0.6)];
+  const dots = scene.primitives.add(new C.PointPrimitiveCollection({blendOption: C.BlendOption.TRANSLUCENT}));
+  const pos = [], dot = [], styleKey = new Int32Array(T.count).fill(-1);
+  for (let i = 0; i < T.count; i++) {
+    pos.push(C.Cartesian3.fromDegrees(T.lon[i], T.lat[i], 1500));
+    dot.push(dots.add({position: pos[i], pixelSize: 2, color: KIND_COLOR[0], outlineWidth: 0, disableDepthTestDistance: Number.POSITIVE_INFINITY}));
   }
-  function cityLabel(c) {
-    const name = nameOf(c.id);
-    if (c.disasterDays > 0) return `${name} · ${c.disaster}`;
-    if (c.infected > 0) return `${name} · ${fmt(c.infected)} sick`;
-    if (c.dead > 0) return `${name} · ${fmt(c.dead)} lost`;
-    if (c.immuneDays > 0) return `${name} · immune`;
+  // Dots draw over the photoreal tiles (no depth test), so hide the ones behind the planet. Quiet dots
+  // also hide close to the ground, where the streets take over.
+  const visible = new Uint8Array(T.count);
+  let lastCam = null, close = false;
+  function occlude() {
+    const cam = viewer.camera.positionWC;
+    if (lastCam && C.Cartesian3.distanceSquared(cam, lastCam) < 1) return;
+    lastCam = C.Cartesian3.clone(cam, lastCam);
+    const occ = new C.EllipsoidalOccluder(C.Ellipsoid.WGS84, cam);
+    close = viewer.camera.positionCartographic.height < 1.5e5;
+    for (let i = 0; i < T.count; i++) visible[i] = occ.isPointVisible(pos[i]) ? 1 : 0;
+    applyShow();
+    declutter();
+  }
+  // Labels in priority order (worst hit first); one that would overlap a label already shown
+  // stays hidden, so neighbouring towns never print over each other.
+  const scratch = new C.Cartesian2();
+  function declutter() {
+    const shown = [];
+    for (const l of labels) {
+      l.show = false;
+      if (!(l.id > 0 && visible[l.id - 1] === 1)) continue;
+      const at = scene.cartesianToCanvasCoordinates(l.position, scratch);
+      if (!at) continue;
+      const w = 7 * l.text.length;
+      if (shown.some(o => Math.abs(o.y - at.y) < 22 && Math.abs(o.x - at.x) < (o.w + w) / 2 + 6)) continue;
+      shown.push({x: at.x, y: at.y, w}); l.show = true;
+    }
+  }
+  function applyShow() { for (let i = 0; i < T.count; i++) dot[i].show = visible[i] === 1 && !(close && styleKey[i] < 1000); }
+
+  // ---- labels: the worst-hit places only ----
+  const labelColl = scene.primitives.add(new C.LabelCollection());
+  const labels = Array.from({length: MAX_LABELS}, () => Object.assign(labelColl.add({show: false, text: ' ', font: '600 13px -apple-system, system-ui, sans-serif',
+    fillColor: C.Color.WHITE, outlineColor: C.Color.BLACK, outlineWidth: 3, style: C.LabelStyle.FILL_AND_OUTLINE, pixelOffset: new C.Cartesian2(0, -14),
+    disableDepthTestDistance: Number.POSITIVE_INFINITY, scaleByDistance: new C.NearFarScalar(2e5, 1.1, 2e7, 0.8)}), {id: 0}));
+  function placeLabel(p) {
+    const name = shortName(p.id);
+    if (p.disasterDays > 0) return `${name} · ${p.disaster}`;
+    if (p.infected > 0) return `${name} · ${fmt(p.infected)} sick`;
     return name;
   }
 
-  // ---- corridors: raised great-circle arcs, red while the outbreak can cross them ----
-  const arcs = state.snap.corridors.map(k => {
-    const a = byId.get(k.from).c, b = byId.get(k.to).c;
-    const g = new C.EllipsoidGeodesic(C.Cartographic.fromDegrees(a.lon, a.lat), C.Cartographic.fromDegrees(b.lon, b.lat));
+  // ---- air spread: an arc per recent flight, with a dot travelling along it ----
+  const lines = scene.primitives.add(new C.PolylineCollection());
+  const travellers = scene.primitives.add(new C.PointPrimitiveCollection());
+  const arcs = new Map(); // "day-from-to" -> {line, pts, dot}
+  function arcPoints(a, b) {
+    const g = new C.EllipsoidGeodesic(C.Cartographic.fromDegrees(T.lon[a - 1], T.lat[a - 1]), C.Cartographic.fromDegrees(T.lon[b - 1], T.lat[b - 1]));
     const pts = [];
-    for (let i = 0; i <= 48; i++) { const t = i / 48, p = g.interpolateUsingFraction(t); pts.push(C.Cartesian3.fromRadians(p.longitude, p.latitude, Math.sin(Math.PI * t) * g.surfaceDistance * 0.12 + 2e4)); }
-    const arc = {k, pts};
-    arc.line = viewer.entities.add({polyline: {positions: pts, width: new C.CallbackProperty(() => arc.k.carrying ? 3 : 1.2, false),
-      material: new C.ColorMaterialProperty(new C.CallbackProperty(() => arc.k.carrying ? RED.withAlpha(0.9) : C.Color.fromCssColorString('#9fd0ff').withAlpha(0.1), false)), arcType: C.ArcType.NONE}});
-    const here = new C.Cartesian3();
-    arc.traveller = viewer.entities.add({show: false, position: new C.CallbackProperty(() => {
-      const f = (performance.now() / 2600 + arc.k.from * 0.13) % 1, i = f * (pts.length - 1), j = Math.floor(i);
-      return C.Cartesian3.lerp(pts[j], pts[Math.min(pts.length - 1, j + 1)], i - j, here);
-    }, false), point: {show: new C.CallbackProperty(() => !occ || occ.isPointVisible(here), false), pixelSize: 6, color: RED, outlineColor: C.Color.WHITE, outlineWidth: 1, disableDepthTestDistance: Number.POSITIVE_INFINITY}});
-    return arc;
+    for (let i = 0; i <= 40; i++) { const t = i / 40, p = g.interpolateUsingFraction(t); pts.push(C.Cartesian3.fromRadians(p.longitude, p.latitude, Math.sin(Math.PI * t) * g.surfaceDistance * 0.12 + 2e4)); }
+    return pts;
+  }
+  function syncFlights(s) {
+    const live = new Set();
+    for (const f of s.flights) {
+      if (s.day - f.day > FLIGHT_SHOW_DAYS) continue;
+      const k = `${f.day}-${f.from}-${f.to}`; live.add(k);
+      if (arcs.has(k)) continue;
+      const pts = arcPoints(f.from, f.to);
+      arcs.set(k, {pts, line: lines.add({positions: pts, width: 2.2, material: C.Material.fromType('Color', {color: RED.withAlpha(0.8)})}),
+        dot: travellers.add({position: pts[0], pixelSize: 6, color: RED, outlineColor: C.Color.WHITE, outlineWidth: 1, disableDepthTestDistance: Number.POSITIVE_INFINITY}), seed: f.from * 0.13});
+    }
+    for (const [k, a] of arcs) if (!live.has(k)) { lines.remove(a.line); travellers.remove(a.dot); arcs.delete(k); }
+  }
+  const here = new C.Cartesian3();
+  scene.preRender.addEventListener(() => {
+    occlude();
+    if (!arcs.size) return;
+    const occ = new C.EllipsoidalOccluder(C.Ellipsoid.WGS84, viewer.camera.positionWC);
+    for (const a of arcs.values()) {
+      const f = (performance.now() / 2600 + a.seed) % 1, i = f * (a.pts.length - 1), j = Math.floor(i);
+      a.dot.position = C.Cartesian3.lerp(a.pts[j], a.pts[Math.min(a.pts.length - 1, j + 1)], i - j, here);
+      a.dot.show = occ.isPointVisible(a.dot.position);
+    }
   });
 
   // ---- casting ----
   // Each power says what it does while it is armed, in the hint bar above the dock.
   const POWERS = {
     outbreak: {verb: 'Outbreak', run: (lat, lon) => sim.castOutbreak(lat, lon, PATHOGEN_INFO[state.pathogen].tag),
-      hint: 'Tap any place to start a disease there. It travels to other cities along trade and travel routes.'},
+      hint: 'Tap any place to start a disease there. It spreads to the towns around it, and flies between big cities.'},
     disaster: {verb: 'Disaster', run: (lat, lon) => sim.disaster(lat, lon, 0),
-      hint: 'Tap a place to strike the nearest city with an earthquake, storm, fire or flood that fits its climate.'},
+      hint: 'Tap a place to strike the nearest town with an earthquake, storm, fire or flood that fits its climate.'},
     aid: {verb: 'Aid', run: (lat, lon) => sim.aid(lat, lon),
-      hint: 'Tap a place to send doctors and supplies to the nearest city. It cures the outbreak there and calms the streets.'},
+      hint: 'Tap a place to send doctors and supplies there. It cures the outbreak in the towns around it and calms the streets.'},
   };
   // What an Outbreak spreads (ADR 0048): a campaign always casts the virus its balance is tuned for, so the picker only shows in the sandbox.
   const canPick = () => state.armed === 'outbreak' && !sim.goals?.();
@@ -140,31 +178,35 @@ export function initPlague({C, viewer, sim, toast, cityNames, onCast = () => {},
   ui.speed.addEventListener('click', () => { state.rate = (state.rate + 1) % DAY_RATES.length; showSpeed(); });
   showSpeed();
 
+  // A cast lands on the real place nearest the tap (Rust decides; on open ocean the nearest coast or island).
   function castAt(lat, lon) {
     if (!state.armed) return false;
-    const power = state.armed, cityId = POWERS[power].run(lat, lon);
-    if (!byId.has(cityId)) { arm(null); toast('Not enough points for that power yet.'); return false; } // refused by campaign rules
-    const city = byId.get(cityId).c;
-    const km = Math.round(greatCircleKm(lat, lon, city.lat, city.lon));
-    markCast(power, lat, lon, cityId, km);
+    const power = state.armed, placeId = POWERS[power].run(lat, lon);
+    if (!(placeId >= 1 && placeId <= T.count)) { arm(null); toast('Not enough points for that power yet.'); return false; } // refused by campaign rules
+    const km = Math.round(greatCircleKm(lat, lon, T.lat[placeId - 1], T.lon[placeId - 1]));
+    markCast(power, lat, lon, placeId, km);
     state.started = true; if (state.rate === 0) ui.speed.click();
     arm(null);
     const verb = power === 'outbreak' && state.pathogen !== 'virus' && !sim.goals?.() ? `${PATHOGEN_INFO[state.pathogen].label} outbreak` : POWERS[power].verb;
-    toast(km > 60 ? `${verb} hits ${nameOf(cityId)}, the nearest city (${km.toLocaleString()} km away)` : `${POWERS[power].verb} hits ${nameOf(cityId)}`, 3600);
+    toast(km > 60 ? `${verb} hits ${nameOf(placeId)}, the nearest town (${km.toLocaleString()} km away)` : `${verb} hits ${nameOf(placeId)}`, 3600);
     refresh();
-    onCast(power, lat, lon, cityId);
+    onCast(power, lat, lon, placeId);
     return true;
   }
-  function markCast(power, lat, lon, cityId, km) {
-    const color = power === 'aid' ? C.Color.fromCssColorString('#5be3a0') : power === 'disaster' ? C.Color.ORANGE : RED;
-    const city = byId.get(cityId).c, born = performance.now();
-    const at = C.Cartesian3.fromDegrees(lon, lat, 300);
+  function markCast(power, lat, lon, placeId, km) {
+    const color = power === 'aid' ? C.Color.fromCssColorString('#5be3a0') : power === 'disaster' ? ORANGE : RED;
+    const born = performance.now(), at = C.Cartesian3.fromDegrees(lon, lat, 300);
+    let occ = null, occFrame = -1;
+    const facing = new C.CallbackProperty(() => {
+      if (occFrame !== scene.frameState.frameNumber) { occFrame = scene.frameState.frameNumber; occ = new C.EllipsoidalOccluder(C.Ellipsoid.WGS84, viewer.camera.positionWC); }
+      return occ.isPointVisible(at);
+    }, false);
     const ents = [viewer.entities.add({position: at,
-      point: {show: facing(at), pixelSize: new C.CallbackProperty(() => 10 + 6 * Math.abs(Math.sin((performance.now() - born) / 300)), false), color: color.withAlpha(0.95), outlineColor: C.Color.WHITE, outlineWidth: 2, disableDepthTestDistance: Number.POSITIVE_INFINITY},
-      label: {show: facing(at), text: power === 'outbreak' ? 'Patient zero' : POWERS[power].verb, font: '600 12px -apple-system, system-ui, sans-serif', fillColor: color, outlineColor: C.Color.BLACK, outlineWidth: 3, style: C.LabelStyle.FILL_AND_OUTLINE, pixelOffset: new C.Cartesian2(0, 18), disableDepthTestDistance: Number.POSITIVE_INFINITY}})];
-    if (km > 60) ents.push(viewer.entities.add({polyline: {positions: C.Cartesian3.fromDegreesArray([lon, lat, city.lon, city.lat]), width: 2, arcType: C.ArcType.GEODESIC,
+      point: {show: facing, pixelSize: new C.CallbackProperty(() => 10 + 6 * Math.abs(Math.sin((performance.now() - born) / 300)), false), color: color.withAlpha(0.95), outlineColor: C.Color.WHITE, outlineWidth: 2, disableDepthTestDistance: Number.POSITIVE_INFINITY},
+      label: {show: facing, text: power === 'outbreak' ? `Patient zero · ${shortName(placeId)}` : `${POWERS[power].verb} · ${shortName(placeId)}`, font: '600 12px -apple-system, system-ui, sans-serif', fillColor: color, outlineColor: C.Color.BLACK, outlineWidth: 3, style: C.LabelStyle.FILL_AND_OUTLINE, pixelOffset: new C.Cartesian2(0, 18), disableDepthTestDistance: Number.POSITIVE_INFINITY}})];
+    if (km > 60) ents.push(viewer.entities.add({polyline: {positions: C.Cartesian3.fromDegreesArray([lon, lat, T.lon[placeId - 1], T.lat[placeId - 1]]), width: 2, arcType: C.ArcType.GEODESIC,
       material: new C.PolylineDashMaterialProperty({color: color.withAlpha(0.85), dashLength: 14}), clampToGround: false}}));
-    state.casts.push({power, lat, lon, cityId, ents, born});
+    state.casts.push({power, lat, lon, placeId, ents, born});
     if (state.casts.length > 6) for (const e of state.casts.shift().ents) viewer.entities.remove(e);
   }
 
@@ -181,26 +223,34 @@ export function initPlague({C, viewer, sim, toast, cityNames, onCast = () => {},
   // ---- clock + HUD ----
   function refresh() {
     const s = state.snap = sim.snapshot();
-    for (const c of s.cities) {
-      const e = byId.get(c.id); e.c = c;
-      const level = fieldLevel(c.infected, c.population);
-      e.field.show = level > 0;
-      if (level > 0 && level !== e.level) {
-        e.level = level;
-        const r = fieldRadiusM(c.infected, c.population);
-        e.field.ellipse.semiMajorAxis = r; e.field.ellipse.semiMinorAxis = r;
-        e.field.ellipse.material = RED.withAlpha(0.3 + 0.3 * level / FIELD_STEPS);
+    const hot = [];
+    for (let i = 0; i < T.count; i++) {
+      const o = i * 6, flags = s.data[o + 4];
+      const p = {population: s.data[o], infected: s.data[o + 1], dead: s.data[o + 2], disasterDays: s.data[o + 3], immune: (flags & 8) !== 0};
+      const [kind, size] = dotStyle(p, T.metro[i]), key = kind * 1000 + Math.round(size * 10);
+      if (key !== styleKey[i]) {
+        styleKey[i] = key; dot[i].color = KIND_COLOR[kind]; dot[i].pixelSize = size;
+        dot[i].show = visible[i] === 1 && !(close && kind === 0);
       }
-      e.ring.show = c.disasterDays > 0;
-      e.pin.point.color = c.infected > 0 ? RED : c.dead > 0 ? C.Color.fromCssColorString('#ff9b9b') : C.Color.WHITE.withAlpha(0.85);
+      if (p.infected > 0 || p.disasterDays > 0) hot.push(i);
     }
-    const carrying = new Map(s.corridors.map(k => [`${k.from}-${k.to}`, k]));
-    for (const a of arcs) { a.k = carrying.get(`${a.k.from}-${a.k.to}`) || a.k; a.traveller.show = a.k.carrying; }
+    // Disasters first, then the most people sick.
+    hot.sort((a, b) => (s.data[b * 6 + 3] > 0) - (s.data[a * 6 + 3] > 0) || s.data[b * 6 + 1] - s.data[a * 6 + 1] || a - b);
+    labels.forEach((l, k) => {
+      const i = hot[k];
+      l.id = i === undefined ? 0 : i + 1;
+      if (!l.id) { l.show = false; return; }
+      const p = s.place(l.id);
+      l.position = C.Cartesian3.fromDegrees(T.lon[i], T.lat[i], 1500);
+      l.text = placeLabel(p); l.fillColor = p.disasterDays > 0 ? ORANGE : C.Color.WHITE;
+    });
+    declutter();
+    syncFlights(s);
     ui.day.textContent = `Day ${s.day}`;
     ui.level.textContent = s.status; ui.status.dataset.level = s.statusLevel;
     ui.infected.textContent = fmt(s.infected); ui.dead.textContent = fmt(s.dead);
-    for (const c of s.cities) if (c.infected > 0) state.reached.add(c.id);
-    ui.cities.textContent = `${state.reached.size}/${s.cities.length}`;
+    ui.reach.textContent = s.placesReached.toLocaleString();
+    ui.reachSub.textContent = s.placesReached === 1 ? 'place' : 'places'; ui.reachMore.textContent = ` · ${s.countriesReached} ${s.countriesReached === 1 ? 'country' : 'countries'} · ${s.continentsReached} ${s.continentsReached === 1 ? 'continent' : 'continents'}`;
     if (s.statusLevel === 3 && !state.collapsed) { state.collapsed = true; onCollapse(s); }
     for (const ev of sim.newEvents(s.eventCount).slice(-3)) {
       const li = document.createElement('li'); li.textContent = describe(ev); ui.feed.prepend(li);
@@ -221,13 +271,13 @@ export function initPlague({C, viewer, sim, toast, cityNames, onCast = () => {},
     const days = Math.floor(state.acc);
     if (days > 0) { state.acc -= days; sim.step(days); refresh(); }
   }
+  function clearCasts() { for (const c of state.casts) for (const e of c.ents) viewer.entities.remove(e); }
   // A fresh world: same seed, no casts, clock stopped until the next cast.
   function reset() {
     arm(null);
     sim.reset();
-    for (const c of state.casts) for (const e of c.ents) viewer.entities.remove(e);
-    Object.assign(state, {casts: [], started: false, acc: 0, collapsed: false, reached: new Set()});
-    for (const e of byId.values()) e.level = 0;
+    clearCasts();
+    Object.assign(state, {casts: [], started: false, acc: 0, collapsed: false});
     ui.feed.innerHTML = '';
     refresh();
     for (const f of resetHooks) f();
@@ -238,16 +288,10 @@ export function initPlague({C, viewer, sim, toast, cityNames, onCast = () => {},
     const r = sim.load(bytes);
     if (r.error) return r;
     arm(null);
-    for (const c of state.casts) for (const e of c.ents) viewer.entities.remove(e);
-    Object.assign(state, {casts: [], acc: 0, collapsed: false, reached: new Set(), started: false});
-    for (const e of byId.values()) e.level = 0;
+    clearCasts();
+    Object.assign(state, {casts: [], acc: 0, collapsed: false, started: false});
     ui.feed.innerHTML = '';
     const s = sim.snapshot();
-    // Cities the outbreak ever reached come from the replayed event log (a recovered city is no longer infected or immune).
-    for (let i = 0; i < s.eventCount; i++) {
-      const e = sim.event(i);
-      if (e && (e.kind === 'pandemic_outbreak' || e.kind === 'pandemic_spread')) state.reached.add(e.subject);
-    }
     // Anything already happening (even on day 0) means the clock was running.
     if (s.day > 0 || s.infected > 0 || s.disasters > 0) state.started = true;
     refresh();
@@ -257,11 +301,14 @@ export function initPlague({C, viewer, sim, toast, cityNames, onCast = () => {},
   // Layers that keep their own copy of the world (streets.js) start over with it.
   const resetHooks = [];
   const onReset = f => { resetHooks.push(f); };
+  occlude();
   refresh();
   // Campaign hooks (goals.js): run the clock before any cast, stop it when a campaign ends.
   const setRate = r => { if (state.rate !== r) { state.rate = (r + DAY_RATES.length - 1) % DAY_RATES.length; ui.speed.click(); } };
   const start = (keepRate = false) => { state.started = true; if (!keepRate && state.rate === 0) setRate(1); refresh(); };
-  return {tick, castAt, arm, reset, resume, onReset, start, setRate, refresh, get armed() { return state.armed; }, get reached() { return state.reached.size; }, get snapshot() { return state.snap; }, STATUS};
+  return {tick, castAt, arm, reset, resume, onReset, start, setRate, refresh, nameOf,
+    get armed() { return state.armed; }, get reached() { return state.snap.placesReached; }, get snapshot() { return state.snap; },
+    get flightArcs() { return arcs.size; }, get dotsShown() { return dot.reduce((n, d) => n + (d.show ? 1 : 0), 0); }, get hotDots() { return styleKey.reduce((n, k) => n + (k >= 1000 ? 1 : 0), 0); }, get lastCast() { const c = state.casts.at(-1); return c && {power: c.power, lat: c.lat, lon: c.lon, place: c.placeId}; }, get labelled() { return labels.filter(l => l.show).map(l => shortName(l.id)); }, STATUS};
 }
 
 export function greatCircleKm(lat1, lon1, lat2, lon2) {
@@ -270,23 +317,34 @@ export function greatCircleKm(lat1, lon1, lat2, lon2) {
   return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-// Red glow per infected city on the three.js Earth, so the outbreak is visible from space.
+// Red glow per infected place on the three.js Earth, so the outbreak is visible from space: one
+// THREE.Points cloud over every place, coloured from each snapshot (black adds nothing).
 export function spaceLayer(THREE, sscene, C) {
   const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
-  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,70,60,1)'); gr.addColorStop(.45, 'rgba(255,40,40,.55)'); gr.addColorStop(1, 'rgba(255,0,0,0)');
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.45, 'rgba(255,255,255,.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
-  const tex = new THREE.CanvasTexture(c), sprites = new Map();
+  const tex = new THREE.CanvasTexture(c);
+  let pts = null, colors = null, last = null;
   return function update(snap, dist, L) {
-    for (const city of snap.cities) {
-      let s = sprites.get(city.id);
-      if (!s) {
-        s = new THREE.Sprite(new THREE.SpriteMaterial({map: tex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true}));
-        const p = C.Cartesian3.fromDegrees(city.lon, city.lat, 30000); s.position.set(p.x, p.y, p.z); sscene.add(s); sprites.set(city.id, s);
-      }
-      const r = fieldRadiusM(city.infected, city.population);
-      s.visible = r > 0 && L < 13.5;
-      s.scale.setScalar(Math.max(r * 2.4, dist * 0.012));
-      s.material.opacity = 1 - Math.min(1, Math.max(0, (L - 12) / 1.5));
+    const T = snap?.table; if (!T) return;
+    if (!pts) {
+      const p = new Float32Array(T.count * 3);
+      for (let i = 0; i < T.count; i++) { const v = C.Cartesian3.fromDegrees(T.lon[i], T.lat[i], 30000); p.set([v.x, v.y, v.z], i * 3); }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(p, 3));
+      colors = new Float32Array(T.count * 3); geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      pts = new THREE.Points(geo, new THREE.PointsMaterial({size: 9, sizeAttenuation: false, map: tex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending}));
+      sscene.add(pts);
     }
+    if (snap !== last) {
+      last = snap;
+      for (let i = 0; i < T.count; i++) {
+        const o = i * 6, pop = Math.max(1, snap.data[o]), inf = snap.data[o + 1];
+        const v = inf > 0 ? 0.45 + 0.55 * Math.sqrt(Math.min(1, inf / pop * 8)) : snap.data[o + 2] > 0 ? 0.12 : 0;
+        colors[i * 3] = v; colors[i * 3 + 1] = v * 0.18; colors[i * 3 + 2] = v * 0.14;
+      }
+      pts.geometry.attributes.color.needsUpdate = true;
+    }
+    pts.visible = L < 13.5;
+    pts.material.opacity = 1 - Math.min(1, Math.max(0, (L - 12) / 1.5));
   };
 }
