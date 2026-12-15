@@ -78,6 +78,28 @@ class BuildPlacesTest(unittest.TestCase):
         pairs = [(int(r[1]), int(r[2])) for r in air]
         self.assertEqual(pairs, sorted(set(pairs)))
         self.assertTrue(all(x < y for x, y in pairs))
+        self.assertTrue(all(len(r) == 4 and bp.AIR_WEIGHT_MIN <= int(r[3]) <= bp.AIR_WEIGHT_MAX for r in air))
+
+    def test_coastline_blocks_open_water_land_links_when_land_neighbours_exist(self):
+        # Two square islands separated by ~220 km of open ocean (lon 0..2 vs lon 4..6).
+        island_a = {"type": "Polygon", "coordinates": [[[0.0, 0.0], [2.0, 0.0], [2.0, 2.0], [0.0, 2.0], [0.0, 0.0]]]}
+        island_b = {"type": "Polygon", "coordinates": [[[4.0, 0.0], [6.0, 0.0], [6.0, 2.0], [4.0, 2.0], [4.0, 0.0]]]}
+        countries = {"features": [
+            {**country("AAA", "Europe", 4_000_000), "geometry": island_a},
+            {**country("BBB", "Europe", 4_000_000), "geometry": island_b},
+        ]}
+        places = {"features": [
+            place("West1", "AAA", 1.0, 0.5, 2_000_000, ne=1),
+            place("West2", "AAA", 1.0, 1.5, 1_500_000, ne=2),
+            place("East1", "BBB", 1.0, 4.5, 1_800_000, ne=3),
+            place("East2", "BBB", 1.0, 5.5, 1_200_000, ne=4),
+        ]}
+        _, rows, _ = parse(bp.build(places, countries))
+        by_name = {r[7]: i for i, r in enumerate(rows)}
+        links = [set(map(int, r[8].split(","))) if r[8] else set() for r in rows]
+        self.assertIn(by_name["West2"], links[by_name["West1"]])
+        self.assertIn(by_name["East2"], links[by_name["East1"]])
+        self.assertNotIn(by_name["East1"], links[by_name["West2"]], "open water should block land link")
 
     def test_climate_by_latitude_and_desert(self):
         self.assertEqual(bp.climate_of(25.0, 10.0), 2)   # Sahara
@@ -97,6 +119,9 @@ class CheckedInTableTest(unittest.TestCase):
         self.assertEqual({int(c[3]) for c in countries}, set(range(7)), "every continent")
         self.assertGreater(sum(int(r[3]) for r in rows), 7_000_000_000)
         self.assertGreater(len(air), 100)
+        weights = [int(r[3]) for r in air if len(r) == 4]
+        self.assertEqual(len(weights), len(air), "every air link carries a traffic weight")
+        self.assertGreater(max(weights), min(weights))
 
 
 if __name__ == "__main__":

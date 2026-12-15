@@ -14,6 +14,9 @@ use crate::planet::ClimateZone;
 const TSV: &str = include_str!("../../../../data/places/places.tsv");
 const EARTH_RADIUS_KM: f64 = 6_371.0;
 
+/// Default air-route traffic weight (`50` = average corridor; `1..=100`).
+pub const DEFAULT_AIR_WEIGHT: u8 = 50;
+
 /// Continents, by tag.
 pub const CONTINENTS: [&str; 7] = [
     "Africa",
@@ -68,6 +71,7 @@ pub struct PlaceTable {
     land: Vec<u32>,
     air_start: Vec<u32>,
     air: Vec<u32>,
+    air_weight: Vec<u8>,
     /// Undirected land links, as `(lower index, higher index)`.
     pub land_link_count: usize,
     /// Undirected air links.
@@ -85,6 +89,12 @@ impl PlaceTable {
     #[must_use]
     pub fn air(&self, i: usize) -> &[u32] {
         &self.air[self.air_start[i] as usize..self.air_start[i + 1] as usize]
+    }
+
+    /// Traffic weights (`1..=100`, `50` average) parallel to [`PlaceTable::air`]`(i)`.
+    #[must_use]
+    pub fn air_weights(&self, i: usize) -> &[u8] {
+        &self.air_weight[self.air_start[i] as usize..self.air_start[i + 1] as usize]
     }
 
     /// Continent tag of place index `i`.
@@ -146,7 +156,7 @@ pub fn parse(text: &str) -> Result<PlaceTable, String> {
     let mut countries = Vec::new();
     let mut places = Vec::new();
     let mut land_lists: Vec<Vec<u32>> = Vec::new();
-    let mut air_pairs: Vec<(u32, u32)> = Vec::new();
+    let mut air_pairs: Vec<(u32, u32, u8)> = Vec::new();
     for (n, line) in text.lines().enumerate() {
         if line.is_empty() || line.starts_with('#') {
             continue;
@@ -193,36 +203,56 @@ pub fn parse(text: &str) -> Result<PlaceTable, String> {
             ("A", 3) => air_pairs.push((
                 u32::try_from(num(f[1])?).map_err(|_| bad())?,
                 u32::try_from(num(f[2])?).map_err(|_| bad())?,
+                DEFAULT_AIR_WEIGHT,
             )),
+            ("A", 4) => {
+                let w = u8::try_from(num(f[3])?).map_err(|_| bad())?;
+                if !(1..=100).contains(&w) {
+                    return Err(bad());
+                }
+                air_pairs.push((
+                    u32::try_from(num(f[1])?).map_err(|_| bad())?,
+                    u32::try_from(num(f[2])?).map_err(|_| bad())?,
+                    w,
+                ));
+            }
             _ => return Err(bad()),
         }
     }
     let n = places.len();
-    let mut air_lists: Vec<Vec<u32>> = vec![Vec::new(); n];
-    for &(a, b) in &air_pairs {
+    let mut air_lists: Vec<Vec<(u32, u8)>> = vec![Vec::new(); n];
+    for &(a, b, w) in &air_pairs {
         if a as usize >= n || b as usize >= n || a == b {
             return Err(format!("air link {a}-{b} out of range"));
         }
-        air_lists[a as usize].push(b);
-        air_lists[b as usize].push(a);
+        air_lists[a as usize].push((b, w));
+        air_lists[b as usize].push((a, w));
     }
-    let csr = |lists: &mut [Vec<u32>]| -> Result<(Vec<u32>, Vec<u32>), String> {
-        let mut start = Vec::with_capacity(lists.len() + 1);
-        let mut flat = Vec::new();
-        start.push(0);
-        for (i, l) in lists.iter_mut().enumerate() {
-            l.sort_unstable();
-            l.dedup();
-            if l.iter().any(|&j| j as usize >= n || j as usize == i) {
-                return Err(format!("place {i} links out of range"));
-            }
-            flat.extend_from_slice(l);
-            start.push(flat.len() as u32);
+    let mut land_start = Vec::with_capacity(n + 1);
+    let mut land = Vec::new();
+    land_start.push(0);
+    for (i, l) in land_lists.iter_mut().enumerate() {
+        l.sort_unstable();
+        l.dedup();
+        if l.iter().any(|&j| j as usize >= n || j as usize == i) {
+            return Err(format!("place {i} links out of range"));
         }
-        Ok((start, flat))
-    };
-    let (land_start, land) = csr(&mut land_lists)?;
-    let (air_start, air) = csr(&mut air_lists)?;
+        land.extend_from_slice(l);
+        land_start.push(land.len() as u32);
+    }
+    let mut air_start = Vec::with_capacity(n + 1);
+    let mut air = Vec::new();
+    let mut air_weight = Vec::new();
+    air_start.push(0);
+    for l in &mut air_lists {
+        l.sort_unstable_by(|x, y| x.0.cmp(&y.0).then_with(|| y.1.cmp(&x.1)));
+        l.dedup_by_key(|e| e.0);
+        for &(dst, w) in l.iter() {
+            air.push(dst);
+            air_weight.push(w);
+        }
+        air_start.push(air.len() as u32);
+    }
     Ok(PlaceTable {
         countries,
         places,
@@ -230,8 +260,9 @@ pub fn parse(text: &str) -> Result<PlaceTable, String> {
         land_start,
         land,
         air_start,
-        air_link_count: air_pairs.len(),
+        air_link_count: air.len() / 2,
         air,
+        air_weight,
     })
 }
 
@@ -254,12 +285,24 @@ mod tests {
                 let (a, b) = (&t.places[i], &t.places[j as usize]);
                 assert!(great_circle_km(a.lat_deg, a.lon_deg, b.lat_deg, b.lon_deg) <= 1_500.5);
             }
-            for &j in t.air(i) {
-                assert!(t.air(j as usize).contains(&(i as u32)));
+            assert_eq!(t.air(i).len(), t.air_weights(i).len());
+            for (&j, &w) in t.air(i).iter().zip(t.air_weights(i)) {
+                assert!((1..=100).contains(&w), "weight {w} out of range");
+                let pos = t.air(j as usize).iter().position(|&x| x == i as u32);
+                assert!(pos.is_some(), "asymmetric air link {i}-{j}");
+                assert_eq!(t.air_weights(j as usize)[pos.unwrap()], w);
             }
         }
         assert!(continents.iter().all(|&c| c));
         assert!(t.air_link_count > 100);
+        let (mut min_w, mut max_w) = (u8::MAX, 0u8);
+        for i in 0..t.places.len() {
+            for &w in t.air_weights(i) {
+                min_w = min_w.min(w);
+                max_w = max_w.max(w);
+            }
+        }
+        assert!(min_w < max_w, "air links should carry traffic weights");
     }
 
     #[test]
@@ -285,8 +328,25 @@ mod tests {
         assert!(parse("C\t0\tAAA\t9\t1\tA\n").is_err());
         assert!(parse("C\t0\tAAA\t0\t1\tA\nP\t0\t0\t5\t5\t3\t0\tX\t7\n").is_err());
         assert!(parse("C\t0\tAAA\t0\t1\tA\nP\t0\t0\t5\t5\t0\t0\tX\t\nA\t0\t0\n").is_err());
-        let ok =
-            parse("C\t0\tAAA\t0\t1\tA\nP\t0\t0\t5\t5\t0\t0\tX\t1\nP\t0\t1\t5\t5\t0\t1\tY\t0\n");
-        assert_eq!(ok.unwrap().land(0), &[1]);
+        assert!(
+            parse("C\t0\tAAA\t0\t1\tA\nP\t0\t0\t5\t5\t0\t0\tX\t\nP\t0\t1\t5\t5\t0\t0\tY\t\nA\t0\t1\t0\n")
+                .is_err()
+        );
+        assert!(
+            parse("C\t0\tAAA\t0\t1\tA\nP\t0\t0\t5\t5\t0\t0\tX\t\nP\t0\t1\t5\t5\t0\t0\tY\t\nA\t0\t1\t101\n")
+                .is_err()
+        );
+        let ok = parse(
+            "C\t0\tAAA\t0\t1\tA\nP\t0\t0\t5\t5\t0\t0\tX\t1\nP\t0\t1\t5\t5\t0\t1\tY\t0\nA\t0\t1\t85\n",
+        )
+        .unwrap();
+        assert_eq!(ok.land(0), &[1]);
+        assert_eq!(ok.air(0), &[1]);
+        assert_eq!(ok.air_weights(0), &[85]);
+        let legacy = parse(
+            "C\t0\tAAA\t0\t1\tA\nP\t0\t0\t5\t5\t0\t0\tX\t\nP\t0\t1\t5\t5\t0\t1\tY\t\nA\t0\t1\n",
+        )
+        .unwrap();
+        assert_eq!(legacy.air_weights(0), &[DEFAULT_AIR_WEIGHT]);
     }
 }

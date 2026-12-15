@@ -1048,21 +1048,29 @@ impl PlanetSimulation {
             let land = (profile.spread_base_ppm / LAND_BASE_DIVISOR
                 + prevalence_ppm.saturating_mul(LAND_PREVALENCE_FACTOR))
             .min(profile.spread_max_ppm);
-            let air = (profile.spread_base_ppm / AIR_BASE_DIVISOR
-                + prevalence_ppm.saturating_mul(AIR_PREVALENCE_FACTOR))
-            .min(profile.spread_max_ppm / 2);
-            for (by_air, route, chance) in
-                [(false, table.land(src), land), (true, table.air(src), air)]
-            {
-                for &dst in route {
-                    let d = &self.places[dst as usize];
-                    if d.infected > 0 || d.immune_days_remaining > 0 || d.population == 0 {
-                        continue;
-                    }
-                    let salt = ((src as u64) << 33) | (u64::from(dst) << 1) | u64::from(by_air);
-                    if self.roll_ppm(salt) < chance {
-                        spreads.push((src, dst as usize, by_air));
-                    }
+            let air_raw = profile.spread_base_ppm / AIR_BASE_DIVISOR
+                + prevalence_ppm.saturating_mul(AIR_PREVALENCE_FACTOR);
+            for &dst in table.land(src) {
+                let d = &self.places[dst as usize];
+                if d.infected > 0 || d.immune_days_remaining > 0 || d.population == 0 {
+                    continue;
+                }
+                let salt = ((src as u64) << 33) | (u64::from(dst) << 1);
+                if self.roll_ppm(salt) < land {
+                    spreads.push((src, dst as usize, false));
+                }
+            }
+            for (&dst, &weight) in table.air(src).iter().zip(table.air_weights(src)) {
+                let d = &self.places[dst as usize];
+                if d.infected > 0 || d.immune_days_remaining > 0 || d.population == 0 {
+                    continue;
+                }
+                let w = u64::from(weight);
+                let air_cap = (profile.spread_max_ppm / 2 * w / 50).min(profile.spread_max_ppm);
+                let chance = (air_raw * w / 50).min(air_cap);
+                let salt = ((src as u64) << 33) | (u64::from(dst) << 1) | 1;
+                if self.roll_ppm(salt) < chance {
+                    spreads.push((src, dst as usize, true));
                 }
             }
         }
