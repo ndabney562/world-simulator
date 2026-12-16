@@ -27,7 +27,7 @@ export function dotStyle(p, metro) {
 // Air spread shows as an arc for this many days after it flew.
 export const FLIGHT_SHOW_DAYS = 10;
 // Most place names drawn at once (the worst-hit places, then disasters).
-export const MAX_LABELS = 8;
+export const MAX_LABELS = 5;
 
 export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse = () => {}}) {
   const scene = viewer.scene, T = sim.places;
@@ -76,8 +76,8 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
       if (!(l.id > 0 && visible[l.id - 1] === 1)) continue;
       const at = scene.cartesianToCanvasCoordinates(l.position, scratch);
       if (!at) continue;
-      const w = 7 * l.text.length;
-      if (shown.some(o => Math.abs(o.y - at.y) < 22 && Math.abs(o.x - at.x) < (o.w + w) / 2 + 6)) continue;
+      const w = 7.5 * l.text.length;
+      if (shown.some(o => Math.abs(o.y - at.y) < 28 && Math.abs(o.x - at.x) < (o.w + w) / 2 + 16)) continue;
       shown.push({x: at.x, y: at.y, w}); l.show = true;
     }
   }
@@ -205,8 +205,7 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
       return occ.isPointVisible(at);
     }, false);
     const ents = [viewer.entities.add({position: at,
-      point: {show: facing, pixelSize: new C.CallbackProperty(() => 10 + 6 * Math.abs(Math.sin((performance.now() - born) / 300)), false), color: color.withAlpha(0.95), outlineColor: C.Color.WHITE, outlineWidth: 2, disableDepthTestDistance: Number.POSITIVE_INFINITY},
-      label: {show: facing, text: power === 'outbreak' ? `Patient zero · ${shortName(placeId)}` : `${POWERS[power].verb} · ${shortName(placeId)}`, font: '600 12px -apple-system, system-ui, sans-serif', fillColor: color, style: C.LabelStyle.FILL, showBackground: true, backgroundColor: LABEL_BG, backgroundPadding: new C.Cartesian2(7, 4), pixelOffset: new C.Cartesian2(0, 20), disableDepthTestDistance: Number.POSITIVE_INFINITY}})];
+      point: {show: facing, pixelSize: new C.CallbackProperty(() => 8 + 4 * Math.abs(Math.sin((performance.now() - born) / 360)), false), color: color.withAlpha(0.95), outlineColor: C.Color.WHITE, outlineWidth: 1.5, disableDepthTestDistance: Number.POSITIVE_INFINITY}})];
     if (km > 60) ents.push(viewer.entities.add({polyline: {positions: C.Cartesian3.fromDegreesArray([lon, lat, T.lon[placeId - 1], T.lat[placeId - 1]]), width: 2, arcType: C.ArcType.GEODESIC,
       material: new C.PolylineDashMaterialProperty({color: color.withAlpha(0.85), dashLength: 14}), clampToGround: false}}));
     state.casts.push({power, lat, lon, placeId, ents, born});

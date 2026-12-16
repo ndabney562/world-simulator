@@ -13,12 +13,10 @@ function canvas(size, draw) { const c = document.createElement('canvas'); c.widt
 const TEX = {
   ring: () => canvas(256, (g, s) => {
     const r = s / 2;
-    const gr = g.createRadialGradient(r, r, r * 0.55, r, r, r);
-    gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.62, 'rgba(255,255,255,0.15)'); gr.addColorStop(0.86, 'rgba(255,255,255,1)');
-    gr.addColorStop(0.93, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    const gr = g.createRadialGradient(r, r, r * 0.78, r, r, r);
+    gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.84, 'rgba(255,255,255,0.18)'); gr.addColorStop(0.92, 'rgba(255,255,255,0.92)');
+    gr.addColorStop(0.97, 'rgba(255,255,255,0.22)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = gr; g.fillRect(0, 0, s, s);
-    // navy rim just outside the bright band (look B outline): the wave reads on bright tiles too
-    g.strokeStyle = 'rgba(21,27,49,0.75)'; g.lineWidth = s * 0.022; g.beginPath(); g.arc(r, r, r * 0.955, 0, 7); g.stroke();
   }),
   soft: () => canvas(64, (g, s) => { const r = s / 2, gr = g.createRadialGradient(r, r, 0, r, r, r); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.8)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, s, s); }),
   puff: () => canvas(96, (g, s) => {
@@ -237,9 +235,9 @@ export function initFx({C, viewer, sfx, streets = null, phone = false, plague = 
       if (!visible(p)) { b.show = false; continue; }
       const speed = g.kind === 'fire' ? 90 : g.kind === 'next' ? 160 : 420;
       const pulse = g.kind === 'fire' ? 0.75 + 0.25 * Math.sin(now / speed + g.id) * Math.sin(now / 37 + g.id * 3) : 0.7 + 0.3 * Math.sin(now / speed + g.id);
-      const base = g.kind === 'next' ? 16 : 18 + 20 * Math.min(1.5, g.weight - 1);
-      b.position = p; b.width = b.height = base * (0.85 + 0.3 * pulse);
-      setColor(b, GLOW[g.kind], (g.kind === 'next' ? 0.25 + 0.55 * Math.max(0, Math.sin(now / speed + g.id)) : 0.45 + 0.4 * pulse) * fade);
+      const base = g.kind === 'next' ? 12 : 14 + 14 * Math.min(1.4, g.weight - 1);
+      b.position = p; b.width = b.height = base * (0.88 + 0.24 * pulse);
+      setColor(b, GLOW[g.kind], (g.kind === 'next' ? 0.2 + 0.42 * Math.max(0, Math.sin(now / speed + g.id)) : 0.32 + 0.28 * pulse) * fade);
       b.show = true;
     }
   }
@@ -323,6 +321,7 @@ export function initFx({C, viewer, sfx, streets = null, phone = false, plague = 
     return r ? {x: r.left + r.width / 2, y: r.bottom + 46} : {x: innerWidth / 2, y: 140};
   }
   function showJumps(prev, snap, at = null) {
+    if (camH() < 25000) return;
     const now = performance.now();
     for (const l of jumpLabels(prev, snap)) {
       if (!at && now - (lastFloat[l.key] || 0) < 900) continue;
