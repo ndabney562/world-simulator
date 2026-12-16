@@ -1,4 +1,4 @@
-/* Contextual per-scale verb bar (ADR 0049 item 3) — unified Cartographic Glass */
+/* Contextual per-scale verb bar (ADR 0049 item 3) — Matte Obsidian Glass */
 :root {
   --sv-h: 42px;
 }
@@ -21,79 +21,29 @@
 }
 #scale-bar::-webkit-scrollbar { display: none; }
 #scale-bar[hidden] { display: none; }
-
-#scale-bar .sv-tag {
-  font-size: 9px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: #fbbf24;
-  background: rgba(251, 191, 36, 0.14);
-  border: 1px solid rgba(251, 191, 36, 0.35);
-  border-radius: 999px;
-  padding: 3px 7px;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
+#scale-bar .sv-tag,
+#scale-bar .sv-score { display: none !important; }
 
 #scale-bar button.sv-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   padding: 5px 9px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.08);
-  color: #f4f7fc;
-  font: 600 11.5px/1.1 -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(12, 16, 26, 0.88);
+  color: #f3f6fc;
+  font: 650 11px/1.1 -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
   white-space: nowrap;
   cursor: pointer;
   flex-shrink: 0;
   transition: transform 0.08s ease, background 0.14s ease, border-color 0.14s ease;
 }
-#scale-bar button.sv-btn:hover {
-  background: rgba(255, 255, 255, 0.14);
-}
 #scale-bar button.sv-btn:active {
-  transform: scale(0.96);
-}
-#scale-bar button.sv-btn[aria-pressed="true"] {
-  background: rgba(251, 191, 36, 0.24);
-  border-color: #fbbf24;
-  color: #fff;
-  box-shadow: 0 0 12px rgba(251, 191, 36, 0.28);
-}
-#scale-bar button.sv-btn .sv-ico {
-  font-size: 12px;
-  line-height: 1;
+  transform: scale(0.95);
 }
 
-#scale-bar .sv-score {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  border-radius: 999px;
-  background: rgba(251, 191, 36, 0.16);
-  border: 1px solid rgba(251, 191, 36, 0.3);
-  color: #fbbf24;
-  font: 700 11px/1.1 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-#scale-bar .sv-score[hidden] { display: none; }
-
-/* Lift the context slot cleanly above #scale-bar */
-body.hud.sv-open #next,
-body.hud.sv-open #hint,
-body.hud.sv-open #streets-banner,
-body.hud.sv-open #resident,
-body.hud.sv-open #host-card {
-  bottom: calc(var(--ctx-b) + var(--sv-h));
-}
-
-/* Visual strike flash overlay for Smite / Asteroid Impact / Cell hit */
+/* Visual strike flash overlay (restrained) */
 #sv-flash {
   position: fixed;
   inset: 0;
@@ -102,76 +52,4 @@ body.hud.sv-open #host-card {
   opacity: 0;
   transition: opacity 0.28s ease-out;
 }
-#sv-flash.go { opacity: 0.36; transition: none; }
-
-/* Globe specialty powers integrated directly inside #powers */
-body.hud #powers button.sv-power {
-  background: rgba(16, 23, 40, 0.86);
-  border-color: rgba(255, 255, 255, 0.18);
-}
-body.hud #powers button.sv-power[aria-pressed="true"] {
-  transform: translateY(-2px);
-  border-color: #fbbf24;
-  background: rgba(251, 191, 36, 0.24);
-  box-shadow: 0 0 0 2px #fbbf24, 0 8px 24px rgba(251, 191, 36, 0.32);
-}
-
-/* Docked mode: morphs directly inside #dock alongside #readout (zero dead grayed-out Earth buttons) */
-body.hud.sv-docked #scale-bar {
-  position: static;
-  left: auto;
-  right: auto;
-  bottom: auto;
-  transform: none;
-  flex: 1;
-  min-width: 0;
-  max-width: none;
-  height: 100%;
-  border-radius: 14px;
-  padding: 4px 6px;
-  gap: 5px;
-  justify-content: space-between;
-}
-body.hud.sv-docked #scale-bar button.sv-btn {
-  flex: 1 0 auto;
-  justify-content: center;
-  min-height: 40px;
-  border-radius: 10px;
-  padding: 5px 8px;
-}
-
-@media (max-width: 600px) {
-  :root { --sv-h: 36px; }
-  #scale-bar {
-    left: var(--edge, 12px);
-    right: var(--right-col, 62px);
-    transform: none;
-    max-width: none;
-    padding: 3px 4px;
-    gap: 3px;
-  }
-  #scale-bar .sv-tag {
-    display: none;
-  }
-  #scale-bar button.sv-btn {
-    padding: 4px 6px;
-    font-size: 10.5px;
-    gap: 2.5px;
-  }
-  #scale-bar button.sv-btn .sv-ico {
-    font-size: 11px;
-  }
-  #scale-bar .sv-score {
-    padding: 4px 6px;
-    font-size: 10.5px;
-  }
-  body.hud.sv-docked #scale-bar {
-    padding: 3px 4px;
-    gap: 4px;
-  }
-  body.hud.sv-docked #scale-bar button.sv-btn {
-    min-height: 42px;
-    padding: 4px 6px;
-    font-size: 11px;
-  }
-}
+#sv-flash.go { opacity: 0.24; transition: none; }

@@ -18,7 +18,7 @@ export const ICONS = {
 
   // Street & Person verbs
   smite: svg('<path d="M13 2 5 13h6l-1 9 9-12h-6l0-8z"/>'),
-  bless: svg('<path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3"/>'),
+  bless: svg('<path d="M12 3.5c2.8 0 4.5 2 4.5 4.2 0 3.2-4.5 6.3-4.5 6.3S7.5 10.9 7.5 7.7c0-2.2 1.7-4.2 4.5-4.2z"/><path d="M12 17v4M9 19.5h6"/>'),
   infect: svg('<circle cx="12" cy="12" r="4"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.8 5.8l2.2 2.2m8 8 2.2 2.2M18.2 5.8 16 8M8 16l-2.2 2.2"/>'),
   panic: svg('<path d="M12 4 3 19h18L12 4z"/><path d="M12 10v4m0 3h.01"/>'),
   calm: svg('<path d="M3 13c2.5-2.5 5-2.5 7.5 0s5 2.5 7.5 0 2-1.5 3-1.5"/><path d="M3 17.5c2.5-2 5-2 7.5 0s5 2 7.5 0"/><circle cx="12" cy="7" r="2.2"/>'),

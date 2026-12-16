@@ -17,6 +17,7 @@ import {fmtWidth, MICRO_MIN_L, PERSON_MAX_L} from './micro-rules.js';
 import {PATHOGEN_INFO, stopLFor} from './pathogen-rules.js';
 import {nearestStop, RAIL_DRAG_PX} from './hud-rules.js';
 import {horizontalFov, heightForWidth, collisionQueryDue} from './view-math.js';
+import {AREAS} from './streets-rules.js';
 
 const C = globalThis.Cesium;
 const AU = 1.495978707e11, LY = 9.4607e15, R_EARTH = 6371000;
@@ -96,7 +97,7 @@ const viewer = new C.Viewer('earth', {
 const scene = viewer.scene, ccam = viewer.camera;
 viewer.useBrowserRecommendedResolution = true;
 if (PHONE) {
-  viewer.resolutionScale = 0.85;
+  viewer.resolutionScale = 1.0;
   scene.msaaSamples = 1;
   if (scene.postProcessStages?.fxaa) scene.postProcessStages.fxaa.enabled = false;
 }
@@ -121,13 +122,16 @@ let tileset = null;
   if (!ionToken) { toast('No 3D tiles key: Earth needs the Cesium ion key.', 6000); return; }
   try {
     tileset = await C.createGooglePhotorealistic3DTileset({onlyUsingWithGoogleGeocoder: true});
-    tileset.maximumScreenSpaceError = PHONE ? 22 : 12;
-    if (PHONE) { // an iPhone tab dies near 1 GB: keep the tile cache small, skip intermediate LODs, and coarsen toward the horizon
-      tileset.cacheBytes = 128 * 2 ** 20; tileset.maximumCacheOverflowBytes = 64 * 2 ** 20;
+    tileset.maximumScreenSpaceError = PHONE ? 12 : 8;
+    tileset.skipLevelOfDetail = true;
+    tileset.baseScreenSpaceError = 1024;
+    tileset.skipScreenSpaceErrorFactor = 16;
+    tileset.skipLevels = 1;
+    if (PHONE) { // keep iPhone memory bounded while rendering crisp 3D architecture
+      tileset.cacheBytes = 192 * 2 ** 20; tileset.maximumCacheOverflowBytes = 64 * 2 ** 20;
       tileset.dynamicScreenSpaceError = true;
       tileset.dynamicScreenSpaceErrorDensity = 0.00278;
-      tileset.dynamicScreenSpaceErrorFactor = 6.0;
-      tileset.skipLevelOfDetail = true;
+      tileset.dynamicScreenSpaceErrorFactor = 2.0;
       tileset.loadSiblings = false;
     }
     throttleCollision(tileset);
@@ -154,8 +158,8 @@ function throttleCollision(ts) {
     return collision.h;
   };
 }
-ccam.setView({destination: C.Cartesian3.fromDegrees(-74.0262, 40.6330, 260),
-  orientation: {heading: C.Math.toRadians(35), pitch: C.Math.toRadians(-28), roll: 0}});
+ccam.setView({destination: C.Cartesian3.fromDegrees(10, 26, 11.5e6),
+  orientation: {heading: 0, pitch: C.Math.toRadians(-90), roll: 0}});
 
 // Visible width at the screen centre: distance to what the centre ray hits, else the height.
 let centreDist = 300, lastPick = 0;
@@ -491,8 +495,21 @@ function flyToL(L, instant = false) {
   }
   if (space.active) { space.targetL = Math.max(L, EARTH_MIN_L); flight = {L}; return; } // zoom in, then hand back to Earth
   const c = ccam.positionCartographic, width = 10 ** L;
+  // When zooming to Street scale from orbit or non-street coordinates, glide cleanly to the nearest modelled street
+  if (!instant && L >= 1.4 && L <= 3.0 && !streets?.active && AREAS.length) {
+    const lat = C.Math.toDegrees(c.latitude), lon = C.Math.toDegrees(c.longitude);
+    let best = AREAS[0], bestD = Infinity;
+    for (const a of AREAS) {
+      const d = Math.hypot(a.lat - lat, (a.lon - lon) * Math.cos(a.lat * Math.PI / 180));
+      if (d < bestD) { bestD = d; best = a; }
+    }
+    const pitch = C.Math.toRadians(-38);
+    const dest = C.Cartesian3.fromDegrees(best.lon, best.lat - 0.0020, 220);
+    ccam.flyTo({destination: dest, orientation: {heading: C.Math.toRadians(18), pitch, roll: 0}, duration: 1.8});
+    return;
+  }
   const h = Math.max(3, heightForWidth(width, ccam.frustum.fov, ccam.frustum.aspectRatio));
-  const pitch = C.Math.toRadians(h > 2e5 ? -90 : h > 4000 ? -60 : -30);
+  const pitch = C.Math.toRadians(h > 2e5 ? -90 : h > 4000 ? -60 : -35);
   const back = h < 2e5 ? h / Math.tan(-pitch) : 0;
   const dest = C.Cartesian3.fromRadians(c.longitude, c.latitude - back * Math.cos(ccam.heading) / R_EARTH, h * Math.sin(-pitch) + 30);
   if (instant) ccam.setView({destination: dest, orientation: {heading: ccam.heading, pitch, roll: 0}});
@@ -621,7 +638,7 @@ loadSim(undefined, 20261213).then(sim => {
   // Every cast reacts (ADR 0049 item 2): impact, mark, shake, hit-stop, sound, numbers, spread.
   fx = initFx({C, viewer, sfx, streets, plague, phone: PHONE});
   plague.onReset(() => fx.clear());
-  globalThis.worldSim = {globeLook, spaceLook: look, spacePose, collision, sim, plague, streets, micro, fx, sfx, get figure() { return figure; }, space, flyToL, enterSpace, exitSpace, viewer, scam, THREE, sscene, earth, onSpaceFrame: f => spaceFrameHooks.push(f)}; // for tests and debugging
+  globalThis.worldSim = {globeLook, spaceLook: look, spacePose, collision, sim, plague, streets, micro, fx, sfx, get figure() { return figure; }, space, flyToL, enterSpace, exitSpace, viewer, scam, THREE, sscene, earth, LANDMARKS, onSpaceFrame: f => spaceFrameHooks.push(f)}; // for tests and debugging
 }).catch(err => { console.error(err); toast('Simulation failed to load.', 6000); });
 
 requestAnimationFrame(frame);

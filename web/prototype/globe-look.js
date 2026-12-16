@@ -62,7 +62,7 @@ export function initGlobeLook({C, viewer, tileset, simDay}) {
     state.ready = !!ts?.__worldSimReady;
     state.tiles = !!ts && tilesShown(height, state.tiles);
     if (ts && ts.show !== state.tiles) ts.show = state.tiles;
-    const globeOn = !state.tiles || !ts.__worldSimReady; // the lit globe stays under the tiles until they first load
+    const globeOn = !state.tiles || (!ts.__worldSimReady && height > 25000); // never let the WGS84 ellipsoid bury coastal 3D streets
     if (globe.show !== globeOn) globe.show = globeOn;
     state.cloudAlpha = state.tiles ? 0 : cloudAlpha(height);
     clouds.show = state.cloudAlpha > 0.005;

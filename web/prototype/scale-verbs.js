@@ -122,11 +122,11 @@ export function initScaleVerbs(w) {
         activeSpaceProjs.splice(i, 1);
         stats.spaceImpacts += 1;
         const isComet = item.proj.kind === 'comet';
-        screenFlash(isComet ? 'rgba(56,189,248,0.6)' : 'rgba(255,120,30,0.65)');
+        screenFlash(isComet ? 'rgba(56,189,248,0.38)' : 'rgba(255,120,30,0.42)');
         sfx?.play?.(isComet ? 'flood' : 'fire');
         sim?.disaster?.(item.proj.lat, item.proj.lon);
         w.scaleDepth?.addCrater?.(item.proj.kind, item.proj.lat, item.proj.lon);
-        fx?.float?.(isComet ? 'COMET IMPACT' : 'ASTEROID IMPACT', 'dead', innerWidth * 0.5, innerHeight * 0.42);
+        toast(isComet ? 'Comet impact registered' : 'Asteroid impact registered', 2000);
       }
     }
   });
@@ -149,46 +149,36 @@ export function initScaleVerbs(w) {
     sfx?.play?.(meta.sfx);
     w.scaleDepth?.noteStreetVerb?.(verbId);
 
-    const cleanLabel = meta.label.replace(/^[^\w]+\s*/, '');
-
     if (verbId === 'panic') {
       fx?.panicStreet?.(loc.lat, loc.lon, loc.placeId);
-      fx?.shake?.(0.5);
-      fx?.float?.(cleanLabel, meta.kind, cx, cy);
+      fx?.shake?.(0.45);
       return true;
     }
     if (verbId === 'calm') {
       fx?.calmStreet?.();
-      screenFlash('rgba(96,210,255,0.35)');
-      fx?.float?.(cleanLabel, meta.kind, cx, cy);
+      screenFlash('rgba(96,210,255,0.22)');
       return true;
     }
 
     const onScreen = streets?.active ? (streets.onScreen?.() || []) : [];
-    const targetId = pickStreetTarget(onScreen, tapX, tapY, {selectedId: streets?.selected ?? -1, followId: micro?.person ?? -1});
-    const hitItem = onScreen.find(r => r.id === targetId);
-    const fxX = hitItem ? hitItem.x : cx;
-    const fxY = hitItem ? hitItem.y - 24 : cy;
+    pickStreetTarget(onScreen, tapX, tapY, {selectedId: streets?.selected ?? -1, followId: micro?.person ?? -1});
 
     if (verbId === 'smite') {
-      screenFlash('rgba(255,245,170,0.8)');
+      screenFlash('rgba(255,240,180,0.45)');
       fx?.spawn?.('fire', loc.lat, loc.lon);
       fx?.panicStreet?.(loc.lat, loc.lon, loc.placeId);
-      fx?.shake?.(0.95);
-      fx?.float?.(cleanLabel, meta.kind, fxX, fxY);
+      fx?.shake?.(0.75);
       sim?.disaster?.(loc.lat, loc.lon);
       micro?.applyAction?.('smite');
     } else if (verbId === 'bless') {
-      screenFlash('rgba(160,255,210,0.45)');
+      screenFlash('rgba(120,245,200,0.26)');
       fx?.spawn?.('aid', loc.lat, loc.lon);
       fx?.calmStreet?.();
-      fx?.float?.(cleanLabel, meta.kind, fxX, fxY);
       sim?.aid?.(loc.lat, loc.lon);
       micro?.applyAction?.('bless');
     } else if (verbId === 'infect') {
-      screenFlash('rgba(110,235,120,0.45)');
+      screenFlash('rgba(244,63,94,0.28)');
       fx?.spawn?.('outbreak', loc.lat, loc.lon);
-      fx?.float?.(cleanLabel, meta.kind, fxX, fxY);
       sim?.castOutbreak?.(loc.lat, loc.lon);
       micro?.applyAction?.('infect');
     }
@@ -213,9 +203,7 @@ export function initScaleVerbs(w) {
     sfx?.play?.(isAb ? 'shoot' : 'outbreak');
     if (res.points > 0) {
       stats.cellHits += hitCount;
-      screenFlash(isAb ? 'rgba(90,240,190,0.28)' : 'rgba(255,90,90,0.28)');
-      const comboText = res.combo > 1 ? ` ×${res.combo}` : '';
-      fx?.float?.(`${isAb ? 'NEUTRALIZED' : 'SURGE'} +${res.points}${comboText}`, isAb ? 'aid' : 'infected', x, y - 16);
+      screenFlash(isAb ? 'rgba(56,220,190,0.2)' : 'rgba(244,63,94,0.22)');
       w.scaleDepth?.noteCellHit?.(cellFight.mode, hitCount);
       micro?.applyAction?.(isAb ? 'antibodies' : 'surge');
       if (res.triggerWorldEffect) {
@@ -223,17 +211,12 @@ export function initScaleVerbs(w) {
         if (isAb) sim?.aid?.(loc.lat, loc.lon);
         else sim?.castOutbreak?.(loc.lat, loc.lon);
       }
-    } else {
-      fx?.float?.(isAb ? 'Tap a virion' : 'Tap the cell', 'infected', x, y - 16);
     }
     paintCellScore();
   }
 
   function paintCellScore() {
-    if (mode !== 'micro') { scoreEl.hidden = true; return; }
-    scoreEl.hidden = false;
-    const combo = cellFight.combo > 1 ? ` · ${cellFight.combo}×` : '';
-    scoreEl.textContent = `${cellFight.score} pts${combo}`;
+    scoreEl.hidden = true;
   }
 
   const spaceCanvas = document.getElementById('space');
@@ -265,21 +248,17 @@ export function initScaleVerbs(w) {
     if (v.id === 'tsunami') {
       fx?.spawn?.('flood', lat, lon);
       w.scaleDepth?.addCrater?.('tsunami', lat, lon);
-      fx?.shake?.(0.85);
-      fx?.float?.('TSUNAMI', 'dead', innerWidth * 0.5, innerHeight * 0.44);
+      fx?.shake?.(0.7);
     } else if (v.id === 'volcano') {
       fx?.spawn?.('fire', lat, lon);
       fx?.spawn?.('quake', lat, lon);
       w.scaleDepth?.addCrater?.('volcano', lat, lon);
-      fx?.shake?.(1.0);
-      fx?.float?.('ERUPTION', 'dead', innerWidth * 0.5, innerHeight * 0.44);
+      fx?.shake?.(0.85);
     } else if (v.id === 'vaccine') {
       sim?.aid?.(lat + 0.6, lon + 0.6);
       fx?.spawn?.('aid', lat, lon);
-      fx?.float?.('VACCINATED', 'aid', innerWidth * 0.5, innerHeight * 0.44);
     } else if (v.id === 'quarantine') {
       fx?.spawn?.('aid', lat, lon);
-      fx?.float?.('QUARANTINED', 'aid', innerWidth * 0.5, innerHeight * 0.44);
     }
   });
 

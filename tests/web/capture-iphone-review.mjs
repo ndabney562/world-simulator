@@ -60,48 +60,37 @@ try {
     console.log(`saved ${path.relative(rootDir, p)}`);
   };
 
-  // 0. Launch sheet (one-screen onboarding)
-  await shot('00-launch-sheet');
+  // 0. Instant orbital Earth launch (zero modal wall, single-row top bar, matte obsidian dock)
+  await shot('00-launch-earth');
 
-  // Tap Free Sandbox -> goes straight into Earth (NO second #welcome modal!)
-  await page.click('#goals-explore');
-  await page.waitForTimeout(400);
+  // 0b. Scale Switcher Popover (tap bottom-left scale pill)
+  await page.click('#readout');
+  await page.waitForTimeout(300);
+  await shot('00b-scale-switcher');
+  await page.click('#readout');
+  await page.waitForTimeout(200);
 
-  // 0b. Control Menu sheet
-  await page.click('#help');
-  await page.waitForTimeout(350);
-  await shot('00b-control-menu');
-  await page.click('#menu-close');
-  await page.waitForTimeout(250);
-
-  // 1. Globe view + Armed Outbreak pathogen strip
+  // 1. Globe action after Outbreak + Volcano casts
   await page.evaluate(() => {
     worldSim.micro.leavePerson();
     worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(12, 42, 7.5e6)});
     worldSim.plague.arm('outbreak');
-  });
-  await page.waitForTimeout(1000);
-  await shot('01b-armed-outbreak');
-
-  // 1a. Globe action after Outbreak + Volcano casts
-  await page.evaluate(() => {
     worldSim.plague.castAt(48.86, 2.35);
     worldSim.plague.arm('disaster'); worldSim.plague.castAt(41.9, 12.5);
     worldSim.scaleDepth.addCrater('volcano', 41.9, 12.5);
   });
-  await page.waitForTimeout(1400);
+  await page.waitForTimeout(1600);
   await shot('01-globe-action');
 
-  // 3. Street view + Smite verb reaction
+  // 3. Street view (Bay Ridge 3D architecture at crisp SSE=8)
   await page.evaluate(() => {
-    worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(-74.0262, 40.6330, 140), orientation: {heading: Cesium.Math.toRadians(35), pitch: Cesium.Math.toRadians(-25), roll: 0}});
+    worldSim.viewer.camera.setView({destination: Cesium.Cartesian3.fromDegrees(-74.0255, 40.6315, 220), orientation: {heading: Cesium.Math.toRadians(18), pitch: Cesium.Math.toRadians(-38), roll: 0}});
   });
-  await page.waitForTimeout(4000);
+  await page.waitForTimeout(7500);
   await page.evaluate(() => {
     worldSim.scaleVerbs.syncBar();
-    worldSim.scaleVerbs.executeStreetVerb('smite');
   });
-  await page.waitForTimeout(600);
+  await page.waitForTimeout(400);
   await shot('03-street-smite');
 
   // 4. Person view + Unified Subject Inspector
