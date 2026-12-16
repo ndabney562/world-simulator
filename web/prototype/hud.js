@@ -14,6 +14,17 @@ export function initHud(world = globalThis.worldSim) {
   const dock = Object.assign(document.createElement('div'), {id: 'dock'});
   $('powers').before(dock); dock.append($('readout'), $('powers'));
 
+  // crisp inline SVG icons for primary power buttons (replaces raw OS emojis)
+  const POWER_ICONS = {
+    outbreak: SVG('<circle cx="12" cy="12" r="5"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10 2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/>'),
+    disaster: SVG('<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/>'),
+    aid: SVG('<path d="M12 5v14M5 12h14"/>'),
+  };
+  for (const [k, svg] of Object.entries(POWER_ICONS)) {
+    const ico = document.querySelector(`#powers button[data-power="${k}"] .ico`);
+    if (ico) ico.innerHTML = svg;
+  }
+
   // help moves to the right column; on a phone the search bar is a button that opens into a field
   const help = $('help'); document.body.append(help);
   const bar = $('search-bar'), input = $('search');
@@ -47,9 +58,11 @@ export function initHud(world = globalThis.worldSim) {
   const shown = el => el && !el.hidden && el.getClientRects().length > 0;
 
   const thumb = $('ruler-thumb'), scaleRef = $('scale-ref');
-  let last = null, lastCtxH = '';
+  let last = null, lastCtxH = '', lastStBot = '';
   function update() {
     if (thumb.dataset.name !== scaleRef.textContent) thumb.dataset.name = scaleRef.textContent;
+    const stBot = `${Math.ceil(st.getBoundingClientRect().bottom)}px`;
+    if (stBot !== lastStBot) { lastStBot = stBot; document.documentElement.style.setProperty('--status-bottom', stBot); }
     const w = globalThis.worldSim || world;
     const goals = w?.goals?.goals || null;
     const buttons = [...document.querySelectorAll('#powers button[data-power]')];

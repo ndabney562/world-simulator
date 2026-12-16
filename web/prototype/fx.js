@@ -294,7 +294,12 @@ export function initFx({C, viewer, sfx, streets = null, phone = false, plague = 
     if (!el) { if (floats.length >= B.floats) el = floats.reduce((a, b) => (a.t < b.t ? a : b)); else { el = {node: document.createElement('div')}; el.node.className = 'fx-float'; layer.append(el.node); floats.push(el); } }
     el.busy = true; el.t = performance.now();
     const n = el.node; n.textContent = text; n.dataset.kind = kind;
-    n.style.left = `${Math.round(Math.max(60, Math.min(innerWidth - 60, x)))}px`; n.style.top = `${Math.round(Math.max(40, Math.min(innerHeight - 80, y)))}px`;
+    const stBot = document.getElementById('status')?.getBoundingClientRect().bottom || 90;
+    const toastBot = document.querySelector('#toast.show')?.getBoundingClientRect().bottom || 0;
+    const minY = Math.max(96, Math.ceil(Math.max(stBot, toastBot)) + 52);
+    const maxY = Math.max(minY + 40, innerHeight - 160);
+    n.style.left = `${Math.round(Math.max(72, Math.min(innerWidth - 72, x)))}px`;
+    n.style.top = `${Math.round(Math.max(minY, Math.min(maxY, y)))}px`;
     n.classList.remove('go'); void n.offsetWidth; n.classList.add('go');
     clearTimeout(el.h); el.h = setTimeout(() => { el.busy = false; n.classList.remove('go'); }, 1600);
     counts.floats++;
