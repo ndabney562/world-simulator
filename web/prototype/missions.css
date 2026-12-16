@@ -1,37 +1,37 @@
-/* Goal loop (ADR 0049 item 4): compact 3-mission strip, score & stars, and unlocked bonus verbs. */
-#missions{margin-top:8px;padding-top:8px;border-top:1px solid var(--line);font-size:12px}
+/* Goal loop (ADR 0049 item 4): compact collapsible mission strip, score & stars, and bonus verbs. */
+#missions{margin-top:6px;padding-top:6px;border-top:1px solid var(--line);font-size:11.5px}
 #missions[hidden]{display:none}
-.ms-head{display:flex;align-items:center;gap:6px;cursor:pointer;user-select:none}
-.ms-stars{letter-spacing:1px;font-size:13px;color:#ffd24a;text-shadow:0 0 8px rgba(255,210,74,.45)}
-.ms-stars .off{color:rgba(255,255,255,.22);text-shadow:none}
+.ms-head{display:flex;align-items:center;gap:6px;cursor:pointer;user-select:none;min-height:22px}
+.ms-stars{letter-spacing:1px;font-size:12px;color:#fbbf24;text-shadow:0 0 8px rgba(251,191,36,.35)}
+.ms-stars .off{color:rgba(255,255,255,.2);text-shadow:none}
 .ms-score{font-weight:700;font-variant-numeric:tabular-nums;color:var(--ink)}
-.ms-next{margin-left:auto;font-size:10.5px;color:#ffd24a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px}
+.ms-next{margin-left:auto;font-size:10.5px;color:#fde68a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:124px;opacity:.92}
 .ms-toggle{background:none;border:0;color:var(--dim);font:inherit;font-size:11px;padding:2px 4px;cursor:pointer;line-height:1}
-.ms-list{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:5px}
+.ms-list{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:4px}
 #missions.collapsed .ms-list{display:none}
-.ms-item{position:relative;padding:5px 7px;border-radius:8px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08);overflow:hidden}
-.ms-item-bar{position:absolute;inset:0 auto 0 0;background:rgba(91,227,160,.2);transition:width .25s ease;pointer-events:none}
+.ms-item{position:relative;padding:5px 8px;border-radius:8px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);overflow:hidden}
+.ms-item-bar{position:absolute;inset:0 auto 0 0;background:rgba(52,211,153,.22);transition:width .25s ease;pointer-events:none}
 .ms-item-row{position:relative;display:flex;align-items:baseline;justify-content:space-between;gap:8px}
 .ms-item-title{font-weight:600;color:var(--ink);line-height:1.25}
-.ms-item-val{font-size:11px;font-variant-numeric:tabular-nums;color:#ffd24a;font-weight:700;white-space:nowrap}
+.ms-item-val{font-size:11px;font-variant-numeric:tabular-nums;color:#fbbf24;font-weight:700;white-space:nowrap}
 .ms-item-hint{position:relative;margin-top:2px;font-size:10.5px;color:var(--dim);line-height:1.2}
-.ms-pop{animation:msPop .55s ease}
-@keyframes msPop{0%{transform:scale(1)}35%{transform:scale(1.04);box-shadow:0 0 14px rgba(255,210,74,.5)}100%{transform:scale(1)}}
+.ms-pop{animation:msPop .5s ease}
+@keyframes msPop{0%{transform:scale(1)}35%{transform:scale(1.02);box-shadow:0 0 12px rgba(251,191,36,.35)}100%{transform:scale(1)}}
 
 /* Run summary stamp on end screens (#goals-end and #gameover) */
-.ms-summary{margin:0 0 14px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.06);border:1px solid rgba(255,210,74,.35);display:flex;flex-direction:column;gap:4px;align-items:center}
-.ms-summary-stars{font-size:24px;letter-spacing:4px;color:#ffd24a;text-shadow:0 0 10px rgba(255,210,74,.5)}
+.ms-summary{margin:0 0 14px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.06);border:1px solid rgba(251,191,36,.35);display:flex;flex-direction:column;gap:4px;align-items:center}
+.ms-summary-stars{font-size:22px;letter-spacing:4px;color:#fbbf24;text-shadow:0 0 10px rgba(251,191,36,.45)}
 .ms-summary-stars .off{color:rgba(255,255,255,.2);text-shadow:none}
 .ms-summary-meta{font-size:13px;color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
-.ms-summary-unlocks{font-size:12px;color:#5be3a0}
+.ms-summary-unlocks{font-size:12px;color:#34d399}
 
 /* Unlocked bonus verb buttons on the power dock (Explore mode) */
-#powers button.ms-bonus{border-color:rgba(255,210,74,.45)}
-#powers button.ms-bonus .ms-tag{font-size:9px;font-weight:700;color:#ffd24a;letter-spacing:.03em;text-transform:uppercase}
+#powers button.ms-bonus{background:linear-gradient(180deg,rgba(44,54,84,.88),rgba(22,29,48,.92));border-color:rgba(251,191,36,.42)}
+#powers button.ms-bonus .ms-tag{display:none}
 
 @media (max-width:600px){
-  #missions{margin-top:6px;padding-top:6px;font-size:11.5px}
-  .ms-item{padding:4px 6px}
+  #missions{margin-top:4px;padding-top:4px;font-size:11px}
+  .ms-item{padding:4px 7px}
   .ms-item-hint{display:none}
-  .ms-next{max-width:110px}
+  .ms-next{max-width:108px}
 }

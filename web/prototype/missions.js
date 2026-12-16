@@ -47,14 +47,15 @@ export function initMissions(w) {
   const starsEl = el('span', {class: 'ms-stars', 'aria-label': 'Stars'});
   const scoreEl = el('span', {class: 'ms-score'});
   const nextEl = el('span', {class: 'ms-next'});
-  const toggleBtn = el('button', {type: 'button', class: 'ms-toggle', 'aria-label': 'Toggle missions'}, '▾');
+  const startCollapsed = typeof matchMedia === 'function' && matchMedia('(max-width:600px)').matches;
+  const toggleBtn = el('button', {type: 'button', class: 'ms-toggle', 'aria-label': 'Toggle missions'}, startCollapsed ? '▸' : '▾');
   const listEl = el('ul', {class: 'ms-list'});
   const headEl = el('div', {class: 'ms-head', onclick: () => {
     panel.classList.toggle('collapsed');
     toggleBtn.textContent = panel.classList.contains('collapsed') ? '▸' : '▾';
     syncStatusBottom();
   }}, starsEl, scoreEl, nextEl, toggleBtn);
-  const panel = el('div', {id: 'missions'}, headEl, listEl);
+  const panel = el('div', {id: 'missions', class: startCollapsed ? 'collapsed' : ''}, headEl, listEl);
   document.getElementById('status')?.append(panel);
 
   function syncStatusBottom() {
