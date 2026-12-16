@@ -173,9 +173,9 @@ body.resident-open #toast{bottom:calc(var(--above-dock) + var(--resident-h,140px
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 /* ---- micro scales (#227, ADR 0046): person mode and the cell / virus view ---- */
-/* The micro view draws on the #space canvas, so it shows and hides like space. */
-body.micro #space{opacity:1;pointer-events:auto}
-body.micro #earth{visibility:hidden;opacity:0;transition:opacity .5s ease,visibility 0s linear .5s}
+/* The micro view draws on the #space canvas, so it shows and hides like space with a subtle zoom-in crossfade. */
+body.micro #space{opacity:1;pointer-events:auto;transition:opacity .42s cubic-bezier(.22,1,.36,1)}
+body.micro #earth{visibility:hidden;opacity:0;transition:opacity .42s cubic-bezier(.22,1,.36,1),visibility 0s linear .42s}
 body.micro #credits,body.micro #labels{display:none}
 body.micro #search-bar,body.micro #powers{opacity:.4;pointer-events:none}
 body.micro #search-bar #help{pointer-events:auto}
