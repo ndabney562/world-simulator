@@ -74,9 +74,11 @@ test('the info line says what the Rust micro sim counts', async () => {
   assert.equal(infoLine({health: 2, live: 1}), '1 virion, still: this person has died');
 });
 
-test('the ruler names Person, Cell and Virus and reaches the micro floor', async () => {
+test('the ruler names Human, Cell and Virus and reaches the micro floor', async () => {
   const {MICRO_MIN_L, PERSON_MAX_L} = await rules();
-  for (const name of ['Person', 'Cell', 'Virus']) assert.match(app, new RegExp(`name: '${name}', key: '${name}'`));
+  assert.match(app, /name: 'Human', key: 'Human'/);
+  assert.match(app, /name: 'Cell', key: 'Cell'/);
+  assert.match(app, /name: 'Virus', key: 'Pathogen'/);
   assert.ok(!/off: true/.test(app), 'no scale stop is marked coming soon');
   assert.match(app, /MIN_L = MICRO_MIN_L/);
   assert.ok(MICRO_MIN_L < -6.6 && PERSON_MAX_L > 0.3);

@@ -39,6 +39,8 @@ export function initFx({C, viewer, sfx, streets = null, phone = false, plague = 
   const B = budget(phone);
   const images = {}; for (const k of Object.keys(TEX)) images[k] = TEX[k]();
   const bbs = scene.primitives.add(new C.BillboardCollection({blendOption: C.BlendOption.TRANSLUCENT}));
+  const bolts = scene.primitives.add(new C.PolylineCollection());
+  const activeBolts = []; // {line, halo, t0, dur}
   const pool = [];        // free billboards
   let live = 0;           // billboards in use
   const counts = {spreads: 0, effects: 0, sparks: 0, marks: 0, floats: 0, panics: 0, shakes: 0, holds: 0}; // totals, for tests
@@ -447,6 +449,13 @@ export function initFx({C, viewer, sfx, streets = null, phone = false, plague = 
       if (mode !== 'earth') { for (const fx of [...effects]) if (clock - fx.t0 > fx.end) endEffect(fx); return; }
       const now = performance.now();
       for (const fx of [...effects]) drawEffect(fx);
+      for (let i = activeBolts.length - 1; i >= 0; i--) {
+        const b = activeBolts[i], u = (clock - b.t0) / b.dur;
+        if (u >= 1) { bolts.remove(b.line); bolts.remove(b.halo); activeBolts.splice(i, 1); continue; }
+        const flick = u < 0.35 ? 1 : Math.max(0, (1 - u) * (0.65 + 0.35 * Math.sin(u * 48)));
+        b.line.material.uniforms.color = C.Color.fromCssColorString('#ffffff').withAlpha(flick);
+        b.halo.material.uniforms.color = C.Color.fromCssColorString('#38bdf8').withAlpha(flick * 0.72);
+      }
       drawMarks(snap?.day ?? 0);
       drawGlows(snap, now);
       drawSparks();
@@ -472,8 +481,34 @@ export function initFx({C, viewer, sfx, streets = null, phone = false, plague = 
     },
     budget: B,
     spark: (fromId, toId) => { const s = plague?.snapshot; const a = placeOf(s, fromId), b = placeOf(s, toId); if (a && b) addSpark(a, b); },
-    // Scale-verb hooks (ADR 0049 item 3): custom burst, floating arcade popup, street panic/calm, shake.
+    // Scale-verb hooks (ADR 0049 item 3): custom burst, branching lightning, quarantine perimeter, street panic/calm, shake.
     spawn(kind, lat, lon) { if (!document.body.classList.contains('space') && !document.body.classList.contains('micro')) return spawn(kind, lat, lon); return null; },
+    spawnLightning(lat, lon) {
+      if (document.body.classList.contains('space') || document.body.classList.contains('micro')) return null;
+      const f = enu(lat, lon), topH = Math.max(260, Math.min(180000, camH() * 1.15));
+      const pts = [];
+      const segs = 11;
+      for (let i = 0; i <= segs; i++) {
+        const u = i / segs;
+        const jitter = i === 0 || i === segs ? 0 : (1 - Math.abs(u - 0.5) * 1.6) * topH * 0.14;
+        const ox = (Math.random() - 0.5) * jitter, oy = (Math.random() - 0.5) * jitter;
+        const h = topH * (1 - u);
+        pts.push(new C.Cartesian3(
+          f.c.x + f.e.x * ox + f.n.x * oy + f.u.x * h,
+          f.c.y + f.e.y * ox + f.n.y * oy + f.u.y * h,
+          f.c.z + f.e.z * ox + f.n.z * oy + f.u.z * h,
+        ));
+      }
+      const halo = bolts.add({positions: pts, width: 9, material: C.Material.fromType('Color', {color: C.Color.fromCssColorString('#38bdf8').withAlpha(0.75)})});
+      const line = bolts.add({positions: pts, width: 3.2, material: C.Material.fromType('Color', {color: C.Color.WHITE})});
+      activeBolts.push({line, halo, t0: clock, dur: 0.52});
+      return spawn('lightning', lat, lon);
+    },
+    spawnQuarantine(lat, lon) {
+      if (document.body.classList.contains('space') || document.body.classList.contains('micro')) return null;
+      addMark('quarantine', lat, lon, plague?.snapshot?.day ?? 0);
+      return spawn('quarantine', lat, lon);
+    },
     float(text, kind, x, y) { float(text, kind, x, y); },
     panicStreet(lat, lon, cityId) { return startPanic(lat, lon, cityId); },
     calmStreet() { panic = null; for (const al of alarms) give(al.b); alarms.length = 0; },

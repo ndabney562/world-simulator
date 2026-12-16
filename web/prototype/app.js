@@ -29,19 +29,19 @@ const toast = (msg, ms = 2600) => { const t = document.getElementById('toast'); 
 
 // ---------- scale landmarks (ruler + readout) ----------
 const LANDMARKS = [
-  {L: -6.6, name: 'Virus', key: 'Virus'}, {L: -4.2, name: 'Cell', key: 'Cell'}, {L: -3.3, name: 'Tissue'}, {L: -2.0, name: 'Skin'},
-  {L: 0.3, name: 'Person', key: 'Person'}, {L: 1.6, name: 'Brownstone'}, {L: 2.4, name: 'City block', key: 'Street'}, {L: 3.4, name: 'Neighbourhood'},
-  {L: 4.6, name: 'City', key: 'City'}, {L: 6.0, name: 'Country'}, {L: 7.1, name: 'Planet Earth', key: 'Earth'}, {L: 9.0, name: "Moon's orbit"},
-  {L: 11.5, name: 'Inner planets'}, {L: 13.1, name: 'Solar System', key: 'Solar System'}, {L: 15.0, name: 'Oort Cloud'},
-  {L: 17.2, name: 'Nearest stars', key: 'Stars'}, {L: 18.5, name: 'Solar neighbourhood'}, {L: 21.0, name: 'Milky Way', key: 'Milky Way'},
-  {L: 23.0, name: 'Local Group'}, {L: 24.3, name: 'Laniakea Supercluster'}, {L: 26.9, name: 'Observable Universe', key: 'Universe'},
+  {L: -6.6, name: 'Virus', key: 'Pathogen'}, {L: -4.2, name: 'Cell', key: 'Cell'}, {L: -3.3, name: 'Tissue'}, {L: -2.0, name: 'Capillary'},
+  {L: 0.3, name: 'Human', key: 'Human'}, {L: 1.6, name: 'Building'}, {L: 2.4, name: 'Street', key: 'Street'}, {L: 3.4, name: 'District'},
+  {L: 4.6, name: 'City', key: 'City'}, {L: 6.0, name: 'Region'}, {L: 7.1, name: 'Planet Earth', key: 'Planet'}, {L: 9.0, name: 'Orbital'},
+  {L: 11.5, name: 'Inner System'}, {L: 13.1, name: 'Solar System', key: 'Solar System'}, {L: 15.0, name: 'Oort Cloud'},
+  {L: 17.2, name: 'Interstellar', key: 'Interstellar'}, {L: 18.5, name: 'Local Arm'}, {L: 21.0, name: 'Milky Way', key: 'Galaxy'},
+  {L: 23.0, name: 'Local Group'}, {L: 24.3, name: 'Supercluster'}, {L: 26.9, name: 'Observable Universe', key: 'Universe'},
 ];
 // The readout leads with plain words (the nearest landmark), then the width, then the power of ten.
 let currentL = 2.5, lastReadout = '';
 const readoutEl = document.getElementById('readout');
 function updateReadout(L) {
   currentL = L;
-  let best = LANDMARKS.find(m => m.name === 'Person');
+  let best = LANDMARKS.find(m => m.name === 'Human') || LANDMARKS[4];
   for (const m of LANDMARKS) if (!m.off && Math.abs(m.L - L) < Math.abs(best.L - L)) best = m;
   const key = `${L.toFixed(1)}|${best.name}`;
   if (key !== lastReadout) {
@@ -209,7 +209,7 @@ document.getElementById('search').addEventListener('keydown', async e => {
 
 // ---------- Space (three.js) ----------
 const canvas = document.getElementById('space');
-const renderer = new THREE.WebGLRenderer({canvas, antialias: !PHONE, powerPreference: 'high-performance', logarithmicDepthBuffer: true});
+const renderer = new THREE.WebGLRenderer({canvas, alpha: true, antialias: !PHONE, powerPreference: 'high-performance', logarithmicDepthBuffer: true});
 renderer.setPixelRatio(PHONE ? Math.min(devicePixelRatio, 1.35) : Math.min(devicePixelRatio, 2));
 const sscene = new THREE.Scene();
 const scam = new THREE.PerspectiveCamera(60, 1, 1, 1e30);
@@ -553,12 +553,21 @@ function drawLabels(L, camPos) {
 }
 
 // ---------- frame loop ----------
-let lastT = performance.now();
+let lastT = performance.now(), streetSharp = false;
 function frame(t) {
   const rawDt = Math.min(0.5, (t - lastT) / 1000), dt = Math.min(0.05, rawDt); lastT = t;
   if (plague) plague.tick(fx?.hold()); // a hit-stop holds the sim clock for a beat
   fx?.frame(rawDt, space.active ? 'space' : micro?.active ? 'micro' : 'earth');
+  if (tileset && !space.active && !micro?.active) {
+    const low = (ccam.positionCartographic?.height ?? 1e7) < 2000;
+    if (low !== streetSharp) {
+      streetSharp = low;
+      tileset.dynamicScreenSpaceError = !low && PHONE;
+      tileset.maximumScreenSpaceError = low ? (PHONE ? 8 : 6) : (PHONE ? 12 : 8);
+    }
+  }
   if (space.active) {
+    renderer.setClearColor(0x000000, 1);
     space.L += (space.targetL - space.L) * (1 - Math.exp(-dt * 7.5));
     if (flight && Math.abs(space.L - flight.L) < 0.05) flight = null;
     if (space.targetL < LforDist(SWITCH_M) && space.L < LforDist(SWITCH_M) + 0.02) {

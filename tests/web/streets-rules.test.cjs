@@ -112,3 +112,21 @@ test('a real resident card comes from the Rust street sim', async () => {
   const card = cardOf(sim.streets.resident(0), g.streets);
   assert.ok(card.name.includes(' ') && card.rows.length === 3 && g.streets.includes(card.rows[2][1]) || card.rows[2][1] === 'an unnamed street');
 });
+
+test('universal live-population crowd scaling and procedural street graphs work anywhere on Earth', async () => {
+  const {populationCrowdCount, buildProceduralStreetGraph, liveBannerText} = await rules();
+  const mega = populationCrowdCount({population: 8_500_000, dead: 0, distanceKm: 0.5});
+  const town = populationCrowdCount({population: 12_000, dead: 0, distanceKm: 0.5});
+  const decimated = populationCrowdCount({population: 8_500_000, dead: 8_495_000, distanceKm: 0.5});
+  const sheltered = populationCrowdCount({population: 8_500_000, dead: 0, distanceKm: 0.5, shelterFactor: 0.24});
+  assert.ok(mega > town && town > 20, `megacity (${mega}) > town (${town})`);
+  assert.ok(decimated < mega * 0.4, `mass mortality reduces visible street crowd (${decimated} vs ${mega})`);
+  assert.ok(sheltered < mega * 0.4, `shelter-in-place moves crowds indoors (${sheltered} vs ${mega})`);
+  assert.equal(populationCrowdCount({population: 500_000, dead: 500_000, distanceKm: 0}), 0);
+  assert.equal(populationCrowdCount({population: 500_000, dead: 0, distanceKm: 50}), 0);
+  const g = buildProceduralStreetGraph(41.8781, -87.6298, 'Chicago', 10042);
+  assert.equal(g.nodes.length, 49 * 2);
+  assert.ok(g.edges.length > 100 && g.streets.length === 14 && g.procedural === true);
+  assert.equal(liveBannerText('Brooklyn, New York', 268, 8_400_000, false), 'Brooklyn · 8.4M alive · 268 nearby');
+  assert.equal(liveBannerText('Brooklyn, New York', 64, 8_400_000, true), 'Brooklyn · 8.4M alive · 64 nearby · Shelter');
+});

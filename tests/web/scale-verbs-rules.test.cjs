@@ -18,8 +18,8 @@ test('scaleModeFor and verbsForScale route every scale cleanly', async () => {
   assert.equal(verbsForScale('globe', {inCampaign: false}).length, 4);
   assert.equal(verbsForScale('globe', {inCampaign: true}).length, 0);
   assert.deepEqual(verbsForScale('street').map(v => v.id), ['smite', 'bless', 'infect', 'panic', 'calm']);
-  assert.deepEqual(verbsForScale('micro').map(v => v.id), ['antibodies', 'virions']);
-  assert.deepEqual(verbsForScale('space').map(v => v.id), ['asteroid', 'comet']);
+  assert.deepEqual(verbsForScale('micro').map(v => v.id), ['antibodies', 'virions', 'fever', 'antiviral']);
+  assert.deepEqual(verbsForScale('space').map(v => v.id), ['asteroid', 'comet', 'solar_flare']);
 });
 
 test('Space asteroid/comet projectile accelerates to Earth and impacts cleanly', async () => {
