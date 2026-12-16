@@ -202,7 +202,7 @@ export function initMissions(w) {
       if (b.fxKind) sfx?.play?.(b.fxKind);
       if (b.doubleCast && sim && lat != null && lon != null) {
         // Secondary regional surge slightly offset for Miracle / Bio-Surge.
-        if (b.basePower === 'aid') sim.castAid?.(lat + 0.8, lon + 0.8);
+        if (b.basePower === 'aid') sim.aid?.(lat + 0.8, lon + 0.8);
         else if (b.basePower === 'outbreak') sim.castOutbreak?.(lat + 0.8, lon + 0.8);
         fx?.cast?.(b.basePower, lat + 0.8, lon + 0.8, placeId, plague.snapshot);
       }

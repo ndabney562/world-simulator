@@ -303,9 +303,9 @@ export function initFx({C, viewer, sfx, streets = null, phone = false, plague = 
     const maxY = Math.max(minY + 40, innerHeight - 160);
     const lx = Math.round(Math.max(72, Math.min(innerWidth - 72, x)));
     let ty = Math.round(Math.max(minY, Math.min(maxY, y)));
-    for (const f of floats) {
-      if (f === el || !f.busy) continue;
-      if (Math.abs((f.x ?? 0) - lx) < 140 && Math.abs((f.y ?? 0) - ty) < 32) ty = Math.min(maxY, (f.y ?? ty) + 34);
+    let guard = 0;
+    while (guard++ < 8 && floats.some(f => f !== el && f.busy && Math.abs((f.x ?? 0) - lx) < 160 && Math.abs((f.y ?? 0) - ty) < 34) && ty + 34 <= maxY) {
+      ty += 34;
     }
     el.x = lx; el.y = ty;
     n.style.left = `${lx}px`;

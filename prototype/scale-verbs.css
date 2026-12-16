@@ -104,6 +104,18 @@ body.hud.sv-open #host-card {
 }
 #sv-flash.go { opacity: 0.36; transition: none; }
 
+/* Globe specialty powers integrated directly inside #powers */
+body.hud #powers button.sv-power {
+  background: rgba(16, 23, 40, 0.86);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+body.hud #powers button.sv-power[aria-pressed="true"] {
+  transform: translateY(-2px);
+  border-color: #fbbf24;
+  background: rgba(251, 191, 36, 0.24);
+  box-shadow: 0 0 0 2px #fbbf24, 0 8px 24px rgba(251, 191, 36, 0.32);
+}
+
 /* Docked mode: morphs directly inside #dock alongside #readout (zero dead grayed-out Earth buttons) */
 body.hud.sv-docked #scale-bar {
   position: static;

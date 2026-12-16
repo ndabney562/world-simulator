@@ -82,11 +82,12 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
   }
   function applyShow() { for (let i = 0; i < T.count; i++) dot[i].show = visible[i] === 1 && !(close && styleKey[i] < 1000); }
 
-  // ---- labels: the worst-hit places only ----
+  // ---- labels: the worst-hit places only (dark glass pill badges, crisp on iOS/Metal) ----
+  const LABEL_BG = C.Color.fromCssColorString('rgba(10,14,24,0.88)');
   const labelColl = scene.primitives.add(new C.LabelCollection());
   const labels = Array.from({length: MAX_LABELS}, () => Object.assign(labelColl.add({show: false, text: ' ', font: '600 13px -apple-system, system-ui, sans-serif',
-    fillColor: C.Color.WHITE, outlineColor: C.Color.BLACK, outlineWidth: 3, style: C.LabelStyle.FILL_AND_OUTLINE, pixelOffset: new C.Cartesian2(0, -14),
-    disableDepthTestDistance: Number.POSITIVE_INFINITY, scaleByDistance: new C.NearFarScalar(2e5, 1.1, 2e7, 0.8)}), {id: 0}));
+    fillColor: C.Color.WHITE, style: C.LabelStyle.FILL, showBackground: true, backgroundColor: LABEL_BG, backgroundPadding: new C.Cartesian2(8, 5), pixelOffset: new C.Cartesian2(0, -18),
+    disableDepthTestDistance: Number.POSITIVE_INFINITY}), {id: 0}));
   function placeLabel(p) {
     const name = shortName(p.id);
     if (p.disasterDays > 0) return `${name} · ${p.disaster}`;
@@ -204,7 +205,7 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
     }, false);
     const ents = [viewer.entities.add({position: at,
       point: {show: facing, pixelSize: new C.CallbackProperty(() => 10 + 6 * Math.abs(Math.sin((performance.now() - born) / 300)), false), color: color.withAlpha(0.95), outlineColor: C.Color.WHITE, outlineWidth: 2, disableDepthTestDistance: Number.POSITIVE_INFINITY},
-      label: {show: facing, text: power === 'outbreak' ? `Patient zero · ${shortName(placeId)}` : `${POWERS[power].verb} · ${shortName(placeId)}`, font: '600 12px -apple-system, system-ui, sans-serif', fillColor: color, outlineColor: C.Color.BLACK, outlineWidth: 3, style: C.LabelStyle.FILL_AND_OUTLINE, pixelOffset: new C.Cartesian2(0, 18), disableDepthTestDistance: Number.POSITIVE_INFINITY}})];
+      label: {show: facing, text: power === 'outbreak' ? `Patient zero · ${shortName(placeId)}` : `${POWERS[power].verb} · ${shortName(placeId)}`, font: '600 12px -apple-system, system-ui, sans-serif', fillColor: color, style: C.LabelStyle.FILL, showBackground: true, backgroundColor: LABEL_BG, backgroundPadding: new C.Cartesian2(7, 4), pixelOffset: new C.Cartesian2(0, 20), disableDepthTestDistance: Number.POSITIVE_INFINITY}})];
     if (km > 60) ents.push(viewer.entities.add({polyline: {positions: C.Cartesian3.fromDegreesArray([lon, lat, T.lon[placeId - 1], T.lat[placeId - 1]]), width: 2, arcType: C.ArcType.GEODESIC,
       material: new C.PolylineDashMaterialProperty({color: color.withAlpha(0.85), dashLength: 14}), clampToGround: false}}));
     state.casts.push({power, lat, lon, placeId, ents, born});
