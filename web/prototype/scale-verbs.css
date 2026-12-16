@@ -104,6 +104,30 @@ body.hud.sv-open #host-card {
 }
 #sv-flash.go { opacity: 0.36; transition: none; }
 
+/* Docked mode: morphs directly inside #dock alongside #readout (zero dead grayed-out Earth buttons) */
+body.hud.sv-docked #scale-bar {
+  position: static;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  transform: none;
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+  height: 100%;
+  border-radius: 14px;
+  padding: 4px 6px;
+  gap: 5px;
+  justify-content: space-between;
+}
+body.hud.sv-docked #scale-bar button.sv-btn {
+  flex: 1 0 auto;
+  justify-content: center;
+  min-height: 40px;
+  border-radius: 10px;
+  padding: 5px 8px;
+}
+
 @media (max-width: 600px) {
   :root { --sv-h: 36px; }
   #scale-bar {
@@ -128,5 +152,14 @@ body.hud.sv-open #host-card {
   #scale-bar .sv-score {
     padding: 4px 6px;
     font-size: 10.5px;
+  }
+  body.hud.sv-docked #scale-bar {
+    padding: 3px 4px;
+    gap: 4px;
+  }
+  body.hud.sv-docked #scale-bar button.sv-btn {
+    min-height: 42px;
+    padding: 4px 6px;
+    font-size: 11px;
   }
 }
