@@ -39,10 +39,12 @@
 
 /* Seamless Street -> Human depth-of-field transition: keep real 3D street softly blurred behind translucent Human overlay */
 body.hud #earth {
-  transition: filter 0.38s ease, transform 0.38s ease;
+  transition: filter 0.38s ease, opacity 0.38s ease;
 }
-body.hud.micro-person #earth {
-  filter: blur(8px) brightness(0.42) saturate(0.85);
+body.hud.micro.micro-person #earth {
+  visibility: visible !important;
+  opacity: 1 !important;
+  filter: blur(7px) brightness(0.52) saturate(0.92);
 }
 
 /* Unified typography */
