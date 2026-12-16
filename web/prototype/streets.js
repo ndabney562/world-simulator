@@ -107,30 +107,43 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     return populationCrowdCount({population: city.population, dead: city.dead, distanceKm: distKm, shelterFactor: S.sheltered ? 0.24 : 1});
   }
 
-  // Ground height (metres above the ellipsoid) at each node: tiles sampled at up to 500 nodes,
-  // cleaned of trees and roofs, filled in between. No tiles: 0, the offline globe's surface.
-  async function groundHeights(area, graph) {
-    if (grounds.has(area.id)) return grounds.get(area.id); // sampled before: no second storm of tile queries
-    const nodes = graph.nodes, plan = samplePlan(nodes.length / 2), none = new Float64Array(nodes.length / 2);
-    let set = wantsTiles() ? tileset() : null;
-    for (let waited = 0; wantsTiles() && !set && waited < 15000; waited += 500) { await new Promise(r => setTimeout(r, 500)); set = tileset(); }
+  // Fast synchronous initial ground estimate (0ms wait so residents appear immediately on street entry),
+  // followed by non-blocking exact tile height sampling that smoothly eases residents onto true ground.
+  function fastGroundHeights(area, graph) {
+    if (grounds.has(area.id)) return grounds.get(area.id);
+    const nodes = graph.nodes, none = new Float64Array(nodes.length / 2);
+    const set = wantsTiles() ? tileset() : null;
     if (!set || !scene.sampleHeightSupported) return none;
+    const plan = samplePlan(nodes.length / 2);
+    const idx = samplePlan(plan.length, Math.min(48, FALLBACK_SAMPLES));
+    const pts = idx.map(k => { const i = plan[k]; return [nodes[2 * i] / 10, nodes[2 * i + 1] / 10]; });
+    const got = idx.map(k => {
+      const i = plan[k], [lat, lon] = toLatLon(area.lat, area.lon, nodes[2 * i] / 10, nodes[2 * i + 1] / 10);
+      return scene.sampleHeight(C.Cartographic.fromDegrees(lon, lat), [people, marks, ...exclude()]);
+    });
+    const clean = cleanHeights(pts, got);
+    return (clean && fillHeights(nodes, idx.map(k => plan[k]), clean)) || none;
+  }
+
+  async function refineGroundHeights(area, graph) {
+    if (grounds.has(area.id)) return;
+    let set = wantsTiles() ? tileset() : null;
+    for (let waited = 0; wantsTiles() && !set && waited < 15000; waited += 500) {
+      await new Promise(r => setTimeout(r, 500));
+      if (S.area !== area) return;
+      set = tileset();
+    }
+    if (!set || !scene.sampleHeightSupported || S.area !== area) return;
+    const nodes = graph.nodes, plan = samplePlan(nodes.length / 2);
     const carto = plan.map(i => { const [lat, lon] = toLatLon(area.lat, area.lon, nodes[2 * i] / 10, nodes[2 * i + 1] / 10); return C.Cartographic.fromDegrees(lon, lat); });
     const pts = plan.map(i => [nodes[2 * i] / 10, nodes[2 * i + 1] / 10]);
-    const build = (got, idx = plan) => {
-      const clean = cleanHeights(idx === plan ? pts : idx.map(k => pts[k]), Array.isArray(got) ? got.map(c => (c instanceof C.Cartographic ? c.height : c)) : []);
-      return clean ? fillHeights(nodes, idx === plan ? plan : idx.map(k => plan[k]), clean) : null;
-    };
-    const exact = scene.sampleHeightMostDetailed(carto.map(c => c.clone()), [people, marks, ...exclude()]).catch(e => { console.warn('street heights', e); return null; });
-    const got = await Promise.race([exact, new Promise(r => setTimeout(() => r(null), SAMPLE_TIMEOUT_MS))]);
-    const first = got && build(got);
-    if (first) { grounds.set(area.id, first); return first; }
-    // Too slow (a phone on a slow link): start with what the tiles on screen already know, read at
-    // an even spread of a few nodes (each read is a synchronous ray test on the main thread: all 500
-    // froze the page), and settle everyone onto the exact ground when it arrives.
-    exact.then(late => { const h = late && build(late); if (!h) return; grounds.set(area.id, h); if (S.area === area) { S.hFrom = S.heights.slice(); S.hTo = h; S.hT = 0; S.damageKey = ''; } }); // damage marks rebuild on the new ground
-    const idx = samplePlan(plan.length, FALLBACK_SAMPLES);
-    return build(idx.map(k => scene.sampleHeight(carto[k], [people, marks, ...exclude()])), idx) || none;
+    const exact = await scene.sampleHeightMostDetailed(carto, [people, marks, ...exclude()]).catch(e => { console.warn('street heights', e); return null; });
+    if (!exact || S.area !== area) return;
+    const clean = cleanHeights(pts, Array.isArray(exact) ? exact.map(c => (c instanceof C.Cartographic ? c.height : c)) : []);
+    const h = clean && fillHeights(nodes, plan, clean);
+    if (!h) return;
+    grounds.set(area.id, h);
+    S.hFrom = S.heights.slice(); S.hTo = h; S.hT = 0; S.damageKey = '';
   }
 
   async function enter(area) {
@@ -147,8 +160,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     S.east = C.Matrix4.getColumn(frame, 0, new C.Cartesian4());
     S.north = C.Matrix4.getColumn(frame, 1, new C.Cartesian4());
     S.up = C.Matrix4.getColumn(frame, 2, new C.Cartesian4());
-    const heights = await groundHeights(area, graph);
-    if (S.loading !== token) return;
+    const heights = fastGroundHeights(area, graph);
     S.loading = null; S.area = area; S.graph = graph; S.heights = heights; S.hFrom = S.hTo = null; S.cond = null;
     S.visibleCap = initialPop; S.lastBanner = '';
     const n = sim.streets.snapshot().residents;
@@ -165,6 +177,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     ui.banner.textContent = alivePop > 0 ? liveBannerText(area.name, n, alivePop, S.sheltered) : bannerText(area, n);
     ui.banner.hidden = false;
     document.body.classList.add('streets-on');
+    refineGroundHeights(area, graph);
   }
 
   function leave() {
