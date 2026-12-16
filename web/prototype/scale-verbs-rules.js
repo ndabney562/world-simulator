@@ -4,25 +4,28 @@
 
 export const SCALE_VERBS = {
   globe: [
-    {id: 'tsunami', icon: '🌊', name: 'Tsunami', basePower: 'disaster', fxKind: 'flood', sfx: 'flood', desc: 'Send a massive coastal surge wave'},
-    {id: 'volcano', icon: '🌋', name: 'Volcano', basePower: 'disaster', fxKind: 'fire', sfx: 'quake', desc: 'Trigger an eruption with magma and tremors'},
+    {id: 'tsunami', icon: '🌊', name: 'Tsunami', basePower: 'disaster', fxKind: 'tsunami', sfx: 'flood', desc: 'Send a massive coastal surge wave'},
+    {id: 'volcano', icon: '🌋', name: 'Volcano', basePower: 'disaster', fxKind: 'volcano', sfx: 'quake', desc: 'Trigger an eruption with magma and tremors'},
     {id: 'vaccine', icon: '💉', name: 'Vaccine', basePower: 'aid', fxKind: 'aid', sfx: 'aid', desc: 'Immunize a wide region against spread'},
-    {id: 'quarantine', icon: '🚧', name: 'Quarantine', basePower: 'aid', fxKind: 'aid', sfx: 'calm', desc: 'Seal off a hotspot and slow contagion'},
+    {id: 'quarantine', icon: '🚧', name: 'Quarantine', basePower: 'aid', fxKind: 'quarantine', sfx: 'calm', desc: 'Seal off a hotspot and shelter street crowds'},
   ],
   street: [
-    {id: 'smite', icon: '⚡', name: 'Smite', sfx: 'smite', desc: 'Strike a person with lightning and scatter the crowd'},
-    {id: 'bless', icon: '✨', name: 'Bless', sfx: 'bless', desc: 'Heal a person and calm the street'},
-    {id: 'infect', icon: '🦠', name: 'Infect', sfx: 'outbreak', desc: 'Make a resident patient zero right here'},
-    {id: 'panic', icon: '😱', name: 'Panic', sfx: 'panic', desc: 'Send everyone on this street running'},
-    {id: 'calm', icon: '🕊️', name: 'Calm', sfx: 'calm', desc: 'Soothe the crowd back to normal'},
+    {id: 'smite', icon: '⚡', name: 'Strike', sfx: 'smite', desc: 'Call down lightning and scatter the street'},
+    {id: 'bless', icon: '✨', name: 'Heal', sfx: 'bless', desc: 'Cure the subject and restore calm'},
+    {id: 'infect', icon: '🦠', name: 'Infect', sfx: 'outbreak', desc: 'Seed an outbreak right on this block'},
+    {id: 'panic', icon: '😱', name: 'Evacuate', sfx: 'panic', desc: 'Trigger emergency evacuation across the street'},
+    {id: 'calm', icon: '🕊️', name: 'Shelter', sfx: 'calm', desc: 'Move residents indoors to reduce exposure'},
   ],
   micro: [
-    {id: 'antibodies', icon: '🛡️', name: 'Antibodies', sfx: 'shoot', desc: 'Tap virions to intercept and neutralize them'},
-    {id: 'virions', icon: '🦠', name: 'Surge', sfx: 'outbreak', desc: 'Tap the cell to drive pathogens into the membrane'},
+    {id: 'antibodies', icon: '🛡️', name: 'Antibodies', sfx: 'shoot', desc: 'Launch homing Y-shaped antibodies at virions'},
+    {id: 'virions', icon: '🦠', name: 'Surge', sfx: 'outbreak', desc: 'Drive pathogens aggressively into the cell membrane'},
+    {id: 'fever', icon: '🌡️', name: 'Fever', sfx: 'quake', desc: 'Raise thermal immunity to speed up clearance'},
+    {id: 'antiviral', icon: '💊', name: 'Antiviral', sfx: 'aid', desc: 'Sweep the membrane with an antiviral sterilization wave'},
   ],
   space: [
-    {id: 'asteroid', icon: '☄️', name: 'Fling Asteroid', sfx: 'comet', impactPower: 'disaster', impactFx: 'fire', desc: 'Hurl a flaming asteroid straight at Earth'},
-    {id: 'comet', icon: '🌠', name: 'Comet Strike', sfx: 'comet', impactPower: 'disaster', impactFx: 'flood', desc: 'Launch an icy comet into Earth for a mega-wave'},
+    {id: 'asteroid', icon: '☄️', name: 'Asteroid', sfx: 'comet', impactPower: 'disaster', impactFx: 'volcano', desc: 'Hurl a flaming asteroid straight at Earth'},
+    {id: 'comet', icon: '🌠', name: 'Comet', sfx: 'comet', impactPower: 'disaster', impactFx: 'tsunami', desc: 'Launch an icy comet for a planetary surge'},
+    {id: 'solar_flare', icon: '☀️', name: 'Solar Flare', sfx: 'smite', impactPower: 'disaster', impactFx: 'lightning', desc: 'Unleash a coronal mass ejection & polar aurora'},
   ],
 };
 

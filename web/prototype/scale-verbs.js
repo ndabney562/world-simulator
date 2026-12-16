@@ -57,9 +57,10 @@ export function initScaleVerbs(w) {
   let spaceShotIndex = 0;
   const stats = {globeVerbs: 0, streetVerbs: 0, cellShots: 0, cellHits: 0, spaceFlings: 0, spaceImpacts: 0};
 
-  // ---- Pooled 3D Space Projectiles (zero per-frame allocations) ----
+  // ---- Pooled 3D Space Projectiles + Solar Flare CME & Polar Aurora ----
   const spacePool = [];
   const activeSpaceProjs = [];
+  let cmeMesh = null, auroraMesh = null, cmeT = -1, auroraT = -1;
   if (THREE && sscene) {
     const rockGeo = new THREE.DodecahedronGeometry(1, 0);
     const tailGeo = new THREE.ConeGeometry(0.9, 6.5, 10);
@@ -77,6 +78,17 @@ export function initScaleVerbs(w) {
       sscene.add(grp);
       spacePool.push({grp, rockMat, tailMat, busy: false});
     }
+    cmeMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 32, 24),
+      new THREE.MeshBasicMaterial({color: 0xf59e0b, transparent: true, opacity: 0, wireframe: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false}),
+    );
+    cmeMesh.visible = false; cmeMesh.frustumCulled = false; sscene.add(cmeMesh);
+    auroraMesh = new THREE.Mesh(
+      new THREE.TorusGeometry(6371000 * 1.18, 6371000 * 0.085, 16, 48),
+      new THREE.MeshBasicMaterial({color: 0x34d399, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false}),
+    );
+    auroraMesh.rotation.x = Math.PI / 2;
+    auroraMesh.visible = false; auroraMesh.frustumCulled = false; sscene.add(auroraMesh);
   }
   const tmpV = THREE ? new THREE.Vector3() : null;
   const zeroV = THREE ? new THREE.Vector3(0, 0, 0) : null;
@@ -106,7 +118,41 @@ export function initScaleVerbs(w) {
     return true;
   }
 
+  function triggerSolarFlare() {
+    cmeT = 0; auroraT = 0;
+    stats.spaceFlings += 1;
+    sfx?.play?.('smite');
+    screenFlash('rgba(245,158,11,0.34)');
+    const p1 = pickImpactLatLon(spaceShotIndex++), p2 = pickImpactLatLon(spaceShotIndex++);
+    sim?.disaster?.(p1.lat, p1.lon);
+    sim?.disaster?.(p2.lat, p2.lon);
+    toast('Solar Flare CME hitting Earth — geomagnetic aurora active', 2600);
+    return true;
+  }
+
   w.onSpaceFrame?.((dt, dist) => {
+    if (cmeT >= 0 && cmeMesh) {
+      cmeT += dt;
+      if (cmeT > 2.2) { cmeT = -1; cmeMesh.visible = false; }
+      else {
+        const u = cmeT / 2.2;
+        cmeMesh.visible = true;
+        cmeMesh.position.set(0, 0, 0);
+        cmeMesh.scale.setScalar(Math.max(1e7, dist * (0.04 + u * 0.72)));
+        cmeMesh.material.opacity = (1 - u) * 0.34;
+      }
+    }
+    if (auroraT >= 0 && auroraMesh) {
+      auroraT += dt;
+      if (auroraT > 4.2) { auroraT = -1; auroraMesh.visible = false; }
+      else {
+        const u = auroraT / 4.2;
+        auroraMesh.visible = true;
+        auroraMesh.rotation.z += dt * 1.4;
+        auroraMesh.material.color.setHex(u < 0.5 ? 0x34d399 : 0xa78bfa);
+        auroraMesh.material.opacity = Math.sin(u * Math.PI) * 0.75;
+      }
+    }
     if (!activeSpaceProjs.length) return;
     const scale = Math.max(5e5, dist * 0.012);
     for (let i = activeSpaceProjs.length - 1; i >= 0; i--) {
@@ -150,13 +196,20 @@ export function initScaleVerbs(w) {
     w.scaleDepth?.noteStreetVerb?.(verbId);
 
     if (verbId === 'panic') {
+      streets?.setShelter?.(false);
       fx?.panicStreet?.(loc.lat, loc.lon, loc.placeId);
-      fx?.shake?.(0.45);
+      fx?.spawn?.('quake', loc.lat, loc.lon);
+      fx?.shake?.(0.5);
+      toast('Evacuation underway — residents dispersing', 2000);
       return true;
     }
     if (verbId === 'calm') {
+      const nextShelter = !streets?.sheltered;
+      streets?.setShelter?.(nextShelter);
       fx?.calmStreet?.();
-      screenFlash('rgba(96,210,255,0.22)');
+      if (nextShelter) fx?.spawnQuarantine?.(loc.lat, loc.lon);
+      screenFlash(nextShelter ? 'rgba(245,158,11,0.22)' : 'rgba(96,210,255,0.22)');
+      toast(nextShelter ? 'Shelter-in-place active — crowds moving indoors' : 'Shelter lifted — streets reopening', 2200);
       return true;
     }
 
@@ -164,13 +217,14 @@ export function initScaleVerbs(w) {
     pickStreetTarget(onScreen, tapX, tapY, {selectedId: streets?.selected ?? -1, followId: micro?.person ?? -1});
 
     if (verbId === 'smite') {
-      screenFlash('rgba(255,240,180,0.45)');
-      fx?.spawn?.('fire', loc.lat, loc.lon);
+      screenFlash('rgba(186,230,253,0.48)');
+      fx?.spawnLightning?.(loc.lat, loc.lon);
       fx?.panicStreet?.(loc.lat, loc.lon, loc.placeId);
-      fx?.shake?.(0.75);
+      fx?.shake?.(0.8);
       sim?.disaster?.(loc.lat, loc.lon);
       micro?.applyAction?.('smite');
     } else if (verbId === 'bless') {
+      streets?.setShelter?.(false);
       screenFlash('rgba(120,245,200,0.26)');
       fx?.spawn?.('aid', loc.lat, loc.lon);
       fx?.calmStreet?.();
@@ -246,19 +300,20 @@ export function initScaleVerbs(w) {
     stats.globeVerbs += 1;
     sfx?.play?.(v.sfx);
     if (v.id === 'tsunami') {
-      fx?.spawn?.('flood', lat, lon);
+      fx?.spawn?.('tsunami', lat, lon);
       w.scaleDepth?.addCrater?.('tsunami', lat, lon);
-      fx?.shake?.(0.7);
+      fx?.shake?.(0.75);
     } else if (v.id === 'volcano') {
-      fx?.spawn?.('fire', lat, lon);
-      fx?.spawn?.('quake', lat, lon);
+      fx?.spawn?.('volcano', lat, lon);
       w.scaleDepth?.addCrater?.('volcano', lat, lon);
-      fx?.shake?.(0.85);
+      fx?.shake?.(0.95);
     } else if (v.id === 'vaccine') {
       sim?.aid?.(lat + 0.6, lon + 0.6);
       fx?.spawn?.('aid', lat, lon);
     } else if (v.id === 'quarantine') {
-      fx?.spawn?.('aid', lat, lon);
+      streets?.setShelter?.(true);
+      fx?.spawnQuarantine?.(lat, lon);
+      toast('Quarantine ring established — local streets sheltering', 2200);
     }
   });
 
@@ -296,14 +351,32 @@ export function initScaleVerbs(w) {
       return;
     }
     if (mode === 'micro') {
+      if (verb.id === 'fever') {
+        screenFlash('rgba(245,158,11,0.24)');
+        sfx?.play?.('quake');
+        micro?.applyAction?.('fever');
+        toast('Thermal fever response — antibody speed boosted', 2200);
+        return;
+      }
+      if (verb.id === 'antiviral') {
+        screenFlash('rgba(52,211,153,0.28)');
+        sfx?.play?.('aid');
+        micro?.applyAction?.('antiviral');
+        const loc = currentStreetCoords();
+        sim?.aid?.(loc.lat, loc.lon);
+        toast('Antiviral wave sweeping cell membrane & host city', 2200);
+        return;
+      }
       cellFight.mode = verb.id;
-      toast(verb.id === 'antibodies' ? 'Tap virions to neutralize them' : 'Tap the cell to surge pathogens', 2200);
+      micro?.applyAction?.(verb.id === 'antibodies' ? 'antibodies' : 'surge');
+      toast(verb.id === 'antibodies' ? 'Homing antibodies deployed — tap virions to intercept' : 'Pathogen surge armed — tap the cell membrane', 2200);
       paintPressed();
       paintCellScore();
       return;
     }
     if (mode === 'space') {
-      flingFromSpace(verb.id);
+      if (verb.id === 'solar_flare') triggerSolarFlare();
+      else flingFromSpace(verb.id);
     }
   }
 

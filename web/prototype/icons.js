@@ -26,10 +26,13 @@ export const ICONS = {
   // Cell fight verbs
   antibodies: svg('<path d="M12 19v-7m0 0L6.5 6.5M12 12l5.5-5.5"/><path d="M5 9.5 6.5 6.5 9.5 8M19 9.5 17.5 6.5 14.5 8"/>'),
   virions: svg('<circle cx="12" cy="12" r="4.5"/><path d="M12 2.5v3m0 13v3M2.5 12h3m13 0h3M5.3 5.3l2.1 2.1m9.2 9.2 2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/>'),
+  fever: svg('<path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/><circle cx="11.5" cy="17.5" r="1.5" fill="currentColor" stroke="none"/>'),
+  antiviral: svg('<path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7z"/><path d="m8.5 8.5 7 7"/>'),
 
   // Space verbs
   asteroid: svg('<circle cx="15.5" cy="15.5" r="4.5"/><path d="M4 4l7 7M7 3l4.5 4.5M3 7l4.5 4.5"/><circle cx="14.5" cy="14.5" r="0.8" fill="currentColor" stroke="none"/><circle cx="17" cy="16.5" r="0.6" fill="currentColor" stroke="none"/>'),
   comet: svg('<circle cx="16.5" cy="15.5" r="3.5"/><path d="M3 4c4.5 2.5 8 5.5 10.5 8.5M6 3c3.5 2 6.5 4.8 9 7.5M3 7.5c3.2 2.2 6.2 4.5 9.2 7.2"/>'),
+  solar_flare: svg('<circle cx="12" cy="12" r="4.2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.2 2.2m9.8 9.8 2.2 2.2M19.1 4.9l-2.2 2.2M7.1 16.9l-2.2 2.2"/><path d="M16 8c2.2-1.5 4.5-1 5.5 1" stroke-opacity="0.7"/>'),
 
   // Pathogens
   virus: svg('<circle cx="12" cy="12" r="4.5"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>'),

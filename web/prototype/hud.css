@@ -37,6 +37,14 @@
   --panel-2: rgba(255, 255, 255, 0.06);
 }
 
+/* Seamless Street -> Human depth-of-field transition: keep real 3D street softly blurred behind translucent Human overlay */
+body.hud #earth {
+  transition: filter 0.38s ease, transform 0.38s ease;
+}
+body.hud.micro-person #earth {
+  filter: blur(8px) brightness(0.42) saturate(0.85);
+}
+
 /* Unified typography */
 body.hud,
 body.hud button,
@@ -650,6 +658,8 @@ body.hud.sv-docked #scale-bar button[data-verb="surge"] { --btn-tint: var(--crim
 body.hud #powers button[data-power="disaster"],
 body.hud.sv-docked #scale-bar button[data-verb="smite"],
 body.hud.sv-docked #scale-bar button[data-verb="panic"],
+body.hud.sv-docked #scale-bar button[data-verb="fever"],
+body.hud.sv-docked #scale-bar button[data-verb="solar_flare"],
 body.hud.sv-docked #scale-bar button[data-verb="asteroid"] { --btn-tint: var(--amber); }
 
 body.hud #powers button[data-power="aid"],
@@ -657,6 +667,7 @@ body.hud #powers button[data-verb="vaccine"],
 body.hud #powers button[data-verb="quarantine"],
 body.hud.sv-docked #scale-bar button[data-verb="bless"],
 body.hud.sv-docked #scale-bar button[data-verb="antibodies"],
+body.hud.sv-docked #scale-bar button[data-verb="antiviral"],
 body.hud.sv-docked #scale-bar button[data-verb="calm"] { --btn-tint: var(--emerald); }
 
 body.hud #powers button[data-verb="tsunami"],

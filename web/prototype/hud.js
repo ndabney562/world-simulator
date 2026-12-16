@@ -19,14 +19,14 @@ const QUICK_CITIES = [
 
 const SCALE_STOPS = [
   {L: 26.9, label: 'Universe', sub: '93B ly'},
-  {L: 21.0, label: 'Milky Way', sub: '100k ly'},
+  {L: 21.0, label: 'Galaxy', sub: '100k ly'},
   {L: 13.1, label: 'Solar System', sub: '10B km'},
-  {L: 7.1, label: 'Earth', sub: '12,700 km'},
+  {L: 7.1, label: 'Planet', sub: '12,700 km'},
   {L: 4.6, label: 'City', sub: '40 km'},
   {L: 2.4, label: 'Street', sub: '250 m'},
-  {L: 0.3, label: 'Person', sub: '2 m'},
+  {L: 0.3, label: 'Human', sub: '2 m'},
   {L: -4.2, label: 'Cell', sub: '60 µm'},
-  {L: -6.6, label: 'Virus', sub: '250 nm'},
+  {L: -6.6, label: 'Pathogen', sub: '250 nm'},
 ];
 
 function toast(msg, ms = 2600) {

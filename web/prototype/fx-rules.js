@@ -38,6 +38,21 @@ export const RECIPES = {
   aid: {label: 'Aid', flash: '#ffffff', rings: {n: 2, color: '#7dffc4', gap: 0.3, reach: 1.1, dur: 1.6},
     burst: {n: 22, tex: 'spark', colors: ['#ffffff', '#b8ffe0', '#ffe98a'], speed: 0.35, up: 1.3, gravity: -0.3, size: 0.05, dur: 2.2},
     column: null, mark: null, shake: 0, hitStopMs: 60},
+  volcano: {label: 'Volcano', flash: '#ffcf70', rings: {n: 3, color: '#ff6a1f', gap: 0.22, reach: 1.55, dur: 1.9},
+    burst: {n: 36, tex: 'soft', colors: ['#fff3a0', '#ff8c1a', '#e62e00', '#5c0e06'], speed: 1.1, up: 2.0, gravity: 1.9, size: 0.12, dur: 2.1},
+    column: {n: 16, color: '#241e1c', rise: 0.95, size: [0.3, 1.15], dur: 6.0},
+    mark: {color: '#2b0d06', alpha: 0.65, days: 75}, shake: 1.0, hitStopMs: 120},
+  tsunami: {label: 'Tsunami', flash: '#d8f8ff', rings: {n: 4, color: '#38bdf8', gap: 0.24, reach: 1.9, dur: 2.3},
+    burst: {n: 32, tex: 'soft', colors: ['#f0fbff', '#7dd3fc', '#0284c7'], speed: 1.15, up: 1.5, gravity: 2.2, size: 0.08, dur: 1.9},
+    column: {n: 10, color: '#d8eef8', rise: 0.5, size: [0.25, 0.75], dur: 3.8},
+    mark: {color: '#0369a1', alpha: 0.52, days: 45}, shake: 0.72, hitStopMs: 95},
+  lightning: {label: 'Lightning', flash: '#e0f7ff', rings: {n: 2, color: '#67e8f9', gap: 0.16, reach: 1.25, dur: 1.2},
+    burst: {n: 26, tex: 'spark', colors: ['#ffffff', '#bae6fd', '#38bdf8', '#fde047'], speed: 1.35, up: 1.2, gravity: 1.4, size: 0.06, dur: 1.1},
+    column: {n: 6, color: '#64748b', rise: 0.4, size: [0.15, 0.45], dur: 2.6},
+    mark: {color: '#0f172a', alpha: 0.55, days: 25}, shake: 0.8, hitStopMs: 95},
+  quarantine: {label: 'Quarantine', flash: '#fef08a', rings: {n: 3, color: '#f59e0b', gap: 0.28, reach: 1.35, dur: 2.2},
+    burst: {n: 16, tex: 'spark', colors: ['#fef08a', '#f59e0b', '#fb923c'], speed: 0.45, up: 0.7, gravity: -0.1, size: 0.05, dur: 1.8},
+    column: null, mark: {color: '#d97706', alpha: 0.34, days: 35}, shake: 0.15, hitStopMs: 60},
 };
 
 // Caps: effects are pooled, a phone gets about half.
