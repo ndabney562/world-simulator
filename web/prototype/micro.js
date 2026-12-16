@@ -514,7 +514,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   }
   function scheduleCesiumPause() {
     clearTimeout(microPauseTimer);
-    microPauseTimer = setTimeout(() => { if (M.active) viewer.useDefaultRenderLoop = false; }, 450);
+    microPauseTimer = setTimeout(() => { if (M.active && !body.classList.contains('micro-person')) viewer.useDefaultRenderLoop = false; }, 450);
   }
   // No living street here (a town without street data, or open country): meet a plausible resident of the nearest real place,
   // picked by Rust from that place's infected and dead shares, and show the same Person, Cell and Virus stops.
@@ -531,7 +531,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     M.L = instant ? M.targetL : (fromDive ? PERSON_TOP_L + 0.55 : PERSON_TOP_L + 0.25);
     M.dir.set(0, -0.05, -1).normalize(); M.up.set(0, 1, 0);
     body.classList.add('micro'); body.classList.add('host-open');
-    if (instant) viewer.useDefaultRenderLoop = false; else scheduleCesiumPause();
+    if (M.targetL <= -0.8) { if (instant) viewer.useDefaultRenderLoop = false; else scheduleCesiumPause(); }
     hostCard();
   }
   const hostEl = {card: document.getElementById('host-card'), name: document.getElementById('host-name'), meta: document.getElementById('host-meta'), note: document.getElementById('host-note'), dive: document.getElementById('host-dive'), close: document.getElementById('host-close')};
@@ -650,7 +650,10 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       f.rig.heart.scale.setScalar(1 + heartbeat * 0.16);
     }
     // Seamless Street -> Human blend: keep real blurred street softly visible behind translucent Glass-Body.
-    body.classList.toggle('micro-person', fig > 0.12);
+    const showStreetBehind = fig > 0.12;
+    body.classList.toggle('micro-person', showStreetBehind);
+    if (showStreetBehind && !viewer.useDefaultRenderLoop) viewer.useDefaultRenderLoop = true;
+    else if (!showStreetBehind && viewer.useDefaultRenderLoop && M.active) viewer.useDefaultRenderLoop = false;
     // 3D Capillary red blood cells bridge Human vascular tree -> Tissue/Cell cleanly.
     const rbcAlpha = smooth(-3.6, -2.9, M.L) * (1 - smooth(-1.5, -0.7, M.L));
     rbcs.visible = rbcAlpha > 0.02;
@@ -708,7 +711,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     }
     lay = {...lay, skin: lay.skin * (1 - fig)};
     virions.visible = glows.visible = antibodies.visible = fig < 0.35;
-    if (fig > 0) dist = Math.max(dist, 2.35e6 / (2 * Math.tan(THREE.MathUtils.degToRad(mcam.fov) / 2)) * fig);
+    if (fig > 0) dist = Math.max(dist, 1.92e6 / (2 * Math.tan(THREE.MathUtils.degToRad(mcam.fov) / 2)) * fig);
     skin.material.opacity = lay.skin * 0.32; skin.visible = lay.skin > 0.01;
     tissue.material.opacity = lay.tissue * (1 - lay.cells) * 0.55; tissue.visible = tissue.material.opacity > 0.01;
     const U = cellMat.uniforms;
@@ -734,7 +737,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     const fluidBg = dead ? 0x0a0c12 : feverK > 0.1 ? 0x1c0a08 : health === 1 ? 0x13070d : 0x060b16;
     const stageBg = dead ? 0x090b10 : 0x060a14;
     bg.set(fluidBg).lerp(tmpC.set(stageBg), fig);
-    if (fig > 0.05) { ms.background = null; renderer.setClearColor(bg, 1 - fig * 0.56); }
+    if (fig > 0.05) { ms.background = null; renderer.setClearColor(bg, 1 - fig * 0.78); }
     else { ms.background = bg; renderer.setClearColor(bg, 1); }
     for (const m of [cellMat, membraneMat, nucleusMat]) { m.uniforms.uFogColor.value.copy(bg); m.uniforms.uFogNear.value = dist * 0.85; m.uniforms.uFogFar.value = dist * 3.2; }
     // Virions: eased toward the sim's positions (it moves in 100 ms steps); snap when the list changes.
