@@ -238,3 +238,16 @@ body.hud .goals-side b{font-weight:800}
 
 /* Person view on a wide screen: resident card moves left of dock */
 @media (min-width:1250px){body.hud.person #resident{left:var(--edge);right:auto;transform:none;width:320px;bottom:var(--dock-b)}}
+
+/* ---- Mobile GPU optimization: disable expensive WebKit backdrop-filter readbacks over live WebGL ---- */
+@media (pointer:coarse){
+  :root{--glass:rgba(10,14,24,.9);--glass-strong:rgba(12,17,30,.95)}
+  body.hud .glass,
+  body.hud #help,
+  body.hud #powers button,
+  body.hud #ruler-thumb::after,
+  body.hud .sheet{
+    backdrop-filter:none!important;
+    -webkit-backdrop-filter:none!important;
+  }
+}

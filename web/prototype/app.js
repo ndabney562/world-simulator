@@ -94,6 +94,12 @@ const viewer = new C.Viewer('earth', {
   contextOptions: {webgl: {alpha: false}},
 });
 const scene = viewer.scene, ccam = viewer.camera;
+viewer.useBrowserRecommendedResolution = true;
+if (PHONE) {
+  viewer.resolutionScale = 0.85;
+  scene.msaaSamples = 1;
+  if (scene.postProcessStages?.fxaa) scene.postProcessStages.fxaa.enabled = false;
+}
 // Offline fallback Earth (Natural Earth II, bundled with Cesium) until photoreal tiles load, and
 // for good when there is no key or they fail; hidden once the Google tiles are on screen.
 C.TileMapServiceImageryProvider.fromUrl(C.buildModuleUrl('Assets/Textures/NaturalEarthII'))
@@ -115,10 +121,14 @@ let tileset = null;
   if (!ionToken) { toast('No 3D tiles key: Earth needs the Cesium ion key.', 6000); return; }
   try {
     tileset = await C.createGooglePhotorealistic3DTileset({onlyUsingWithGoogleGeocoder: true});
-    tileset.maximumScreenSpaceError = PHONE ? 16 : 12;
-    if (PHONE) { // an iPhone tab dies near 1 GB: keep the tile cache small, and coarser tiles toward the horizon
-      tileset.cacheBytes = 160 * 2 ** 20; tileset.maximumCacheOverflowBytes = 96 * 2 ** 20;
+    tileset.maximumScreenSpaceError = PHONE ? 22 : 12;
+    if (PHONE) { // an iPhone tab dies near 1 GB: keep the tile cache small, skip intermediate LODs, and coarsen toward the horizon
+      tileset.cacheBytes = 128 * 2 ** 20; tileset.maximumCacheOverflowBytes = 64 * 2 ** 20;
       tileset.dynamicScreenSpaceError = true;
+      tileset.dynamicScreenSpaceErrorDensity = 0.00278;
+      tileset.dynamicScreenSpaceErrorFactor = 6.0;
+      tileset.skipLevelOfDetail = true;
+      tileset.loadSiblings = false;
     }
     throttleCollision(tileset);
     gradeTiles(C, tileset); // lit by the sim's sun, night side included (globe-look.js)
@@ -153,17 +163,21 @@ const pickedAt = new C.Cartesian3(), pickedDir = new C.Cartesian3();
 function earthVisibleWidth(now) {
   const h = ccam.positionCartographic.height;
   const centreFromEarth = C.Cartesian3.magnitude(ccam.positionWC);
-  // pickPosition reads the depth buffer back (a GPU stall on a phone): 5 times a second while the
-  // camera moves, once a second while it is still.
-  const moving = !C.Cartesian3.equalsEpsilon(ccam.positionWC, pickedAt, 0, 1e-3) || !C.Cartesian3.equalsEpsilon(ccam.directionWC, pickedDir, 1e-6, 0);
-  if (now - lastPick > (moving ? 200 : 1000)) {
-    lastPick = now; C.Cartesian3.clone(ccam.positionWC, pickedAt); C.Cartesian3.clone(ccam.directionWC, pickedDir);
-    let d = null;
-    if (h < 2e6 && scene.pickPositionSupported) {
-      const p = scene.pickPosition(new C.Cartesian2(scene.canvas.clientWidth / 2, scene.canvas.clientHeight / 2));
-      if (p) d = C.Cartesian3.distance(p, ccam.positionWC);
+  if (PHONE) {
+    // Skip synchronous GPU depth-buffer readback (scene.pickPosition) on mobile GPUs to avoid frame stalls.
+    centreDist = h < 2e6 ? h / Math.max(0.2, Math.sin(-ccam.pitch)) : centreFromEarth - R_EARTH;
+  } else {
+    // pickPosition reads the depth buffer back: 5 times a second while the camera moves, once a second while still.
+    const moving = !C.Cartesian3.equalsEpsilon(ccam.positionWC, pickedAt, 0, 1e-3) || !C.Cartesian3.equalsEpsilon(ccam.directionWC, pickedDir, 1e-6, 0);
+    if (now - lastPick > (moving ? 200 : 1000)) {
+      lastPick = now; C.Cartesian3.clone(ccam.positionWC, pickedAt); C.Cartesian3.clone(ccam.directionWC, pickedDir);
+      let d = null;
+      if (h < 2e6 && scene.pickPositionSupported) {
+        const p = scene.pickPosition(new C.Cartesian2(scene.canvas.clientWidth / 2, scene.canvas.clientHeight / 2));
+        if (p) d = C.Cartesian3.distance(p, ccam.positionWC);
+      }
+      centreDist = d && isFinite(d) ? d : (h < 2e6 ? h / Math.max(0.2, Math.sin(-ccam.pitch)) : centreFromEarth - R_EARTH);
     }
-    centreDist = d && isFinite(d) ? d : (h < 2e6 ? h / Math.max(0.2, Math.sin(-ccam.pitch)) : centreFromEarth - R_EARTH);
   }
   const f = ccam.frustum, aspect = f.aspectRatio;
   const hfov = horizontalFov(f.fov, aspect);
@@ -191,8 +205,8 @@ document.getElementById('search').addEventListener('keydown', async e => {
 
 // ---------- Space (three.js) ----------
 const canvas = document.getElementById('space');
-const renderer = new THREE.WebGLRenderer({canvas, antialias: true, logarithmicDepthBuffer: true});
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const renderer = new THREE.WebGLRenderer({canvas, antialias: !PHONE, powerPreference: 'high-performance', logarithmicDepthBuffer: true});
+renderer.setPixelRatio(PHONE ? Math.min(devicePixelRatio, 1.35) : Math.min(devicePixelRatio, 2));
 const sscene = new THREE.Scene();
 const scam = new THREE.PerspectiveCamera(60, 1, 1, 1e30);
 function resize() { renderer.setSize(innerWidth, innerHeight, false); scam.aspect = innerWidth / innerHeight; scam.updateProjectionMatrix(); }
@@ -250,6 +264,8 @@ for (const [name, a, r, L0, rate, color] of PLANETS) {
   sscene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), m));
 }
 // Point clouds (positions relative to their own origin to keep float32 precision).
+const P_SCALE = PHONE ? 0.35 : 1; // keep mobile memory & vertex cost lean while preserving visual density
+const pCount = n => Math.max(60, Math.round(n * P_SCALE));
 function cloud(n, origin, gen, color, size, opacity = 0.9) {
   const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), c = new THREE.Color();
   for (let i = 0; i < n; i++) { const [x, y, z, k] = gen(i); pos.set([x, y, z], i * 3); c.set(color).multiplyScalar(k ?? 1); col.set([c.r, c.g, c.b], i * 3); }
@@ -259,12 +275,12 @@ function cloud(n, origin, gen, color, size, opacity = 0.9) {
 }
 let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(2 * Math.PI * rnd());
-const kuiper = cloud(2500, sunPos, () => { const r = (30 + rnd() * 25) * AU, t = rnd() * Math.PI * 2; const v = eclToFixed(r * Math.cos(t), r * Math.sin(t), gauss() * 3 * AU); return [v.x, v.y, v.z, 0.25 + rnd() * 0.35]; }, 0x9fb0c8, 1.1, 0.5); // faint: a belt, not a smear over the planets
+const kuiper = cloud(pCount(2500), sunPos, () => { const r = (30 + rnd() * 25) * AU, t = rnd() * Math.PI * 2; const v = eclToFixed(r * Math.cos(t), r * Math.sin(t), gauss() * 3 * AU); return [v.x, v.y, v.z, 0.25 + rnd() * 0.35]; }, 0x9fb0c8, 1.1, 0.5); // faint: a belt, not a smear over the planets
 // The main asteroid belt between Mars and Jupiter (2.1 to 3.3 AU).
-const belt = cloud(3000, sunPos, () => { const r = (2.1 + rnd() * 1.2) * AU, t = rnd() * Math.PI * 2; const v = eclToFixed(r * Math.cos(t), r * Math.sin(t), gauss() * 0.12 * AU); return [v.x, v.y, v.z, 0.35 + rnd() * 0.5]; }, 0xd8c3a0, 1.8, 0);
-const oort = cloud(6000, sunPos, () => { const r = (2000 + rnd() ** 0.5 * 98000) * AU, u = rnd() * 2 - 1, t = rnd() * Math.PI * 2, s = Math.sqrt(1 - u * u); return [r * s * Math.cos(t), r * s * Math.sin(t), r * u, 0.35]; }, 0x9fb7d9, 1.2, 0.6);
+const belt = cloud(pCount(3000), sunPos, () => { const r = (2.1 + rnd() * 1.2) * AU, t = rnd() * Math.PI * 2; const v = eclToFixed(r * Math.cos(t), r * Math.sin(t), gauss() * 0.12 * AU); return [v.x, v.y, v.z, 0.35 + rnd() * 0.5]; }, 0xd8c3a0, 1.8, 0);
+const oort = cloud(pCount(6000), sunPos, () => { const r = (2000 + rnd() ** 0.5 * 98000) * AU, u = rnd() * 2 - 1, t = rnd() * Math.PI * 2, s = Math.sqrt(1 - u * u); return [r * s * Math.cos(t), r * s * Math.sin(t), r * u, 0.35]; }, 0x9fb7d9, 1.2, 0.6);
 const STAR_COLORS = [0xffd2a1, 0xfff4e8, 0xcad8ff, 0xffb46b];
-const neighbours = cloud(6000, sunPos, () => { const r = 4.2 * LY + rnd() ** 0.33 * 300 * LY, u = rnd() * 2 - 1, t = rnd() * Math.PI * 2, s = Math.sqrt(1 - u * u); return [r * s * Math.cos(t), r * s * Math.sin(t), r * u, 0.35 + rnd() * 0.8]; }, 0xfff4e8, 2.4);
+const neighbours = cloud(pCount(6000), sunPos, () => { const r = 4.2 * LY + rnd() ** 0.33 * 300 * LY, u = rnd() * 2 - 1, t = rnd() * Math.PI * 2, s = Math.sqrt(1 - u * u); return [r * s * Math.cos(t), r * s * Math.sin(t), r * u, 0.35 + rnd() * 0.8]; }, 0xfff4e8, 2.4);
 objects.push({name: 'Oort Cloud', sub: 'comets, out to ~1.5 ly', pos: sunPos.clone().add(eclToFixed(0, 0, 1).multiplyScalar(0.9e5 * AU)), r: 1, show: [14.4, 16.2]});
 // The Sun's named neighbours, bright and labelled, at their real directions and distances.
 const namedStars = cloud(NAMED_STARS.length, sunPos, i => { const [, ra, dec, ly] = NAMED_STARS[i], v = toFixed(new C.Cartesian3(...Object.values(equatorialUnit(ra, dec)))).multiplyScalar(ly * LY); return [v.x, v.y, v.z, 1]; }, 0xffffff, 9, 0);
@@ -288,16 +304,16 @@ function galaxyPoint(radiusLy, armTwist) {
   const x = r * Math.cos(theta) * LY, y = r * Math.sin(theta) * LY, z = gauss() * (core ? 1500 : 600) * LY;
   return [x, y, z, core ? 1.4 : 0.6 + rnd() * 0.6];
 }
-const galaxy = look.galaxy(70000, gcPos, [galX, galY, galNormal], 52000, 2.6, rnd, gauss, LY), gal = galaxy.stars;
+const galaxy = look.galaxy(pCount(70000), gcPos, [galX, galY, galNormal], 52000, 2.6, rnd, gauss, LY), gal = galaxy.stars;
 objects.push({name: 'Milky Way', sub: 'our galaxy, ~100,000 ly', pos: gcPos.clone().addScaledVector(galY, 47000 * LY), r: 5e4 * LY, show: [20.2, 23.4]}); // named at the disc's far end, clear of 'You are here'
 objects.push({name: 'You are here', sub: 'the Sun', pos: sunPos, r: 1, show: [17.5, 21.6], left: true}); // left of the Sun, off the galaxy's core
 const andPos = gcPos.clone().add(eclToFixed(0.7, 0.5, 0.2).normalize().multiplyScalar(2.5e6 * LY));
-cloud(30000, andPos, () => { const [x, y, z, k] = galaxyPoint(70000, 2.2); return [x, z * 1.2 + y * 0.35, y, k]; }, 0xffe7c4, 1.4, 0.5);
+cloud(pCount(30000), andPos, () => { const [x, y, z, k] = galaxyPoint(70000, 2.2); return [x, z * 1.2 + y * 0.35, y, k]; }, 0xffe7c4, 1.4, 0.5);
 objects.push({name: 'Andromeda', sub: '2.5 million ly away', pos: andPos, r: 7e4 * LY, show: [22.0, 24.8]});
 objects.push({name: 'Local Group', pos: gcPos.clone().lerp(andPos, 0.5), r: 5e6 * LY, show: [23.2, 25.2]});
 // Galaxies of the Local Group and beyond, then the cosmic web out to the observable universe.
 const localGroup = cloud(60, gcPos, () => { const r = (0.1 + rnd() * 4) * 1e6 * LY, u = rnd() * 2 - 1, t = rnd() * Math.PI * 2, s = Math.sqrt(1 - u * u); return [r * s * Math.cos(t), r * s * Math.sin(t), r * u, 0.8]; }, 0xffe9cc, 2.5);
-const web = cloud(90000, gcPos, () => { // filaments: points jittered around random segments
+const web = cloud(pCount(90000), gcPos, () => { // filaments: points jittered around random segments
   const R = 4.4e26, a = new THREE.Vector3(gauss(), gauss(), gauss()).normalize().multiplyScalar(Math.cbrt(rnd()) * R);
   const b = a.clone().add(new THREE.Vector3(gauss(), gauss(), gauss()).multiplyScalar(R * 0.06)); const t = rnd();
   const p = a.lerp(b, t).add(new THREE.Vector3(gauss(), gauss(), gauss()).multiplyScalar(R * 0.004)); return [p.x, p.y, p.z, 0.4 + rnd() * 0.8];
