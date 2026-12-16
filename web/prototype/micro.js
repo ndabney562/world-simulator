@@ -22,38 +22,41 @@ function canvasTex(THREE, size, draw, repeat) {
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat); t.anisotropy = 4;
   return t;
 }
-// The Person stop's street: sidewalk slabs, a curb and asphalt (ground, 14 x 10 m, the figure at the middle), a shop
-// front (14 x 7 m) and a soft round contact shadow.
+// The Person stop's Obsidian Bio-Scan Stage: radial metric floor rings, a volumetric depth halo behind the figure,
+// and a soft dark contact shadow, keeping visual cohesion from orbit into cellular scale.
 function streetTextures(THREE) {
   const tex = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
-  let s = 7; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
   const ground = tex(1024, 1024, (g, w, h) => {
-    // Canvas row 0 is the far side (behind the figure); the curb runs at z = +1.9 m, the road toward the camera.
-    const zPx = z => (0.5 + (z - 0.6) / 10) * h; // world z (metres) to canvas row
-    const curb = zPx(1.9);
-    g.fillStyle = '#c9c3b8'; g.fillRect(0, 0, w, curb);
-    for (let y = 0; y < curb; y += 1) { g.fillStyle = `rgba(0,0,0,${0.06 * r()})`; g.fillRect(r() * w, y, 2 + r() * 6, 1); }
-    g.strokeStyle = 'rgba(80,72,62,0.35)'; g.lineWidth = 3; const slab = w / 14 * 1.5;
-    for (let x = 0; x <= w; x += slab) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, curb); g.stroke(); }
-    for (let y = curb; y > 0; y -= slab) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
-    g.fillStyle = '#e4ded3'; g.fillRect(0, curb, w, 14); g.fillStyle = '#8d877e'; g.fillRect(0, curb + 14, w, 8);
-    g.fillStyle = '#4b4e55'; g.fillRect(0, curb + 22, w, h - curb - 22);
-    for (let i = 0; i < 9000; i++) { const v = 60 + r() * 50; g.fillStyle = `rgba(${v},${v},${v + 6},0.5)`; g.fillRect(r() * w, curb + 22 + r() * (h - curb - 22), 2, 2); }
-    g.fillStyle = '#e9d36a'; for (let x = 20; x < w; x += 120) g.fillRect(x, curb + 120, 60, 9);
+    const cx = w * 0.5, cy = h * 0.5;
+    const bg = g.createRadialGradient(cx, cy, 0, cx, cy, w * 0.48);
+    bg.addColorStop(0, 'rgba(26,42,72,0.78)');
+    bg.addColorStop(0.32, 'rgba(14,24,44,0.62)');
+    bg.addColorStop(0.68, 'rgba(9,15,30,0.28)');
+    bg.addColorStop(1, 'rgba(9,15,30,0)');
+    g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    // Concentric metric scale rings around the subject.
+    for (const [rad, alpha, lw, dash] of [[0.09, 0.45, 2.2, []], [0.18, 0.28, 1.5, [8, 8]], [0.29, 0.18, 1.2, []], [0.42, 0.09, 1.0, [4, 12]]]) {
+      g.save(); g.strokeStyle = `rgba(125,211,252,${alpha})`; g.lineWidth = lw; g.setLineDash(dash);
+      g.beginPath(); g.arc(cx, cy, w * rad, 0, Math.PI * 2); g.stroke(); g.restore();
+    }
+    // Subtle cardinal calibration ticks.
+    g.strokeStyle = 'rgba(148,197,255,0.22)'; g.lineWidth = 1.4;
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4, r0 = w * 0.09, r1 = w * (i % 2 === 0 ? 0.34 : 0.21);
+      g.beginPath(); g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); g.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); g.stroke();
+    }
   });
   const facade = tex(1024, 512, (g, w, h) => {
-    const grd = g.createLinearGradient(0, 0, 0, h); grd.addColorStop(0, '#b4674f'); grd.addColorStop(1, '#9a5743'); g.fillStyle = grd; g.fillRect(0, 0, w, h);
-    g.fillStyle = 'rgba(60,25,15,0.18)'; for (let y = 0; y < h * 0.55; y += 8) for (let x = (y / 8 % 2) * 12; x < w; x += 24) g.fillRect(x, y, 22, 1.5); // brick courses
-    for (let x = 40; x < w; x += 170) { g.fillStyle = '#e9e1d2'; g.fillRect(x - 6, 30, 92, 150); g.fillStyle = '#5d7a93'; g.fillRect(x, 36, 80, 138);
-      g.fillStyle = 'rgba(255,255,255,0.25)'; g.fillRect(x + 6, 40, 20, 130); g.fillStyle = '#e9e1d2'; g.fillRect(x, 102, 80, 5); }
-    g.fillStyle = '#2f4f46'; g.fillRect(0, h * 0.58, w, 26); g.fillStyle = '#f3e9c8'; g.font = '700 17px sans-serif'; g.textAlign = 'center'; g.fillText('BAKERY', w * 0.48, h * 0.58 + 19); g.textAlign = 'left'; // one short word, centred: the Person stop shows only the middle of the front
-    const sg = g.createLinearGradient(0, h * 0.63, 0, h); sg.addColorStop(0, '#2e3e4c'); sg.addColorStop(1, '#53697a'); g.fillStyle = sg; g.fillRect(0, h * 0.63, w, h * 0.37);
-    g.fillStyle = 'rgba(255,236,190,0.35)'; for (let x = 30; x < w; x += 200) g.fillRect(x, h * 0.68, 150, h * 0.27);
-    g.fillStyle = '#2f4f46'; for (let x = 0; x < w; x += 200) g.fillRect(x, h * 0.63, 14, h * 0.37);
+    // Soft volumetric depth halo behind the silhouette (no painted buildings or signage).
+    const rg = g.createRadialGradient(w * 0.5, h * 0.62, 16, w * 0.5, h * 0.62, w * 0.44);
+    rg.addColorStop(0, 'rgba(56,120,210,0.34)');
+    rg.addColorStop(0.42, 'rgba(24,52,102,0.16)');
+    rg.addColorStop(1, 'rgba(9,15,30,0)');
+    g.fillStyle = rg; g.fillRect(0, 0, w, h);
   });
   const shadow = tex(128, 128, (g, w) => { const rg = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
-    rg.addColorStop(0, 'rgba(20,16,12,1)'); rg.addColorStop(0.55, 'rgba(20,16,12,0.55)'); rg.addColorStop(1, 'rgba(20,16,12,0)'); g.fillStyle = rg; g.fillRect(0, 0, w, w); });
+    rg.addColorStop(0, 'rgba(2,5,12,0.95)'); rg.addColorStop(0.55, 'rgba(2,5,12,0.48)'); rg.addColorStop(1, 'rgba(2,5,12,0)'); g.fillStyle = rg; g.fillRect(0, 0, w, w); });
   return {ground, facade, shadow};
 }
 function cellPattern(g, n, {fill, edge, dots}, seed) {
@@ -290,26 +293,34 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     }
     for (const m of [hair]) m.side = THREE.DoubleSide;
     skin.roughness = 0.62; hair.roughness = 0.78; shirt.roughness = 0.88; legs.roughness = 0.86; eye.roughness = 0.18; white.roughness = 0.2; shoe.roughness = 0.48; trim.roughness = 0.65; sole.roughness = 0.85;
-    // Soft daylight from the sky and the street (lights only count while the figure shows).
-    g.add(new THREE.HemisphereLight(0xcfe6ff, 0x8a7a66, 0.9));
-    // The street they stand on (graphics bar, ADR 0049): a sidewalk with a curb and road toward the camera, a shop
-    // front behind, and a soft contact shadow, all drawn once into canvases.
+    // Sculpted 3-point studio rim lighting for the Obsidian Bio-Scan Stage.
+    g.add(new THREE.HemisphereLight(0xbcd8ff, 0x0d1424, 0.65));
+    const keyL = new THREE.DirectionalLight(0xfff5e8, 1.35); keyL.position.set(1.8, 2.6, 2.2); g.add(keyL);
+    const rimL = new THREE.DirectionalLight(0x58c4ff, 1.15); rimL.position.set(-2.0, 2.2, -1.8); g.add(rimL);
+    // Obsidian Bio-Scan Stage: metric floor rings, volumetric depth halo, and contact shadow.
     const street = streetTextures(THREE);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(14, 10), new THREE.MeshBasicMaterial({map: street.ground, transparent: true}));
-    ground.rotation.x = -Math.PI / 2; ground.position.set(0, 0, 0.6); g.add(ground); mats.ground = ground.material;
-    const facade = new THREE.Mesh(new THREE.PlaneGeometry(14, 7), new THREE.MeshBasicMaterial({map: street.facade, transparent: true}));
-    facade.position.set(0, 3.6, -2.4); g.add(facade); mats.facade = facade.material;
-    const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.42, 32), new THREE.MeshBasicMaterial({map: street.shadow, transparent: true, depthWrite: false}));
-    shadow.rotation.x = -Math.PI / 2; shadow.position.set(0.04, 0.003, -0.02); shadow.scale.set(1.05, 0.72, 1); g.add(shadow); mats.shadow = shadow.material;
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 7.2), new THREE.MeshBasicMaterial({map: street.ground, transparent: true, depthWrite: false}));
+    ground.rotation.x = -Math.PI / 2; ground.position.set(0, 0, 0); g.add(ground); mats.ground = ground.material;
+    const facade = new THREE.Mesh(new THREE.PlaneGeometry(10, 6), new THREE.MeshBasicMaterial({map: street.facade, transparent: true, depthWrite: false}));
+    facade.position.set(0, 1.5, -2.4); g.add(facade); mats.facade = facade.material;
+    const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.46, 32), new THREE.MeshBasicMaterial({map: street.shadow, transparent: true, depthWrite: false}));
+    shadow.rotation.x = -Math.PI / 2; shadow.position.set(0.03, 0.003, -0.02); shadow.scale.set(1.05, 0.72, 1); g.add(shadow); mats.shadow = shadow.material;
+    // Pulsing biometric dive reticle on the chest (origin of the zoom into skin -> tissue -> cell).
+    const reticle = new THREE.Group(); reticle.position.set(0, 1.12, 0.145); g.add(reticle);
+    const rInner = new THREE.Mesh(new THREE.RingGeometry(0.032, 0.044, 32), new THREE.MeshBasicMaterial({color: 0x67e8f9, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false}));
+    const rOuter = new THREE.Mesh(new THREE.RingGeometry(0.068, 0.075, 32), new THREE.MeshBasicMaterial({color: 0x38bdf8, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false}));
+    reticle.add(rInner, rOuter); mats.reticleIn = rInner.material; mats.reticleOut = rOuter.material;
     const root = new THREE.Group(); root.add(g); g.position.set(0, -1.12, -0.116); // chest front (z = +0.115 of the torso) lands on the origin
     root.scale.setScalar(FIG_SCALE);
-    return {root, mats, body: g, rig: {person, upper, head: headG, arms}};
+    return {root, mats, body: g, rig: {person, upper, head: headG, arms, reticle}};
   }
   function dressFigure(f, id, health, female) {
     const c = figureColours(id, health, false, shirtOf(id));
     f.mats.skin.color.set(c.skin); f.mats.shirt.color.set(c.shirt); f.mats.trousers.color.set(c.trousers); f.mats.hair.color.set(c.hair);
     f.mats.brow.color.set(c.hair); f.mats.lip.color.set(health === 2 ? 0x7d7f84 : 0xb8676a);
-    for (const k of ['ground', 'facade']) f.mats[k].color.set(health === 2 ? 0x8a8c90 : 0xffffff);
+    for (const k of ['ground', 'facade']) f.mats[k].color.set(health === 2 ? 0x6e7482 : health === 1 ? 0xffc6be : 0xffffff);
+    const rc = health === 2 ? 0x94a3b8 : health === 1 ? 0xfb7185 : 0x67e8f9;
+    f.mats.reticleIn.color.set(rc); f.mats.reticleOut.color.set(rc);
   }
   const figs = {};
 
@@ -327,7 +338,10 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     ctl.minimumZoomDistance = PERSON_RANGE.enter - 0.3;
     body.classList.add('person');
   }
+  let descentTimer = null;
+  function cancelDescent() { if (descentTimer) { clearTimeout(descentTimer); descentTimer = null; } }
   function leavePerson() {
+    cancelDescent();
     if (M.active) exit(false);
     if (P.id < 0) return;
     P.id = -1; P.locked = false; P.dive = null; P.ease = false;
@@ -384,7 +398,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     return true;
   }
   // Cancel the programmatic fly-in when the user grabs the camera.
-  const grab = () => { P.ease = false; P.dive = null; };
+  const grab = () => { cancelDescent(); P.ease = false; P.dive = null; };
   viewer.scene.canvas.addEventListener('pointerdown', grab, true);
   viewer.scene.canvas.addEventListener('wheel', grab, {capture: true, passive: true});
 
@@ -392,6 +406,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   // plausible one from the nearest city stands in (enterVirtual), so a stop is never a dead end.
   function goDown(L, instant) {
     L = Math.max(MICRO_MIN_L, L);
+    cancelDescent();
     if (M.active) {
       if (M.virtual) { M.targetL = Math.max(M.minL, Math.min(L, M.top)); if (instant) M.L = M.targetL; return; }
       if (L < 0) { M.targetL = L; if (instant) M.L = L; return; }
@@ -401,7 +416,21 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       const id = pickResident(streets.onScreen(), viewer.scene.canvas.clientWidth, viewer.scene.canvas.clientHeight, streets.selected);
       if (id >= 0) enterPerson(id);
     }
-    if (P.id < 0) { enterVirtual(L, instant); return; }
+    if (P.id < 0) {
+      // From orbital or city altitude, plunge smoothly toward the nearest city before crossfading into the Bio-Scan Stage.
+      const h = ccam.positionCartographic?.height ?? 0;
+      if (!instant && h > 1200 && plague.snapshot?.placeCount) {
+        const cp = ccam.positionCartographic;
+        const id = sim.nearestPlace(C.Math.toDegrees(cp.latitude), C.Math.toDegrees(cp.longitude));
+        const near = cityOf(id);
+        const destLon = near?.lon ?? C.Math.toDegrees(cp.longitude), destLat = near?.lat ?? C.Math.toDegrees(cp.latitude);
+        ccam.flyTo({destination: C.Cartesian3.fromDegrees(destLon, destLat, 260), orientation: {heading: ccam.heading, pitch: C.Math.toRadians(-58), roll: 0}, duration: 0.72});
+        descentTimer = setTimeout(() => { descentTimer = null; if (!M.active && P.id < 0) enterVirtual(L, false, true); }, 520);
+        return;
+      }
+      enterVirtual(L, instant, false);
+      return;
+    }
     const rL = rangeForL(L, hfovE());
     // L >= 0 is the Person stop: stay in Cesium, never closer than BACK (a wide screen gives a short range).
     if (L >= 0 || rL >= PERSON_RANGE.enter) { P.range = Math.min(PERSON_RANGE.max, Math.max(PERSON_RANGE.back, L >= 0 ? personStopRange(rL) : rL)); P.dive = null; }
@@ -435,15 +464,17 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   }
   // No living street here (a town without street data, or open country): meet a plausible resident of the nearest real place,
   // picked by Rust from that place's infected and dead shares, and show the same Person, Cell and Virus stops.
-  function enterVirtual(L, instant) {
+  function enterVirtual(L, instant, fromDive = false) {
     if (!plague.snapshot?.placeCount) { toast('The planet simulation is still loading.'); return; }
     const cp = viewer.camera.positionCartographic, id = sim.nearestPlace(C.Math.toDegrees(cp.latitude), C.Math.toDegrees(cp.longitude)), near = cityOf(id);
     const share = hostShares(near), pick = sim.micro.pick(hostKey(id, V.picks++), share.infectedPpm, share.deadPpm);
     Object.assign(V, {id: pick.resident, health: pick.health, female: pick.female, city: id, name: cityName(id)});
     M.virtual = true;
     open();
-    M.active = true; M.top = PERSON_TOP_L; M.L = PERSON_TOP_L; M.targetL = Math.max(M.minL, Math.min(L, PERSON_TOP_L));
-    if (instant) M.L = M.targetL;
+    M.active = true; M.top = PERSON_TOP_L;
+    M.targetL = Math.max(M.minL, Math.min(L, PERSON_TOP_L));
+    // Carry forward zoom momentum across the crossfade when diving in from Earth.
+    M.L = instant ? M.targetL : (fromDive ? PERSON_TOP_L + 0.55 : PERSON_TOP_L + 0.25);
     M.dir.set(0, -0.05, -1).normalize(); M.up.set(0, 1, 0);
     body.classList.add('micro'); body.classList.add('host-open');
     viewer.useDefaultRenderLoop = false;
@@ -509,8 +540,12 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     if (f && M.virtual) {
       dressFigure(f, V.id, health, V.female);
       for (const m of Object.values(f.mats)) m.opacity = fig;
-      f.mats.shadow.opacity = 0.8 * fig;
+      f.mats.shadow.opacity = 0.85 * fig;
       const alive = health !== 2, sick = health === 1, breath = alive ? Math.sin(t / 1150) : 0;
+      const rPulse = 0.5 + 0.5 * Math.sin(t / 700);
+      f.mats.reticleIn.opacity = (0.5 + 0.35 * rPulse) * fig;
+      f.mats.reticleOut.opacity = (0.2 + 0.3 * (1 - rPulse)) * fig;
+      f.rig.reticle.scale.setScalar(0.94 + 0.12 * rPulse);
       f.rig.person.rotation.y = 0.16 + (alive ? Math.sin(t / 3400) * 0.05 : 0);
       f.rig.upper.position.y = 0.9 + breath * 0.006;
       f.rig.upper.rotation.x = (sick ? 0.14 : 0) + breath * 0.015;
@@ -536,7 +571,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     rimMat.color.set(dead ? 0x9a9da3 : shieldTint ? 0x5ef2d6 : fs?.stress > 0.35 ? 0xff7a66 : 0xffe3e6);
     nucleusMat.uniforms.uColor.value.set(dead ? 0x6c6e73 : 0x7a4fa0); nucleusMat.uniforms.uOpacity.value = 0.92 * lay.cells;
     mito.color.set(health === 2 ? 0x77797e : 0xd86a4a);
-    bg.set(0xd99a86).lerp(tmpC.set(pal.bg), lay.tissue).lerp(tmpC.set(health === 2 ? 0x9a9ca2 : 0x8fc3ea), fig); ms.background = bg;
+    bg.set(0x3a141c).lerp(tmpC.set(pal.bg), lay.tissue).lerp(tmpC.set(health === 2 ? 0x10131a : 0x090f1e), fig); ms.background = bg;
     for (const m of [cellMat, membraneMat, nucleusMat]) { m.uniforms.uFogColor.value.copy(bg); m.uniforms.uFogNear.value = dist * 1.1; m.uniforms.uFogFar.value = dist * 4.5; }
     // Virions: eased toward the sim's positions (it moves in 100 ms steps); snap when the list changes.
     const fovy = THREE.MathUtils.degToRad(mcam.fov), cssH = innerHeight;
