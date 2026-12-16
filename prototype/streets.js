@@ -5,7 +5,7 @@
 // tiles' ground. The planet sim's outbreak and disasters for that city show up in the street:
 // sick residents, the dead, people fleeing, damaged spots. Tap a resident to meet them.
 import {STREET_HEADER_LEN, RESIDENT_STRIDE} from './sim.js';
-import {areaNear, conditionsFor, sameConditions, samplePlan, cleanHeights, fillHeights, lookOf, pixelHeight, bannerText, cardOf, toLatLon, PERSON_M} from './streets-rules.js';
+import {areaNear, conditionsFor, sameConditions, samplePlan, cleanHeights, fillHeights, lookOf, pixelHeight, bannerText, liveBannerText, populationCrowdCount, buildProceduralStreetGraph, cardOf, toLocal, toLatLon, PERSON_M} from './streets-rules.js';
 import {figureTiers, crowdBudget, figureColours, shirtOf, mixShirts, sickColourFor, ARCADE, CROWD} from './micro-rules.js';
 import {cityPathogen} from './pathogen-rules.js';
 
@@ -71,17 +71,40 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
   const graphs = new Map();     // city id -> fetched graph (kept: a second visit loads at once)
   const grounds = new Map();    // city id -> exact ground heights (kept: a second visit samples the tiles no more)
   // Each street area stands in the real place nearest its centre (ADR 0050), looked up once.
-  const places = new Map(), placeOf = a => { if (!places.has(a.id)) places.set(a.id, sim.nearestPlace(a.lat, a.lon)); return places.get(a.id); };
+  const places = new Map(), placeOf = a => { if (a.placeId) return a.placeId; if (!places.has(a.id)) places.set(a.id, sim.nearestPlace(a.lat, a.lon)); return places.get(a.id); };
   const S = {area: null, loading: null, graph: null, heights: null, bbs: [], selected: -1, selRing: null,
     cond: null, pathogen: 'virus', damageKey: '', damageEnts: [], origin: null, east: null, north: null, up: null, lastCard: 0, credited: false,
-    follow: -1, closeHooks: [], hFrom: null, hTo: null, hT: 0, figureDrawn: () => true};
+    follow: -1, closeHooks: [], hFrom: null, hTo: null, hT: 0, figureDrawn: () => true, sheltered: false, visibleCap: 240, lastBanner: ''};
   const candPool = [], cands = [], distOf = new Float32Array(1024), drawnPool = [];
   const EYE = new C.Cartesian3(0, 0, -1.5), NO_EYE = new C.Cartesian3(0, 0, 0);
   const scratch = new C.Cartesian3(), tmp = new C.Cartesian3();
 
-  async function graphFor(id) {
-    if (!graphs.has(id)) graphs.set(id, fetch(new URL(`./streets/${id}.json`, import.meta.url)).then(r => { if (!r.ok) throw new Error(`streets/${id}.json: ${r.status}`); return r.json(); }));
-    return graphs.get(id);
+  async function graphFor(area) {
+    if (area.procedural) return buildProceduralStreetGraph(area.lat, area.lon, area.name, area.id);
+    if (!graphs.has(area.id)) graphs.set(area.id, fetch(new URL(`./streets/${area.id}.json`, import.meta.url)).then(r => { if (!r.ok) throw new Error(`streets/${area.id}.json: ${r.status}`); return r.json(); }));
+    return graphs.get(area.id);
+  }
+
+  function resolveArea(lat, lon, height, current) {
+    const osmArea = areaNear(lat, lon, height, current && !current.procedural ? current : null);
+    if (osmArea) return osmArea;
+    if (current?.procedural) {
+      if (height < 2800 && Math.hypot(...toLocal(current.lat, current.lon, lat, lon)) < 700) return current;
+    }
+    if (height >= 2000 || !plague.snapshot?.placeCount) return null;
+    const pid = sim.nearestPlace(lat, lon);
+    const city = plague.snapshot.place(pid);
+    if (!city || city.population <= 0) return null;
+    const distKm = Math.hypot(...toLocal(city.lat, city.lon, lat, lon)) / 1000;
+    if (distKm > 38) return null;
+    const snapLat = Math.round(lat * 200) / 200, snapLon = Math.round(lon * 200) / 200;
+    return {id: 10000 + pid, placeId: pid, name: sim.placeName(pid) || `District ${pid}`, lat: snapLat, lon: snapLon, distKm, procedural: true};
+  }
+
+  function targetCrowdFor(area, city) {
+    if (!city) return 120;
+    const distKm = area.distKm ?? (Math.hypot(...toLocal(city.lat, city.lon, area.lat, area.lon)) / 1000);
+    return populationCrowdCount({population: city.population, dead: city.dead, distanceKm: distKm, shelterFactor: S.sheltered ? 0.24 : 1});
   }
 
   // Ground height (metres above the ellipsoid) at each node: tiles sampled at up to 500 nodes,
@@ -113,9 +136,11 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
   async function enter(area) {
     const token = S.loading = {area};
     let graph;
-    try { graph = await graphFor(area.id); } catch (e) { console.error(e); graphs.delete(area.id); S.loading = null; return; }
+    try { graph = await graphFor(area); } catch (e) { console.error(e); graphs.delete(area.id); S.loading = null; return; }
     if (S.loading !== token) return;
-    if (!sim.streets.load(area.id, graph, 240)) { S.loading = null; return; }
+    const city = plague.snapshot?.place(placeOf(area));
+    const initialPop = Math.max(12, targetCrowdFor(area, city));
+    if (!sim.streets.load(area.id, graph, initialPop)) { S.loading = null; return; }
     sim.streets.step(1500); // a moment in, so people are already out on the street
     const frame = C.Transforms.eastNorthUpToFixedFrame(C.Cartesian3.fromDegrees(area.lon, area.lat, 0));
     S.origin = C.Matrix4.getColumn(frame, 3, new C.Cartesian4());
@@ -125,6 +150,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     const heights = await groundHeights(area, graph);
     if (S.loading !== token) return;
     S.loading = null; S.area = area; S.graph = graph; S.heights = heights; S.hFrom = S.hTo = null; S.cond = null;
+    S.visibleCap = initialPop; S.lastBanner = '';
     const n = sim.streets.snapshot().residents;
     S.bbs = [];
     for (let i = 0; i < n; i++) {
@@ -134,8 +160,9 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
       b._sex = sex; S.bbs.push(b);
     }
     S.selRing = people.add({show: false, image: ring, verticalOrigin: C.VerticalOrigin.CENTER, width: 40, height: 40, eyeOffset: new C.Cartesian3(0, 0, -1)});
-    if (!S.credited) { viewer.creditDisplay.addStaticCredit(osm); S.credited = true; }
-    ui.banner.textContent = bannerText(area, n);
+    if (!S.credited && !area.procedural) { viewer.creditDisplay.addStaticCredit(osm); S.credited = true; }
+    const alivePop = city ? Math.max(0, city.population - city.dead) : 0;
+    ui.banner.textContent = alivePop > 0 ? liveBannerText(area.name, n, alivePop, S.sheltered) : bannerText(area, n);
     ui.banner.hidden = false;
     document.body.classList.add('streets-on');
   }
@@ -245,14 +272,16 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
   function update() {
     const t = performance.now(), dt = Math.min(MAX_STEP_MS, t - lastT); lastT = t;
     const c = cam.positionCartographic;
-    const want = document.body.classList.contains('space') ? null : areaNear(C.Math.toDegrees(c.latitude), C.Math.toDegrees(c.longitude), c.height, S.area || S.loading?.area || null);
-    if (want !== (S.area || S.loading?.area || null)) { leave(); if (want) enter(want); }
+    const cur = S.area || S.loading?.area || null;
+    const want = document.body.classList.contains('space') ? null : resolveArea(C.Math.toDegrees(c.latitude), C.Math.toDegrees(c.longitude), c.height, cur);
+    if (want !== cur) { leave(); if (want) enter(want); }
     if (!S.area) return;
-    // The planet's state for this city drives the street: outbreak, deaths, disaster, pathogen.
+    // The planet's state for this city drives the street: outbreak, deaths, disaster, pathogen, and live population density.
     const city = plague.snapshot?.place(placeOf(S.area)); // the real place this street stands in
     S.pathogen = cityPathogen(city);
     const cond = conditionsFor(city);
     if (!sameConditions(cond, S.cond)) { S.cond = cond; sim.streets.conditions(cond.infectedPpm, cond.deadPpm, cond.kind, cond.days); }
+    S.visibleCap = city ? targetCrowdFor(S.area, city) : S.bbs.length;
     sim.streets.step(dt);
     if (S.hTo) { // late exact ground: ease every node's height onto it
       S.hT = Math.min(1, S.hT + dt / EASE_MS); const e = S.hT * S.hT * (3 - 2 * S.hT);
@@ -264,12 +293,16 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     // Only residents who could get a figure are candidates (the rest stay icons), in pooled records: no garbage per frame.
     const near = CROWD.simpleM / CROWD.keep; let nc = 0; cands.length = 0;
     const dists = n <= distOf.length ? distOf : new Float32Array(n);
+    let drawnNow = 0;
     for (let i = 0; i < n; i++) {
       const o = STREET_HEADER_LEN + i * RESIDENT_STRIDE, b = S.bbs[i];
       const followed = i === S.follow;
+      // Live real-time population & shelter cap: excess residents stay indoors when population drops or shelter is active.
+      if (!followed && i >= S.visibleCap && a[o + 5] !== 2) { if (b.show) b.show = false; continue; }
       // The resident the camera follows stays drawn indoors too (micro scales, ADR 0046).
       const look = lookOf(a[o + 5], a[o + 6]) || (followed ? ['well', 'sick', 'dead'][a[o + 5]] : null);
       if (!look) { if (b.show) b.show = false; continue; }
+      drawnNow++;
       const p = place(a[o + 1], a[o + 2], groundAt(a[o + 7], a[o + 8], a[o + 9]) + 0.05, scratch);
       if (S.nudge && look !== 'dead') S.nudge(i, p); // fx.js: residents run from an impact (presentation only)
       b.position = p;
@@ -304,12 +337,21 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
       if (b?.show) { S.selRing.position = C.Cartesian3.add(b.position, C.Cartesian3.multiplyByScalar(S.up, PERSON_M / 2, tmp), tmp); S.selRing.width = S.selRing.height = Math.max(28, b.height * 1.5); }
       paintCard(false);
     }
-    // Damage changes rarely: rebuild its marks only when the list changes (checked twice a second).
-    if (t - (S.lastDamage || 0) > 500) { S.lastDamage = t; syncDamage(sim.streets.snapshot()); }
+    // Damage and live population banner update twice a second.
+    if (t - (S.lastDamage || 0) > 500) {
+      S.lastDamage = t; syncDamage(sim.streets.snapshot());
+      if (city) {
+        const alivePop = Math.max(0, city.population - city.dead);
+        const txt = liveBannerText(S.area.name, drawnNow, alivePop, S.sheltered);
+        if (txt !== S.lastBanner) { S.lastBanner = txt; ui.banner.textContent = txt; }
+      }
+    }
   }
 
   return {
     update, leave,
+    setShelter(on) { S.sheltered = !!on; S.lastBanner = ''; },
+    get sheltered() { return S.sheltered; },
     get active() { return !!S.area; }, get area() { return S.area; }, get place() { return S.area ? placeOf(S.area) : 0; }, get pathogen() { return S.pathogen; }, get loading() { return !!S.loading; },
     get selected() { return S.selected; }, get graph() { return S.graph; },
     snapshot: () => S.area ? sim.streets.snapshot() : null,

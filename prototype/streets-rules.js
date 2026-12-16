@@ -132,6 +132,59 @@ export function pixelHeight(metres, dist, fovy, cssHeight) {
 
 export const bannerText = (area, residents) => `${area.name.split(',')[0]} · ${residents} residents · tap one`;
 
+function fmtPop(n) {
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}k`;
+  return String(Math.max(0, Math.round(n)));
+}
+
+// Real-time visible street crowd count derived from the area's live surviving population,
+// distance from the place centre, and active shelter/quarantine state.
+export function populationCrowdCount({population = 0, dead = 0, distanceKm = 0, shelterFactor = 1} = {}) {
+  const alive = Math.max(0, (population || 0) - (dead || 0));
+  if (alive <= 0 || distanceKm > 38) return 0;
+  const distAtten = distanceKm <= 1.5 ? 1 : Math.max(0.22, 1 - ((distanceKm - 1.5) / 36.5) * 0.78);
+  const logSpan = Math.max(0, Math.log10(Math.max(10, alive)) - 1.5);
+  const base = 8 + Math.pow(logSpan, 2.15) * 9.5;
+  const scaled = Math.round(base * distAtten * Math.max(0.08, Math.min(1, shelterFactor)));
+  return Math.max(4, Math.min(360, scaled));
+}
+
+// Deterministic local street graph for ANY inhabited place on Earth (when outside the 12
+// prebuilt OSM downtown graphs) so residents walk visibly in every town, suburb, and city.
+export function buildProceduralStreetGraph(lat, lon, placeName = 'Local District', cityId = 9001) {
+  const cols = 7, rows = 7, stepDm = 900; // 90 m blocks -> 540 m × 540 m walkable grid
+  let seed = Math.abs(Math.round(lat * 10000) * 73856093 ^ Math.round(lon * 10000) * 19349663) || 42;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const nodes = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const e = (c - (cols - 1) / 2) * stepDm + Math.round((rnd() - 0.5) * 140);
+      const n = (r - (rows - 1) / 2) * stepDm + Math.round((rnd() - 0.5) * 140);
+      nodes.push(e, n);
+    }
+  }
+  const hNames = ['Main Street', 'Central Avenue', 'Market Road', 'Park Boulevard', 'Civic Way', 'Station Street', 'Harbor Lane'];
+  const vNames = ['1st Avenue', '2nd Avenue', '3rd Avenue', '4th Avenue', '5th Avenue', '6th Avenue', '7th Avenue'];
+  const streets = [...hNames, ...vNames];
+  const edges = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const i = r * cols + c;
+      if (c + 1 < cols) edges.push(i, i + 1, r);
+      if (r + 1 < rows) edges.push(i, i + cols, rows + c);
+    }
+  }
+  return {city: cityId, name: placeName, lat, lon, radius_m: 380, procedural: true, nodes, edges, streets};
+}
+
+export function liveBannerText(placeName, visibleCount, alivePop, sheltered = false) {
+  const short = (placeName || 'Local Area').split(',')[0];
+  const popStr = alivePop > 0 ? `${fmtPop(alivePop)} alive` : 'Uninhabited';
+  const suffix = sheltered ? ' · Shelter' : '';
+  return `${short} · ${popStr} · ${visibleCount} nearby${suffix}`;
+}
+
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 // The resident card: info from sim.streets.resident(id), street names from the graph.
 export function cardOf(info, streets) {

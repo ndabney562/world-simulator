@@ -218,73 +218,131 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   const glows = new THREE.Points(glowGeo, new THREE.PointsMaterial({size: 16, sizeAttenuation: false, map: glowTex(THREE), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending}));
   glows.frustumCulled = false; ms.add(glows);
 
-  // Sculpted Obsidian Diagnostic Glass-Body anatomical silhouette with luminous internal pulmonary/cardiac core.
+  // ---- 3D Capillary Bloodstream Layer (L = -1.2 -> -3.5): drifting biconcave red blood cells ----
+  function rbcGeometry() {
+    const pts = [];
+    for (let i = 0; i <= 14; i++) {
+      const u = i / 14;
+      const r = u * 3.8;
+      // Classic biconcave erythrocyte cross-section (thin dimpled center, plump toroidal rim)
+      const y = (0.35 + 1.15 * Math.sin(u * Math.PI) * Math.sin(u * Math.PI)) * (u < 0.98 ? 1 : 0);
+      pts.push(new THREE.Vector2(Math.max(0.01, r), y * 0.55));
+    }
+    for (let i = 14; i >= 0; i--) {
+      const u = i / 14;
+      const r = u * 3.8;
+      const y = (0.35 + 1.15 * Math.sin(u * Math.PI) * Math.sin(u * Math.PI)) * (u < 0.98 ? 1 : 0);
+      pts.push(new THREE.Vector2(Math.max(0.01, r), -y * 0.55));
+    }
+    return new THREE.LatheGeometry(pts, 28);
+  }
+  const RBC_N = 44;
+  const rbcMat = new THREE.MeshPhysicalMaterial({
+    color: 0xbe123c, emissive: 0x3b0714, roughness: 0.36, metalness: 0.04,
+    clearcoat: 0.55, clearcoatRoughness: 0.25, transparent: true, opacity: 0,
+  });
+  const rbcs = new THREE.InstancedMesh(rbcGeometry(), rbcMat, RBC_N);
+  const rbcData = [];
+  { let s = 73; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < RBC_N; i++) {
+      const a = r() * Math.PI * 2, rad = 18 + r() * 240;
+      rbcData.push({x: Math.cos(a) * rad, y: Math.sin(a) * rad, z: (r() - 0.5) * 180 + 40, rx: r() * 6, ry: r() * 6, sp: 0.4 + r() * 0.9, sc: 0.78 + r() * 0.55});
+    }
+  }
+  rbcs.frustumCulled = false; rbcs.visible = false; ms.add(rbcs);
+
+  // ---- Interactive Micro FX: Homing Y-shaped Antibodies, Antiviral Sterilization Wave, Fever Thermal Surge ----
+  const FX_AB_N = 12;
+  const fxAbMat = new THREE.MeshStandardMaterial({color: 0x67e8f9, emissive: 0x06b6d4, emissiveIntensity: 0.85, roughness: 0.25, transparent: true, opacity: 0.95});
+  const fxAbsMesh = new THREE.InstancedMesh(antibodyGeometry(THREE), fxAbMat, FX_AB_N);
+  fxAbsMesh.count = 0; fxAbsMesh.frustumCulled = false; ms.add(fxAbsMesh);
+  const fxAbs = []; // {sx, sy, sz, tx, ty, tz, t, dur}
+  const fxWaveMat = new THREE.MeshBasicMaterial({color: 0x34d399, transparent: true, opacity: 0, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false});
+  const fxWave = new THREE.Mesh(new THREE.RingGeometry(0.78, 1.0, 48), fxWaveMat);
+  fxWave.visible = false; ms.add(fxWave);
+  let fxWaveT = -1, fxWaveColor = 0x34d399, fxFeverT = 0;
+
+  function triggerMicroFx(kind) {
+    if (kind === 'antibodies') {
+      const a = sim.micro.view();
+      const nv = a.length ? (a[2] + a[4]) : 0;
+      for (let k = 0; k < 5; k++) {
+        if (fxAbs.length >= FX_AB_N) fxAbs.shift();
+        const ang = (k / 5) * Math.PI * 2 + Math.random() * 0.6;
+        const rad = CELL_R_UM * 2.2;
+        let tx = (Math.random() - 0.5) * 14, ty = (Math.random() - 0.5) * 14, tz = CELL_R_UM * 0.7;
+        if (nv > 0) {
+          const vi = Math.floor(Math.random() * nv);
+          const o = MICRO_HEADER_LEN + vi * VIRION_STRIDE;
+          tx = a[o]; ty = a[o + 1]; tz = a[o + 2];
+        }
+        fxAbs.push({sx: Math.cos(ang) * rad, sy: Math.sin(ang) * rad, sz: CELL_R_UM * 1.4, tx, ty, tz, t: 0, dur: 0.85 + Math.random() * 0.35});
+      }
+    } else if (kind === 'antiviral') {
+      fxWaveT = 0; fxWaveColor = 0x34d399;
+    } else if (kind === 'surge' || kind === 'infect') {
+      fxWaveT = 0; fxWaveColor = 0xf43f5e;
+    } else if (kind === 'fever') {
+      fxFeverT = 5.5;
+      fxWaveT = 0; fxWaveColor = 0xf59e0b;
+    }
+  }
+
+  // Single continuous sculpted Obsidian Glass anatomical bust-to-torso with branching 3D vascular tree.
   const FIG_SCALE = 1e6;
   const V = {id: -1, health: 0, female: false, city: 0, name: '', picks: 0, fig: null};
   function buildFigure(female) {
     const g = new THREE.Group(), mats = {};
-    const shell = mats.shell = glassBodyMaterial(THREE);
-    const organ = mats.organ = organCoreMaterial(THREE, {color: 0x0ea5e9, glow: 0x67e8f9, opacity: 0.52});
-    const heartM = mats.heart = organCoreMaterial(THREE, {color: 0x38bdf8, glow: 0xbae6fd, opacity: 0.85});
+    const shell = mats.shell = glassBodyMaterial(THREE, {opacity: 0.86});
+    const organ = mats.organ = organCoreMaterial(THREE, {color: 0x0ea5e9, glow: 0x67e8f9, opacity: 0.56});
+    const heartM = mats.heart = organCoreMaterial(THREE, {color: 0x38bdf8, glow: 0xbae6fd, opacity: 0.92});
     const addTo = (parent, geo, m, x, y, z, sx = 1, sy = 1, sz = 1) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.scale.set(sx, sy, sz); parent.add(o); return o; };
-    const lathe = (parent, prof, m, sx = 1, sz = 0.68, y = 0) => addTo(parent, new THREE.LatheGeometry(prof.map(([r, h]) => new THREE.Vector2(r, h)), 48), m, 0, y, 0, sx, 1, sz);
+    const lathe = (parent, prof, m, sx = 1, sz = 0.68, y = 0) => addTo(parent, new THREE.LatheGeometry(prof.map(([r, h]) => new THREE.Vector2(r, h)), 56), m, 0, y, 0, sx, 1, sz);
 
     const person = new THREE.Group(); g.add(person);
-    const upper = new THREE.Group(); upper.position.set(0, 0.88, 0); person.add(upper);
-    const sw = female ? 0.92 : 1.06;
+    const upper = new THREE.Group(); upper.position.set(0, 0.72, 0); person.add(upper);
+    const sw = female ? 0.96 : 1.08;
 
-    // Continuous sculpted anatomical torso from pelvis -> waist -> ribcage -> collarbone -> neck base.
-    const torsoProfile = female
-      ? [[0.001, -0.06], [0.168, -0.02], [0.162, 0.06], [0.122, 0.16], [0.132, 0.27], [0.156, 0.39], [0.162, 0.47], [0.115, 0.535], [0.056, 0.57], [0.044, 0.61]]
-      : [[0.001, -0.06], [0.156, -0.02], [0.154, 0.08], [0.146, 0.18], [0.166, 0.32], [0.190, 0.45], [0.184, 0.505], [0.118, 0.545], [0.058, 0.58], [0.048, 0.62]];
-    lathe(upper, torsoProfile, shell, sw, 0.64, 0);
+    // Seamless museum-grade anatomical bust & torso silhouette (zero bolted capsule joints!).
+    const bustProfile = female
+      ? [[0.001, -0.14], [0.175, -0.11], [0.164, 0.02], [0.135, 0.14], [0.155, 0.28], [0.215, 0.42], [0.228, 0.495], [0.165, 0.555], [0.068, 0.595], [0.056, 0.64]]
+      : [[0.001, -0.14], [0.168, -0.11], [0.166, 0.04], [0.162, 0.17], [0.194, 0.33], [0.242, 0.46], [0.238, 0.515], [0.172, 0.56], [0.072, 0.60], [0.060, 0.64]];
+    lathe(upper, bustProfile, shell, sw, 0.62, 0);
 
-    // Sculpted anatomical head & neck (clean cranium + tapered jaw, zero cartoon features).
-    const headG = new THREE.Group(); headG.position.set(0, 0.59, 0.005); upper.add(headG);
-    lathe(headG, [[0.046, -0.02], [0.044, 0.05], [0.049, 0.095], [0.072, 0.135], [0.092, 0.19], [0.095, 0.245], [0.084, 0.29], [0.054, 0.325], [0.001, 0.338]], shell, 0.92, 1.02, 0);
+    // Continuous sculpted cranium & jawline.
+    const headG = new THREE.Group(); headG.position.set(0, 0.615, 0.006); upper.add(headG);
+    lathe(headG, [[0.056, -0.02], [0.052, 0.055], [0.058, 0.10], [0.084, 0.145], [0.104, 0.205], [0.106, 0.265], [0.092, 0.315], [0.058, 0.352], [0.001, 0.365]], shell, 0.92, 1.02, 0);
 
-    // Smooth tapered anatomical arms integrated cleanly into the shoulder line.
-    const arms = [];
-    for (const sx of [-1, 1]) {
-      const sh = new THREE.Group(); sh.position.set(sx * (female ? 0.155 : 0.188), 0.475, -0.004); sh.rotation.set(0.03, 0, sx * 0.11); upper.add(sh);
-      addTo(sh, new THREE.CapsuleGeometry(0.044, 0.24, 10, 20), shell, 0, -0.14, 0, 1.0, 1.0, 0.94);
-      const el = new THREE.Group(); el.position.set(0, -0.28, 0.004); el.rotation.set(-0.14, 0, -sx * 0.05); sh.add(el);
-      addTo(el, new THREE.CapsuleGeometry(0.034, 0.24, 10, 20), shell, 0, -0.13, 0, 0.96, 1.0, 0.88);
-      addTo(el, new THREE.SphereGeometry(0.032, 16, 12), shell, 0, -0.285, 0.008, 0.62, 1.45, 0.42);
-      arms.push({sh, el, sx});
-    }
-
-    // Smooth tapered anatomical legs in a balanced, sculptural stance.
-    for (const sx of [-1, 1]) {
-      const lx = sx * (female ? 0.082 : 0.086);
-      const hip = new THREE.Group(); hip.position.set(lx, 0.85, 0); hip.rotation.set(sx > 0 ? -0.04 : 0.02, sx > 0 ? 0.06 : -0.03, -sx * 0.018); person.add(hip);
-      addTo(hip, new THREE.CapsuleGeometry(female ? 0.064 : 0.068, 0.36, 10, 20), shell, 0, -0.21, 0, 0.98, 1.0, 1.02);
-      const knee = new THREE.Group(); knee.position.set(0, -0.42, 0.004); knee.rotation.x = sx > 0 ? 0.06 : 0.01; hip.add(knee);
-      addTo(knee, new THREE.CapsuleGeometry(female ? 0.048 : 0.052, 0.35, 10, 20), shell, 0, -0.20, 0, 0.94, 1.0, 0.98);
-      addTo(knee, new THREE.CapsuleGeometry(0.034, 0.11, 8, 14), shell, 0, -0.405, 0.038, 1.0, 0.65, 1.0).rotation.x = Math.PI / 2;
-    }
-
-    // Internal luminous anatomical core (pulmonary lobes, central spine/aorta, pulsing cardiac core).
+    // Internal branching 3D arterial & pulmonary vascular tree (directly leads into Capillary dive!).
     const coreGroup = new THREE.Group(); coreGroup.position.set(0, 0.34, 0.004); upper.add(coreGroup);
+    const vBranch = (pts, r) => coreGroup.add(new THREE.Mesh(tube(THREE, pts.map(p => new THREE.Vector3(...p)), r, 22, 8), organ));
+    // Central aorta + descending trunk
+    vBranch([[0, -0.36, -0.015], [0.006, -0.15, -0.01], [0.012, 0.04, 0.005], [-0.008, 0.14, 0.002], [0, 0.28, -0.004]], 0.013);
+    // Left & right carotid branches rising into head
     for (const sx of [-1, 1]) {
-      const lung = addTo(coreGroup, new THREE.SphereGeometry(0.062, 20, 16), organ, sx * 0.066, 0.03, -0.004, 0.82, 1.65, 0.72);
+      vBranch([[sx * 0.012, 0.12, 0.004], [sx * 0.026, 0.24, 0.002], [sx * 0.032, 0.38, 0.006], [sx * 0.022, 0.49, 0.008]], 0.0065);
+      // Subclavian & shoulder vascular arcs
+      vBranch([[sx * 0.015, 0.09, 0.006], [sx * 0.085, 0.135, 0.002], [sx * 0.155, 0.115, -0.004], [sx * 0.195, 0.05, -0.01]], 0.007);
+      // Pulmonary lobes + capillary branching
+      const lung = addTo(coreGroup, new THREE.SphereGeometry(0.068, 22, 18), organ, sx * 0.072, 0.025, -0.006, 0.82, 1.62, 0.72);
       lung.rotation.z = -sx * 0.14;
+      vBranch([[sx * 0.018, 0.02, 0.01], [sx * 0.068, 0.045, 0.004], [sx * 0.11, 0.01, -0.004]], 0.006);
+      vBranch([[sx * 0.018, 0.01, 0.01], [sx * 0.072, -0.035, 0.002], [sx * 0.105, -0.085, -0.006]], 0.0055);
     }
-    addTo(coreGroup, new THREE.CylinderGeometry(0.011, 0.014, 0.38, 12), organ, 0, -0.05, -0.018);
-    const heart = addTo(coreGroup, new THREE.SphereGeometry(0.038, 20, 16), heartM, 0.018, 0.015, 0.022, 0.92, 1.15, 0.88);
+    const heart = addTo(coreGroup, new THREE.SphereGeometry(0.042, 22, 18), heartM, 0.018, 0.018, 0.024, 0.92, 1.18, 0.88);
 
-    // Minimal obsidian radial stage.
+    // Minimal floating diagnostic halo (transparent background lets the real blurred street show through!).
     const street = streetTextures(THREE);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 5.6), new THREE.MeshBasicMaterial({map: street.ground, transparent: true, depthWrite: false}));
-    ground.rotation.x = -Math.PI / 2; ground.position.set(0, 0.002, 0); g.add(ground); mats.ground = ground.material;
-    const facade = new THREE.Mesh(new THREE.PlaneGeometry(8, 5), new THREE.MeshBasicMaterial({map: street.facade, transparent: true, depthWrite: false}));
-    facade.position.set(0, 1.25, -2.2); g.add(facade); mats.facade = facade.material;
-    const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.42, 32), new THREE.MeshBasicMaterial({map: street.shadow, transparent: true, depthWrite: false}));
-    shadow.rotation.x = -Math.PI / 2; shadow.position.set(0, 0.004, 0); shadow.scale.set(1.0, 0.72, 1); g.add(shadow); mats.shadow = shadow.material;
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 4.6), new THREE.MeshBasicMaterial({map: street.ground, transparent: true, depthWrite: false}));
+    ground.rotation.x = -Math.PI / 2; ground.position.set(0, 0.56, 0); g.add(ground); mats.ground = ground.material;
+    const facade = new THREE.Mesh(new THREE.PlaneGeometry(6, 4), new THREE.MeshBasicMaterial({map: street.facade, transparent: true, depthWrite: false}));
+    facade.position.set(0, 1.15, -1.8); g.add(facade); mats.facade = facade.material;
+    const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.36, 32), new THREE.MeshBasicMaterial({map: street.shadow, transparent: true, depthWrite: false}));
+    shadow.rotation.x = -Math.PI / 2; shadow.position.set(0, 0.562, 0); shadow.scale.set(1.0, 0.72, 1); g.add(shadow); mats.shadow = shadow.material;
 
     const root = new THREE.Group(); root.add(g); g.position.set(0, -1.16, -0.04);
     root.scale.setScalar(FIG_SCALE);
-    return {root, mats, body: g, rig: {person, upper, head: headG, arms, heart, coreGroup}};
+    return {root, mats, body: g, rig: {person, upper, head: headG, arms: [], heart, coreGroup}};
   }
   function dressFigure(f, id, health) {
     const dead = health === 2, sick = health === 1;
@@ -494,14 +552,15 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   // Immediate local cause-and-effect when a scale verb fires while viewing a Person or Cell.
   function applyAction(kind) {
     if (!M.active) return false;
+    triggerMicroFx(kind);
     if (M.virtual) {
       if (kind === 'infect' || kind === 'surge') { V.health = 1; V.manualHealth = true; }
-      else if (kind === 'bless') { V.health = 0; V.manualHealth = true; }
+      else if (kind === 'bless' || kind === 'antiviral') { V.health = 0; V.manualHealth = true; }
       else if (kind === 'smite') { V.health = 2; V.manualHealth = true; }
     }
     const c = hostConditions();
     sim.micro.conditions(c.health, c.ppm, c.city);
-    sim.micro.step(kind === 'antibodies' ? 400 : 600);
+    sim.micro.step(kind === 'antibodies' || kind === 'antiviral' || kind === 'fever' ? 500 : 650);
     M.lastCond = `${c.health}|${c.ppm}|${c.city}`;
     M.snap = sim.micro.snapshot();
     M.health = M.snap?.health ?? c.health;
@@ -523,7 +582,8 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     const virtual = M.virtual;
     viewer.useDefaultRenderLoop = true; // wake Cesium BEFORE removing body.micro so the crossfade never pops
     M.active = false; M.virtual = false;
-    body.classList.remove('micro', 'host-open');
+    body.classList.remove('micro', 'host-open', 'micro-person');
+    renderer.setClearColor(0x000000, 1);
     sim.micro.close(); streets.setNote(''); hostCard();
     if (virtual) {
       for (const m of Object.values(figs)) m.root.visible = false;
@@ -585,38 +645,97 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       f.mats.facade.opacity = fig;
       f.mats.shadow.opacity = 0.85 * fig;
       f.rig.person.rotation.y = 0.22 + (alive ? Math.sin(sec * 0.28) * 0.08 : 0);
-      f.rig.upper.position.y = 0.88 + breath * 0.005;
+      f.rig.upper.position.y = 0.72 + breath * 0.005;
       f.rig.head.rotation.y = alive ? Math.sin(sec * 0.42) * 0.06 : 0;
-      f.rig.heart.scale.setScalar(1 + heartbeat * 0.14);
+      f.rig.heart.scale.setScalar(1 + heartbeat * 0.16);
+    }
+    // Seamless Street -> Human blend: keep real blurred street softly visible behind translucent Glass-Body.
+    body.classList.toggle('micro-person', fig > 0.12);
+    // 3D Capillary red blood cells bridge Human vascular tree -> Tissue/Cell cleanly.
+    const rbcAlpha = smooth(-3.6, -2.9, M.L) * (1 - smooth(-1.5, -0.7, M.L));
+    rbcs.visible = rbcAlpha > 0.02;
+    if (rbcs.visible) {
+      rbcMat.opacity = rbcAlpha * 0.88;
+      const eul = new THREE.Euler();
+      for (let i = 0; i < RBC_N; i++) {
+        const d = rbcData[i];
+        const flowY = ((d.y + sec * 18 * d.sp + 260) % 520) - 260;
+        eul.set(d.rx + sec * 0.55 * d.sp, d.ry + sec * 0.4 * d.sp, d.rx * 0.5);
+        q.setFromEuler(eul);
+        m4.compose(v3.set(d.x + Math.sin(sec * 0.7 + i) * 6, flowY, d.z), q, s3.setScalar(d.sc));
+        rbcs.setMatrixAt(i, m4);
+      }
+      rbcs.instanceMatrix.needsUpdate = true;
+    }
+    // Interactive homing Y-shaped antibodies + antiviral/fever sweep animation.
+    if (fxFeverT > 0) fxFeverT = Math.max(0, fxFeverT - dt);
+    const feverK = Math.min(1, fxFeverT / 1.5);
+    if (fxAbs.length) {
+      let kept = 0;
+      for (let i = 0; i < fxAbs.length; i++) {
+        const ab = fxAbs[i];
+        ab.t += dt * (1 + feverK * 0.55);
+        if (ab.t >= ab.dur) continue;
+        const u = ab.t / ab.dur;
+        const easeU = u < 0.75 ? 1 - Math.pow(1 - u / 0.75, 3) : 1;
+        const arc = Math.sin(easeU * Math.PI) * 5.5;
+        const px = ab.sx + (ab.tx - ab.sx) * easeU;
+        const py = ab.sy + (ab.ty - ab.sy) * easeU + arc;
+        const pz = ab.sz + (ab.tz - ab.sz) * easeU;
+        v3.set(px, py, pz);
+        q.setFromAxisAngle(look.set(0.2, 0.3, 1).normalize(), Math.atan2(ab.ty - py, ab.tx - px) - Math.PI / 2);
+        const sc = (u > 0.75 ? 1 - (u - 0.75) / 0.25 : 1) * 1.95;
+        m4.compose(v3, q, s3.setScalar(sc));
+        fxAbsMesh.setMatrixAt(kept, m4);
+        fxAbs[kept++] = ab;
+      }
+      fxAbs.length = kept;
+      fxAbsMesh.count = kept;
+      fxAbsMesh.visible = kept > 0 && fig < 0.35;
+      if (kept > 0) fxAbsMesh.instanceMatrix.needsUpdate = true;
+    } else { fxAbsMesh.visible = false; }
+    if (fxWaveT >= 0) {
+      fxWaveT += dt;
+      if (fxWaveT > 1.25) { fxWaveT = -1; fxWave.visible = false; }
+      else {
+        const u = fxWaveT / 1.25;
+        fxWave.visible = fig < 0.35;
+        fxWave.position.set(0, 0, CELL_R_UM * 0.45);
+        fxWave.scale.setScalar(CELL_R_UM * (0.5 + u * 2.6));
+        fxWaveMat.color.setHex(fxWaveColor);
+        fxWaveMat.opacity = (1 - u) * 0.65;
+      }
     }
     lay = {...lay, skin: lay.skin * (1 - fig)};
     virions.visible = glows.visible = antibodies.visible = fig < 0.35;
-    if (fig > 0) dist = Math.max(dist, 2.85e6 / (2 * Math.tan(THREE.MathUtils.degToRad(mcam.fov) / 2)) * fig);
-    skin.material.opacity = lay.skin * 0.65; skin.visible = lay.skin > 0.01;
-    tissue.material.opacity = lay.tissue * (1 - lay.cells) * 0.75; tissue.visible = tissue.material.opacity > 0.01;
+    if (fig > 0) dist = Math.max(dist, 2.35e6 / (2 * Math.tan(THREE.MathUtils.degToRad(mcam.fov) / 2)) * fig);
+    skin.material.opacity = lay.skin * 0.32; skin.visible = lay.skin > 0.01;
+    tissue.material.opacity = lay.tissue * (1 - lay.cells) * 0.55; tissue.visible = tissue.material.opacity > 0.01;
     const U = cellMat.uniforms;
     U.uTime.value = sec; membraneMat.uniforms.uTime.value = sec; nucleusMat.uniforms.uTime.value = sec;
     U.uOpacity.value = lay.cells; cells.visible = lay.cells > 0.01;
-    U.uColor.value.set(dead ? 0x1f242e : health === 1 ? 0x3b1f32 : 0x1a2d4c);
-    U.uRim.value.set(dead ? 0x64748b : health === 1 ? 0xfb7185 : 0x7dd3fc);
+    U.uColor.value.set(dead ? 0x1f242e : feverK > 0.1 ? 0x4c1d18 : health === 1 ? 0x3b1f32 : 0x1a2d4c);
+    U.uRim.value.set(dead ? 0x64748b : feverK > 0.1 ? 0xfbbf24 : health === 1 ? 0xfb7185 : 0x7dd3fc);
     U.uNucleus.value.set(dead ? 0x333842 : health === 1 ? 0x7c2d52 : 0x4338ca);
     focus.visible = lay.cells > 0.01;
-    membraneMat.uniforms.uColor.value.set(dead ? 0x262b36 : health === 1 ? 0x451a2b : 0x16324f);
+    membraneMat.uniforms.uColor.value.set(dead ? 0x262b36 : feverK > 0.1 ? 0x5c1d14 : health === 1 ? 0x451a2b : 0x16324f);
     membraneMat.uniforms.uOpacity.value = 0.46 * lay.cells;
     const fs = M.fightState;
-    const pulse = fs && !dead ? 1 + Math.sin(sec * fs.pulseHz * Math.PI * 2) * (0.014 + fs.stress * 0.03) : 1 + Math.sin(sec * 1.4) * 0.012;
+    const pulse = fs && !dead ? 1 + Math.sin(sec * (fs.pulseHz + feverK * 1.4) * Math.PI * 2) * (0.014 + fs.stress * 0.03 + feverK * 0.018) : 1 + Math.sin(sec * (1.4 + feverK * 1.6)) * (0.012 + feverK * 0.015);
     focus.scale.setScalar((fs && !dead ? fs.swellScale : 1) * pulse);
     const shieldTint = fs && fs.defense > 0.15 && !dead;
-    membraneMat.uniforms.uRim.value.set(dead ? 0x94a3b8 : shieldTint ? 0x5eead4 : health === 1 || fs?.stress > 0.35 ? 0xfb7185 : 0x67e8f9);
-    rimMat.opacity = (0.38 + (shieldTint ? 0.22 * fs.defense : 0)) * lay.cells * (1 - focusBlend(Lf));
-    rimMat.color.set(dead ? 0x64748b : shieldTint ? 0x5eead4 : health === 1 || fs?.stress > 0.35 ? 0xf43f5e : 0x67e8f9);
+    membraneMat.uniforms.uRim.value.set(dead ? 0x94a3b8 : feverK > 0.1 ? 0xfbbf24 : shieldTint ? 0x5eead4 : health === 1 || fs?.stress > 0.35 ? 0xfb7185 : 0x67e8f9);
+    rimMat.opacity = (0.38 + (shieldTint ? 0.22 * fs.defense : 0) + feverK * 0.2) * lay.cells * (1 - focusBlend(Lf));
+    rimMat.color.set(dead ? 0x64748b : feverK > 0.1 ? 0xf59e0b : shieldTint ? 0x5eead4 : health === 1 || fs?.stress > 0.35 ? 0xf43f5e : 0x67e8f9);
     nucleusMat.uniforms.uColor.value.set(dead ? 0x3f444f : health === 1 ? 0x881337 : 0x312e81);
     nucleusMat.uniforms.uRim.value.set(dead ? 0x94a3b8 : health === 1 ? 0xfda4af : 0x93c5fd);
     nucleusMat.uniforms.uOpacity.value = 0.90 * lay.cells;
     mito.color.set(dead ? 0x64748b : 0xf59e0b);
-    const fluidBg = dead ? 0x0a0c12 : health === 1 ? 0x13070d : 0x060b16;
+    const fluidBg = dead ? 0x0a0c12 : feverK > 0.1 ? 0x1c0a08 : health === 1 ? 0x13070d : 0x060b16;
     const stageBg = dead ? 0x090b10 : 0x060a14;
-    bg.set(fluidBg).lerp(tmpC.set(stageBg), fig); ms.background = bg;
+    bg.set(fluidBg).lerp(tmpC.set(stageBg), fig);
+    if (fig > 0.05) { ms.background = null; renderer.setClearColor(bg, 1 - fig * 0.56); }
+    else { ms.background = bg; renderer.setClearColor(bg, 1); }
     for (const m of [cellMat, membraneMat, nucleusMat]) { m.uniforms.uFogColor.value.copy(bg); m.uniforms.uFogNear.value = dist * 0.85; m.uniforms.uFogFar.value = dist * 3.2; }
     // Virions: eased toward the sim's positions (it moves in 100 ms steps); snap when the list changes.
     const fovy = THREE.MathUtils.degToRad(mcam.fov), cssH = innerHeight;
