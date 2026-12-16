@@ -1,16 +1,35 @@
-/* Every cast reacts (ADR 0049 item 2): floating numbers, the status flash and the mute button, in look B Arcade. */
-#fx-floats{position:fixed;inset:0;pointer-events:none;z-index:9;overflow:hidden}
-.fx-float{position:absolute;transform:translate(-50%,0);opacity:0;white-space:nowrap;font:900 20px ui-rounded,"SF Pro Rounded",-apple-system,system-ui,sans-serif;
-  color:#ff5a5a;-webkit-text-stroke:4px #151b31;paint-order:stroke fill;text-shadow:0 3px 0 #0a0f22;letter-spacing:.2px}
-.fx-float[data-kind="dead"]{color:#fff;font-size:18px}
-.fx-float[data-kind="cured"]{color:#5be3a0}
-.fx-float.go{animation:fx-float 1.5s cubic-bezier(.2,.7,.3,1) forwards}
-@keyframes fx-float{0%{opacity:0;transform:translate(-50%,10px) scale(.6)}12%{opacity:1;transform:translate(-50%,0) scale(1.18)}25%{transform:translate(-50%,-6px) scale(1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-56px) scale(.96)}}
-#st-infected.fx-flash,#st-dead.fx-flash{display:inline-block;animation:fx-flash .6s ease-out}
-@keyframes fx-flash{0%{transform:scale(1.45);text-shadow:0 0 12px #fff,0 0 2px #fff}100%{transform:scale(1);text-shadow:none}}
-#mute{flex:none;display:flex;align-items:center;justify-content:center;width:var(--tap,44px);height:var(--tap,44px);min-width:var(--tap,44px);margin:-6px 0;padding:0;border:0;border-radius:12px;background:none;cursor:pointer;color:var(--dim,#a9b4d8)}
-#mute svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+/* Every cast reacts (ADR 0049 item 2): floating numbers, clean status flash and mute button. */
+#fx-floats{position:fixed;inset:0;pointer-events:none;z-index:12;overflow:hidden}
+.fx-float{
+  position:absolute;transform:translate(-50%,0);opacity:0;white-space:nowrap;
+  font:800 17px/1.1 -apple-system,BlinkMacSystemFont,"SF Pro Display","Inter",system-ui,sans-serif;
+  font-variant-numeric:tabular-nums;
+  color:#ff6b76;
+  text-shadow:0 2px 10px rgba(0,0,0,.85),0 1px 2px rgba(0,0,0,.95);
+  letter-spacing:-.01em;
+}
+.fx-float[data-kind="dead"]{color:#f4f7fc;font-size:16px}
+.fx-float[data-kind="cured"],.fx-float[data-kind="aid"]{color:#34d399}
+.fx-float.go{animation:fx-float 1.45s cubic-bezier(.2,.7,.3,1) forwards}
+@keyframes fx-float{
+  0%{opacity:0;transform:translate(-50%,8px) scale(.82)}
+  14%{opacity:1;transform:translate(-50%,0) scale(1.06)}
+  28%{transform:translate(-50%,-4px) scale(1)}
+  82%{opacity:1}
+  100%{opacity:0;transform:translate(-50%,-44px) scale(.97)}
+}
+#st-infected.fx-flash,#st-dead.fx-flash{
+  display:inline-block;
+  transform-origin:left center;
+  animation:fx-flash .55s ease-out;
+}
+@keyframes fx-flash{
+  0%{filter:brightness(1.8);text-shadow:0 0 10px rgba(255,255,255,.75)}
+  100%{filter:none;text-shadow:none}
+}
+#mute{flex:none;display:flex;align-items:center;justify-content:center;width:var(--tap,44px);height:var(--tap,44px);min-width:var(--tap,44px);margin:-8px 0;padding:0;border:0;border-radius:10px;background:none;cursor:pointer;color:var(--dim,#a9b4d8)}
+#mute svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
 #mute svg path:first-child{fill:currentColor}
 #mute[data-muted="1"]{color:#ff8a8a}
-#mute:active{transform:translateY(2px)}
+#mute:active{transform:scale(.94)}
 @media (prefers-reduced-motion:reduce){.fx-float.go{animation-duration:.01s}#st-infected.fx-flash,#st-dead.fx-flash{animation:none}}
