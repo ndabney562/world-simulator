@@ -7,16 +7,16 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="World Sim">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#070b14">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
-<title>World Simulator · unified zoom prototype</title>
+<title>World Simulator</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/Widgets/widgets.css">
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="hud.css">
+<link rel="stylesheet" href="goals.css">
 <link rel="stylesheet" href="fx.css">
-<link rel="stylesheet" href="missions.css">
 <link rel="stylesheet" href="scale-verbs.css">
+<link rel="stylesheet" href="hud.css">
 </head>
 <body>
 <div id="earth"></div>
@@ -26,7 +26,7 @@
 <header class="glass" id="search-bar">
   <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
   <input id="search" type="search" placeholder="Fly to any place on Earth" autocomplete="off" spellcheck="false" enterkeyhint="go" aria-label="Fly to any place on Earth">
-  <button id="help" type="button" aria-label="How to play">?</button>
+  <button id="help" type="button" aria-label="Menu and controls">≡</button>
 </header>
 
 <div id="readout" class="glass" data-l="2">
@@ -61,9 +61,9 @@
 </div>
 
 <nav id="powers" class="glass" aria-label="Powers">
-  <button type="button" data-power="outbreak" aria-pressed="false"><span class="ico">🦠</span>Outbreak</button>
-  <button type="button" data-power="disaster" aria-pressed="false"><span class="ico">🌋</span>Disaster</button>
-  <button type="button" data-power="aid" aria-pressed="false"><span class="ico">✚</span>Aid</button>
+  <button type="button" data-power="outbreak" aria-pressed="false"><span class="ico"></span>Outbreak</button>
+  <button type="button" data-power="disaster" aria-pressed="false"><span class="ico"></span>Disaster</button>
+  <button type="button" data-power="aid" aria-pressed="false"><span class="ico"></span>Aid</button>
 </nav>
 
 <div id="streets-banner" class="glass" role="status" hidden></div>
@@ -82,29 +82,31 @@
   <p id="resident-meta"></p>
   <dl id="resident-rows"></dl>
   <p id="resident-note" hidden></p>
-  <button id="resident-zoom" type="button">Zoom in</button>
+  <button id="resident-zoom" type="button">Dive into cells</button>
 </section>
 
 <div id="welcome" class="sheet" role="dialog" aria-modal="true" aria-labelledby="welcome-title" hidden>
   <div class="card glass">
-    <h1 id="welcome-title">You are watching the real Earth.</h1>
-    <p class="lede">Spread a disease, strike a city, or save it, and see what follows, from one street out to the edge of the universe.</p>
+    <p class="ws-eyebrow">WORLD SIMULATOR</p>
+    <h1 id="welcome-title">One continuous Earth.</h1>
+    <p class="lede">Seed an outbreak, strike a city, or deploy aid—then zoom seamlessly from a living street down to a single virus or out to the observable universe.</p>
     <ol class="steps">
-      <li><b>Pick a power</b> at the bottom of the screen.</li>
-      <li><b>Tap a place</b> on the map to use it.</li>
-      <li><b>Watch it spread</b> from town to town and by air between big cities. Pinch or scroll to zoom anywhere.</li>
+      <li><b>Select an action</b> in the bottom dock and tap anywhere on Earth.</li>
+      <li><b>Pinch or scrub the scale rail</b> on the right to move between Street, Person, Cell, and Space.</li>
+      <li><b>Tap any resident</b> on the street to inspect them and dive into their cells.</li>
     </ol>
     <button id="welcome-start" class="primary" type="button">Start an outbreak</button>
-    <button id="welcome-explore" class="secondary" type="button">Look around first</button>
+    <button id="welcome-explore" class="secondary" type="button">Enter free sandbox</button>
   </div>
 </div>
 
 <div id="gameover" class="sheet" role="dialog" aria-modal="true" aria-labelledby="gameover-title" hidden>
   <div class="card glass">
+    <p class="ws-eyebrow">SIMULATION ENDED</p>
     <h1 id="gameover-title">Civilization has collapsed.</h1>
     <p class="lede" id="gameover-text"></p>
-    <button id="gameover-again" class="primary" type="button">Play again</button>
-    <button id="gameover-look" class="secondary" type="button">Keep looking</button>
+    <button id="gameover-again" class="primary" type="button">New world</button>
+    <button id="gameover-look" class="secondary" type="button">Keep observing</button>
   </div>
 </div>
 
@@ -116,7 +118,6 @@
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
 <script type="module" src="app.js"></script>
 <script type="module" src="goals.js"></script>
-<script type="module" src="missions.js"></script>
 <script type="module" src="scale-verbs.js"></script>
 <script type="module" src="scale-depth.js"></script>
 <script type="module" src="save.js"></script>

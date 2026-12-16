@@ -2,6 +2,7 @@
 // win or lose. Self-starts once app.js has published globalThis.worldSim; the rules run in Rust.
 // URL ?side=order|disorder|explore skips the picker (replay and tests).
 import {SIDES, POWER_NAMES, powerState, pips, hud, ending, eventToast} from './goals-rules.js';
+import {iconHtml} from './icons.js';
 
 const POLL_MS = 250;
 
@@ -22,20 +23,26 @@ export function initGoals({sim, plague}) {
   const nameOf = id => sim.placeLabel?.(id) || sim.cityName(id) || `place ${id}`;
   const state = {side: null, ended: false, lastEvent: sim.snapshot().eventCount, goals: null};
 
-  // ---- side picker ----
+  // ---- one-screen launch sheet (Order / Disorder / Free Sandbox) ----
   const card = side => {
     const s = SIDES[side];
+    const ico = el('span', {class: 'goals-icon', 'aria-hidden': 'true'});
+    ico.innerHTML = iconHtml(side, s.icon);
     return el('button', {type: 'button', class: `goals-side goals-${side}`, 'data-side': side, onclick: () => begin(side)},
-      el('span', {class: 'goals-icon', 'aria-hidden': 'true'}, s.icon),
+      ico,
       el('b', {}, s.name), el('span', {class: 'goals-goal'}, s.goal), el('small', {}, s.how),
       el('span', {class: 'goals-go'}, s.start));
   };
+  const sandboxIco = el('span', {class: 'goals-sandbox-ico', 'aria-hidden': 'true'});
+  sandboxIco.innerHTML = iconHtml('sandbox');
   const picker = el('div', {id: 'goals-picker', class: 'goals-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'goals-picker-title'},
     el('div', {class: 'goals-card glass'},
-      el('h1', {id: 'goals-picker-title'}, 'Choose your side'),
-      el('p', {class: 'goals-lede'}, 'You start with 5 points and earn 1 every 12 days. Each power costs points.'),
+      el('p', {class: 'ws-eyebrow'}, 'WORLD SIMULATOR'),
+      el('h1', {id: 'goals-picker-title'}, 'Choose your mode'),
+      el('p', {class: 'goals-lede'}, 'Play a timed campaign with points, or open the full Earth-to-Universe sandbox.'),
       el('div', {class: 'goals-sides'}, card('order'), card('disorder')),
-      el('button', {type: 'button', class: 'goals-link', id: 'goals-explore', onclick: () => { explore(); guide(); }}, 'Just explore, no goal')));
+      el('button', {type: 'button', class: 'goals-secondary goals-sandbox-btn', id: 'goals-explore', onclick: () => { explore(); }},
+        sandboxIco, el('span', {}, 'Free Sandbox · No limits'))));
 
   // ---- goals panel, inside the status card ----
   const pipRow = el('span', {class: 'goals-pips', 'aria-hidden': 'true'});
@@ -53,11 +60,13 @@ export function initGoals({sim, plague}) {
   // ---- win / lose ----
   const endTitle = el('h1', {id: 'goals-end-title'}), endText = el('p', {class: 'goals-lede'});
   const end = el('div', {id: 'goals-end', class: 'goals-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'goals-end-title', hidden: ''},
-    el('div', {class: 'goals-card glass'}, endTitle, endText,
+    el('div', {class: 'goals-card glass'},
+      el('p', {class: 'ws-eyebrow'}, 'CAMPAIGN COMPLETE'),
+      endTitle, endText,
       el('div', {class: 'goals-actions'},
         el('button', {type: 'button', class: 'goals-primary', id: 'goals-replay', onclick: () => replay(state.side)}, 'Play again'),
         el('button', {type: 'button', class: 'goals-secondary', id: 'goals-switch', onclick: () => replay(state.side === 'order' ? 'disorder' : 'order')}, 'Switch side'),
-        el('button', {type: 'button', class: 'goals-link', id: 'goals-look', onclick: () => { end.hidden = true; explore(); }}, 'Keep looking around'))));
+        el('button', {type: 'button', class: 'goals-link', id: 'goals-look', onclick: () => { end.hidden = true; explore(); }}, 'Continue in free sandbox'))));
   document.body.append(picker, end);
 
   // ---- power buttons: cost badges, hidden for the other side, greyed out when short ----
@@ -74,11 +83,14 @@ export function initGoals({sim, plague}) {
     }
   }
 
-  // The first-run guide (#welcome, app.js) is for free play; a side card already explains itself.
   const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; };
-  function guide() {
-    const w = document.getElementById('welcome');
-    if (w && store('worldsim.welcomed') !== '1') { w.hidden = false; document.getElementById('welcome-start')?.focus(); }
+  function showPicker() {
+    end.hidden = true;
+    const w = document.getElementById('welcome'); if (w) w.hidden = true;
+    picker.hidden = false;
+  }
+  function setBadge(side) {
+    badge.innerHTML = `<span class="goals-badge-ico" aria-hidden="true">${iconHtml(side, SIDES[side].icon)}</span>${SIDES[side].name}`;
   }
   function begin(side) {
     picker.hidden = true; end.hidden = true;
@@ -89,13 +101,11 @@ export function initGoals({sim, plague}) {
     state.side = side; state.ended = false; state.lastEvent = sim.snapshot().eventCount;
     document.body.dataset.campaign = side;
     panel.hidden = false;
-    badge.textContent = `${SIDES[side].icon} ${SIDES[side].name}`;
-    // Order: the world strikes on its own clock, so time runs from the start. Disorder: from the first cast.
+    setBadge(side);
     if (side === 'order') plague.start?.();
     toast(SIDES[side].goal, 4000);
     update();
   }
-  // Pick up a campaign the loaded save was in (plague.resume has already loaded the world).
   function resume() {
     picker.hidden = true; end.hidden = true;
     for (const id of ['welcome', 'gameover']) { const n = document.getElementById(id); if (n) n.hidden = true; }
@@ -105,13 +115,14 @@ export function initGoals({sim, plague}) {
     state.side = g.side; state.ended = false; state.lastEvent = sim.snapshot().eventCount;
     document.body.dataset.campaign = g.side;
     panel.hidden = false;
-    badge.textContent = `${SIDES[g.side].icon} ${SIDES[g.side].name}`;
-    // plague.resume already restarted the clock for any world with activity; Order's strikes need it from day 0. A paused clock stays paused.
+    setBadge(g.side);
     if (g.side === 'order') plague.start?.(true);
     update();
   }
   function explore() {
     picker.hidden = true;
+    const w = document.getElementById('welcome'); if (w) w.hidden = true;
+    store('worldsim.welcomed', '1');
     sim.campaignEnd();
     state.side = null; state.goals = null;
     delete document.body.dataset.campaign;
@@ -126,7 +137,6 @@ export function initGoals({sim, plague}) {
   function update() {
     const goals = state.goals = sim.goals();
     if (!goals) return;
-    // The goals panel makes #status taller; on a phone the zoom ruler sits below it (goals.css).
     const st = document.getElementById('status');
     if (st) document.documentElement.style.setProperty('--status-bottom', `${Math.ceil(st.getBoundingClientRect().bottom)}px`);
     const snap = sim.snapshot();
@@ -157,12 +167,11 @@ export function initGoals({sim, plague}) {
 
   const asked = new URLSearchParams(location.search).get('side');
   if (asked === 'explore') explore(); else if (SIDES[asked]) begin(asked); else picker.hidden = false;
-  return {begin, explore, resume, replay, update, get side() { return state.side; }, get goals() { return state.goals; }};
+  return {begin, explore, resume, replay, showPicker, update, get side() { return state.side; }, get goals() { return state.goals; }};
 }
 
-// Self-start: load the stylesheet, then wait for app.js to publish the simulation.
+// Self-start: goals.css is loaded statically in index.html to prevent FOUC.
 if (typeof document !== 'undefined') {
-  document.head.append(Object.assign(document.createElement('link'), {rel: 'stylesheet', href: new URL('./goals.css', import.meta.url).href}));
   const wait = setInterval(() => {
     const w = globalThis.worldSim;
     if (!w || !w.plague || !w.sim) return;
