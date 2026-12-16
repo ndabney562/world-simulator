@@ -40,11 +40,11 @@ body.hud .glass{
 }
 
 /* ---- touch targets: every interactive control >= 44x44 ---- */
-body.hud #help,body.hud #speed,body.hud #resident-close,body.hud .zbtn,body.hud #hint-cancel,body.hud #st-more,body.hud #search-open{min-width:var(--tap);min-height:var(--tap)}
+body.hud #help,body.hud #speed,body.hud #resident-close,body.hud #host-close,body.hud .zbtn,body.hud #hint-cancel,body.hud #st-more,body.hud #search-open{min-width:var(--tap);min-height:var(--tap)}
 body.hud .zbtn{height:var(--tap);width:var(--tap);border-radius:50%;font-weight:600;font-size:20px;color:var(--ink)}
 body.hud .zbtn:active,body.hud #help:active{transform:scale(.94)}
-body.hud #resident-close{width:var(--tap);height:var(--tap);top:4px;right:4px;background:var(--panel-2);border:1px solid var(--line)}
-body.hud #resident h2{margin-right:48px}
+body.hud #resident-close,body.hud #host-close{position:absolute;width:var(--tap);height:var(--tap);top:4px;right:4px;border-radius:50%;font-size:20px;line-height:1;cursor:pointer;background:var(--panel-2);border:1px solid var(--line)}
+body.hud #resident h2,body.hud #host-card h2{margin-right:48px}
 
 /* ---- search & help ---- */
 body.hud #search-bar{width:min(340px,calc(100vw - 2 * var(--edge)));padding:0 6px 0 0;gap:0}
@@ -124,7 +124,8 @@ body.hud #powers button.armed{transform:translateY(-2px);border-color:var(--acce
 body.hud #powers .goals-cost{color:rgba(255,255,255,.85);font-size:10px}
 body.hud #powers button.goals-short .goals-cost{color:#fde68a}
 
-/* no powers in space or inside a person: keep subtle and clearly inactive */
+/* When a scale-specific action bar docks into #dock (Person, Cell, Space), hide dead Earth #powers cleanly */
+body.hud.sv-docked #powers{display:none!important}
 body.hud.space #powers button,body.hud.micro #powers button{opacity:.28;pointer-events:none;filter:saturate(.35)}
 body.hud.space #powers,body.hud.micro #powers{opacity:1}
 
@@ -140,7 +141,7 @@ body.hud #hint-cancel{background:var(--panel-2);border:1px solid var(--line);bor
 body.hud #resident,body.hud #host-card{border-color:var(--line-bright);padding:10px 12px}
 body.hud #host-card h2,body.hud #resident h2{font-weight:700;font-size:15px}
 body.hud #resident-note,body.hud #host-note{background:rgba(255,255,255,.06);border-radius:8px;font-size:12px}
-body.hud #resident-zoom{min-height:var(--tap);background:linear-gradient(180deg,#fbbf24,#d97706);border:0;color:#120d00;font-weight:700;border-radius:12px}
+body.hud #resident-zoom,body.hud #host-dive{display:block;width:100%;margin-top:8px;min-height:var(--tap);background:linear-gradient(180deg,#fbbf24,#d97706);border:0;color:#120d00;font-weight:700;font-size:13.5px;border-radius:12px;cursor:pointer}
 
 /* pathogen picker inside Outbreak hint */
 body.hud #pathogens{flex:1 0 100%;display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-top:4px}

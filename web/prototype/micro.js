@@ -390,11 +390,24 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     const span = Math.max(0.2, band.foot - band.top);
     return Math.max(rL, 2.1 / span / (2 * Math.tan(ccam.frustum.fovy / 2)));
   }
-  // The user zoomed in on the person past the closest range: dive in. True when it did.
+  let lastExitAt = 0, microPauseTimer = null;
+  // The user zoomed in past the ground or past the followed person: dive seamlessly into Person -> Skin -> Cell.
   function zoomIn() {
-    if (P.id < 0 || M.active || P.ease) return false;
-    if (C.Cartesian3.magnitude(ccam.position) > PERSON_RANGE.enter + 0.15) return false;
-    enter(LForRange(C.Cartesian3.magnitude(ccam.position), hfovE()));
+    if (M.active || P.ease || descentTimer) return false;
+    if (P.id >= 0) {
+      if (C.Cartesian3.magnitude(ccam.position) > PERSON_RANGE.enter + 0.15) return false;
+      enter(LForRange(C.Cartesian3.magnitude(ccam.position), hfovE()));
+      return true;
+    }
+    // Anywhere on Earth: pinching down below 140 m smoothly dives into Person instead of hitting a dead wall.
+    if (performance.now() - lastExitAt < 1200) return false;
+    const h = ccam.positionCartographic?.height ?? Infinity;
+    if (h > 140 || !plague.snapshot?.placeCount) return false;
+    if (streets.active) {
+      const id = pickResident(streets.onScreen(), viewer.scene.canvas.clientWidth, viewer.scene.canvas.clientHeight, streets.selected);
+      if (id >= 0) { enterPerson(id); return true; }
+    }
+    enterVirtual(PERSON_TOP_L, false, true);
     return true;
   }
   // Cancel the programmatic fly-in when the user grabs the camera.
@@ -445,7 +458,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   function hostConditions() {
     if (M.virtual) {
       const ppm = conditionsFor(cityOf(V.city)).infectedPpm;
-      return {health: V.health === 1 && ppm === 0 ? 0 : V.health, ppm, city: V.city}; // a sick host recovers when the outbreak is gone
+      return {health: V.health === 1 && ppm === 0 && !V.manualHealth ? 0 : V.health, ppm: V.health === 1 ? Math.max(ppm, 120000) : ppm, city: V.city};
     }
     const place = streets.place, city = cityOf(place);
     return {health: streets.healthOf(P.id), ppm: conditionsFor(city).infectedPpm, city: place || 0};
@@ -462,13 +475,17 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     sim.micro.open(M.virtual ? V.id : P.id, c.health, c.ppm, c.city, undefined, PATHOGEN_INFO[name].tag);
     M.lastCond = `${c.health}|${c.ppm}|${c.city}`; M.shown = []; M.focusIdx = -1;
   }
+  function scheduleCesiumPause() {
+    clearTimeout(microPauseTimer);
+    microPauseTimer = setTimeout(() => { if (M.active) viewer.useDefaultRenderLoop = false; }, 450);
+  }
   // No living street here (a town without street data, or open country): meet a plausible resident of the nearest real place,
   // picked by Rust from that place's infected and dead shares, and show the same Person, Cell and Virus stops.
   function enterVirtual(L, instant, fromDive = false) {
     if (!plague.snapshot?.placeCount) { toast('The planet simulation is still loading.'); return; }
     const cp = viewer.camera.positionCartographic, id = sim.nearestPlace(C.Math.toDegrees(cp.latitude), C.Math.toDegrees(cp.longitude)), near = cityOf(id);
     const share = hostShares(near), pick = sim.micro.pick(hostKey(id, V.picks++), share.infectedPpm, share.deadPpm);
-    Object.assign(V, {id: pick.resident, health: pick.health, female: pick.female, city: id, name: cityName(id)});
+    Object.assign(V, {id: pick.resident, health: pick.health, manualHealth: false, female: pick.female, city: id, name: cityName(id)});
     M.virtual = true;
     open();
     M.active = true; M.top = PERSON_TOP_L;
@@ -477,10 +494,12 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     M.L = instant ? M.targetL : (fromDive ? PERSON_TOP_L + 0.55 : PERSON_TOP_L + 0.25);
     M.dir.set(0, -0.05, -1).normalize(); M.up.set(0, 1, 0);
     body.classList.add('micro'); body.classList.add('host-open');
-    viewer.useDefaultRenderLoop = false;
+    if (instant) viewer.useDefaultRenderLoop = false; else scheduleCesiumPause();
     hostCard();
   }
-  const hostEl = {card: document.getElementById('host-card'), name: document.getElementById('host-name'), meta: document.getElementById('host-meta'), note: document.getElementById('host-note')};
+  const hostEl = {card: document.getElementById('host-card'), name: document.getElementById('host-name'), meta: document.getElementById('host-meta'), note: document.getElementById('host-note'), dive: document.getElementById('host-dive'), close: document.getElementById('host-close')};
+  hostEl.close?.addEventListener('click', () => exit(true));
+  hostEl.dive?.addEventListener('click', () => { if (M.active) M.targetL = M.L > -1.0 ? -4.2 : PERSON_TOP_L; });
   function hostCard(note = '') {
     if (!hostEl.card) return;
     hostEl.card.hidden = !M.virtual;
@@ -489,6 +508,24 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     hostEl.name.textContent = `${V.female ? 'A woman' : 'A man'} in ${V.name.split(',')[0]}`;
     hostEl.meta.textContent = `${PATHOGEN_INFO[M.pathogen].label} · ${['healthy', 'sick', 'dead'][M.health ?? 0]}`;
     hostEl.note.textContent = note; hostEl.note.hidden = !note;
+    if (hostEl.dive) hostEl.dive.textContent = M.L > -1.0 ? 'Dive into cells' : 'Back to person';
+  }
+  // Immediate local cause-and-effect when a scale verb fires while viewing a Person or Cell.
+  function applyAction(kind) {
+    if (!M.active) return false;
+    if (M.virtual) {
+      if (kind === 'infect' || kind === 'surge') { V.health = 1; V.manualHealth = true; }
+      else if (kind === 'bless') { V.health = 0; V.manualHealth = true; }
+      else if (kind === 'smite') { V.health = 2; V.manualHealth = true; }
+    }
+    const c = hostConditions();
+    sim.micro.conditions(c.health, c.ppm, c.city);
+    sim.micro.step(kind === 'antibodies' ? 400 : 600);
+    M.lastCond = `${c.health}|${c.ppm}|${c.city}`;
+    M.snap = sim.micro.snapshot();
+    M.health = M.snap?.health ?? c.health;
+    if (M.virtual) hostCard(infoLine(M.snap)); else streets.setNote(infoLine(M.snap));
+    return true;
   }
   function enter(fromL) {
     if (P.id < 0 || M.active) return;
@@ -496,16 +533,27 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     M.active = true; M.top = fromL; M.L = fromL; M.targetL = Math.min(fromL - 0.9, -0.3); // dive a little way in
     M.dir.set(0, 0.42, -1).normalize(); M.up.set(0, 1, 0);
     body.classList.add('micro');
-    viewer.useDefaultRenderLoop = false; // Cesium idles while it is hidden (smooth on the phone)
+    scheduleCesiumPause();
   }
   function exit(backToPerson = true) {
     if (!M.active) return;
+    clearTimeout(microPauseTimer); microPauseTimer = null;
+    lastExitAt = performance.now();
     const virtual = M.virtual;
+    viewer.useDefaultRenderLoop = true; // wake Cesium BEFORE removing body.micro so the crossfade never pops
     M.active = false; M.virtual = false;
     body.classList.remove('micro', 'host-open');
-    viewer.useDefaultRenderLoop = true;
     sim.micro.close(); streets.setNote(''); hostCard();
-    if (virtual) { for (const m of Object.values(figs)) m.root.visible = false; setPathogen('virus'); return; }
+    if (virtual) {
+      for (const m of Object.values(figs)) m.root.visible = false;
+      setPathogen('virus');
+      // Gently pull back above the rooftops so zooming out from Person feels continuous.
+      const cp = ccam.positionCartographic;
+      if (backToPerson && cp && cp.height < 600) {
+        ccam.flyTo({destination: C.Cartesian3.fromRadians(cp.longitude, cp.latitude, 950), orientation: {heading: ccam.heading, pitch: C.Math.toRadians(-45), roll: 0}, duration: 0.55});
+      }
+      return;
+    }
     if (backToPerson) { P.range = PERSON_RANGE.back; P.ease = true; }
     setPathogen('virus');
   }
@@ -623,7 +671,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   }
 
   return {
-    personFrame, microFrame, goDown, leavePerson, enterPerson, zoomIn, exit, state: M,
+    personFrame, microFrame, goDown, leavePerson, enterPerson, zoomIn, exit, applyAction, state: M,
     get active() { return M.active; }, get person() { return P.id; }, get following() { return P.id >= 0; },
     onPathogen(f) { pathHooks.push(f); },
     get street() { const f = figs[V.female ? 'f' : 'm']; return f && f.root.visible ? {ground: f.mats.ground.opacity, textured: !!f.mats.ground.map, facade: f.mats.facade.opacity} : null; }, // the Person stop's street (tests)
