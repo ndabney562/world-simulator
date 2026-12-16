@@ -5,6 +5,7 @@
 // camera is out in space, so the outbreak stays visible at every zoom.
 import {STATUS} from './sim.js';
 import {PATHOGEN_NAMES, PATHOGEN_INFO} from './pathogen-rules.js';
+import {iconHtml} from './icons.js';
 
 export const DAY_RATES = [0, 1, 4];        // simulated days per real second: paused, 1x, 4x
 const SPEED_LABELS = ['Paused', '1 day per second', '4 days per second'];
@@ -144,7 +145,7 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
   for (const n of PATHOGEN_NAMES) {
     const i = PATHOGEN_INFO[n], b = document.createElement('button');
     b.type = 'button'; b.dataset.pathogen = n; b.setAttribute('role', 'radio'); b.title = `${i.label}: ${i.blurb}`;
-    b.innerHTML = `<span class="ico">${i.icon}</span>${i.label}`;
+    b.innerHTML = `<span class="ico">${iconHtml(n, i.icon)}</span>${i.label}`;
     ui.picker.appendChild(b);
   }
   function showHint() {
@@ -152,7 +153,7 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
     const b = document.createElement('b'); b.textContent = POWERS[state.armed].verb;
     if (canPick()) {
       const i = PATHOGEN_INFO[state.pathogen], r = document.createElement('span'); r.id = 'pathogen-blurb';
-      r.textContent = `Tap any place to start ${i.label === 'Virus' ? 'a virus' : `a ${i.label.toLowerCase()}`} there. ${i.blurb}`;
+      r.textContent = `${i.label}: ${i.blurb} Tap Earth to seed.`;
       ui.hintText.append(b, r);
     } else ui.hintText.append(b, POWERS[state.armed].hint);
     ui.picker.hidden = !canPick();
