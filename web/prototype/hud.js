@@ -1,66 +1,270 @@
-// One HUD (#228): arranges the existing panels into four zones and keeps one context slot above the dock.
-// Presentation only: it reads sim state, never changes it (ADR 0008). Self-starts like goals.js.
+// One HUD (#228 + World-Class Design System):
+// Arranges panels into four calm zones, provides a unified Control Menu sheet, quick-jump Search chips,
+// fixed-geometry Zoom Rail feedback, Subject Inspector vitals, and SVG iconography.
+// Presentation only: reads sim state, never mutates simulation rules (ADR 0008).
 import {powerState, hud as goalsHud} from './goals-rules.js';
 import {nextStep} from './hud-rules.js';
+import {iconHtml} from './icons.js';
 
-const SVG = path => `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
 const narrow = () => matchMedia('(max-width:600px)').matches;
+
+const QUICK_CITIES = [
+  {name: 'New York', lat: 40.7128, lon: -74.006, h: 1600},
+  {name: 'Tokyo', lat: 35.6762, lon: 139.6503, h: 1800},
+  {name: 'London', lat: 51.5074, lon: -0.1278, h: 1600},
+  {name: 'Cairo', lat: 30.0444, lon: 31.2357, h: 2000},
+  {name: 'São Paulo', lat: -23.5505, lon: -46.6333, h: 2200},
+];
+
+function toast(msg, ms = 2600) {
+  const t = document.getElementById('toast');
+  if (!t) return;
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toast.h);
+  toast.h = setTimeout(() => t.classList.remove('show'), ms);
+}
 
 export function initHud(world = globalThis.worldSim) {
   const $ = id => document.getElementById(id);
   document.body.classList.add('hud');
 
-  // dock: scale readout + powers, side by side at the bottom
+  // ---- Bottom dock: scale readout + morphing powers/scale-verbs ----
   const dock = Object.assign(document.createElement('div'), {id: 'dock'});
-  $('powers').before(dock); dock.append($('readout'), $('powers'));
+  $('powers').before(dock);
+  dock.append($('readout'), $('powers'));
 
-  // crisp inline SVG icons for primary power buttons (replaces raw OS emojis)
-  const POWER_ICONS = {
-    outbreak: SVG('<circle cx="12" cy="12" r="5"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10 2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/>'),
-    disaster: SVG('<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/>'),
-    aid: SVG('<path d="M12 5v14M5 12h14"/>'),
-  };
-  for (const [k, svg] of Object.entries(POWER_ICONS)) {
+  // Populate unified geometric SVG icons on core Earth powers
+  for (const k of ['outbreak', 'disaster', 'aid']) {
     const ico = document.querySelector(`#powers button[data-power="${k}"] .ico`);
-    if (ico) ico.innerHTML = svg;
+    if (ico) ico.innerHTML = iconHtml(k);
   }
 
-  // help moves to the right column; on a phone the search bar is a button that opens into a field
-  const help = $('help'); document.body.append(help);
-  const bar = $('search-bar'), input = $('search');
-  const open = Object.assign(document.createElement('button'), {id: 'search-open', type: 'button', innerHTML: SVG('<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>')});
-  open.setAttribute('aria-label', 'Search for a place');
-  bar.querySelector('svg')?.remove(); bar.prepend(open);
-  open.addEventListener('click', () => { bar.classList.add('open'); input.focus(); });
-  input.addEventListener('blur', () => setTimeout(() => bar.classList.remove('open'), 150));
-  input.addEventListener('keydown', e => { if (e.key === 'Enter' && narrow()) setTimeout(() => input.blur(), 50); });
+  // ---- Top-right Search + Menu drawer trigger ----
+  const help = $('help');
+  help.innerHTML = iconHtml('menu');
+  help.setAttribute('aria-label', 'Menu and controls');
+  document.body.append(help);
 
-  // status: compact on a phone; the chevron (or a tap on the card) opens the details
+  const bar = $('search-bar'), input = $('search');
+  const open = Object.assign(document.createElement('button'), {
+    id: 'search-open', type: 'button', innerHTML: iconHtml('search'),
+  });
+  open.setAttribute('aria-label', 'Search for a place');
+  bar.querySelector('svg')?.remove();
+  bar.prepend(open);
+
+  // Quick-jump city chips shown cleanly below search bar while open
+  const quickRow = Object.assign(document.createElement('div'), {id: 'search-quick', className: 'glass', hidden: true});
+  for (const c of QUICK_CITIES) {
+    const chip = Object.assign(document.createElement('button'), {type: 'button', className: 'sq-chip', textContent: c.name});
+    chip.addEventListener('pointerdown', e => {
+      e.preventDefault(); // prevent blur before click fires
+      const w = globalThis.worldSim || world;
+      const C = globalThis.Cesium;
+      if (w?.viewer && C) {
+        w.micro?.leavePerson?.();
+        if (w.space?.active) w.exitSpace?.();
+        w.viewer.camera.flyTo({
+          destination: C.Cartesian3.fromDegrees(c.lon, c.lat - 0.012, c.h),
+          orientation: {heading: 0, pitch: C.Math.toRadians(-38), roll: 0},
+          duration: 2.2,
+        });
+        toast(`Flying to ${c.name}`);
+      }
+      closeSearch();
+    });
+    quickRow.append(chip);
+  }
+  document.body.append(quickRow);
+
+  const openSearch = () => {
+    bar.classList.add('open');
+    quickRow.hidden = false;
+    input.focus();
+  };
+  const closeSearch = () => {
+    bar.classList.remove('open');
+    quickRow.hidden = true;
+    input.blur();
+  };
+  open.addEventListener('click', () => { if (bar.classList.contains('open')) closeSearch(); else openSearch(); });
+  input.addEventListener('focus', () => { quickRow.hidden = false; });
+  input.addEventListener('blur', () => setTimeout(() => { bar.classList.remove('open'); quickRow.hidden = true; }, 160));
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Escape') closeSearch();
+    else if (e.key === 'Enter' && narrow()) setTimeout(closeSearch, 60);
+  });
+
+  // ---- Unified Control Menu Sheet (replaces raw ? -> #welcome reopen) ----
+  const menu = Object.assign(document.createElement('div'), {id: 'menu-sheet', className: 'sheet', hidden: true});
+  menu.setAttribute('role', 'dialog');
+  menu.setAttribute('aria-modal', 'true');
+  menu.setAttribute('aria-labelledby', 'menu-title');
+  menu.innerHTML = `
+    <div class="card glass menu-card">
+      <div class="menu-head">
+        <div>
+          <p class="ws-eyebrow">WORLD SIMULATOR</p>
+          <h1 id="menu-title">Controls & Mode</h1>
+        </div>
+        <button id="menu-close" class="icon-btn" type="button" aria-label="Close menu">${iconHtml('close')}</button>
+      </div>
+      <div class="menu-section">
+        <span class="menu-label">Simulation Mode</span>
+        <div class="menu-modes">
+          <button type="button" class="menu-mode" data-mode="order"><span class="ico">${iconHtml('order')}</span><b>Order</b><small>Defend 1 year</small></button>
+          <button type="button" class="menu-mode" data-mode="disorder"><span class="ico">${iconHtml('disorder')}</span><b>Disorder</b><small>Beat the cure</small></button>
+          <button type="button" class="menu-mode" data-mode="explore"><span class="ico">${iconHtml('sandbox')}</span><b>Sandbox</b><small>No limits</small></button>
+        </div>
+      </div>
+      <div class="menu-section menu-actions">
+        <button id="menu-reset" type="button" class="secondary menu-row-btn"><span class="ico">${iconHtml('reset')}</span><span>Start fresh world</span></button>
+        <button id="menu-sound" type="button" class="secondary menu-row-btn"><span class="ico" id="menu-sound-ico"></span><span id="menu-sound-lbl">Sound: On</span></button>
+      </div>
+      <div class="menu-tips">
+        <span><b>Pinch or drag rail</b> to move from Cell to Universe</span>
+        <span><b>Tap any resident</b> on a street to inspect &amp; dive in</span>
+      </div>
+    </div>`;
+  document.body.append(menu);
+
+  function syncMenu() {
+    const w = globalThis.worldSim || world;
+    const activeMode = w?.goals?.side || 'explore';
+    for (const b of menu.querySelectorAll('.menu-mode')) {
+      b.classList.toggle('active', b.dataset.mode === activeMode);
+    }
+    const muted = !!w?.sfx?.muted;
+    const lbl = $('menu-sound-lbl');
+    if (lbl) lbl.textContent = muted ? 'Sound: Off' : 'Sound: On';
+    const mBtn = $('mute');
+    const ico = $('menu-sound-ico');
+    if (ico && mBtn) ico.innerHTML = mBtn.innerHTML;
+  }
+
+  function openMenu() {
+    const w = $('welcome');
+    if (w) w.hidden = true;
+    syncMenu();
+    menu.hidden = false;
+  }
+  function closeMenu() { menu.hidden = true; }
+
+  // Intercept #help click (in capture phase so it opens the clean Control Menu instead of #welcome)
+  help.addEventListener('click', e => {
+    e.stopImmediatePropagation();
+    openMenu();
+  }, true);
+  menu.addEventListener('click', e => { if (e.target === menu) closeMenu(); });
+  $('menu-close')?.addEventListener('click', closeMenu);
+  addEventListener('keydown', e => { if (e.key === 'Escape' && !menu.hidden) closeMenu(); });
+
+  for (const b of menu.querySelectorAll('.menu-mode')) {
+    b.addEventListener('click', () => {
+      const w = globalThis.worldSim || world;
+      const m = b.dataset.mode;
+      closeMenu();
+      if (m === 'explore') {
+        w?.goals?.explore?.();
+        toast('Free Sandbox active');
+      } else {
+        w?.goals?.replay?.(m);
+      }
+    });
+  }
+  $('menu-reset')?.addEventListener('click', () => {
+    const w = globalThis.worldSim || world;
+    closeMenu();
+    if (w?.goals?.side) w.goals.replay(w.goals.side);
+    else {
+      w?.plague?.reset?.();
+      toast('Fresh world ready');
+    }
+  });
+  $('menu-sound')?.addEventListener('click', () => {
+    const w = globalThis.worldSim || world;
+    if (w?.sfx) {
+      w.sfx.start?.();
+      w.sfx.setMuted?.(!w.sfx.muted);
+      syncMenu();
+    }
+  });
+
+  // ---- Top status card: single clean expand chevron ----
   const st = $('status');
-  const more = Object.assign(document.createElement('button'), {id: 'st-more', type: 'button', innerHTML: SVG('<path d="M6 9l6 6 6-6"/>')});
+  const more = Object.assign(document.createElement('button'), {id: 'st-more', type: 'button', innerHTML: iconHtml('chevron')});
   st.querySelector('.st-top').append(more);
-  const setOpen = on => { st.classList.toggle('open', on); more.setAttribute('aria-expanded', String(on)); more.setAttribute('aria-label', on ? 'Show less' : 'Show more'); };
+  const setOpen = on => {
+    st.classList.toggle('open', on);
+    more.setAttribute('aria-expanded', String(on));
+    more.setAttribute('aria-label', on ? 'Show less' : 'Show more');
+  };
   setOpen(!narrow());
   more.addEventListener('click', e => { e.stopPropagation(); setOpen(!st.classList.contains('open')); });
   st.addEventListener('click', e => { if (!e.target.closest('button')) setOpen(!st.classList.contains('open')); });
 
-  // the ruler names every stop only while a finger or the mouse is on it
-  const rb = $('ruler-bar');
-  rb.addEventListener('pointerdown', () => document.body.classList.add('ruler-touch'));
-  addEventListener('pointerup', () => document.body.classList.remove('ruler-touch'));
-  addEventListener('pointercancel', () => document.body.classList.remove('ruler-touch'));
+  // ---- Subject Inspector vitals bar (unified across #resident & #host-card) ----
+  for (const cardId of ['resident', 'host-card']) {
+    const card = $(cardId);
+    const meta = card?.querySelector('p');
+    if (card && meta && !card.querySelector('.subj-vitals')) {
+      const vitals = Object.assign(document.createElement('div'), {className: 'subj-vitals'});
+      vitals.innerHTML = '<span class="subj-bar"><i></i></span><span class="subj-state"></span>';
+      meta.after(vitals);
+    }
+  }
+  function syncSubjectVitals() {
+    for (const cardId of ['resident', 'host-card']) {
+      const card = $(cardId);
+      if (!card || card.hidden) continue;
+      const health = card.dataset.health || 'healthy';
+      const fill = card.querySelector('.subj-bar i');
+      const label = card.querySelector('.subj-state');
+      if (fill) fill.style.width = health === 'dead' ? '0%' : health === 'sick' ? '38%' : '100%';
+      if (label) label.textContent = health === 'dead' ? 'Deceased' : health === 'sick' ? 'Infected' : 'Healthy';
+    }
+  }
 
-  // one context slot: hint > resident card > streets banner > next step
+  // ---- Zoom rail: clear floating pill when zooming or touching ----
+  const rb = $('ruler-bar');
+  let rulerTimer = null;
+  function pulseRuler() {
+    document.body.classList.add('ruler-active');
+    clearTimeout(rulerTimer);
+    rulerTimer = setTimeout(() => document.body.classList.remove('ruler-active'), 1600);
+  }
+  rb.addEventListener('pointerdown', () => { document.body.classList.add('ruler-touch', 'ruler-active'); clearTimeout(rulerTimer); });
+  addEventListener('pointerup', () => { document.body.classList.remove('ruler-touch'); pulseRuler(); });
+  addEventListener('pointercancel', () => { document.body.classList.remove('ruler-touch'); pulseRuler(); });
+
+  // ---- Scroll overflow fade detection on horizontal dock trays ----
+  function syncScrollFade() {
+    for (const el of [$('powers'), $('scale-bar')]) {
+      if (!el || el.hidden) continue;
+      const canScroll = el.scrollWidth > el.clientWidth + 4;
+      const atEnd = el.scrollLeft + el.clientWidth >= el.scrollWidth - 4;
+      el.classList.toggle('fade-right', canScroll && !atEnd);
+    }
+  }
+  $('powers')?.addEventListener('scroll', syncScrollFade, {passive: true});
+
+  // ---- One context slot above dock ----
   const next = Object.assign(document.createElement('div'), {id: 'next', className: 'glass'});
-  next.setAttribute('role', 'status'); next.hidden = true;
+  next.setAttribute('role', 'status');
+  next.hidden = true;
   document.body.append(next);
   const slot = ['hint', 'resident', 'host-card', 'streets-banner'].map($);
   const shown = el => el && !el.hidden && el.getClientRects().length > 0;
 
   const thumb = $('ruler-thumb'), scaleRef = $('scale-ref');
-  let last = null, lastCtxH = '', lastStBot = '';
+  let last = null, lastCtxH = '', lastStBot = '', lastScaleName = '';
   function update() {
-    if (thumb.dataset.name !== scaleRef.textContent) thumb.dataset.name = scaleRef.textContent;
+    if (thumb.dataset.name !== scaleRef.textContent) {
+      thumb.dataset.name = scaleRef.textContent;
+      if (lastScaleName && lastScaleName !== scaleRef.textContent) pulseRuler();
+      lastScaleName = scaleRef.textContent;
+    }
     const stBot = `${Math.ceil(st.getBoundingClientRect().bottom)}px`;
     if (stBot !== lastStBot) { lastStBot = stBot; document.documentElement.style.setProperty('--status-bottom', stBot); }
     const w = globalThis.worldSim || world;
@@ -76,26 +280,35 @@ export function initHud(world = globalThis.worldSim) {
       goalLines: goals && w?.sim ? goalsHud(goals, w.sim.snapshot()).lines : [],
       started: !!w?.plague?.snapshot && (w.plague.snapshot.infected > 0 || w.plague.snapshot.dead > 0),
     };
-    last = state; const text = nextStep(state);
+    last = state;
+    const text = nextStep(state);
     const busy = slot.some(shown);
     const quiet = state.where === 'space' || state.where === 'micro' || (!state.side && state.started && state.where === 'earth');
-    const hide = busy || quiet || !text; if (next.hidden !== hide) next.hidden = hide; // setting the same value still wakes every observer
+    const hide = busy || quiet || !text;
+    if (next.hidden !== hide) next.hidden = hide;
     if (next.textContent !== text) next.textContent = text;
     const aside = el => el?.id === 'resident' && document.body.classList.contains('person') && matchMedia('(min-width:1250px)').matches;
     const vis = [...slot, next].find(el => shown(el) && !aside(el));
     const ctxH = `${vis ? Math.ceil(vis.getBoundingClientRect().height) + 6 : 0}px`;
-    if (ctxH !== lastCtxH) { lastCtxH = ctxH; document.documentElement.style.setProperty('--ctx-h', ctxH); } // a write restyles the page: only when it changes
+    if (ctxH !== lastCtxH) { lastCtxH = ctxH; document.documentElement.style.setProperty('--ctx-h', ctxH); }
+    syncSubjectVitals();
+    syncScrollFade();
   }
   update();
   setInterval(update, 200);
-  // and at once (before the next paint) when the scene or the slot changes, so a toast never sits over a fresh hint
   const mo = new MutationObserver(() => update());
   mo.observe(document.body, {attributes: true, attributeFilter: ['class']});
-  for (const el of slot) if (el) mo.observe(el, {attributes: true, attributeFilter: ['hidden']});
-  return {update, setOpen, get state() { return last; }, get next() { return next.hidden ? '' : next.textContent; }};
+  for (const el of slot) if (el) mo.observe(el, {attributes: true, attributeFilter: ['hidden', 'data-health']});
+  return {update, setOpen, openMenu, closeMenu, get state() { return last; }, get next() { return next.hidden ? '' : next.textContent; }};
 }
 
 if (typeof document !== 'undefined') {
-  const start = () => { const h = initHud(); const wait = setInterval(() => { if (globalThis.worldSim) { clearInterval(wait); globalThis.worldSim.hud = h; } }, 100); };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  const start = () => {
+    const h = initHud();
+    const wait = setInterval(() => {
+      if (globalThis.worldSim) { clearInterval(wait); globalThis.worldSim.hud = h; }
+    }, 100);
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
 }

@@ -8,6 +8,7 @@ import {
   scaleModeFor, verbsForScale, pickImpactLatLon, createSpaceProjectile, stepSpaceProjectile,
   createCellFight, findCellTargets, scoreCellShot, pickStreetTarget, streetVerbMeta,
 } from './scale-verbs-rules.js';
+import {iconHtml} from './icons.js';
 
 const POLL_MS = 250;
 const SPACE_POOL_SIZE = 6;
@@ -88,7 +89,6 @@ export function initScaleVerbs(w) {
     slot.rockMat.color.setHex(isComet ? 0xc8f4ff : 0xffd27d);
     slot.tailMat.color.setHex(isComet ? 0x38bdf8 : 0xff5a1f);
 
-    // Launch from a dramatic offset near the camera toward Earth at (0,0,0).
     const camPos = scam.position.clone();
     const dist = Math.max(2e7, camPos.length());
     const right = new THREE.Vector3().crossVectors(space.dir, space.up).normalize();
@@ -102,7 +102,7 @@ export function initScaleVerbs(w) {
     activeSpaceProjs.push({slot, proj});
     stats.spaceFlings += 1;
     sfx?.play?.('comet');
-    toast(isComet ? '🌠 Comet incoming toward Earth!' : '☄️ Asteroid flung at Earth!', 2000);
+    toast(isComet ? 'Comet incoming toward Earth' : 'Asteroid flung at Earth', 2000);
     return true;
   }
 
@@ -126,8 +126,7 @@ export function initScaleVerbs(w) {
         sfx?.play?.(isComet ? 'flood' : 'fire');
         sim?.disaster?.(item.proj.lat, item.proj.lon);
         w.scaleDepth?.addCrater?.(item.proj.kind, item.proj.lat, item.proj.lon);
-        fx?.float?.(isComet ? '🌠 COMET IMPACT! +75' : '☄️ METEOR IMPACT! +75', 'dead', innerWidth * 0.5, innerHeight * 0.42);
-        w.missions?.recordAction?.('disaster', 75);
+        fx?.float?.(isComet ? 'COMET IMPACT' : 'ASTEROID IMPACT', 'dead', innerWidth * 0.5, innerHeight * 0.42);
       }
     }
   });
@@ -150,18 +149,18 @@ export function initScaleVerbs(w) {
     sfx?.play?.(meta.sfx);
     w.scaleDepth?.noteStreetVerb?.(verbId);
 
+    const cleanLabel = meta.label.replace(/^[^\w]+\s*/, '');
+
     if (verbId === 'panic') {
       fx?.panicStreet?.(loc.lat, loc.lon, loc.placeId);
       fx?.shake?.(0.5);
-      fx?.float?.(meta.label, meta.kind, cx, cy);
-      w.missions?.recordAction?.('disaster', meta.points);
+      fx?.float?.(cleanLabel, meta.kind, cx, cy);
       return true;
     }
     if (verbId === 'calm') {
       fx?.calmStreet?.();
       screenFlash('rgba(96,210,255,0.35)');
-      fx?.float?.(meta.label, meta.kind, cx, cy);
-      w.missions?.recordAction?.('aid', meta.points);
+      fx?.float?.(cleanLabel, meta.kind, cx, cy);
       return true;
     }
 
@@ -176,25 +175,22 @@ export function initScaleVerbs(w) {
       fx?.spawn?.('fire', loc.lat, loc.lon);
       fx?.panicStreet?.(loc.lat, loc.lon, loc.placeId);
       fx?.shake?.(0.95);
-      fx?.float?.(meta.label, meta.kind, fxX, fxY);
+      fx?.float?.(cleanLabel, meta.kind, fxX, fxY);
       sim?.disaster?.(loc.lat, loc.lon);
       micro?.applyAction?.('smite');
-      w.missions?.recordAction?.('disaster', meta.points);
     } else if (verbId === 'bless') {
       screenFlash('rgba(160,255,210,0.45)');
       fx?.spawn?.('aid', loc.lat, loc.lon);
       fx?.calmStreet?.();
-      fx?.float?.(meta.label, meta.kind, fxX, fxY);
+      fx?.float?.(cleanLabel, meta.kind, fxX, fxY);
       sim?.aid?.(loc.lat, loc.lon);
       micro?.applyAction?.('bless');
-      w.missions?.recordAction?.('aid', meta.points);
     } else if (verbId === 'infect') {
       screenFlash('rgba(110,235,120,0.45)');
       fx?.spawn?.('outbreak', loc.lat, loc.lon);
-      fx?.float?.(meta.label, meta.kind, fxX, fxY);
+      fx?.float?.(cleanLabel, meta.kind, fxX, fxY);
       sim?.castOutbreak?.(loc.lat, loc.lon);
       micro?.applyAction?.('infect');
-      w.missions?.recordAction?.('outbreak', meta.points);
     }
     return true;
   }
@@ -208,9 +204,8 @@ export function initScaleVerbs(w) {
     let hitCount = 0;
     if (isAb) {
       const hits = findCellTargets(x, y, virions, 68);
-      hitCount = hits.length || (virions.length ? 1 : 0); // generous phone hit-box when virions are on screen
+      hitCount = hits.length || (virions.length ? 1 : 0);
     } else {
-      // Surge mode: tapping anywhere near the focus cell (centre 45% of screen) drives pathogens in.
       const d = Math.hypot(x - innerWidth * 0.5, y - innerHeight * 0.5);
       hitCount = d < Math.min(innerWidth, innerHeight) * 0.45 ? 1 : 0;
     }
@@ -219,18 +214,17 @@ export function initScaleVerbs(w) {
     if (res.points > 0) {
       stats.cellHits += hitCount;
       screenFlash(isAb ? 'rgba(90,240,190,0.28)' : 'rgba(255,90,90,0.28)');
-      const comboText = res.combo > 1 ? ` x${res.combo}!` : '';
-      fx?.float?.(`${isAb ? '🛡️' : '🦠'} +${res.points}${comboText}`, isAb ? 'aid' : 'infected', x, y - 16);
+      const comboText = res.combo > 1 ? ` ×${res.combo}` : '';
+      fx?.float?.(`${isAb ? 'NEUTRALIZED' : 'SURGE'} +${res.points}${comboText}`, isAb ? 'aid' : 'infected', x, y - 16);
       w.scaleDepth?.noteCellHit?.(cellFight.mode, hitCount);
       micro?.applyAction?.(isAb ? 'antibodies' : 'surge');
-      w.missions?.recordAction?.(isAb ? 'aid' : 'outbreak', res.points);
       if (res.triggerWorldEffect) {
         const loc = currentStreetCoords();
         if (isAb) sim?.aid?.(loc.lat, loc.lon);
         else sim?.castOutbreak?.(loc.lat, loc.lon);
       }
     } else {
-      fx?.float?.(isAb ? 'Tap a virion!' : 'Tap the cell!', 'infected', x, y - 16);
+      fx?.float?.(isAb ? 'Tap a virion' : 'Tap the cell', 'infected', x, y - 16);
     }
     paintCellScore();
   }
@@ -242,7 +236,6 @@ export function initScaleVerbs(w) {
     scoreEl.textContent = `${cellFight.score} pts${combo}`;
   }
 
-  // Listen to taps on #space canvas for Cell fight (and Space tap-to-fling when Earth is clicked)
   const spaceCanvas = document.getElementById('space');
   let downX = 0, downY = 0;
   spaceCanvas?.addEventListener('pointerdown', e => { downX = e.clientX; downY = e.clientY; }, true);
@@ -253,7 +246,6 @@ export function initScaleVerbs(w) {
     }
   });
 
-  // Listen to taps on Cesium canvas when a Street verb is armed
   const earthEl = document.getElementById('earth');
   earthEl?.addEventListener('click', e => {
     if (!armedStreetVerb || mode !== 'street') return;
@@ -263,7 +255,6 @@ export function initScaleVerbs(w) {
     paintPressed();
   });
 
-  // Globe specialty verb hook on plague.onCast
   plague.onCast?.((power, lat, lon, placeId) => {
     if (!activeGlobeVerb) return;
     const v = activeGlobeVerb;
@@ -275,22 +266,21 @@ export function initScaleVerbs(w) {
       fx?.spawn?.('flood', lat, lon);
       w.scaleDepth?.addCrater?.('tsunami', lat, lon);
       fx?.shake?.(0.85);
-      fx?.float?.('🌊 TSUNAMI!', 'dead', innerWidth * 0.5, innerHeight * 0.44);
+      fx?.float?.('TSUNAMI', 'dead', innerWidth * 0.5, innerHeight * 0.44);
     } else if (v.id === 'volcano') {
       fx?.spawn?.('fire', lat, lon);
       fx?.spawn?.('quake', lat, lon);
       w.scaleDepth?.addCrater?.('volcano', lat, lon);
       fx?.shake?.(1.0);
-      fx?.float?.('🌋 ERUPTION!', 'dead', innerWidth * 0.5, innerHeight * 0.44);
+      fx?.float?.('ERUPTION', 'dead', innerWidth * 0.5, innerHeight * 0.44);
     } else if (v.id === 'vaccine') {
       sim?.aid?.(lat + 0.6, lon + 0.6);
       fx?.spawn?.('aid', lat, lon);
-      fx?.float?.('💉 VACCINATED!', 'aid', innerWidth * 0.5, innerHeight * 0.44);
+      fx?.float?.('VACCINATED', 'aid', innerWidth * 0.5, innerHeight * 0.44);
     } else if (v.id === 'quarantine') {
       fx?.spawn?.('aid', lat, lon);
-      fx?.float?.('🚧 QUARANTINED!', 'aid', innerWidth * 0.5, innerHeight * 0.44);
+      fx?.float?.('QUARANTINED', 'aid', innerWidth * 0.5, innerHeight * 0.44);
     }
-    w.missions?.recordAction?.(null, 50);
   });
 
   // ---- Contextual Bar Rendering (dirty-checked, zero idle DOM writes) ----
@@ -308,7 +298,7 @@ export function initScaleVerbs(w) {
     sfx?.play?.('click');
     if (mode === 'globe') {
       if (activeGlobeVerb?.id === verb.id) { activeGlobeVerb = null; plague.arm(null); }
-      else { activeGlobeVerb = verb; plague.arm(verb.basePower); toast(`${verb.icon} ${verb.name}: tap any place on Earth`, 2400); }
+      else { activeGlobeVerb = verb; plague.arm(verb.basePower); toast(`${verb.name}: tap any place on Earth`, 2400); }
       paintPressed();
       return;
     }
@@ -321,14 +311,14 @@ export function initScaleVerbs(w) {
         executeStreetVerb(verb.id);
       } else {
         armedStreetVerb = verb.id;
-        toast(`${verb.icon} ${verb.name}: tap a person (or tap again to strike nearest)`, 2400);
+        toast(`${verb.name}: tap a resident, or tap again for nearest`, 2400);
       }
       paintPressed();
       return;
     }
     if (mode === 'micro') {
       cellFight.mode = verb.id;
-      toast(verb.id === 'antibodies' ? '🛡️ Tap virions to neutralize them!' : '🦠 Tap the cell to surge pathogens!', 2200);
+      toast(verb.id === 'antibodies' ? 'Tap virions to neutralize them' : 'Tap the cell to surge pathogens', 2200);
       paintPressed();
       paintCellScore();
       return;
@@ -348,6 +338,8 @@ export function initScaleVerbs(w) {
     for (const v of verbs) {
       let btn = globeBtns.get(v.id);
       if (!btn) {
+        const icoSpan = el('span', {class: 'ico', 'aria-hidden': 'true'});
+        icoSpan.innerHTML = iconHtml(v.id, v.icon);
         btn = el('button', {
           type: 'button',
           class: 'sv-power',
@@ -355,7 +347,7 @@ export function initScaleVerbs(w) {
           'aria-pressed': 'false',
           title: v.desc,
           onclick: () => onVerbClick(v),
-        }, el('span', {class: 'ico'}, v.icon), v.name);
+        }, icoSpan, v.name);
         powersEl.append(btn);
         globeBtns.set(v.id, btn);
       }
@@ -365,6 +357,12 @@ export function initScaleVerbs(w) {
       if (!activeIds.has(id)) btn.hidden = true;
     }
   }
+
+  barEl.addEventListener('scroll', () => {
+    const canScroll = barEl.scrollWidth > barEl.clientWidth + 4;
+    const atEnd = barEl.scrollLeft + barEl.clientWidth >= barEl.scrollWidth - 4;
+    barEl.classList.toggle('fade-right', canScroll && !atEnd);
+  }, {passive: true});
 
   function syncBar() {
     const nextMode = scaleModeFor({
@@ -385,7 +383,6 @@ export function initScaleVerbs(w) {
 
     const dockEl = document.getElementById('dock');
     if (isGlobe) {
-      // Unify Globe specialty verbs right into #powers (never a second stacked bar above #dock).
       syncGlobeButtons(verbs, inCampaign);
       btns.clear();
       for (const [id, btn] of globeBtns) if (!btn.hidden) btns.set(id, btn);
@@ -407,6 +404,8 @@ export function initScaleVerbs(w) {
     tagEl.textContent = MODE_LABEL[mode] || mode;
     const kids = [tagEl];
     for (const v of verbs) {
+      const icoSpan = el('span', {class: 'sv-ico', 'aria-hidden': 'true'});
+      icoSpan.innerHTML = iconHtml(v.id, v.icon);
       const btn = el('button', {
         type: 'button',
         class: 'sv-btn',
@@ -414,7 +413,7 @@ export function initScaleVerbs(w) {
         'aria-pressed': 'false',
         title: v.desc,
         onclick: () => onVerbClick(v),
-      }, el('span', {class: 'sv-ico'}, v.icon), v.name);
+      }, icoSpan, v.name);
       btns.set(v.id, btn);
       kids.push(btn);
     }
@@ -456,7 +455,6 @@ export function initScaleVerbs(w) {
   };
 }
 
-// Self-start once app.js publishes globalThis.worldSim.
 if (typeof document !== 'undefined') {
   const wait = setInterval(() => {
     const w = globalThis.worldSim;
