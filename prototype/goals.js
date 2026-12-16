@@ -166,7 +166,7 @@ export function initGoals({sim, plague}) {
   setInterval(() => { if (state.side) update(); }, POLL_MS);
 
   const asked = new URLSearchParams(location.search).get('side');
-  if (asked === 'explore') explore(); else if (SIDES[asked]) begin(asked); else picker.hidden = false;
+  if (SIDES[asked]) begin(asked); else explore();
   return {begin, explore, resume, replay, showPicker, update, get side() { return state.side; }, get goals() { return state.goals; }};
 }
 

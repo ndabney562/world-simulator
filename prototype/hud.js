@@ -1,6 +1,6 @@
-// One HUD (#228 + World-Class Design System):
-// Arranges panels into four calm zones, provides a unified Control Menu sheet, quick-jump Search chips,
-// fixed-geometry Zoom Rail feedback, Subject Inspector vitals, and SVG iconography.
+// One HUD (#228 + World-Class Obsidian Spatial Design System):
+// Single-row top telemetry bar, interactive Scale Switcher popover, whisper-thin scrubber rail,
+// unified matte obsidian bottom dock, compact 1-row diagnostic strip, and Control Menu sheet.
 // Presentation only: reads sim state, never mutates simulation rules (ADR 0008).
 import {powerState, hud as goalsHud} from './goals-rules.js';
 import {nextStep} from './hud-rules.js';
@@ -9,11 +9,24 @@ import {iconHtml} from './icons.js';
 const narrow = () => matchMedia('(max-width:600px)').matches;
 
 const QUICK_CITIES = [
-  {name: 'New York', lat: 40.7128, lon: -74.006, h: 1600},
-  {name: 'Tokyo', lat: 35.6762, lon: 139.6503, h: 1800},
-  {name: 'London', lat: 51.5074, lon: -0.1278, h: 1600},
-  {name: 'Cairo', lat: 30.0444, lon: 31.2357, h: 2000},
-  {name: 'São Paulo', lat: -23.5505, lon: -46.6333, h: 2200},
+  {name: 'New York', lat: 40.6335, lon: -74.0255, h: 1200},
+  {name: 'Tokyo', lat: 35.6595, lon: 139.7004, h: 1200},
+  {name: 'London', lat: 51.5136, lon: -0.1340, h: 1200},
+  {name: 'Paris', lat: 48.8590, lon: 2.3600, h: 1200},
+  {name: 'Cairo', lat: 30.0609, lon: 31.2197, h: 1400},
+  {name: 'Sydney', lat: -33.8861, lon: 151.2111, h: 1400},
+];
+
+const SCALE_STOPS = [
+  {L: 26.9, label: 'Universe', sub: '93B ly'},
+  {L: 21.0, label: 'Milky Way', sub: '100k ly'},
+  {L: 13.1, label: 'Solar System', sub: '10B km'},
+  {L: 7.1, label: 'Earth', sub: '12,700 km'},
+  {L: 4.6, label: 'City', sub: '40 km'},
+  {L: 2.4, label: 'Street', sub: '250 m'},
+  {L: 0.3, label: 'Person', sub: '2 m'},
+  {L: -4.2, label: 'Cell', sub: '60 µm'},
+  {L: -6.6, label: 'Virus', sub: '250 nm'},
 ];
 
 function toast(msg, ms = 2600) {
@@ -29,10 +42,16 @@ export function initHud(world = globalThis.worldSim) {
   const $ = id => document.getElementById(id);
   document.body.classList.add('hud');
 
-  // ---- Bottom dock: scale readout + morphing powers/scale-verbs ----
+  // ---- Bottom dock: interactive scale readout + morphing powers/scale-verbs ----
   const dock = Object.assign(document.createElement('div'), {id: 'dock'});
   $('powers').before(dock);
-  dock.append($('readout'), $('powers'));
+  const readout = $('readout');
+  readout.setAttribute('role', 'button');
+  readout.setAttribute('tabindex', '0');
+  readout.setAttribute('aria-haspopup', 'true');
+  readout.setAttribute('aria-expanded', 'false');
+  readout.setAttribute('aria-label', 'Switch scale');
+  dock.append(readout, $('powers'));
 
   // Populate unified geometric SVG icons on core Earth powers
   for (const k of ['outbreak', 'disaster', 'aid']) {
@@ -40,7 +59,60 @@ export function initHud(world = globalThis.worldSim) {
     if (ico) ico.innerHTML = iconHtml(k);
   }
 
-  // ---- Top-right Search + Menu drawer trigger ----
+  // ---- Interactive Scale Switcher Popover (1-tap jump to any scale) ----
+  const scalePop = Object.assign(document.createElement('div'), {
+    id: 'scale-popover', className: 'glass', hidden: true,
+  });
+  scalePop.setAttribute('role', 'menu');
+  scalePop.setAttribute('aria-label', 'Jump to scale');
+  scalePop.innerHTML = `<div class="sp-head"><span>SCALE</span><span class="sp-hint">Tap to jump</span></div><div class="sp-grid"></div>`;
+  const spGrid = scalePop.querySelector('.sp-grid');
+  const spButtons = [];
+  for (const stop of SCALE_STOPS) {
+    const b = Object.assign(document.createElement('button'), {
+      type: 'button', className: 'sp-stop',
+    });
+    b.dataset.l = String(stop.L);
+    b.innerHTML = `<b>${stop.label}</b><small>${stop.sub}</small>`;
+    b.addEventListener('click', () => {
+      const w = globalThis.worldSim || world;
+      closeScalePop();
+      if (w?.flyToL) w.flyToL(stop.L);
+    });
+    spGrid.append(b);
+    spButtons.push({stop, b});
+  }
+  document.body.append(scalePop);
+
+  const openScalePop = () => {
+    const curL = parseFloat(readout.dataset.l || '7.1');
+    let best = spButtons[0], bestD = Infinity;
+    for (const item of spButtons) {
+      const d = Math.abs(item.stop.L - curL);
+      if (d < bestD) { bestD = d; best = item; }
+    }
+    for (const item of spButtons) item.b.classList.toggle('active', item === best);
+    scalePop.hidden = false;
+    readout.setAttribute('aria-expanded', 'true');
+    readout.classList.add('open');
+  };
+  const closeScalePop = () => {
+    scalePop.hidden = true;
+    readout.setAttribute('aria-expanded', 'false');
+    readout.classList.remove('open');
+  };
+  readout.addEventListener('click', e => {
+    e.stopPropagation();
+    if (scalePop.hidden) openScalePop(); else closeScalePop();
+  });
+  readout.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (scalePop.hidden) openScalePop(); else closeScalePop(); }
+  });
+  document.addEventListener('pointerdown', e => {
+    if (!scalePop.hidden && !scalePop.contains(e.target) && !readout.contains(e.target)) closeScalePop();
+  });
+
+  // ---- Top-right Search + Menu trigger (aligned on ONE single top row!) ----
   const help = $('help');
   help.innerHTML = iconHtml('menu');
   help.setAttribute('aria-label', 'Menu and controls');
@@ -59,16 +131,16 @@ export function initHud(world = globalThis.worldSim) {
   for (const c of QUICK_CITIES) {
     const chip = Object.assign(document.createElement('button'), {type: 'button', className: 'sq-chip', textContent: c.name});
     chip.addEventListener('pointerdown', e => {
-      e.preventDefault(); // prevent blur before click fires
+      e.preventDefault();
       const w = globalThis.worldSim || world;
       const C = globalThis.Cesium;
       if (w?.viewer && C) {
         w.micro?.leavePerson?.();
         if (w.space?.active) w.exitSpace?.();
         w.viewer.camera.flyTo({
-          destination: C.Cartesian3.fromDegrees(c.lon, c.lat - 0.012, c.h),
+          destination: C.Cartesian3.fromDegrees(c.lon, c.lat - 0.008, c.h),
           orientation: {heading: 0, pitch: C.Math.toRadians(-38), roll: 0},
-          duration: 2.2,
+          duration: 2.0,
         });
         toast(`Flying to ${c.name}`);
       }
@@ -79,6 +151,7 @@ export function initHud(world = globalThis.worldSim) {
   document.body.append(quickRow);
 
   const openSearch = () => {
+    closeScalePop();
     bar.classList.add('open');
     quickRow.hidden = false;
     input.focus();
@@ -96,7 +169,7 @@ export function initHud(world = globalThis.worldSim) {
     else if (e.key === 'Enter' && narrow()) setTimeout(closeSearch, 60);
   });
 
-  // ---- Unified Control Menu Sheet (replaces raw ? -> #welcome reopen) ----
+  // ---- Unified Control Menu Sheet ----
   const menu = Object.assign(document.createElement('div'), {id: 'menu-sheet', className: 'sheet', hidden: true});
   menu.setAttribute('role', 'dialog');
   menu.setAttribute('aria-modal', 'true');
@@ -106,7 +179,7 @@ export function initHud(world = globalThis.worldSim) {
       <div class="menu-head">
         <div>
           <p class="ws-eyebrow">WORLD SIMULATOR</p>
-          <h1 id="menu-title">Controls & Mode</h1>
+          <h1 id="menu-title">Controls &amp; Mode</h1>
         </div>
         <button id="menu-close" class="icon-btn" type="button" aria-label="Close menu">${iconHtml('close')}</button>
       </div>
@@ -123,8 +196,8 @@ export function initHud(world = globalThis.worldSim) {
         <button id="menu-sound" type="button" class="secondary menu-row-btn"><span class="ico" id="menu-sound-ico"></span><span id="menu-sound-lbl">Sound: On</span></button>
       </div>
       <div class="menu-tips">
-        <span><b>Pinch or drag rail</b> to move from Cell to Universe</span>
-        <span><b>Tap any resident</b> on a street to inspect &amp; dive in</span>
+        <span><b>Tap the scale pill</b> in the bottom-left to jump anywhere from Virus to Universe</span>
+        <span><b>Tap any resident</b> on a street to inspect their body &amp; cells</span>
       </div>
     </div>`;
   document.body.append(menu);
@@ -144,6 +217,7 @@ export function initHud(world = globalThis.worldSim) {
   }
 
   function openMenu() {
+    closeScalePop();
     const w = $('welcome');
     if (w) w.hidden = true;
     syncMenu();
@@ -151,14 +225,18 @@ export function initHud(world = globalThis.worldSim) {
   }
   function closeMenu() { menu.hidden = true; }
 
-  // Intercept #help click (in capture phase so it opens the clean Control Menu instead of #welcome)
   help.addEventListener('click', e => {
     e.stopImmediatePropagation();
     openMenu();
   }, true);
   menu.addEventListener('click', e => { if (e.target === menu) closeMenu(); });
   $('menu-close')?.addEventListener('click', closeMenu);
-  addEventListener('keydown', e => { if (e.key === 'Escape' && !menu.hidden) closeMenu(); });
+  addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      if (!menu.hidden) closeMenu();
+      else if (!scalePop.hidden) closeScalePop();
+    }
+  });
 
   for (const b of menu.querySelectorAll('.menu-mode')) {
     b.addEventListener('click', () => {
@@ -191,48 +269,55 @@ export function initHud(world = globalThis.worldSim) {
     }
   });
 
-  // ---- Top status card: single clean expand chevron ----
+  // ---- Top status capsule: single-row collapsed by default on mobile, tap to expand ----
   const st = $('status');
+  const stTop = st.querySelector('.st-top');
+  const stDot = Object.assign(document.createElement('span'), {className: 'st-dot'});
+  stDot.setAttribute('aria-hidden', 'true');
+  stTop.prepend(stDot);
+
+  // Compact inline summary counters shown on the 1-row collapsed bar when an outbreak is active
+  const stInline = Object.assign(document.createElement('span'), {id: 'st-inline'});
+  stInline.innerHTML = '<b class="si-inf">0</b><span class="si-sep">·</span><b class="si-dead">0</b>';
+  stInline.hidden = true;
+  $('st-level').after(stInline);
+
   const more = Object.assign(document.createElement('button'), {id: 'st-more', type: 'button', innerHTML: iconHtml('chevron')});
-  st.querySelector('.st-top').append(more);
+  stTop.append(more);
   const setOpen = on => {
     st.classList.toggle('open', on);
     more.setAttribute('aria-expanded', String(on));
     more.setAttribute('aria-label', on ? 'Show less' : 'Show more');
   };
-  setOpen(!narrow());
+  setOpen(false);
   more.addEventListener('click', e => { e.stopPropagation(); setOpen(!st.classList.contains('open')); });
   st.addEventListener('click', e => { if (!e.target.closest('button')) setOpen(!st.classList.contains('open')); });
 
-  // ---- Subject Inspector vitals bar (unified across #resident & #host-card) ----
-  for (const cardId of ['resident', 'host-card']) {
-    const card = $(cardId);
-    const meta = card?.querySelector('p');
-    if (card && meta && !card.querySelector('.subj-vitals')) {
-      const vitals = Object.assign(document.createElement('div'), {className: 'subj-vitals'});
-      vitals.innerHTML = '<span class="subj-bar"><i></i></span><span class="subj-state"></span>';
-      meta.after(vitals);
-    }
+  // ---- Subject Inspector vitals bar (for #resident street card; #host-card is a compact 1-row strip) ----
+  const resCard = $('resident');
+  const resMeta = resCard?.querySelector('p');
+  if (resCard && resMeta && !resCard.querySelector('.subj-vitals')) {
+    const vitals = Object.assign(document.createElement('div'), {className: 'subj-vitals'});
+    vitals.innerHTML = '<span class="subj-bar"><i></i></span><span class="subj-state"></span>';
+    resMeta.after(vitals);
   }
   function syncSubjectVitals() {
-    for (const cardId of ['resident', 'host-card']) {
-      const card = $(cardId);
-      if (!card || card.hidden) continue;
-      const health = card.dataset.health || 'healthy';
-      const fill = card.querySelector('.subj-bar i');
-      const label = card.querySelector('.subj-state');
+    if (resCard && !resCard.hidden) {
+      const health = resCard.dataset.health || 'healthy';
+      const fill = resCard.querySelector('.subj-bar i');
+      const label = resCard.querySelector('.subj-state');
       if (fill) fill.style.width = health === 'dead' ? '0%' : health === 'sick' ? '38%' : '100%';
       if (label) label.textContent = health === 'dead' ? 'Deceased' : health === 'sick' ? 'Infected' : 'Healthy';
     }
   }
 
-  // ---- Zoom rail: clear floating pill when zooming or touching ----
+  // ---- Whisper-thin Zoom Scrubber Rail feedback ----
   const rb = $('ruler-bar');
   let rulerTimer = null;
   function pulseRuler() {
     document.body.classList.add('ruler-active');
     clearTimeout(rulerTimer);
-    rulerTimer = setTimeout(() => document.body.classList.remove('ruler-active'), 1600);
+    rulerTimer = setTimeout(() => document.body.classList.remove('ruler-active'), 1400);
   }
   rb.addEventListener('pointerdown', () => { document.body.classList.add('ruler-touch', 'ruler-active'); clearTimeout(rulerTimer); });
   addEventListener('pointerup', () => { document.body.classList.remove('ruler-touch'); pulseRuler(); });
@@ -258,6 +343,8 @@ export function initHud(world = globalThis.worldSim) {
   const shown = el => el && !el.hidden && el.getClientRects().length > 0;
 
   const thumb = $('ruler-thumb'), scaleRef = $('scale-ref');
+  const infEl = $('st-infected'), deadEl = $('st-dead');
+  const siInf = stInline.querySelector('.si-inf'), siDead = stInline.querySelector('.si-dead');
   let last = null, lastCtxH = '', lastStBot = '', lastScaleName = '';
   function update() {
     if (thumb.dataset.name !== scaleRef.textContent) {
@@ -271,6 +358,13 @@ export function initHud(world = globalThis.worldSim) {
     const goals = w?.goals?.goals || null;
     const buttons = [...document.querySelectorAll('#powers button[data-power]')];
     const usable = buttons.filter(b => powerState(goals, b.dataset.power).visible);
+    const snap = w?.plague?.snapshot;
+    const hasActivity = !!snap && (snap.infected > 0 || snap.dead > 0);
+    stInline.hidden = !hasActivity;
+    if (hasActivity) {
+      if (siInf && infEl) siInf.textContent = infEl.textContent;
+      if (siDead && deadEl) siDead.textContent = deadEl.textContent;
+    }
     const state = {
       ready: !!w?.plague,
       where: document.body.classList.contains('micro') ? 'micro' : document.body.classList.contains('space') ? 'space' : document.body.classList.contains('person') ? 'person' : 'earth',
@@ -278,12 +372,12 @@ export function initHud(world = globalThis.worldSim) {
       over: !!goals && goals.outcome !== 'playing',
       affordable: usable.some(b => powerState(goals, b.dataset.power).affordable),
       goalLines: goals && w?.sim ? goalsHud(goals, w.sim.snapshot()).lines : [],
-      started: !!w?.plague?.snapshot && (w.plague.snapshot.infected > 0 || w.plague.snapshot.dead > 0),
+      started: hasActivity,
     };
     last = state;
     const text = nextStep(state);
-    const busy = slot.some(shown);
-    const quiet = state.where === 'space' || state.where === 'micro' || (!state.side && state.started && state.where === 'earth');
+    const busy = slot.some(shown) || !scalePop.hidden;
+    const quiet = state.where === 'space' || state.where === 'micro' || (!state.side && state.where === 'earth');
     const hide = busy || quiet || !text;
     if (next.hidden !== hide) next.hidden = hide;
     if (next.textContent !== text) next.textContent = text;
@@ -299,7 +393,7 @@ export function initHud(world = globalThis.worldSim) {
   const mo = new MutationObserver(() => update());
   mo.observe(document.body, {attributes: true, attributeFilter: ['class']});
   for (const el of slot) if (el) mo.observe(el, {attributes: true, attributeFilter: ['hidden', 'data-health']});
-  return {update, setOpen, openMenu, closeMenu, get state() { return last; }, get next() { return next.hidden ? '' : next.textContent; }};
+  return {update, setOpen, openMenu, closeMenu, openScalePop, closeScalePop, get state() { return last; }, get next() { return next.hidden ? '' : next.textContent; }};
 }
 
 if (typeof document !== 'undefined') {

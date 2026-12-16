@@ -9,7 +9,7 @@ import {PERSON_RANGE, MICRO_MIN_L, UM, CELL_R_UM, ANTIBODY_UM, MIN_VIRION_PX, MI
 import {PATHOGEN_INFO, minLFor, hostKey, hostShares, cityPathogen} from './pathogen-rules.js';
 import {MICRO_HEADER_LEN, VIRION_STRIDE, ANTIBODY_STRIDE} from './sim.js';
 import {horizontalFov} from './view-math.js';
-import {tissueMaterial, virionMaterial, floaters} from './micro-look.js';
+import {glassBodyMaterial, organCoreMaterial, tissueMaterial, virionMaterial, floaters} from './micro-look.js';
 import {conditionsFor} from './streets-rules.js';
 
 const PERSON_TOP_L = 0.3;   // the Person stop's log10 width when no street resident is followed (a 3D figure in the micro scene)
@@ -22,41 +22,31 @@ function canvasTex(THREE, size, draw, repeat) {
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat); t.anisotropy = 4;
   return t;
 }
-// The Person stop's Obsidian Bio-Scan Stage: radial metric floor rings, a volumetric depth halo behind the figure,
-// and a soft dark contact shadow, keeping visual cohesion from orbit into cellular scale.
+// Minimal Obsidian Diagnostic Stage: whisper-thin concentric metric hairlines and soft atmospheric halo.
 function streetTextures(THREE) {
   const tex = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
   const ground = tex(1024, 1024, (g, w, h) => {
     const cx = w * 0.5, cy = h * 0.5;
-    const bg = g.createRadialGradient(cx, cy, 0, cx, cy, w * 0.48);
-    bg.addColorStop(0, 'rgba(26,42,72,0.78)');
-    bg.addColorStop(0.32, 'rgba(14,24,44,0.62)');
-    bg.addColorStop(0.68, 'rgba(9,15,30,0.28)');
-    bg.addColorStop(1, 'rgba(9,15,30,0)');
+    const bg = g.createRadialGradient(cx, cy, 0, cx, cy, w * 0.44);
+    bg.addColorStop(0, 'rgba(30,52,86,0.36)');
+    bg.addColorStop(0.36, 'rgba(12,20,38,0.18)');
+    bg.addColorStop(1, 'rgba(6,10,20,0)');
     g.fillStyle = bg; g.fillRect(0, 0, w, h);
-    // Concentric metric scale rings around the subject.
-    for (const [rad, alpha, lw, dash] of [[0.09, 0.45, 2.2, []], [0.18, 0.28, 1.5, [8, 8]], [0.29, 0.18, 1.2, []], [0.42, 0.09, 1.0, [4, 12]]]) {
-      g.save(); g.strokeStyle = `rgba(125,211,252,${alpha})`; g.lineWidth = lw; g.setLineDash(dash);
+    for (const [rad, alpha, lw, dash] of [[0.10, 0.32, 1.3, []], [0.21, 0.16, 1.0, [6, 10]], [0.34, 0.08, 0.9, []]]) {
+      g.save(); g.strokeStyle = `rgba(148,210,255,${alpha})`; g.lineWidth = lw; g.setLineDash(dash);
       g.beginPath(); g.arc(cx, cy, w * rad, 0, Math.PI * 2); g.stroke(); g.restore();
-    }
-    // Subtle cardinal calibration ticks.
-    g.strokeStyle = 'rgba(148,197,255,0.22)'; g.lineWidth = 1.4;
-    for (let i = 0; i < 8; i++) {
-      const a = i * Math.PI / 4, r0 = w * 0.09, r1 = w * (i % 2 === 0 ? 0.34 : 0.21);
-      g.beginPath(); g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); g.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); g.stroke();
     }
   });
   const facade = tex(1024, 512, (g, w, h) => {
-    // Soft volumetric depth halo behind the silhouette (no painted buildings or signage).
-    const rg = g.createRadialGradient(w * 0.5, h * 0.62, 16, w * 0.5, h * 0.62, w * 0.44);
-    rg.addColorStop(0, 'rgba(56,120,210,0.34)');
-    rg.addColorStop(0.42, 'rgba(24,52,102,0.16)');
-    rg.addColorStop(1, 'rgba(9,15,30,0)');
+    const rg = g.createRadialGradient(w * 0.5, h * 0.56, 12, w * 0.5, h * 0.56, w * 0.42);
+    rg.addColorStop(0, 'rgba(56,140,220,0.22)');
+    rg.addColorStop(0.45, 'rgba(18,38,76,0.10)');
+    rg.addColorStop(1, 'rgba(6,10,20,0)');
     g.fillStyle = rg; g.fillRect(0, 0, w, h);
   });
   const shadow = tex(128, 128, (g, w) => { const rg = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
-    rg.addColorStop(0, 'rgba(2,5,12,0.95)'); rg.addColorStop(0.55, 'rgba(2,5,12,0.48)'); rg.addColorStop(1, 'rgba(2,5,12,0)'); g.fillStyle = rg; g.fillRect(0, 0, w, w); });
+    rg.addColorStop(0, 'rgba(2,5,12,0.85)'); rg.addColorStop(0.55, 'rgba(2,5,12,0.35)'); rg.addColorStop(1, 'rgba(2,5,12,0)'); g.fillStyle = rg; g.fillRect(0, 0, w, w); });
   return {ground, facade, shadow};
 }
 function cellPattern(g, n, {fill, edge, dots}, seed) {
@@ -157,42 +147,49 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   const sunL = new THREE.DirectionalLight(0xfff4ea, 1.8); sunL.position.set(0.4, 0.8, 1); ms.add(sunL);
   const rim = new THREE.DirectionalLight(0x9fc4ff, 0.7); rim.position.set(-1, -0.4, 0.3); ms.add(rim);
 
-  const skinTex = canvasTex(THREE, 256, (g, n) => cellPattern(g, n, {fill: '#f3c9b4', edge: '#c98f7c'}, 11), 4e6 / 400); // corneocytes ~50 µm
+  // Dark-field translucent epidermal / vascular transition layers matching the Obsidian bio-scan palette.
+  const skinTex = canvasTex(THREE, 256, (g, n) => cellPattern(g, n, {fill: '#1b2c46', edge: '#0a1220'}, 11), 4e6 / 400);
   const skin = new THREE.Mesh(new THREE.PlaneGeometry(4e6, 4e6), new THREE.MeshBasicMaterial({map: skinTex, transparent: true}));
   skin.position.z = 80; ms.add(skin);
-  const tissueTex = canvasTex(THREE, 256, (g, n) => cellPattern(g, n, {fill: '#e7848e', edge: '#7c2433', dots: '#8b3b6e'}, 5), 2e5 / 170);
+  const tissueTex = canvasTex(THREE, 256, (g, n) => cellPattern(g, n, {fill: '#233658', edge: '#090f1c', dots: '#3b4a7a'}, 5), 2e5 / 170);
   const tissue = new THREE.Mesh(new THREE.PlaneGeometry(2e5, 2e5), new THREE.MeshBasicMaterial({map: tissueTex, transparent: true}));
-  tissue.position.z = -14; ms.add(tissue);
+  tissue.position.z = -18; ms.add(tissue);
 
-  // Neighbouring cells: one packed layer around the focus cell, a fixed seeded layout.
-  const cellMat = tissueMaterial(THREE); // translucent, glowing from inside (micro-look.js)
-  const cellGeo = new THREE.SphereGeometry(1, 40, 28);
-  const spots = []; { let s = 99; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647); const step = 21.5;
-    for (let i = -16; i <= 16; i++) for (let j = -16; j <= 16; j++) {
-      const x = (i + (j % 2) * 0.5) * step, y = j * step * 0.87;
-      if (Math.hypot(x, y) > 330 || Math.hypot(x, y) < 15) continue;
-      spots.push([x + (r() - 0.5) * 4, y + (r() - 0.5) * 4, -4 + (r() - 0.5) * 3, 7.5 + r() * 1.5, 0.62 + r() * 0.25]);
+  // Neighbouring cells: multi-layer 3D depth field (foreground, mid, and deep background) with organic non-uniform shapes.
+  const cellMat = tissueMaterial(THREE, {wobble: 0.055});
+  const cellGeo = new THREE.SphereGeometry(1, 36, 24);
+  const spots = []; { let s = 99; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647); const step = 22.5;
+    for (let i = -14; i <= 14; i++) for (let j = -14; j <= 14; j++) {
+      const x = (i + (j % 2) * 0.5) * step, y = j * step * 0.88;
+      const d = Math.hypot(x, y);
+      if (d > 310 || d < 17) continue;
+      const zLayer = (r() < 0.28 ? -26 - r() * 14 : r() < 0.72 ? -8 - r() * 12 : 4 + r() * 6);
+      const rx = 6.8 + r() * 2.4, ry = rx * (0.84 + r() * 0.32), rz = rx * (0.68 + r() * 0.25);
+      spots.push([x + (r() - 0.5) * 6, y + (r() - 0.5) * 6, zLayer, rx, ry, rz, r() * Math.PI, 0.52 + r() * 0.38]);
     } }
   const cells = new THREE.InstancedMesh(cellGeo, cellMat, spots.length);
-  { const m = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
-    spots.forEach(([x, y, z, r, k], i) => { m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(r, r, r * 0.75)); cells.setMatrixAt(i, m); cells.setColorAt(i, c.setScalar(k)); }); }
+  { const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color();
+    spots.forEach(([x, y, z, rx, ry, rz, ang, k], i) => {
+      e.set(ang * 0.3, ang * 0.5, ang); q.setFromEuler(e);
+      m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(rx, ry, rz));
+      cells.setMatrixAt(i, m); cells.setColorAt(i, c.setScalar(k));
+    }); }
   ms.add(cells);
-  // The focus cell: a see-through membrane, its nucleus and a few mitochondria.
+  // The focus cell: crystal-clear dark-field membrane, luminous nucleus, and drifting organelles.
   const focus = new THREE.Group(); ms.add(focus);
-  const membraneMat = tissueMaterial(THREE, {opacity: 0.42, nucleusAmount: 0}); membraneMat.depthWrite = false;
+  const membraneMat = tissueMaterial(THREE, {opacity: 0.44, nucleusAmount: 0, wobble: 0.032}); membraneMat.depthWrite = false;
   const membrane = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM, 64, 40), membraneMat);
-  const nucleusMat = tissueMaterial(THREE, {opacity: 0.92, rim: 0xd9b8ff, nucleusAmount: 0});
-  const nucleus = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM * 0.38, 40, 28), nucleusMat);
+  const nucleusMat = tissueMaterial(THREE, {opacity: 0.88, rim: 0x93c5fd, nucleusAmount: 0, wobble: 0.02});
+  const nucleus = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM * 0.36, 40, 28), nucleusMat);
   nucleus.renderOrder = -1;
-  nucleus.position.set(1.2, -0.8, 0); focus.add(membrane, nucleus);
-  // A bright rim (a slightly larger back-facing shell) so the focus cell's edge reads against the tissue.
-  const rimMat = new THREE.MeshBasicMaterial({color: 0xffe3e6, side: THREE.BackSide, transparent: true, opacity: 0.85});
-  const rimShell = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM * 1.035, 64, 40), rimMat); focus.add(rimShell);
-  const nucleolus = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM * 0.12, 20, 14), new THREE.MeshStandardMaterial({color: 0x4a2a6e, roughness: 0.6}));
-  nucleolus.position.set(2.2, -0.2, 2.4); focus.add(nucleolus);
-  const mito = new THREE.MeshStandardMaterial({color: 0xd86a4a, roughness: 0.7});
-  for (let i = 0; i < 9; i++) { const o = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 1.4, 4, 8), mito); const a = i * 2.39, rr = 5.5 + (i % 3);
-    o.position.set(Math.cos(a) * rr, Math.sin(a) * rr, ((i % 4) - 1.5) * 2); o.rotation.set(a, i, a * 0.5); focus.add(o); }
+  nucleus.position.set(1.1, -0.7, 0); focus.add(membrane, nucleus);
+  const rimMat = new THREE.MeshBasicMaterial({color: 0x7dd3fc, side: THREE.BackSide, transparent: true, opacity: 0.55});
+  const rimShell = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM * 1.028, 64, 40), rimMat); focus.add(rimShell);
+  const nucleolus = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM * 0.11, 20, 14), new THREE.MeshStandardMaterial({color: 0x38bdf8, emissive: 0x0c4a6e, roughness: 0.45}));
+  nucleolus.position.set(2.0, -0.2, 2.2); focus.add(nucleolus);
+  const mito = new THREE.MeshStandardMaterial({color: 0xf59e0b, emissive: 0x451a03, roughness: 0.55});
+  for (let i = 0; i < 9; i++) { const o = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 1.35, 4, 8), mito); const a = i * 2.39, rr = 5.4 + (i % 3);
+    o.position.set(Math.cos(a) * rr, Math.sin(a) * rr, ((i % 4) - 1.5) * 2.1); o.rotation.set(a, i, a * 0.5); focus.add(o); }
 
   const vMat = virionMaterial(THREE);
   // Floating particles in the fluid around the zoom centre (depth at every zoom).
@@ -221,106 +218,88 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   const glows = new THREE.Points(glowGeo, new THREE.PointsMaterial({size: 16, sizeAttenuation: false, map: glowTex(THREE), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending}));
   glows.frustumCulled = false; ms.add(glows);
 
-  // The Person stop where no street resident is followed: a figure standing in the micro scene (metres scaled to micrometres),
-  // chest at the origin so the dive goes through their skin. Built on first use.
+  // Sculpted Obsidian Diagnostic Glass-Body anatomical silhouette with luminous internal pulmonary/cardiac core.
   const FIG_SCALE = 1e6;
   const V = {id: -1, health: 0, female: false, city: 0, name: '', picks: 0, fig: null};
   function buildFigure(female) {
     const g = new THREE.Group(), mats = {};
-    const mat = k => (mats[k] = new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 0.6, transparent: true}));
+    const shell = mats.shell = glassBodyMaterial(THREE);
+    const organ = mats.organ = organCoreMaterial(THREE, {color: 0x0ea5e9, glow: 0x67e8f9, opacity: 0.52});
+    const heartM = mats.heart = organCoreMaterial(THREE, {color: 0x38bdf8, glow: 0xbae6fd, opacity: 0.85});
     const addTo = (parent, geo, m, x, y, z, sx = 1, sy = 1, sz = 1) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.scale.set(sx, sy, sz); parent.add(o); return o; };
-    const skin = mat('skin'), shirt = mat('shirt'), legs = mat('trousers'), hair = mat('hair'), eye = mat('eye'), brow = mat('brow'), lip = mat('lip'), white = mat('white'), shoe = mat('shoe'), trim = mat('trim'), sole = mat('sole');
-    eye.color.set(0x231914); white.color.set(0xffffff); shoe.color.set(0x24272f); trim.color.set(0x2c2e36); sole.color.set(0xe7e3da);
-    // Articulated stylized character with natural contrapposto weight shift, articulated torso/head/arms, and clothing trim.
+    const lathe = (parent, prof, m, sx = 1, sz = 0.68, y = 0) => addTo(parent, new THREE.LatheGeometry(prof.map(([r, h]) => new THREE.Vector2(r, h)), 48), m, 0, y, 0, sx, 1, sz);
+
     const person = new THREE.Group(); g.add(person);
-    const upper = new THREE.Group(); upper.position.set(0.012, 0.9, 0); upper.rotation.z = -0.025; person.add(upper);
-    const lathe = (parent, prof, m, sx = 1, sz = 0.7, y = 0) => addTo(parent, new THREE.LatheGeometry(prof.map(([r, h]) => new THREE.Vector2(r, h)), 40), m, 0, y, 0, sx, 1, sz);
-    const sw = female ? 0.96 : 1.1;
-    if (female) {
-      lathe(upper, [[0, -0.4], [0.28, -0.4], [0.25, -0.28], [0.19, -0.08], [0.135, 0.08], [0.122, 0.17], [0.145, 0.31], [0.16, 0.41], [0.15, 0.5], [0.095, 0.545], [0, 0.55]], shirt, sw, 0.7);
-      addTo(upper, new THREE.TorusGeometry(0.122 * sw, 0.012, 10, 28), trim, 0, 0.14, 0, 1, 1, 0.72).rotation.x = Math.PI / 2; // subtle waist sash
-    } else {
-      lathe(upper, [[0, -0.04], [0.162, -0.03], [0.166, 0.08], [0.174, 0.22], [0.192, 0.38], [0.194, 0.48], [0.115, 0.545], [0, 0.55]], shirt, sw, 0.65);
-      lathe(person, [[0, 0.79], [0.158, 0.795], [0.168, 0.905], [0, 0.91]], legs, sw, 0.67); // trousers seat
-      addTo(upper, new THREE.TorusGeometry(0.162 * sw, 0.014, 10, 28), trim, 0, -0.02, 0, 1, 1, 0.67).rotation.x = Math.PI / 2; // belt
-    }
-    addTo(upper, new THREE.TorusGeometry(0.064, 0.013, 10, 24), shirt, 0, 0.542, 0.005, 1.05, 1, 0.92).rotation.x = Math.PI / 2; // neckline collar
-    // Head & neck group for subtle idle glances and breathing.
-    const headG = new THREE.Group(); headG.position.set(0, 0.56, 0.006); upper.add(headG);
-    addTo(headG, new THREE.CylinderGeometry(0.042, 0.052, 0.11, 16), skin, 0, 0.04, 0); // neck
-    const head = addTo(headG, new THREE.SphereGeometry(0.104, 32, 24), skin, 0, 0.155, 0.006, 0.88, 1.08, 0.96); head.rotation.x = -0.04;
-    addTo(headG, new THREE.SphereGeometry(0.056, 16, 12), skin, 0, 0.088, 0.038, 0.92, 0.68, 0.88); // soft jaw & chin
-    // Stylized, warm face (clean dark eyes with tiny catchlights, soft rounded nose bridge, gentle mouth).
-    for (const sx of [-1, 1]) {
-      addTo(headG, new THREE.SphereGeometry(0.02, 10, 8), skin, sx * 0.091, 0.145, -0.002, 0.45, 1, 0.78); // ears
-      addTo(headG, new THREE.SphereGeometry(0.0115, 12, 10), eye, sx * 0.034, 0.16, 0.095, 1.05, 1.15, 0.48); // stylized eyes
-      addTo(headG, new THREE.SphereGeometry(0.0032, 8, 6), white, sx * 0.034 + 0.004, 0.164, 0.101); // subtle catchlight
-      addTo(headG, new THREE.CapsuleGeometry(0.0042, 0.026, 4, 8), brow, sx * 0.035, 0.186, 0.094).rotation.set(0, 0, Math.PI / 2 - sx * 0.1);
-    }
-    addTo(headG, new THREE.CapsuleGeometry(0.0085, 0.022, 4, 10), skin, 0, 0.132, 0.103).rotation.x = -0.2; // soft nose bridge
-    addTo(headG, new THREE.CapsuleGeometry(0.0048, 0.024, 4, 10), lip, 0, 0.094, 0.092).rotation.z = Math.PI / 2; // subtle relaxed mouth
-    if (female) {
-      addTo(headG, new THREE.SphereGeometry(0.114, 28, 20, 0, Math.PI * 2, 0, Math.PI * 0.44), hair, 0, 0.17, -0.004, 0.96, 1.05, 1.05);
-      addTo(headG, new THREE.LatheGeometry([[0, -0.14], [0.1, -0.13], [0.122, -0.02], [0.118, 0.12], [0.088, 0.22], [0, 0.24]].map(([r, h]) => new THREE.Vector2(r, h)), 28, Math.PI * 0.3, Math.PI * 1.4), hair, 0, 0, -0.012, 1, 1, 0.88);
-    } else {
-      addTo(headG, new THREE.SphereGeometry(0.112, 28, 20, 0, Math.PI * 2, 0, Math.PI * 0.42), hair, 0, 0.175, -0.006, 0.94, 1.06, 1.05);
-      addTo(headG, new THREE.SphereGeometry(0.105, 20, 14), hair, 0, 0.155, -0.028, 0.91, 0.9, 0.88);
-    }
-    // Asymmetric relaxed arms attached to upper torso.
+    const upper = new THREE.Group(); upper.position.set(0, 0.88, 0); person.add(upper);
+    const sw = female ? 0.92 : 1.06;
+
+    // Continuous sculpted anatomical torso from pelvis -> waist -> ribcage -> collarbone -> neck base.
+    const torsoProfile = female
+      ? [[0.001, -0.06], [0.168, -0.02], [0.162, 0.06], [0.122, 0.16], [0.132, 0.27], [0.156, 0.39], [0.162, 0.47], [0.115, 0.535], [0.056, 0.57], [0.044, 0.61]]
+      : [[0.001, -0.06], [0.156, -0.02], [0.154, 0.08], [0.146, 0.18], [0.166, 0.32], [0.190, 0.45], [0.184, 0.505], [0.118, 0.545], [0.058, 0.58], [0.048, 0.62]];
+    lathe(upper, torsoProfile, shell, sw, 0.64, 0);
+
+    // Sculpted anatomical head & neck (clean cranium + tapered jaw, zero cartoon features).
+    const headG = new THREE.Group(); headG.position.set(0, 0.59, 0.005); upper.add(headG);
+    lathe(headG, [[0.046, -0.02], [0.044, 0.05], [0.049, 0.095], [0.072, 0.135], [0.092, 0.19], [0.095, 0.245], [0.084, 0.29], [0.054, 0.325], [0.001, 0.338]], shell, 0.92, 1.02, 0);
+
+    // Smooth tapered anatomical arms integrated cleanly into the shoulder line.
     const arms = [];
     for (const sx of [-1, 1]) {
-      const sh = new THREE.Group(); sh.position.set(sx * 0.172 * sw, 0.485, 0); sh.rotation.set(sx < 0 ? 0.06 : -0.08, 0, sx * (sx < 0 ? 0.09 : 0.13)); upper.add(sh);
-      addTo(sh, new THREE.CylinderGeometry(0.05, 0.042, 0.28, 16), skin, 0, -0.14, 0);
-      addTo(sh, new THREE.CylinderGeometry(0.058, 0.053, 0.135, 16), shirt, 0, -0.05, 0);
-      addTo(sh, new THREE.SphereGeometry(0.058, 16, 12), shirt, 0, 0, 0);
-      const el = new THREE.Group(); el.position.y = -0.28; el.rotation.set(sx < 0 ? -0.18 : -0.34, 0, -sx * 0.06); sh.add(el);
-      addTo(el, new THREE.SphereGeometry(0.039, 12, 10), skin, 0, 0, 0);
-      addTo(el, new THREE.CylinderGeometry(0.041, 0.031, 0.25, 16), skin, 0, -0.125, 0);
-      addTo(el, new THREE.SphereGeometry(0.037, 14, 10), skin, 0, -0.28, 0.008, 0.72, 1.3, 0.52);
+      const sh = new THREE.Group(); sh.position.set(sx * (female ? 0.155 : 0.188), 0.475, -0.004); sh.rotation.set(0.03, 0, sx * 0.11); upper.add(sh);
+      addTo(sh, new THREE.CapsuleGeometry(0.044, 0.24, 10, 20), shell, 0, -0.14, 0, 1.0, 1.0, 0.94);
+      const el = new THREE.Group(); el.position.set(0, -0.28, 0.004); el.rotation.set(-0.14, 0, -sx * 0.05); sh.add(el);
+      addTo(el, new THREE.CapsuleGeometry(0.034, 0.24, 10, 20), shell, 0, -0.13, 0, 0.96, 1.0, 0.88);
+      addTo(el, new THREE.SphereGeometry(0.032, 16, 12), shell, 0, -0.285, 0.008, 0.62, 1.45, 0.42);
       arms.push({sh, el, sx});
     }
-    // Contrapposto legs: left leg supports weight, right leg relaxed slightly forward with soft knee bend.
+
+    // Smooth tapered anatomical legs in a balanced, sculptural stance.
     for (const sx of [-1, 1]) {
-      const lx = sx * (female ? 0.076 : 0.088), r0 = female ? 0.068 : 0.08, legM = female ? skin : legs;
-      const hip = new THREE.Group(); hip.position.set(lx + (sx < 0 ? 0.005 : 0.012), 0.86, 0); hip.rotation.set(sx > 0 ? -0.09 : 0.02, sx > 0 ? 0.12 : -0.04, -sx * 0.02); person.add(hip);
-      addTo(hip, new THREE.CylinderGeometry(r0, r0 * 0.78, 0.42, 16), legM, 0, -0.21, 0);
-      const knee = new THREE.Group(); knee.position.set(0, -0.42, 0.004); knee.rotation.x = sx > 0 ? 0.13 : 0.02; hip.add(knee);
-      addTo(knee, new THREE.SphereGeometry(r0 * 0.78, 14, 10), legM, 0, 0, 0);
-      addTo(knee, new THREE.CylinderGeometry(r0 * 0.75, r0 * 0.54, 0.39, 16), legM, 0, -0.195, 0);
-      const ankle = new THREE.Group(); ankle.position.set(0, -0.4, 0.042); ankle.rotation.x = sx > 0 ? -0.04 : -0.04; knee.add(ankle);
-      addTo(ankle, new THREE.CapsuleGeometry(0.04, 0.125, 6, 14), shoe, 0, 0.015, 0, 1.02, 1, 0.72).rotation.x = Math.PI / 2;
-      addTo(ankle, new THREE.CapsuleGeometry(0.042, 0.13, 6, 14), sole, 0, -0.012, 0, 1.04, 0.38, 0.74).rotation.x = Math.PI / 2;
+      const lx = sx * (female ? 0.082 : 0.086);
+      const hip = new THREE.Group(); hip.position.set(lx, 0.85, 0); hip.rotation.set(sx > 0 ? -0.04 : 0.02, sx > 0 ? 0.06 : -0.03, -sx * 0.018); person.add(hip);
+      addTo(hip, new THREE.CapsuleGeometry(female ? 0.064 : 0.068, 0.36, 10, 20), shell, 0, -0.21, 0, 0.98, 1.0, 1.02);
+      const knee = new THREE.Group(); knee.position.set(0, -0.42, 0.004); knee.rotation.x = sx > 0 ? 0.06 : 0.01; hip.add(knee);
+      addTo(knee, new THREE.CapsuleGeometry(female ? 0.048 : 0.052, 0.35, 10, 20), shell, 0, -0.20, 0, 0.94, 1.0, 0.98);
+      addTo(knee, new THREE.CapsuleGeometry(0.034, 0.11, 8, 14), shell, 0, -0.405, 0.038, 1.0, 0.65, 1.0).rotation.x = Math.PI / 2;
     }
-    for (const m of [hair]) m.side = THREE.DoubleSide;
-    skin.roughness = 0.62; hair.roughness = 0.78; shirt.roughness = 0.88; legs.roughness = 0.86; eye.roughness = 0.18; white.roughness = 0.2; shoe.roughness = 0.48; trim.roughness = 0.65; sole.roughness = 0.85;
-    // Sculpted 3-point studio rim lighting for the Obsidian Bio-Scan Stage.
-    g.add(new THREE.HemisphereLight(0xbcd8ff, 0x0d1424, 0.65));
-    const keyL = new THREE.DirectionalLight(0xfff5e8, 1.35); keyL.position.set(1.8, 2.6, 2.2); g.add(keyL);
-    const rimL = new THREE.DirectionalLight(0x58c4ff, 1.15); rimL.position.set(-2.0, 2.2, -1.8); g.add(rimL);
-    // Obsidian Bio-Scan Stage: metric floor rings, volumetric depth halo, and contact shadow.
+
+    // Internal luminous anatomical core (pulmonary lobes, central spine/aorta, pulsing cardiac core).
+    const coreGroup = new THREE.Group(); coreGroup.position.set(0, 0.34, 0.004); upper.add(coreGroup);
+    for (const sx of [-1, 1]) {
+      const lung = addTo(coreGroup, new THREE.SphereGeometry(0.062, 20, 16), organ, sx * 0.066, 0.03, -0.004, 0.82, 1.65, 0.72);
+      lung.rotation.z = -sx * 0.14;
+    }
+    addTo(coreGroup, new THREE.CylinderGeometry(0.011, 0.014, 0.38, 12), organ, 0, -0.05, -0.018);
+    const heart = addTo(coreGroup, new THREE.SphereGeometry(0.038, 20, 16), heartM, 0.018, 0.015, 0.022, 0.92, 1.15, 0.88);
+
+    // Minimal obsidian radial stage.
     const street = streetTextures(THREE);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 7.2), new THREE.MeshBasicMaterial({map: street.ground, transparent: true, depthWrite: false}));
-    ground.rotation.x = -Math.PI / 2; ground.position.set(0, 0, 0); g.add(ground); mats.ground = ground.material;
-    const facade = new THREE.Mesh(new THREE.PlaneGeometry(10, 6), new THREE.MeshBasicMaterial({map: street.facade, transparent: true, depthWrite: false}));
-    facade.position.set(0, 1.5, -2.4); g.add(facade); mats.facade = facade.material;
-    const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.46, 32), new THREE.MeshBasicMaterial({map: street.shadow, transparent: true, depthWrite: false}));
-    shadow.rotation.x = -Math.PI / 2; shadow.position.set(0.03, 0.003, -0.02); shadow.scale.set(1.05, 0.72, 1); g.add(shadow); mats.shadow = shadow.material;
-    // Pulsing biometric dive reticle on the chest (origin of the zoom into skin -> tissue -> cell).
-    const reticle = new THREE.Group(); reticle.position.set(0, 1.12, 0.145); g.add(reticle);
-    const rInner = new THREE.Mesh(new THREE.RingGeometry(0.032, 0.044, 32), new THREE.MeshBasicMaterial({color: 0x67e8f9, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false}));
-    const rOuter = new THREE.Mesh(new THREE.RingGeometry(0.068, 0.075, 32), new THREE.MeshBasicMaterial({color: 0x38bdf8, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false}));
-    reticle.add(rInner, rOuter); mats.reticleIn = rInner.material; mats.reticleOut = rOuter.material;
-    const root = new THREE.Group(); root.add(g); g.position.set(0, -1.12, -0.116); // chest front (z = +0.115 of the torso) lands on the origin
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 5.6), new THREE.MeshBasicMaterial({map: street.ground, transparent: true, depthWrite: false}));
+    ground.rotation.x = -Math.PI / 2; ground.position.set(0, 0.002, 0); g.add(ground); mats.ground = ground.material;
+    const facade = new THREE.Mesh(new THREE.PlaneGeometry(8, 5), new THREE.MeshBasicMaterial({map: street.facade, transparent: true, depthWrite: false}));
+    facade.position.set(0, 1.25, -2.2); g.add(facade); mats.facade = facade.material;
+    const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.42, 32), new THREE.MeshBasicMaterial({map: street.shadow, transparent: true, depthWrite: false}));
+    shadow.rotation.x = -Math.PI / 2; shadow.position.set(0, 0.004, 0); shadow.scale.set(1.0, 0.72, 1); g.add(shadow); mats.shadow = shadow.material;
+
+    const root = new THREE.Group(); root.add(g); g.position.set(0, -1.16, -0.04);
     root.scale.setScalar(FIG_SCALE);
-    return {root, mats, body: g, rig: {person, upper, head: headG, arms, reticle}};
+    return {root, mats, body: g, rig: {person, upper, head: headG, arms, heart, coreGroup}};
   }
-  function dressFigure(f, id, health, female) {
-    const c = figureColours(id, health, false, shirtOf(id));
-    f.mats.skin.color.set(c.skin); f.mats.shirt.color.set(c.shirt); f.mats.trousers.color.set(c.trousers); f.mats.hair.color.set(c.hair);
-    f.mats.brow.color.set(c.hair); f.mats.lip.color.set(health === 2 ? 0x7d7f84 : 0xb8676a);
-    for (const k of ['ground', 'facade']) f.mats[k].color.set(health === 2 ? 0x6e7482 : health === 1 ? 0xffc6be : 0xffffff);
-    const rc = health === 2 ? 0x94a3b8 : health === 1 ? 0xfb7185 : 0x67e8f9;
-    f.mats.reticleIn.color.set(rc); f.mats.reticleOut.color.set(rc);
+  function dressFigure(f, id, health) {
+    const dead = health === 2, sick = health === 1;
+    const rimHex = dead ? 0x64748b : sick ? 0xfb7185 : 0x67e8f9;
+    const accHex = dead ? 0x334155 : sick ? 0xf43f5e : 0x38bdf8;
+    const coreHex = dead ? 0x0b0e14 : sick ? 0x1a0b12 : 0x091326;
+    f.mats.shell.uniforms.uCore.value.set(coreHex);
+    f.mats.shell.uniforms.uRim.value.set(rimHex);
+    f.mats.shell.uniforms.uAccent.value.set(accHex);
+    f.mats.organ.uniforms.uColor.value.set(dead ? 0x334155 : sick ? 0xe11d48 : 0x0284c7);
+    f.mats.organ.uniforms.uGlow.value.set(rimHex);
+    f.mats.heart.uniforms.uColor.value.set(dead ? 0x475569 : sick ? 0xf43f5e : 0x38bdf8);
+    f.mats.heart.uniforms.uGlow.value.set(dead ? 0x64748b : sick ? 0xfda4af : 0xbae6fd);
+    f.mats.ground.color.set(dead ? 0x525a68 : sick ? 0xfda4af : 0xffffff);
+    f.mats.facade.color.set(dead ? 0x475569 : sick ? 0xfb7185 : 0xffffff);
   }
   const figs = {};
 
@@ -505,10 +484,12 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     hostEl.card.hidden = !M.virtual;
     if (!M.virtual) return;
     hostEl.card.dataset.health = ['well', 'sick', 'dead'][M.health ?? 0];
-    hostEl.name.textContent = `${V.female ? 'A woman' : 'A man'} in ${V.name.split(',')[0]}`;
-    hostEl.meta.textContent = `${PATHOGEN_INFO[M.pathogen].label} · ${['healthy', 'sick', 'dead'][M.health ?? 0]}`;
+    const city = V.name.split(',')[0];
+    const status = ['Healthy', 'Infected', 'Deceased'][M.health ?? 0];
+    hostEl.name.textContent = `Subject · ${city}`;
+    hostEl.meta.textContent = `${status} · ${PATHOGEN_INFO[M.pathogen].label}`;
     hostEl.note.textContent = note; hostEl.note.hidden = !note;
-    if (hostEl.dive) hostEl.dive.textContent = M.L > -1.0 ? 'Dive into cells' : 'Back to person';
+    if (hostEl.dive) hostEl.dive.textContent = M.L > -1.0 ? 'Cells' : 'Body';
   }
   // Immediate local cause-and-effect when a scale verb fires while viewing a Person or Cell.
   function applyAction(kind) {
@@ -585,42 +566,58 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     let f = figs[V.female ? 'f' : 'm'];
     if (M.virtual && !f) f = figs[V.female ? 'f' : 'm'] = (() => { const x = buildFigure(V.female); ms.add(x.root); return x; })();
     for (const k of Object.keys(figs)) figs[k].root.visible = M.virtual && figs[k] === f && fig > 0.01;
+    const sec = t / 1000, dead = health === 2;
     if (f && M.virtual) {
-      dressFigure(f, V.id, health, V.female);
-      for (const m of Object.values(f.mats)) m.opacity = fig;
+      dressFigure(f, V.id, health);
+      const alive = !dead, sick = health === 1;
+      const bpm = sick ? 112 : 68;
+      const beatPhase = ((sec * bpm / 60) % 1);
+      const heartbeat = alive ? Math.exp(-Math.pow((beatPhase - 0.14) / 0.06, 2)) + 0.45 * Math.exp(-Math.pow((beatPhase - 0.30) / 0.07, 2)) : 0;
+      const breath = alive ? Math.sin(sec * 1.15) : 0;
+      f.mats.shell.uniforms.uOpacity.value = 0.90 * fig;
+      f.mats.shell.uniforms.uTime.value = sec;
+      f.mats.shell.uniforms.uPulse.value = heartbeat;
+      f.mats.organ.uniforms.uOpacity.value = (dead ? 0.18 : 0.46) * fig;
+      f.mats.organ.uniforms.uPulse.value = heartbeat * 0.5;
+      f.mats.heart.uniforms.uOpacity.value = (dead ? 0.15 : 0.85) * fig;
+      f.mats.heart.uniforms.uPulse.value = heartbeat;
+      f.mats.ground.opacity = fig;
+      f.mats.facade.opacity = fig;
       f.mats.shadow.opacity = 0.85 * fig;
-      const alive = health !== 2, sick = health === 1, breath = alive ? Math.sin(t / 1150) : 0;
-      const rPulse = 0.5 + 0.5 * Math.sin(t / 700);
-      f.mats.reticleIn.opacity = (0.5 + 0.35 * rPulse) * fig;
-      f.mats.reticleOut.opacity = (0.2 + 0.3 * (1 - rPulse)) * fig;
-      f.rig.reticle.scale.setScalar(0.94 + 0.12 * rPulse);
-      f.rig.person.rotation.y = 0.16 + (alive ? Math.sin(t / 3400) * 0.05 : 0);
-      f.rig.upper.position.y = 0.9 + breath * 0.006;
-      f.rig.upper.rotation.x = (sick ? 0.14 : 0) + breath * 0.015;
-      f.rig.head.rotation.y = alive ? Math.sin(t / 2400) * 0.12 : 0.1;
-      f.rig.head.rotation.x = (sick ? 0.16 : -0.02) + (alive ? Math.sin(t / 1900) * 0.03 : 0.08);
-      for (const a of f.rig.arms) a.sh.rotation.x = (a.sx < 0 ? 0.06 : -0.08) + (alive ? breath * 0.03 * a.sx : 0);
+      f.rig.person.rotation.y = 0.22 + (alive ? Math.sin(sec * 0.28) * 0.08 : 0);
+      f.rig.upper.position.y = 0.88 + breath * 0.005;
+      f.rig.head.rotation.y = alive ? Math.sin(sec * 0.42) * 0.06 : 0;
+      f.rig.heart.scale.setScalar(1 + heartbeat * 0.14);
     }
     lay = {...lay, skin: lay.skin * (1 - fig)};
-    virions.visible = glows.visible = antibodies.visible = fig < 0.35; // a person standing: the particles inside them are too small to show
-    if (fig > 0) dist = Math.max(dist, 3.3e6 / (2 * Math.tan(THREE.MathUtils.degToRad(mcam.fov) / 2)) * fig); // the whole body in frame
-    skin.material.opacity = lay.skin; skin.visible = lay.skin > 0.01; skin.material.color.set(pal.skin === 0x8c8f94 ? 0xaaaaaa : 0xffffff);
-    tissue.material.opacity = lay.tissue * (1 - lay.cells); tissue.visible = tissue.material.opacity > 0.01; // the 3D cells take over from the flat tissue tissue.material.color.set(health === 2 ? 0x9a9a9a : 0xffffff);
-    const U = cellMat.uniforms, dead = health === 2;
-    U.uOpacity.value = lay.cells; cells.visible = lay.cells > 0.01; U.uColor.value.set(pal.cell);
-    U.uRim.value.set(dead ? 0xb4b7bc : 0xffe6ea); U.uNucleus.value.set(dead ? 0x55575c : health === 1 ? 0x4f7a55 : 0x6a3f8f);
-    focus.visible = lay.cells > 0.01; membraneMat.uniforms.uColor.value.set(pal.focus); membraneMat.uniforms.uOpacity.value = 0.42 * lay.cells;
+    virions.visible = glows.visible = antibodies.visible = fig < 0.35;
+    if (fig > 0) dist = Math.max(dist, 2.85e6 / (2 * Math.tan(THREE.MathUtils.degToRad(mcam.fov) / 2)) * fig);
+    skin.material.opacity = lay.skin * 0.65; skin.visible = lay.skin > 0.01;
+    tissue.material.opacity = lay.tissue * (1 - lay.cells) * 0.75; tissue.visible = tissue.material.opacity > 0.01;
+    const U = cellMat.uniforms;
+    U.uTime.value = sec; membraneMat.uniforms.uTime.value = sec; nucleusMat.uniforms.uTime.value = sec;
+    U.uOpacity.value = lay.cells; cells.visible = lay.cells > 0.01;
+    U.uColor.value.set(dead ? 0x1f242e : health === 1 ? 0x3b1f32 : 0x1a2d4c);
+    U.uRim.value.set(dead ? 0x64748b : health === 1 ? 0xfb7185 : 0x7dd3fc);
+    U.uNucleus.value.set(dead ? 0x333842 : health === 1 ? 0x7c2d52 : 0x4338ca);
+    focus.visible = lay.cells > 0.01;
+    membraneMat.uniforms.uColor.value.set(dead ? 0x262b36 : health === 1 ? 0x451a2b : 0x16324f);
+    membraneMat.uniforms.uOpacity.value = 0.46 * lay.cells;
     const fs = M.fightState;
-    const pulse = fs && !dead ? 1 + Math.sin(t / 1000 * fs.pulseHz * Math.PI * 2) * (0.015 + fs.stress * 0.035) : 1;
+    const pulse = fs && !dead ? 1 + Math.sin(sec * fs.pulseHz * Math.PI * 2) * (0.014 + fs.stress * 0.03) : 1 + Math.sin(sec * 1.4) * 0.012;
     focus.scale.setScalar((fs && !dead ? fs.swellScale : 1) * pulse);
     const shieldTint = fs && fs.defense > 0.15 && !dead;
-    membraneMat.uniforms.uRim.value.set(dead ? 0xc4c7cc : shieldTint ? 0x7efce0 : fs?.stress > 0.35 ? 0xff9b7a : 0xfff2f4);
-    rimMat.opacity = (0.5 + (shieldTint ? 0.25 * fs.defense : 0)) * lay.cells * (1 - focusBlend(Lf));
-    rimMat.color.set(dead ? 0x9a9da3 : shieldTint ? 0x5ef2d6 : fs?.stress > 0.35 ? 0xff7a66 : 0xffe3e6);
-    nucleusMat.uniforms.uColor.value.set(dead ? 0x6c6e73 : 0x7a4fa0); nucleusMat.uniforms.uOpacity.value = 0.92 * lay.cells;
-    mito.color.set(health === 2 ? 0x77797e : 0xd86a4a);
-    bg.set(0x3a141c).lerp(tmpC.set(pal.bg), lay.tissue).lerp(tmpC.set(health === 2 ? 0x10131a : 0x090f1e), fig); ms.background = bg;
-    for (const m of [cellMat, membraneMat, nucleusMat]) { m.uniforms.uFogColor.value.copy(bg); m.uniforms.uFogNear.value = dist * 1.1; m.uniforms.uFogFar.value = dist * 4.5; }
+    membraneMat.uniforms.uRim.value.set(dead ? 0x94a3b8 : shieldTint ? 0x5eead4 : health === 1 || fs?.stress > 0.35 ? 0xfb7185 : 0x67e8f9);
+    rimMat.opacity = (0.38 + (shieldTint ? 0.22 * fs.defense : 0)) * lay.cells * (1 - focusBlend(Lf));
+    rimMat.color.set(dead ? 0x64748b : shieldTint ? 0x5eead4 : health === 1 || fs?.stress > 0.35 ? 0xf43f5e : 0x67e8f9);
+    nucleusMat.uniforms.uColor.value.set(dead ? 0x3f444f : health === 1 ? 0x881337 : 0x312e81);
+    nucleusMat.uniforms.uRim.value.set(dead ? 0x94a3b8 : health === 1 ? 0xfda4af : 0x93c5fd);
+    nucleusMat.uniforms.uOpacity.value = 0.90 * lay.cells;
+    mito.color.set(dead ? 0x64748b : 0xf59e0b);
+    const fluidBg = dead ? 0x0a0c12 : health === 1 ? 0x13070d : 0x060b16;
+    const stageBg = dead ? 0x090b10 : 0x060a14;
+    bg.set(fluidBg).lerp(tmpC.set(stageBg), fig); ms.background = bg;
+    for (const m of [cellMat, membraneMat, nucleusMat]) { m.uniforms.uFogColor.value.copy(bg); m.uniforms.uFogNear.value = dist * 0.85; m.uniforms.uFogFar.value = dist * 3.2; }
     // Virions: eased toward the sim's positions (it moves in 100 ms steps); snap when the list changes.
     const fovy = THREE.MathUtils.degToRad(mcam.fov), cssH = innerHeight;
     if (M.shown.length !== n * 3) M.shown = Array.from(a.subarray(MICRO_HEADER_LEN, MICRO_HEADER_LEN + n * VIRION_STRIDE)).filter((_, i) => i % VIRION_STRIDE < 3);
@@ -661,7 +658,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     // Zoom centre: the cell, then the focus virion.
     const centre = new THREE.Vector3();
     if (M.focusIdx >= 0) centre.set(M.shown[M.focusIdx * 3], M.shown[M.focusIdx * 3 + 1], M.shown[M.focusIdx * 3 + 2]).multiplyScalar(focusBlend(Lf));
-    centre.y -= 0.42e6 * fig; // the person stands high in the frame, clear of the card at the bottom
+    centre.y -= 0.14e6 * fig; // centered cleanly above the compact diagnostic strip
     mcam.position.copy(centre).addScaledVector(M.dir, -dist);
     mcam.up.copy(M.up); mcam.lookAt(centre);
     mcam.near = Math.max(1e-4, dist * 0.02); mcam.far = Math.max(dist * 50, 1e7); mcam.updateProjectionMatrix();
