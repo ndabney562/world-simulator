@@ -124,7 +124,7 @@ export function initScaleVerbs(w) {
         const isComet = item.proj.kind === 'comet';
         screenFlash(isComet ? 'rgba(56,189,248,0.6)' : 'rgba(255,120,30,0.65)');
         sfx?.play?.(isComet ? 'flood' : 'fire');
-        sim?.castDisaster?.(item.proj.lat, item.proj.lon);
+        sim?.disaster?.(item.proj.lat, item.proj.lon);
         w.scaleDepth?.addCrater?.(item.proj.kind, item.proj.lat, item.proj.lon);
         fx?.float?.(isComet ? '🌠 COMET IMPACT! +75' : '☄️ METEOR IMPACT! +75', 'dead', innerWidth * 0.5, innerHeight * 0.42);
         w.missions?.recordAction?.('disaster', 75);
@@ -177,20 +177,23 @@ export function initScaleVerbs(w) {
       fx?.panicStreet?.(loc.lat, loc.lon, loc.placeId);
       fx?.shake?.(0.95);
       fx?.float?.(meta.label, meta.kind, fxX, fxY);
-      sim?.castDisaster?.(loc.lat, loc.lon);
+      sim?.disaster?.(loc.lat, loc.lon);
+      micro?.applyAction?.('smite');
       w.missions?.recordAction?.('disaster', meta.points);
     } else if (verbId === 'bless') {
       screenFlash('rgba(160,255,210,0.45)');
       fx?.spawn?.('aid', loc.lat, loc.lon);
       fx?.calmStreet?.();
       fx?.float?.(meta.label, meta.kind, fxX, fxY);
-      sim?.castAid?.(loc.lat, loc.lon);
+      sim?.aid?.(loc.lat, loc.lon);
+      micro?.applyAction?.('bless');
       w.missions?.recordAction?.('aid', meta.points);
     } else if (verbId === 'infect') {
       screenFlash('rgba(110,235,120,0.45)');
       fx?.spawn?.('outbreak', loc.lat, loc.lon);
       fx?.float?.(meta.label, meta.kind, fxX, fxY);
       sim?.castOutbreak?.(loc.lat, loc.lon);
+      micro?.applyAction?.('infect');
       w.missions?.recordAction?.('outbreak', meta.points);
     }
     return true;
@@ -219,10 +222,11 @@ export function initScaleVerbs(w) {
       const comboText = res.combo > 1 ? ` x${res.combo}!` : '';
       fx?.float?.(`${isAb ? '🛡️' : '🦠'} +${res.points}${comboText}`, isAb ? 'aid' : 'infected', x, y - 16);
       w.scaleDepth?.noteCellHit?.(cellFight.mode, hitCount);
+      micro?.applyAction?.(isAb ? 'antibodies' : 'surge');
       w.missions?.recordAction?.(isAb ? 'aid' : 'outbreak', res.points);
       if (res.triggerWorldEffect) {
         const loc = currentStreetCoords();
-        if (isAb) sim?.castAid?.(loc.lat, loc.lon);
+        if (isAb) sim?.aid?.(loc.lat, loc.lon);
         else sim?.castOutbreak?.(loc.lat, loc.lon);
       }
     } else {
@@ -279,7 +283,7 @@ export function initScaleVerbs(w) {
       fx?.shake?.(1.0);
       fx?.float?.('🌋 ERUPTION!', 'dead', innerWidth * 0.5, innerHeight * 0.44);
     } else if (v.id === 'vaccine') {
-      sim?.castAid?.(lat + 0.6, lon + 0.6);
+      sim?.aid?.(lat + 0.6, lon + 0.6);
       fx?.spawn?.('aid', lat, lon);
       fx?.float?.('💉 VACCINATED!', 'aid', innerWidth * 0.5, innerHeight * 0.44);
     } else if (v.id === 'quarantine') {
@@ -346,15 +350,18 @@ export function initScaleVerbs(w) {
     });
     const inCampaign = !!w.goals?.side;
     const verbs = verbsForScale(nextMode, {inCampaign});
-    const key = `${nextMode}|${inCampaign ? 1 : 0}|${verbs.map(v => v.id).join(',')}`;
+    const dockIntoBottom = !!(nextMode === 'space' || micro?.active);
+    const key = `${nextMode}|${inCampaign ? 1 : 0}|${dockIntoBottom ? 1 : 0}|${verbs.map(v => v.id).join(',')}`;
     if (key === lastBarKey) return;
     lastBarKey = key;
     mode = nextMode;
     armedStreetVerb = null;
 
+    const dockEl = document.getElementById('dock');
     if (!verbs.length) {
       barEl.hidden = true;
-      document.body.classList.remove('sv-open');
+      document.body.classList.remove('sv-open', 'sv-docked');
+      if (barEl.parentElement !== document.body) document.body.append(barEl);
       return;
     }
     btns.clear();
@@ -375,7 +382,15 @@ export function initScaleVerbs(w) {
     kids.push(scoreEl);
     barEl.replaceChildren(...kids);
     barEl.hidden = false;
-    document.body.classList.add('sv-open');
+    if (dockIntoBottom && dockEl) {
+      if (barEl.parentElement !== dockEl) dockEl.append(barEl);
+      document.body.classList.add('sv-docked');
+      document.body.classList.remove('sv-open');
+    } else {
+      if (barEl.parentElement !== document.body) document.body.append(barEl);
+      document.body.classList.remove('sv-docked');
+      document.body.classList.add('sv-open');
+    }
     paintPressed();
     paintCellScore();
   }

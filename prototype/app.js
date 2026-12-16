@@ -338,7 +338,9 @@ const hfovRad = () => 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(scam.fov) 
 const distForL = L => 10 ** L / (2 * Math.tan(hfovRad() / 2));
 const LforDist = d => Math.log10(2 * d * Math.tan(hfovRad() / 2));
 
+let spacePauseTimer = null;
 function enterSpace() {
+  clearTimeout(spacePauseTimer);
   const p = ccam.positionWC, d = ccam.directionWC, u = ccam.upWC;
   // Start from Cesium's exact pose (position, direction, up) so the first space frame matches
   // the last Earth frame; space.aim then eases the zoom centre onto Earth's centre (no snap).
@@ -349,13 +351,15 @@ function enterSpace() {
   space.L = LforDist(dist); space.targetL = Math.max(space.L, LforDist(SWITCH_M) + 0.12);
   space.aim.set(p.x, p.y, p.z).addScaledVector(space.dir, dist).sub(zoomCentre(space.L));
   space.active = true; document.body.classList.add('space'); look.load();
-  viewer.useDefaultRenderLoop = false; // Cesium's canvas is hidden in space: stop drawing the globe and tiles under it
+  // Keep Cesium live through the .5s CSS crossfade so there is zero frozen frame, then idle it.
+  spacePauseTimer = setTimeout(() => { if (space.active) viewer.useDefaultRenderLoop = false; }, 520);
 }
 function exitSpace() {
-  space.active = false; document.body.classList.remove('space');
+  clearTimeout(spacePauseTimer); spacePauseTimer = null;
   viewer.useDefaultRenderLoop = true;
   const d = distForL(space.L) * 0.98, pos = space.aim.clone().addScaledVector(space.dir, -d);
   ccam.setView({destination: new C.Cartesian3(pos.x, pos.y, pos.z), orientation: {direction: new C.Cartesian3(space.dir.x, space.dir.y, space.dir.z), up: new C.Cartesian3(space.up.x, space.up.y, space.up.z)}});
+  space.active = false; document.body.classList.remove('space');
 }
 
 // ---------- input in space ----------
@@ -538,7 +542,7 @@ function frame(t) {
   if (plague) plague.tick(fx?.hold()); // a hit-stop holds the sim clock for a beat
   fx?.frame(rawDt, space.active ? 'space' : micro?.active ? 'micro' : 'earth');
   if (space.active) {
-    space.L += (space.targetL - space.L) * (1 - Math.exp(-dt * 7));
+    space.L += (space.targetL - space.L) * (1 - Math.exp(-dt * 7.5));
     if (flight && Math.abs(space.L - flight.L) < 0.05) flight = null;
     if (space.targetL < LforDist(SWITCH_M) && space.L < LforDist(SWITCH_M) + 0.02) {
       const want = flight ? flight.L : null; exitSpace(); flight = null;

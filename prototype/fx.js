@@ -289,6 +289,9 @@ export function initFx({C, viewer, sfx, streets = null, phone = false, plague = 
   document.body.append(layer);
   const floats = [];
   const lastFloat = {};
+  function clearFloats() {
+    for (const f of floats) { clearTimeout(f.h); f.busy = false; f.node.classList.remove('go'); }
+  }
   function float(text, kind, x, y) {
     let el = floats.find(f => !f.busy);
     if (!el) { if (floats.length >= B.floats) el = floats.reduce((a, b) => (a.t < b.t ? a : b)); else { el = {node: document.createElement('div')}; el.node.className = 'fx-float'; layer.append(el.node); floats.push(el); } }
@@ -298,8 +301,15 @@ export function initFx({C, viewer, sfx, streets = null, phone = false, plague = 
     const toastBot = document.querySelector('#toast.show')?.getBoundingClientRect().bottom || 0;
     const minY = Math.max(96, Math.ceil(Math.max(stBot, toastBot)) + 52);
     const maxY = Math.max(minY + 40, innerHeight - 160);
-    n.style.left = `${Math.round(Math.max(72, Math.min(innerWidth - 72, x)))}px`;
-    n.style.top = `${Math.round(Math.max(minY, Math.min(maxY, y)))}px`;
+    const lx = Math.round(Math.max(72, Math.min(innerWidth - 72, x)));
+    let ty = Math.round(Math.max(minY, Math.min(maxY, y)));
+    for (const f of floats) {
+      if (f === el || !f.busy) continue;
+      if (Math.abs((f.x ?? 0) - lx) < 140 && Math.abs((f.y ?? 0) - ty) < 32) ty = Math.min(maxY, (f.y ?? ty) + 34);
+    }
+    el.x = lx; el.y = ty;
+    n.style.left = `${lx}px`;
+    n.style.top = `${ty}px`;
     n.classList.remove('go'); void n.offsetWidth; n.classList.add('go');
     clearTimeout(el.h); el.h = setTimeout(() => { el.busy = false; n.classList.remove('go'); }, 1600);
     counts.floats++;
@@ -386,11 +396,11 @@ export function initFx({C, viewer, sfx, streets = null, phone = false, plague = 
   for (const id of ['speed', 'zoom-in', 'zoom-out', 'hint-cancel', 'help']) document.getElementById(id)?.addEventListener('click', () => sfx?.play('click'));
 
   // ---- the snapshot watcher: jumps, spread, the drone ----
-  let prev = null, castSkip = new Set();
-  function watch(snap) {
+  let prev = null, castSkip = new Set(), lastMode = 'earth';
+  function watch(snap, mode = 'earth') {
     if (!snap || snap === prev) return;
     if (prev && snap.day >= prev.day) {
-      showJumps(prev, snap);
+      if (mode === 'earth') showJumps(prev, snap);
       const reached = snap.data && prev.data
         ? newlyReachedPlaces(prev.data, snap.data, snap.placeCount, snap.table, snap.flights, castSkip)
         : newlyReached(prev.cities, snap.cities, snap.corridors, castSkip);
@@ -431,9 +441,10 @@ export function initFx({C, viewer, sfx, streets = null, phone = false, plague = 
     },
     // Every frame (app.js): the effect clock (frozen during a hit-stop), then draw. `mode`: 'earth', 'space' or 'micro'.
     frame(rawDt, mode = 'earth') {
+      if (mode !== lastMode) { lastMode = mode; clearFloats(); }
       if (!holding()) clock += Math.min(0.5, rawDt); // real frame time: a slow device does not play the impact in slow motion
       const snap = plague?.snapshot;
-      watch(snap);
+      watch(snap, mode);
       if (mode !== 'earth') { for (const fx of [...effects]) if (clock - fx.t0 > fx.end) endEffect(fx); return; }
       const now = performance.now();
       for (const fx of [...effects]) drawEffect(fx);
