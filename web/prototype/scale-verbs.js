@@ -340,6 +340,32 @@ export function initScaleVerbs(w) {
 
   const MODE_LABEL = {globe: 'Earth', street: 'Street', micro: 'Cell Fight', space: 'Space'};
 
+  const globeBtns = new Map();
+  function syncGlobeButtons(verbs, inCampaign) {
+    const powersEl = document.getElementById('powers');
+    if (!powersEl) return;
+    const activeIds = new Set(inCampaign ? [] : verbs.map(v => v.id));
+    for (const v of verbs) {
+      let btn = globeBtns.get(v.id);
+      if (!btn) {
+        btn = el('button', {
+          type: 'button',
+          class: 'sv-power',
+          'data-verb': v.id,
+          'aria-pressed': 'false',
+          title: v.desc,
+          onclick: () => onVerbClick(v),
+        }, el('span', {class: 'ico'}, v.icon), v.name);
+        powersEl.append(btn);
+        globeBtns.set(v.id, btn);
+      }
+      btn.hidden = !activeIds.has(v.id);
+    }
+    for (const [id, btn] of globeBtns) {
+      if (!activeIds.has(id)) btn.hidden = true;
+    }
+  }
+
   function syncBar() {
     const nextMode = scaleModeFor({
       spaceActive: !!space?.active,
@@ -350,14 +376,27 @@ export function initScaleVerbs(w) {
     });
     const inCampaign = !!w.goals?.side;
     const verbs = verbsForScale(nextMode, {inCampaign});
-    const dockIntoBottom = !!(nextMode === 'space' || micro?.active);
-    const key = `${nextMode}|${inCampaign ? 1 : 0}|${dockIntoBottom ? 1 : 0}|${verbs.map(v => v.id).join(',')}`;
+    const isGlobe = nextMode === 'globe';
+    const key = `${nextMode}|${inCampaign ? 1 : 0}|${verbs.map(v => v.id).join(',')}`;
     if (key === lastBarKey) return;
     lastBarKey = key;
     mode = nextMode;
     armedStreetVerb = null;
 
     const dockEl = document.getElementById('dock');
+    if (isGlobe) {
+      // Unify Globe specialty verbs right into #powers (never a second stacked bar above #dock).
+      syncGlobeButtons(verbs, inCampaign);
+      btns.clear();
+      for (const [id, btn] of globeBtns) if (!btn.hidden) btns.set(id, btn);
+      barEl.hidden = true;
+      document.body.classList.remove('sv-open', 'sv-docked');
+      if (barEl.parentElement !== document.body) document.body.append(barEl);
+      paintPressed();
+      paintCellScore();
+      return;
+    }
+
     if (!verbs.length) {
       barEl.hidden = true;
       document.body.classList.remove('sv-open', 'sv-docked');
@@ -382,7 +421,7 @@ export function initScaleVerbs(w) {
     kids.push(scoreEl);
     barEl.replaceChildren(...kids);
     barEl.hidden = false;
-    if (dockIntoBottom && dockEl) {
+    if (dockEl) {
       if (barEl.parentElement !== dockEl) dockEl.append(barEl);
       document.body.classList.add('sv-docked');
       document.body.classList.remove('sv-open');

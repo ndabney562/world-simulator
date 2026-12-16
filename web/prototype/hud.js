@@ -78,7 +78,8 @@ export function initHud(world = globalThis.worldSim) {
     };
     last = state; const text = nextStep(state);
     const busy = slot.some(shown);
-    const hide = busy || !text; if (next.hidden !== hide) next.hidden = hide; // setting the same value still wakes every observer
+    const quiet = state.where === 'space' || state.where === 'micro' || (!state.side && state.started && state.where === 'earth');
+    const hide = busy || quiet || !text; if (next.hidden !== hide) next.hidden = hide; // setting the same value still wakes every observer
     if (next.textContent !== text) next.textContent = text;
     const aside = el => el?.id === 'resident' && document.body.classList.contains('person') && matchMedia('(min-width:1250px)').matches;
     const vis = [...slot, next].find(el => shown(el) && !aside(el));
