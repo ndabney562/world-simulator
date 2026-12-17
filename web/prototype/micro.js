@@ -16,6 +16,8 @@ import {DEEP_MIN_L} from './deep-scales-rules.js';
 import {initDeepScales} from './deep-scales.js';
 import {initBioSystems} from './bio-systems.js';
 import {bioSystemById, bioPortalSpecFor} from './bio-systems-rules.js';
+import {initMatterWorlds} from './matter-worlds.js';
+import {matterById} from './matter-rules.js';
 import {createTwilightEnv, createHeroHumanManager} from './hero-human.js';
 
 const PERSON_TOP_L = 0.3;   // the Person stop's log10 width when no street resident is followed (a 3D figure in the micro scene)
@@ -755,16 +757,26 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
 
   const deepScales = initDeepScales({THREE, renderer});
   const bioSystems = initBioSystems({THREE, renderer});
-  const M = {active: false, virtual: false, bioSystem: 'atlas', minL: MICRO_MIN_L, pathogen: 'virus', L: 0, targetL: -0.45, top: 0.5, dir: new THREE.Vector3(0, 0.12, -1).normalize(), up: new THREE.Vector3(0, 1, 0),
+  const matterWorlds = initMatterWorlds({THREE, renderer});
+  const M = {active: false, virtual: false, matter: 'human', bioSystem: 'atlas', minL: MICRO_MIN_L, pathogen: 'virus', L: 0, targetL: -0.45, top: 0.5, dir: new THREE.Vector3(0, 0.12, -1).normalize(), up: new THREE.Vector3(0, 1, 0),
     pan: new THREE.Vector3(), focusPos: new THREE.Vector3(), atlasFocus: new THREE.Vector3(), atlasDist: 58, focusTarget: null, focusLabel: '',
     snap: null, shown: [], focusIdx: -1, lastCond: '', lastSend: 0, lastInfo: 0, health: 0};
+  function setMatter(id) {
+    const next = matterById(id).id;
+    M.matter = next;
+    M.pan.set(0, 0, 0); M.focusTarget = null; M.focusLabel = '';
+    hostCard();
+    return next;
+  }
   function setBioSystem(id) {
     const next = bioSystemById(id).id;
+    M.matter = 'human';
     M.bioSystem = next;
     M.pan.set(0, 0, 0); M.focusTarget = null; M.focusLabel = '';
     if (M.active && M.L < -2.2) {
       M.targetL = -0.65;
     }
+    hostCard();
     return next;
   }
   const hfov = () => 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(mcam.fov) / 2) * mcam.aspect);
@@ -1032,8 +1044,8 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   hostEl.dive?.addEventListener('click', () => { if (!M.active) return; if (M.L > -1.0) M.targetL = -4.2; else exit(true); });
   function hostCard(note = '') {
     if (!hostEl.card) return;
-    hostEl.card.hidden = !M.virtual;
-    if (!M.virtual) return;
+    hostEl.card.hidden = !M.virtual || M.matter !== 'human';
+    if (hostEl.card.hidden) return;
     hostEl.card.dataset.health = ['well', 'sick', 'dead'][M.health ?? 0];
     const city = V.name.split(',')[0];
     const status = ['Healthy', 'Infected', 'Deceased'][M.health ?? 0];
@@ -1106,7 +1118,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   function microFrame(dt, t, simDt = dt) {
     M.targetL = Math.max(M.targetL, DEEP_MIN_L);
     M.L += (M.targetL - M.L) * (1 - Math.exp(-dt * 6));
-    if (hostEl.card && M.virtual) hostEl.card.hidden = M.L < -7.5;
+    if (hostEl.card && M.virtual) hostEl.card.hidden = M.L < -7.5 || M.matter !== 'human';
     if (M.L < -7.35) {
       if (M.targetL > M.top && M.L > M.top - 0.03) { exit(true); return null; }
       deepScales.render(M.L, M.dir, M.up, dt, t);
@@ -1141,9 +1153,16 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
 
     macroSkin.visible = vellusHairs.visible = subdermalGroup.visible = false;
 
-    // 1) Solid 100%-Opaque NIH Visible Human Atlas + Hollow Coronary Artery Lumen Portal (L = -0.15 -> -2.22)
-    // Camera flies straight INTO the circular Coronary Artery Ostium on the solid beating heart until
-    // the crimson arterial tube fills the entire viewport around the camera!
+    // 0) Non-Human Cityscape Matter Worlds (Plant/Tree, Concrete, Water, Rock/Soil: L = -0.15 -> -7.50)
+    if (M.matter !== 'human' && M.L >= -7.5) {
+      const mRes = matterWorlds.update(M.matter, M.L, sec);
+      if (mRes) {
+        matterWorlds.render(mRes, M.dir, M.up, M.pan, dt);
+        return M.L;
+      }
+    }
+
+    // 1) Solid 100%-Opaque NIH Visible Human Atlas + Hollow Organ Stencil Portals (L = -0.15 -> -2.22)
     const bioRes = bioSystems.update(M.bioSystem, M.L, sec, dead);
     if (bioRes) {
       bioSystems.render(bioRes, M.dir, M.up, M.pan, dt);
@@ -1345,8 +1364,9 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
 
   return {
     personFrame, microFrame, goDown, leavePerson, enterPerson, enterVirtualForResident, zoomIn, exit, applyAction,
-    panBy, pickMicro, resetView, setBioSystem,
+    panBy, pickMicro, resetView, setBioSystem, setMatter,
     get bioSystem() { return M.bioSystem; },
+    get matter() { return M.matter; },
     pickDeep: (x, y) => (M.active && M.L < -7.25 ? deepScales.pick(x, y, M.L) : null),
     get hasOffset() { return !M.active ? false : M.L < -7.6 ? deepScales.hasOffset : (M.pan.lengthSq() > 1e-4 || !!M.focusTarget); },
     get focusLabel() { return !M.active ? '' : M.L < -7.6 ? deepScales.focusLabel : M.focusLabel; },

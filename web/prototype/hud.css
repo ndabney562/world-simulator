@@ -668,6 +668,13 @@ body.hud .mark.near:not(.key)::after { content: none; }
   color: #fff;
   box-shadow: 0 0 10px color-mix(in srgb, var(--sys-accent, var(--accent)) 28%, transparent);
 }
+.bio-sep {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  background: var(--line-bright);
+  margin: 0 3px;
+}
 @media (max-width: 600px) {
   #bio-system-bar {
     top: calc(var(--top) + var(--tap) + 48px);
