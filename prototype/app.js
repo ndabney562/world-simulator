@@ -213,6 +213,9 @@ document.getElementById('search').addEventListener('keydown', async e => {
 const canvas = document.getElementById('space');
 const renderer = new THREE.WebGLRenderer({canvas, alpha: true, antialias: !PHONE, powerPreference: 'high-performance', logarithmicDepthBuffer: true});
 renderer.setPixelRatio(PHONE ? Math.min(devicePixelRatio, 1.35) : Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.18;
 const sscene = new THREE.Scene();
 const scam = new THREE.PerspectiveCamera(60, 1, 1, 1e30);
 function resize() { renderer.setSize(innerWidth, innerHeight, false); scam.aspect = innerWidth / innerHeight; scam.updateProjectionMatrix(); }
