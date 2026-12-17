@@ -357,21 +357,24 @@ function buildOrganInteriors(THREE, tissueBump) {
     const o2Mat = new THREE.MeshBasicMaterial({color: 0xff6b81});
     const co2Mat = new THREE.MeshBasicMaterial({color: 0x7dd3fc});
 
-    const sacGeoA = displaceOrganic(new THREE.SphereGeometry(0.145, 28, 22), 0.14, 16.0, 1.3);
-    const sacGeoB = displaceOrganic(new THREE.SphereGeometry(0.13, 26, 20), 0.16, 18.0, 4.7);
+    const sacGeoA = displaceOrganic(new THREE.SphereGeometry(0.145, 22, 18), 0.14, 16.0, 1.3);
+    const SAC_N = 48;
+    const sacMesh = new THREE.InstancedMesh(sacGeoA, alvMat, SAC_N);
+    sacMesh.frustumCulled = false;
     const sacs = [];
-    for (let i = 0; i < 48; i++) {
+    for (let i = 0; i < SAC_N; i++) {
       const ang = (i * 2.39996) % (Math.PI * 2);
-      const z = -0.85 - (i / 48) * 6.2;
-      const rad = 0.48 + (i % 3) * 0.045; // nestled naturally into the mucosal wall!
-      const m = new THREE.Mesh(i % 2 === 0 ? sacGeoA : sacGeoB, alvMat);
-      m.position.set(Math.cos(ang) * rad, Math.sin(ang) * rad, z);
-      m.rotation.set(i * 0.7, i * 1.1, ang);
+      const z = -0.85 - (i / SAC_N) * 6.2;
+      const rad = 0.48 + (i % 3) * 0.045;
       const baseSc = 0.85 + (i % 4) * 0.15;
-      m.scale.set(baseSc, baseSc * 0.86, baseSc * 1.12);
-      g.add(m);
-      sacs.push({m, baseSc, ph: i * 0.35});
+      eul.set(i * 0.7, i * 1.1, ang);
+      const quat = new THREE.Quaternion().setFromEuler(eul);
+      const pos = new THREE.Vector3(Math.cos(ang) * rad, Math.sin(ang) * rad, z);
+      sacs.push({pos, quat, baseSc});
+      m4.compose(pos, quat, s3.set(baseSc, baseSc * 0.86, baseSc * 1.12));
+      sacMesh.setMatrixAt(i, m4);
     }
+    g.add(sacMesh);
     // Fine pulmonary capillary threads lacing over the alveolar wall
     for (let k = 0; k < 4; k++) {
       const pts = [];
@@ -379,7 +382,7 @@ function buildOrganInteriors(THREE, tissueBump) {
         const u = j / 20, a = u * Math.PI * 2.5 + k * 1.57;
         pts.push(new THREE.Vector3(Math.cos(a) * 0.44, Math.sin(a) * 0.44, -0.8 - u * 6.0));
       }
-      g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, 0.011, 8, false), capThreadMat));
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, 0.011, 8, false), capThreadMat));
     }
     const GAS_N = 28;
     const o2 = new THREE.InstancedMesh(new THREE.SphereGeometry(0.010, 8, 6), o2Mat, GAS_N);
@@ -391,7 +394,12 @@ function buildOrganInteriors(THREE, tissueBump) {
       mats: [alvMat, capThreadMat, o2Mat, co2Mat],
       update(sec) {
         const breath = 1 + 0.045 * Math.sin(sec * 1.4);
-        for (const s of sacs) s.m.scale.set(s.baseSc * breath, s.baseSc * 0.86 * breath, s.baseSc * 1.12 * breath);
+        for (let i = 0; i < SAC_N; i++) {
+          const s = sacs[i];
+          m4.compose(s.pos, s.quat, s3.set(s.baseSc * breath, s.baseSc * 0.86 * breath, s.baseSc * 1.12 * breath));
+          sacMesh.setMatrixAt(i, m4);
+        }
+        sacMesh.instanceMatrix.needsUpdate = true;
         for (let i = 0; i < GAS_N; i++) {
           const a = i * 1.7 + sec * 0.32;
           const r1 = 0.12 + ((i * 0.13) % 0.22);
@@ -439,20 +447,25 @@ function buildOrganInteriors(THREE, tissueBump) {
       vGeo.computeVertexNormals();
     }
 
-    // Lush, densely packed carpet of 150 villi emerging organically from the mucosal folds
+    // Lush, densely packed carpet of 120 instanced villi emerging organically from the mucosal folds (1 draw call!)
+    const VILLI_N = 120;
+    const villiMesh = new THREE.InstancedMesh(vGeo, villusMat, VILLI_N);
+    villiMesh.frustumCulled = false;
     const villi = [];
-    for (let i = 0; i < 150; i++) {
+    for (let i = 0; i < VILLI_N; i++) {
       const ang = (i * 2.39996) % (Math.PI * 2);
-      const z = -0.75 - (i / 150) * 6.4;
-      const tubeR = 0.60 - ((-z) / 7.8) * 0.14; // matches exact lumen wall radius at depth z
-      const m = new THREE.Mesh(vGeo, villusMat);
-      m.position.set(Math.cos(ang) * (tubeR + 0.05), Math.sin(ang) * (tubeR + 0.05), z);
-      m.rotation.z = ang + Math.PI / 2;
+      const z = -0.75 - (i / VILLI_N) * 6.4;
+      const tubeR = 0.60 - ((-z) / 7.8) * 0.14;
       const sc = 0.88 + (i % 5) * 0.09;
-      m.scale.set(sc, sc * (0.95 + (i % 3) * 0.14), sc);
-      g.add(m);
-      villi.push({m, ph: i * 0.37});
+      const sy = sc * (0.95 + (i % 3) * 0.14);
+      const pos = new THREE.Vector3(Math.cos(ang) * (tubeR + 0.05), Math.sin(ang) * (tubeR + 0.05), z);
+      villi.push({pos, ang, sc, sy, ph: i * 0.37});
+      eul.set(0, 0, ang + Math.PI / 2);
+      q.setFromEuler(eul);
+      m4.compose(pos, q, s3.set(sc, sy, sc));
+      villiMesh.setMatrixAt(i, m4);
     }
+    g.add(villiMesh);
     const LIP_N = 26;
     const lipids = new THREE.InstancedMesh(displaceOrganic(new THREE.SphereGeometry(0.012, 12, 10), 0.12, 20, 1), lipidMat, LIP_N);
     lipids.frustumCulled = false;
@@ -461,7 +474,14 @@ function buildOrganInteriors(THREE, tissueBump) {
       group: g,
       mats: [villusMat, lipidMat],
       update(sec) {
-        for (const v of villi) v.m.rotation.x = Math.sin(sec * 1.2 + v.ph) * 0.14;
+        for (let i = 0; i < VILLI_N; i++) {
+          const v = villi[i];
+          eul.set(Math.sin(sec * 1.2 + v.ph) * 0.12, 0, v.ang + Math.PI / 2);
+          q.setFromEuler(eul);
+          m4.compose(v.pos, q, s3.set(v.sc, v.sy, v.sc));
+          villiMesh.setMatrixAt(i, m4);
+        }
+        villiMesh.instanceMatrix.needsUpdate = true;
         for (let i = 0; i < LIP_N; i++) {
           const a = i * 2.1 + sec * 0.24;
           const r = 0.12 + ((i * 0.09) % 0.16);
@@ -613,15 +633,18 @@ function buildOrganInteriors(THREE, tissueBump) {
     const g = new THREE.Group();
     const betaMat = new THREE.MeshPhysicalMaterial({color: 0xc48f52, emissive: 0x331f0a, emissiveIntensity: 0.34, roughness: 0.46, clearcoat: 0.45, bumpMap: tissueBump, bumpScale: 0.045});
     const hormMat = new THREE.MeshBasicMaterial({color: 0xd8b4fe});
-    const acGeo = displaceOrganic(new THREE.SphereGeometry(0.13, 26, 20), 0.15, 16, 2.5);
+    const acGeo = displaceOrganic(new THREE.SphereGeometry(0.13, 20, 16), 0.15, 16, 2.5);
+    const acMesh = new THREE.InstancedMesh(acGeo, betaMat, 36);
+    acMesh.frustumCulled = false;
     for (let i = 0; i < 36; i++) {
       const ang = (i * 2.39996) % (Math.PI * 2);
       const z = -0.85 - (i / 36) * 6.0;
-      const m = new THREE.Mesh(acGeo, betaMat);
-      m.position.set(Math.cos(ang) * 0.46, Math.sin(ang) * 0.46, z);
-      m.rotation.set(i * 0.6, i * 0.9, ang);
-      g.add(m);
+      eul.set(i * 0.6, i * 0.9, ang);
+      q.setFromEuler(eul);
+      m4.compose(v3.set(Math.cos(ang) * 0.46, Math.sin(ang) * 0.46, z), q, s3.setScalar(1));
+      acMesh.setMatrixAt(i, m4);
     }
+    g.add(acMesh);
     const N = 28;
     const vesicles = new THREE.InstancedMesh(new THREE.SphereGeometry(0.012, 8, 6), hormMat, N);
     vesicles.frustumCulled = false;
@@ -715,14 +738,16 @@ function buildOrganInteriors(THREE, tissueBump) {
     const g = new THREE.Group();
     const granMat = new THREE.MeshPhysicalMaterial({color: 0xd97595, emissive: 0x421324, emissiveIntensity: 0.36, roughness: 0.42, clearcoat: 0.58, bumpMap: tissueBump, bumpScale: 0.04});
     const zonaMat = new THREE.MeshPhysicalMaterial({color: 0xfef3c7, emissive: 0x78350f, emissiveIntensity: 0.44, roughness: 0.26, clearcoat: 0.84, bumpMap: tissueBump, bumpScale: 0.02});
-    const granGeo = displaceOrganic(new THREE.SphereGeometry(0.095, 22, 16), 0.14, 18, 6.2);
+    const granGeo = displaceOrganic(new THREE.SphereGeometry(0.095, 18, 14), 0.14, 18, 6.2);
+    const granMesh = new THREE.InstancedMesh(granGeo, granMat, 40);
+    granMesh.frustumCulled = false;
     for (let i = 0; i < 40; i++) {
       const a = (i * 2.39996) % (Math.PI * 2);
       const z = -0.85 - (i / 40) * 5.8;
-      const m = new THREE.Mesh(granGeo, granMat);
-      m.position.set(Math.cos(a) * 0.46, Math.sin(a) * 0.46, z);
-      g.add(m);
+      m4.compose(v3.set(Math.cos(a) * 0.46, Math.sin(a) * 0.46, z), q.identity(), s3.setScalar(1));
+      granMesh.setMatrixAt(i, m4);
     }
+    g.add(granMesh);
     const core = new THREE.Mesh(displaceOrganic(new THREE.SphereGeometry(0.15, 28, 22), 0.06, 14, 1.1), zonaMat);
     core.position.set(0, 0, -2.9);
     g.add(core);
@@ -1042,10 +1067,16 @@ export function initBioSystems({THREE, renderer}) {
     startTarget: new THREE.Vector3(0, 5.2, 0),
   };
   const ndcZero = new THREE.Vector2(0, 0);
-  const normMat3 = new THREE.Matrix3();
   const tmpLook = new THREE.Vector3();
   const tmpCamFwd = new THREE.Vector3();
   const tmpWorldUp = new THREE.Vector3(0, 1, 0);
+  const effDir = new THREE.Vector3();
+  const tmpNegNormal = new THREE.Vector3();
+  const tmpFreeTarget = new THREE.Vector3();
+  const tmpLockedTarget = new THREE.Vector3();
+  const tmpPortalTarget = new THREE.Vector3();
+  const tmpOrganCenter = new THREE.Vector3();
+  const bioBgColor = new THREE.Color(0x0b0f17);
   let distCur = 58;
   let lastActive = false;
 
@@ -1057,13 +1088,6 @@ export function initBioSystems({THREE, renderer}) {
     if (hits.length) {
       const h = hits[0];
       diveAnchor.point.copy(h.point);
-      if (h.face) {
-        normMat3.getNormalMatrix(h.object.matrixWorld);
-        diveAnchor.normal.copy(h.face.normal).applyMatrix3(normMat3).normalize();
-        if (diveAnchor.normal.dot(ray.ray.direction) > 0) diveAnchor.normal.negate();
-      } else {
-        diveAnchor.normal.copy(ray.ray.direction).negate();
-      }
       const found = state.organs.find(o => o.mesh === h.object);
       diveAnchor.sysId = found ? found.sys : (systemId === 'atlas' ? 'cardiovascular' : systemId);
       diveAnchor.label = found ? found.label : '';
@@ -1084,8 +1108,9 @@ export function initBioSystems({THREE, renderer}) {
         diveAnchor.point.copy(state.portals[fbSys] || state.activeMouth);
         diveAnchor.sysId = fbSys;
       }
-      diveAnchor.normal.copy(ray.ray.direction).negate();
     }
+    // ALWAYS face the portal mouth straight back at the camera along the viewing ray (never sideways along a grazing triangle!)
+    diveAnchor.normal.copy(ray.ray.direction).negate().normalize();
     diveAnchor.startTarget.copy(lastCamTarget);
     diveAnchor.locked = true;
   }
@@ -1139,7 +1164,8 @@ export function initBioSystems({THREE, renderer}) {
     state.activeMouth.copy(mouthPos);
     ostiumRimGroup.visible = false; // never mount a floating heart pipe
 
-    const apRadius = diveAnchor.locked ? smooth(-1.28, -2.02, L) * 1.38 : 0.0;
+    // Clamp aperture radius strictly inside arteryTubeGeo's 0.60 mouth radius so the exterior sidewall never shows!
+    const apRadius = diveAnchor.locked ? smooth(-1.28, -2.02, L) * 0.56 : 0.0;
     apUniforms.uApCenter.value.copy(mouthPos);
     apUniforms.uApRadius.value = apRadius;
     apUniforms.uApRight.value.crossVectors(tmpWorldUp, diveAnchor.normal).normalize();
@@ -1149,7 +1175,7 @@ export function initBioSystems({THREE, renderer}) {
     ostiumMaskMesh.position.copy(mouthPos).addScaledVector(diveAnchor.normal, 0.03);
     tmpLook.copy(mouthPos).add(diveAnchor.normal);
     ostiumMaskMesh.lookAt(tmpLook);
-    ostiumMaskMesh.scale.setScalar(Math.max(0.01, apRadius * 1.04));
+    ostiumMaskMesh.scale.setScalar(Math.max(0.01, apRadius * 0.98));
 
     arteryPortal.position.copy(mouthPos);
     arteryPortal.lookAt(tmpLook);
@@ -1176,9 +1202,9 @@ export function initBioSystems({THREE, renderer}) {
     const sys = bioSystemById(activeSys);
     const b = (!focusAll && state.sysBounds[activeSys]) ? state.sysBounds[activeSys] : null;
     const intoLumen = smooth(-1.62, -2.18, L);
-    const portalTarget = mouthPos.clone().addScaledVector(diveAnchor.normal, -4.4 * intoLumen);
+    tmpPortalTarget.copy(mouthPos).addScaledVector(diveAnchor.normal, -4.4 * intoLumen);
     const organBox = state.organBoxes[portalSpec.organKey];
-    const organCenter = organBox ? organBox.getCenter(new THREE.Vector3()) : (b ? b.center : portalTarget);
+    const organCenter = organBox ? organBox.getCenter(tmpOrganCenter) : (b ? b.center : tmpPortalTarget);
     const focusPos = systemId === 'atlas'
       ? fullCenter
       : organCenter;
@@ -1199,7 +1225,7 @@ export function initBioSystems({THREE, renderer}) {
       portalSpec,
       mode: 'atlas',
       focusPos,
-      portalTarget,
+      portalTarget: tmpPortalTarget,
       L,
       diveLocked: diveAnchor.locked,
       idealDist,
@@ -1217,16 +1243,20 @@ export function initBioSystems({THREE, renderer}) {
     distCur += (bioRes.idealDist - distCur) * kCam;
 
     bioCam.aspect = innerWidth / innerHeight;
-    const freeTarget = focusCur.clone().add(pan);
-    let target = freeTarget;
+    tmpFreeTarget.copy(focusCur).add(pan);
+    let target = tmpFreeTarget;
+    effDir.copy(dir);
     if (bioRes.diveLocked) {
       const lockEase = smooth(-1.28, -1.68, bioRes.L);
-      const lockedTarget = diveAnchor.startTarget.clone().lerp(bioRes.portalTarget, lockEase);
-      target = freeTarget.clone().lerp(lockedTarget, lockEase);
+      tmpLockedTarget.copy(diveAnchor.startTarget).lerp(bioRes.portalTarget, lockEase);
+      target = tmpFreeTarget.lerp(tmpLockedTarget, lockEase);
+      // Smoothly align camera straight down the lumen axis so you never see the tunnel from the side!
+      tmpNegNormal.copy(diveAnchor.normal).negate();
+      effDir.lerp(tmpNegNormal, smooth(-1.32, -1.95, bioRes.L)).normalize();
     }
     lastCamTarget.copy(target);
 
-    bioCam.position.copy(target).addScaledVector(dir, -distCur);
+    bioCam.position.copy(target).addScaledVector(effDir, -distCur);
     bioCam.up.copy(up);
     bioCam.lookAt(target);
     bioCam.near = Math.max(0.02, distCur * 0.015);
@@ -1238,7 +1268,8 @@ export function initBioSystems({THREE, renderer}) {
     const insideLumen = bioRes.showPortal && (bioRes.intoLumen > 0.74 || depthAlongNormal <= 0.12);
     const prevAutoClear = renderer.autoClear;
     renderer.autoClear = false;
-    renderer.setClearColor(bioRes.bgHex, 1);
+    bioBgColor.setHex(bioRes.bgHex);
+    renderer.setClearColor(bioBgColor, 1);
     renderer.clear(true, true, true);
 
     if (insideLumen) {
@@ -1246,10 +1277,10 @@ export function initBioSystems({THREE, renderer}) {
         m.stencilWrite = false;
         m.stencilFunc = THREE.AlwaysStencilFunc;
       }
-      lumenScene.background = new THREE.Color(bioRes.bgHex);
+      lumenScene.background = bioBgColor;
       renderer.render(lumenScene, bioCam);
     } else {
-      bioScene.background = new THREE.Color(bioRes.bgHex);
+      bioScene.background = bioBgColor;
       renderer.render(bioScene, bioCam);
       if (bioRes.showPortal) {
         renderer.render(maskScene, bioCam);
