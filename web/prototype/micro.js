@@ -11,6 +11,8 @@ import {MICRO_HEADER_LEN, VIRION_STRIDE, ANTIBODY_STRIDE} from './sim.js';
 import {horizontalFov} from './view-math.js';
 import {glassBodyMaterial, organCoreMaterial, tissueMaterial, virionMaterial, floaters} from './micro-look.js';
 import {conditionsFor} from './streets-rules.js';
+import {DEEP_MIN_L} from './deep-scales-rules.js';
+import {initDeepScales} from './deep-scales.js';
 
 const PERSON_TOP_L = 0.3;   // the Person stop's log10 width when no street resident is followed (a 3D figure in the micro scene)
 const MAX_V = 36 + 24, MAX_AB = 24;
@@ -361,6 +363,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   }
   const figs = {};
 
+  const deepScales = initDeepScales({THREE, renderer});
   const M = {active: false, virtual: false, minL: MICRO_MIN_L, pathogen: 'virus', L: 0, targetL: -1, top: 0.5, dir: new THREE.Vector3(0, 0.42, -1).normalize(), up: new THREE.Vector3(0, 1, 0),
     snap: null, shown: [], focusIdx: -1, lastCond: '', lastSend: 0, lastInfo: 0, health: 0};
   const hfov = () => 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(mcam.fov) / 2) * mcam.aspect);
@@ -455,10 +458,10 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   // A ruler stop (or button) at or below Person: follow someone, then dive to L. Where no street resident can be followed, a
   // plausible one from the nearest city stands in (enterVirtual), so a stop is never a dead end.
   function goDown(L, instant) {
-    L = Math.max(MICRO_MIN_L, L);
+    L = Math.max(DEEP_MIN_L, L);
     cancelDescent();
     if (M.active) {
-      if (M.virtual) { M.targetL = Math.max(M.minL, Math.min(L, M.top)); if (instant) M.L = M.targetL; return; }
+      if (M.virtual) { M.targetL = Math.max(DEEP_MIN_L, Math.min(L, M.top)); if (instant) M.L = M.targetL; return; }
       if (L < 0) { M.targetL = L; if (instant) M.L = L; return; }
       exit(true); // the Person stop leaves the micro view and frames the person (M.top can sit above 0)
     }
@@ -526,7 +529,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     M.virtual = true;
     open();
     M.active = true; M.top = PERSON_TOP_L;
-    M.targetL = Math.max(M.minL, Math.min(L, PERSON_TOP_L));
+    M.targetL = Math.max(DEEP_MIN_L, Math.min(L, PERSON_TOP_L));
     // Carry forward zoom momentum across the crossfade when diving in from Earth.
     M.L = instant ? M.targetL : (fromDive ? PERSON_TOP_L + 0.55 : PERSON_TOP_L + 0.25);
     M.dir.set(0, -0.05, -1).normalize(); M.up.set(0, 1, 0);
@@ -552,6 +555,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   // Immediate local cause-and-effect when a scale verb fires while viewing a Person or Cell.
   function applyAction(kind) {
     if (!M.active) return false;
+    if (deepScales.triggerAction(kind)) return true;
     triggerMicroFx(kind);
     if (M.virtual) {
       if (kind === 'infect' || kind === 'surge') { V.health = 1; V.manualHealth = true; }
@@ -604,8 +608,14 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   const look = new THREE.Vector3(0, 0, 1);
   // dt (the real frame time, up to 0.5 s) eases the camera and simDt steps the sim, so a slow phone runs both at speed.
   function microFrame(dt, t, simDt = dt) {
-    M.targetL = Math.max(M.targetL, M.minL); // never inside the particle
+    M.targetL = Math.max(M.targetL, DEEP_MIN_L);
     M.L += (M.targetL - M.L) * (1 - Math.exp(-dt * 6));
+    if (hostEl.card && M.virtual) hostEl.card.hidden = M.L < -7.5;
+    if (M.L < -8.1) {
+      if (M.targetL > M.top && M.L > M.top - 0.03) { exit(true); return null; }
+      deepScales.render(M.L, M.dir, M.up, dt, t);
+      return M.L;
+    }
     if (M.targetL > M.top && M.L > M.top - 0.03) { exit(true); return null; }
     if (!M.virtual && (P.id < 0 || !streets.active)) { exit(false); leavePerson(); return null; }
     // Sim: the host's health and city, Aid from the planet; then step and read.
@@ -786,6 +796,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     mcam.near = Math.max(1e-4, dist * 0.02); mcam.far = Math.max(dist * 50, 1e7); mcam.updateProjectionMatrix();
     drift.frame(centre, dist, t, 0.4 * lay.cells * (1 - fig));
     renderer.render(ms, mcam);
+    if (M.L < -7.25) deepScales.render(M.L, M.dir, M.up, dt, t);
     return M.L;
   }
 
