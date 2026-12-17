@@ -121,7 +121,11 @@ ctl.maximumZoomDistance = SWITCH_M * 1.2;
 ctl.enableCollisionDetection = true;
 let tileset = null;
 (async () => {
-  if (!ionToken) { toast('No 3D tiles key: Earth needs the Cesium ion key.', 6000); return; }
+  if (!ionToken) {
+    try { scene.imageryLayers.addImageryProvider(new C.OpenStreetMapImageryProvider({url: 'https://tile.openstreetmap.org/'})); } catch (e) {}
+    toast('No 3D tiles key: showing OpenStreetMap streets.', 5000);
+    return;
+  }
   try {
     tileset = await C.createGooglePhotorealistic3DTileset({onlyUsingWithGoogleGeocoder: true});
     tileset.maximumScreenSpaceError = PHONE ? 12 : 8;
@@ -130,7 +134,7 @@ let tileset = null;
     tileset.skipScreenSpaceErrorFactor = 16;
     tileset.skipLevels = 1;
     if (PHONE) { // keep iPhone memory bounded while rendering crisp 3D architecture
-      tileset.cacheBytes = 192 * 2 ** 20; tileset.maximumCacheOverflowBytes = 64 * 2 ** 20;
+      tileset.cacheBytes = 256 * 2 ** 20; tileset.maximumCacheOverflowBytes = 96 * 2 ** 20;
       tileset.dynamicScreenSpaceError = true;
       tileset.dynamicScreenSpaceErrorDensity = 0.00278;
       tileset.dynamicScreenSpaceErrorFactor = 2.0;
@@ -756,11 +760,15 @@ function frame(t) {
   if (plague) plague.tick(fx?.hold()); // a hit-stop holds the sim clock for a beat
   fx?.frame(rawDt, space.active ? 'space' : micro?.active ? 'micro' : 'earth');
   if (tileset && !space.active && !micro?.active) {
-    const low = (ccam.positionCartographic?.height ?? 1e7) < 2000;
+    const hNow = ccam.positionCartographic?.height ?? 1e7;
+    const low = hNow < 650;
     if (low !== streetSharp) {
       streetSharp = low;
       tileset.dynamicScreenSpaceError = !low && PHONE;
-      tileset.maximumScreenSpaceError = low ? (PHONE ? 8 : 6) : (PHONE ? 12 : 8);
+      tileset.skipLevelOfDetail = !low;
+      tileset.preferLeaves = low;
+      tileset.cullRequestsWhileMoving = !low;
+      tileset.maximumScreenSpaceError = low ? (PHONE ? 2.5 : 1.5) : (PHONE ? 12 : 8);
     }
   }
   if (keysHeld.size && (space.active || micro?.active)) {

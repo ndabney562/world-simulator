@@ -14,6 +14,8 @@ import {humanSkinMaterial, humanFabricMaterial, macroSkinMaterial, vesselMateria
 import {AREAS, conditionsFor} from './streets-rules.js';
 import {DEEP_MIN_L} from './deep-scales-rules.js';
 import {initDeepScales} from './deep-scales.js';
+import {initBioSystems} from './bio-systems.js';
+import {bioSystemById} from './bio-systems-rules.js';
 import {createTwilightEnv, createHeroHumanManager} from './hero-human.js';
 
 const PERSON_TOP_L = 0.3;   // the Person stop's log10 width when no street resident is followed (a 3D figure in the micro scene)
@@ -400,15 +402,81 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     }
   }
 
-  // Translucent multi-lobed leukocyte nucleus + nucleolus visible inside the icy-blue cytoplasm.
+  // Translucent multi-lobed leukocyte nucleus + nucleolus + 3D chromatin fibers centered at (0, 0, 0)
+  // so zooming deep into the macrophage physically enters the nuclear interior and resolves onto chromatin -> DNA!
   const nucleusMat = tissueMaterial(THREE, {opacity: 0.88, rim: 0x7dd3fc, nucleusAmount: 0, wobble: 0.022});
-  const nucleus = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM * 0.34, 36, 26), nucleusMat);
+  const nucleus = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM * 0.36, 36, 26), nucleusMat);
   nucleus.renderOrder = 0;
-  nucleus.position.set(1.2, -0.5, -0.2); focus.add(nucleus);
+  nucleus.position.set(0, 0, 0); focus.add(nucleus);
   const lobe2 = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM * 0.27, 28, 20), nucleusMat);
-  lobe2.position.set(-1.7, 0.85, 0.35); lobe2.renderOrder = 0; focus.add(lobe2);
+  lobe2.position.set(-2.3, 0.95, 0.35); lobe2.renderOrder = 0; focus.add(lobe2);
   const lobe3 = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM * 0.24, 24, 18), nucleusMat);
-  lobe3.position.set(0.3, 1.9, -0.45); lobe3.renderOrder = 0; focus.add(lobe3);
+  lobe3.position.set(2.1, 1.45, -0.45); lobe3.renderOrder = 0; focus.add(lobe3);
+
+  // High-resolution 30 nm chromatin fiber & 11 nm nucleosome spools physically inside the central cell nucleus
+  // Scaled to true nanometer dimensions (0.012 um = 12 nm nucleosome) so at L = -6.75 (178 nm across)
+  // the coiled solenoid fills the center of the viewport smoothly and resolves straight into DNA!
+  const chromatinGroup = new THREE.Group();
+  const chromatinMat = new THREE.MeshPhysicalMaterial({
+    color: 0x38bdf8, emissive: 0x0c345c, emissiveIntensity: 0.68,
+    roughness: 0.26, clearcoat: 0.62, transparent: true, opacity: 0, depthWrite: true,
+  });
+  const chromatinStrandBMat = new THREE.MeshPhysicalMaterial({
+    color: 0x818cf8, emissive: 0x1e1b5e, emissiveIntensity: 0.58,
+    roughness: 0.28, clearcoat: 0.56, transparent: true, opacity: 0, depthWrite: true,
+  });
+  const histoneMat = new THREE.MeshPhysicalMaterial({
+    color: 0x6366f1, emissive: 0x241d63, emissiveIntensity: 0.52,
+    roughness: 0.32, clearcoat: 0.50, transparent: true, opacity: 0, depthWrite: true,
+  });
+  {
+    const linkerA = [], linkerB = [];
+    const N_SPOOL = 18;
+    const spoolGeo = new THREE.CylinderGeometry(0.0115, 0.0115, 0.0085, 24);
+    for (let i = 0; i < N_SPOOL; i++) {
+      const u = (i / (N_SPOOL - 1)) * 2 - 1;
+      const x = u * 0.24;
+      const a = i * 1.15;
+      const solR = 0.018 * (0.25 + 0.75 * Math.min(1, Math.abs(u) * 2.4));
+      const spool = new THREE.Mesh(spoolGeo, histoneMat);
+      spool.position.set(x, Math.sin(a) * solR, Math.cos(a) * solR);
+      spool.rotation.set(a * 0.6, 0.4, Math.PI / 2 + Math.sin(a) * 0.35);
+      chromatinGroup.add(spool);
+    }
+    for (let k = 0; k <= 120; k++) {
+      const u = (k / 120) * 2 - 1;
+      const x = u * 0.26;
+      const a = u * 26.0;
+      const r = 0.014 + 0.010 * Math.min(1, Math.abs(u) * 2.0);
+      linkerA.push(new THREE.Vector3(x, Math.sin(a) * r, Math.cos(a) * r));
+      linkerB.push(new THREE.Vector3(x, -Math.sin(a) * r, -Math.cos(a) * r));
+    }
+    chromatinGroup.add(
+      new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(linkerA), 140, 0.0032, 14, false), chromatinMat),
+      new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(linkerB), 140, 0.0032, 14, false), chromatinStrandBMat),
+    );
+  }
+  for (let sIdx = 0; sIdx < 8; sIdx++) {
+    const pts = [];
+    const ang0 = (sIdx / 8) * Math.PI * 2 + 0.35;
+    const rad = 0.085 + (sIdx % 3) * 0.055;
+    const zOff = (sIdx % 2 === 0 ? -0.065 : -0.115) - (sIdx % 3) * 0.025;
+    for (let k = 0; k <= 40; k++) {
+      const u = (k / 40) * 2 - 1;
+      const a = ang0 + u * 1.45;
+      pts.push(new THREE.Vector3(
+        Math.cos(a) * rad + Math.sin(u * 9 + sIdx) * 0.014,
+        Math.sin(a) * rad * 0.72 + Math.cos(u * 7 + sIdx) * 0.012,
+        zOff + Math.sin(u * 4 + sIdx) * 0.022,
+      ));
+    }
+    chromatinGroup.add(new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 64, 0.0036, 12, false),
+      sIdx % 2 === 0 ? chromatinMat : chromatinStrandBMat,
+    ));
+  }
+  chromatinGroup.visible = false;
+  focus.add(chromatinGroup);
 
   const rimMat = new THREE.MeshBasicMaterial({color: 0xbae6fd, side: THREE.BackSide, transparent: true, opacity: 0.32, depthWrite: false});
   const rimShell = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM * 1.01, 56, 36), rimMat); focus.add(rimShell);
@@ -686,16 +754,27 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   const figs = {};
 
   const deepScales = initDeepScales({THREE, renderer});
-  const M = {active: false, virtual: false, minL: MICRO_MIN_L, pathogen: 'virus', L: 0, targetL: -1, top: 0.5, dir: new THREE.Vector3(0, 0.42, -1).normalize(), up: new THREE.Vector3(0, 1, 0),
-    pan: new THREE.Vector3(), focusPos: new THREE.Vector3(), focusTarget: null, focusLabel: '',
+  const bioSystems = initBioSystems({THREE, renderer});
+  const M = {active: false, virtual: false, bioSystem: 'atlas', minL: MICRO_MIN_L, pathogen: 'virus', L: 0, targetL: -0.45, top: 0.5, dir: new THREE.Vector3(0, 0.12, -1).normalize(), up: new THREE.Vector3(0, 1, 0),
+    pan: new THREE.Vector3(), focusPos: new THREE.Vector3(), atlasFocus: new THREE.Vector3(), atlasDist: 58, focusTarget: null, focusLabel: '',
     snap: null, shown: [], focusIdx: -1, lastCond: '', lastSend: 0, lastInfo: 0, health: 0};
+  function setBioSystem(id) {
+    const next = bioSystemById(id).id;
+    M.bioSystem = next;
+    M.pan.set(0, 0, 0); M.focusTarget = null; M.focusLabel = '';
+    if (M.active && M.L < -2.2) {
+      M.targetL = -0.65;
+    }
+    return next;
+  }
   const hfov = () => 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(mcam.fov) / 2) * mcam.aspect);
   const distForL = L => rangeForL(L, hfov()) / UM; // micrometres
   const mRay = new THREE.Raycaster(), mRight = new THREE.Vector3();
   function panBy(rightNorm, upNorm) {
     if (!M.active) return;
     if (M.L < -7.6) { deepScales.panBy(rightNorm, upNorm, M.dir, M.up); return; }
-    const dist = distForL(M.L);
+    const inAtlas = M.L > -2.35;
+    const dist = inAtlas ? bioSystems.dist : distForL(M.L);
     mRight.crossVectors(M.dir, M.up).normalize();
     const step = dist * 1.15;
     M.pan.addScaledVector(mRight, -rightNorm * step).addScaledVector(M.up, upNorm * step);
@@ -705,6 +784,21 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   function pickMicro(clientX, clientY) {
     if (!M.active) return null;
     if (M.L < -7.25) return deepScales.pick(clientX, clientY, M.L);
+    const useBioPick = M.L > -2.35;
+    if (useBioPick) {
+      const hit = bioSystems.pick(M.bioSystem, M.L, clientX, clientY);
+      if (hit) {
+        if (hit.sysId) {
+          setBioSystem(hit.sysId);
+          M.focusLabel = hit.label;
+        } else {
+          M.focusTarget = hit.point.clone();
+          M.pan.set(0, 0, 0);
+          M.focusLabel = hit.label;
+        }
+      }
+      return hit;
+    }
     const ndc = new THREE.Vector2((clientX / innerWidth) * 2 - 1, -(clientY / innerHeight) * 2 + 1);
     mRay.setFromCamera(ndc, mcam);
     const checks = [
@@ -901,7 +995,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   }
   function scheduleCesiumPause() {
     clearTimeout(microPauseTimer);
-    microPauseTimer = setTimeout(() => { if (M.active && !body.classList.contains('micro-person')) viewer.useDefaultRenderLoop = false; }, 450);
+    microPauseTimer = setTimeout(() => { if (M.active && M.L <= -0.88 && !body.classList.contains('micro-person')) viewer.useDefaultRenderLoop = false; }, 450);
   }
   function enterVirtual(L, instant, fromDive = false, override = null) {
     if (!plague.snapshot?.placeCount) { toast('The planet simulation is still loading.'); return; }
@@ -925,7 +1019,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     M.dir.set(0, -0.05, -1).normalize(); M.up.set(0, 1, 0);
     M.pan.set(0, 0, 0); M.focusPos.set(0, 0, 0); M.focusTarget = null; M.focusLabel = ''; deepScales.resetView();
     body.classList.add('micro'); body.classList.add('host-open');
-    if (instant) viewer.useDefaultRenderLoop = false; else scheduleCesiumPause();
+    if (instant && M.L <= -0.88) viewer.useDefaultRenderLoop = false; else scheduleCesiumPause();
     hostCard();
   }
   function enterVirtualForResident(residentId, L = -1.5) {
@@ -1013,7 +1107,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     M.targetL = Math.max(M.targetL, DEEP_MIN_L);
     M.L += (M.targetL - M.L) * (1 - Math.exp(-dt * 6));
     if (hostEl.card && M.virtual) hostEl.card.hidden = M.L < -7.5;
-    if (M.L < -8.1) {
+    if (M.L < -7.35) {
       if (M.targetL > M.top && M.L > M.top - 0.03) { exit(true); return null; }
       deepScales.render(M.L, M.dir, M.up, dt, t);
       return M.L;
@@ -1031,24 +1125,13 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     M.health = health;
     if (t - M.lastInfo > 400) { M.lastInfo = t; M.snap = sim.micro.snapshot(); if (M.virtual) hostCard(infoLine(M.snap)); else streets.setNote(infoLine(M.snap)); }
 
-    // ---- Camera & Continuous 7-Step Corridor Blending ----
+    // ---- True Physical Spatial Nesting (ZERO ghosting, ZERO crossfades) ----
     mcam.aspect = innerWidth / innerHeight;
     let dist = distForL(M.L), lay = layers(M.L);
-    const sec = t / 1000, dead = health === 2, alive = !dead, sick = health === 1;
-    const bpm = sick ? 112 : 68;
-    const beatPhase = ((sec * bpm / 60) % 1);
-    const heartbeat = alive ? Math.exp(-Math.pow((beatPhase - 0.14) / 0.06, 2)) + 0.45 * Math.exp(-Math.pow((beatPhase - 0.30) / 0.07, 2)) : 0;
+    const sec = t / 1000, dead = health === 2, sick = health === 1;
 
-    // 1) Street & Human scale live natively in 3D Cesium with animated 3D Rocketbox humans (zero static cutout overlay).
-    const fig = 0;
-    const fullBodyPull = 0;
+    // Inside the human body (L < -0.15): hide CesiumJS cleanly (no floating body over blurred top-down map)
     for (const m of Object.values(heroHuman.cache)) m.root.visible = false;
-    const hostId = Math.max(0, M.virtual ? V.id : P.id);
-    const fc = figureColours(hostId, health, false, shirtOf(hostId), M.pathogen);
-    macroSkinMat.uniforms.uColor.value.set(dead ? 0x8f9296 : sick ? 0xc89e8c : fc.skin);
-    macroSkinMat.uniforms.uDermis.value.set(dead ? 0x4b3f44 : sick ? 0x9e1b28 : 0x8f2428);
-
-    const showStreetBehind = false;
     body.classList.remove('micro-person');
     if (lastDof !== 0) {
       lastDof = 0;
@@ -1056,36 +1139,20 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     }
     if (viewer.useDefaultRenderLoop && M.active) viewer.useDefaultRenderLoop = false;
 
-    // 2) 3D Displaced Macro Skin Surface + 3D Vellus Hairs (L = -0.15 -> -2.05)
-    const skinIn = 1;
-    const skinOut = 1 - smooth(-1.55, -2.08, M.L);
-    const skinAlpha = skinIn * skinOut;
-    const skinTrans = smooth(-1.02, -1.65, M.L);
-    macroSkin.visible = skinAlpha > 0.01;
-    if (macroSkin.visible) {
-      macroSkinMat.uniforms.uOpacity.value = skinAlpha;
-      macroSkinMat.uniforms.uTranslucency.value = skinTrans;
-      macroSkinMat.uniforms.uTime.value = sec;
-    }
-    const hairAlpha = skinIn * (1 - smooth(-1.32, -1.78, M.L));
-    vellusHairs.visible = hairAlpha > 0.01;
-    if (vellusHairs.visible) vellusMat.opacity = hairAlpha * 0.42;
+    macroSkin.visible = vellusHairs.visible = subdermalGroup.visible = false;
 
-    // 3) 3D Subdermal Vascular Plexus + Warm Dermal Collagen Bed (L = -0.88 -> -2.56)
-    const vesselAlpha = smooth(-0.88, -1.28, M.L) * (1 - smooth(-2.12, -2.56, M.L));
-    subdermalGroup.visible = vesselAlpha > 0.01;
-    if (subdermalGroup.visible) {
-      arteryMat.uniforms.uOpacity.value = vesselAlpha;
-      arteryMat.uniforms.uTime.value = sec;
-      arteryMat.uniforms.uPulse.value = heartbeat;
-      veinMat.uniforms.uOpacity.value = vesselAlpha;
-      veinMat.uniforms.uTime.value = sec;
-      veinMat.uniforms.uPulse.value = heartbeat * 0.45;
-      dermisBedMat.opacity = vesselAlpha * 0.96;
+    // 1) Solid 100%-Opaque NIH Visible Human Atlas + Hollow Coronary Artery Lumen Portal (L = -0.15 -> -2.22)
+    // Camera flies straight INTO the circular Coronary Artery Ostium on the solid beating heart until
+    // the crimson arterial tube fills the entire viewport around the camera!
+    const bioRes = bioSystems.update(M.bioSystem, M.L, sec, dead);
+    if (bioRes) {
+      bioSystems.render(bioRes, M.dir, M.up, M.pan, dt);
+      return M.L;
     }
 
-    // 4) Scale-Adaptive Curved Voronoi Capillary Lumen & Volumetric Plasma Light Shafts (L = -1.92 -> -5.35)
-    const capAlpha = smooth(-1.92, -2.40, M.L) * (1 - smooth(-4.55, -5.35, M.L));
+    // 2) Inside the Crimson Vessel Lumen -> Capillary Bed (L <= -2.22 -> -5.35)
+    // Camera is ALREADY inside the circular crimson vessel lumen — zero fade-in, continuous endothelial wall!
+    const capAlpha = 1 - smooth(-4.55, -5.35, M.L);
     const tunnelR = dist * 0.5206 * Math.max(0.95, mcam.aspect * 0.92);
     capCorridor.visible = capAlpha > 0.01;
     if (capCorridor.visible) {
@@ -1095,12 +1162,12 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       capCorridor.scale.setScalar(tunnelR);
       capWallMat.uniforms.uOpacity.value = capAlpha * (0.98 - 0.32 * smooth(-3.65, -4.45, M.L));
       capWallMat.uniforms.uTime.value = sec;
-      shaftMat.uniforms.uOpacity.value = smooth(-2.45, -2.95, M.L) * (1 - smooth(-4.45, -5.20, M.L)) * 0.34;
+      shaftMat.uniforms.uOpacity.value = smooth(-2.35, -2.95, M.L) * (1 - smooth(-4.45, -5.20, M.L)) * 0.34;
       shaftMat.uniforms.uTime.value = sec;
     }
 
-    // 5) 96 Smooth Evans-Fung Biconcave Red Blood Cells flowing inside capCorridor (L = -1.85 -> -4.95)
-    const rbcAlpha = smooth(-1.85, -2.35, M.L) * (1 - smooth(-4.35, -4.95, M.L));
+    // 3) 96 Smooth Evans-Fung Biconcave Red Blood Cells flowing inside the capillary lumen
+    const rbcAlpha = 1 - smooth(-4.35, -4.95, M.L);
     rbcs.visible = capCorridor.visible && rbcAlpha > 0.02;
     if (rbcs.visible) {
       rbcMat.uniforms.uOpacity.value = rbcAlpha * 0.96;
@@ -1149,7 +1216,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       }
       fxAbs.length = kept;
       fxAbsMesh.count = kept;
-      fxAbsMesh.visible = kept > 0 && fig < 0.35;
+      fxAbsMesh.visible = kept > 0 && M.L > -6.1;
       if (kept > 0) fxAbsMesh.instanceMatrix.needsUpdate = true;
     } else { fxAbsMesh.visible = false; }
     if (fxWaveT >= 0) {
@@ -1157,7 +1224,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       if (fxWaveT > 1.25) { fxWaveT = -1; fxWave.visible = false; }
       else {
         const u = fxWaveT / 1.25;
-        fxWave.visible = fig < 0.35;
+        fxWave.visible = M.L > -6.1;
         fxWave.position.set(0, 0, CELL_R_UM * 0.45);
         fxWave.scale.setScalar(CELL_R_UM * (0.5 + u * 2.6));
         fxWaveMat.color.setHex(fxWaveColor);
@@ -1165,14 +1232,15 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       }
     }
 
-    // 6) Translucent Icy-Blue Macrophage (Focus Cell), Virions & Subtle Deep Tissue (L = -2.65 -> -7.2)
-    // True monotonic physiological scale (CELL_R_UM = 10 um, ~20 um macrophage) with zero artificial jump.
-    const cellAlpha = smooth(-2.65, -3.25, M.L);
-    virions.visible = glows.visible = antibodies.visible = M.L < -3.05;
-    tissue.material.opacity = smooth(-3.6, -4.4, M.L) * (1 - lay.cells) * 0.16;
+    // 4) Macrophage -> Cell Nucleus -> Coiled 3D Chromatin Fibers (L = -2.65 -> -7.35)
+    // Extracellular virions stay outside the nucleus (hidden once camera enters nuclear envelope at L < -6.35)
+    const inNucleus = smooth(-5.85, -6.65, M.L);
+    const cellAlpha = smooth(-2.65, -3.35, M.L);
+    virions.visible = glows.visible = antibodies.visible = M.L < -3.05 && M.L > -6.35;
+    tissue.material.opacity = smooth(-3.6, -4.4, M.L) * (1 - lay.cells) * 0.16 * (1 - inNucleus);
     tissue.visible = tissue.material.opacity > 0.01;
     const U = cellMat.uniforms;
-    const bgCellsAlpha = smooth(-3.75, -4.65, M.L) * 0.26;
+    const bgCellsAlpha = smooth(-3.75, -4.65, M.L) * 0.26 * (1 - inNucleus);
     U.uTime.value = sec; membraneMat.uniforms.uTime.value = sec; nucleusMat.uniforms.uTime.value = sec;
     U.uOpacity.value = bgCellsAlpha; cells.visible = bgCellsAlpha > 0.01;
     U.uColor.value.set(dead ? 0x1e222a : feverK > 0.1 ? 0x451818 : 0x182b38);
@@ -1182,37 +1250,48 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     membraneMat.uniforms.uCore.value.set(dead ? 0x2a3441 : feverK > 0.1 ? 0x5c2b1e : 0x164e63);
     membraneMat.uniforms.uAccent.value.set(dead ? 0x64748b : feverK > 0.1 ? 0xf59e0b : 0x38bdf8);
     membraneMat.uniforms.uRim.value.set(dead ? 0x94a3b8 : feverK > 0.1 ? 0xfde68a : 0xbae6fd);
-    membraneMat.uniforms.uOpacity.value = 0.78 * cellAlpha;
+    membraneMat.uniforms.uOpacity.value = 0.78 * cellAlpha * (1 - inNucleus * 0.85);
     const fs = M.fightState;
     const pulse = fs && !dead ? 1 + Math.sin(sec * (fs.pulseHz + feverK * 1.4) * Math.PI * 2) * (0.014 + fs.stress * 0.03 + feverK * 0.018) : 1 + Math.sin(sec * (1.4 + feverK * 1.6)) * (0.014 + feverK * 0.015);
     focus.scale.setScalar((fs && !dead ? fs.swellScale : 1) * pulse);
     const shieldTint = fs && fs.defense > 0.15 && !dead;
-    rimMat.opacity = (0.26 + (shieldTint ? 0.18 * fs.defense : 0) + feverK * 0.16) * cellAlpha * (1 - focusBlend(Lf));
+    rimMat.opacity = (0.26 + (shieldTint ? 0.18 * fs.defense : 0) + feverK * 0.16) * cellAlpha * (1 - inNucleus);
     rimMat.color.set(dead ? 0x64748b : feverK > 0.1 ? 0xf59e0b : 0x7dd3fc);
     nucleusMat.uniforms.uColor.value.set(dead ? 0x334155 : 0x164e63);
     nucleusMat.uniforms.uRim.value.set(dead ? 0x94a3b8 : 0x7dd3fc);
-    nucleusMat.uniforms.uOpacity.value = 0.86 * cellAlpha;
+    nucleusMat.uniforms.uOpacity.value = 0.86 * cellAlpha * (1 - inNucleus * 0.65);
     nucleolusMat.uniforms.uTime.value = sec;
-    nucleolusMat.uniforms.uOpacity.value = 0.72 * cellAlpha;
-    mitoMat.uniforms.uOpacity.value = cellAlpha * 0.88;
+    nucleolusMat.uniforms.uOpacity.value = 0.72 * cellAlpha * (1 - inNucleus);
+    mitoMat.uniforms.uOpacity.value = cellAlpha * 0.88 * (1 - inNucleus);
     mitoMat.uniforms.uOuter.value.set(dead ? 0x52525b : 0x9a3412);
     mitoMat.uniforms.uCristae.value.set(dead ? 0x71717a : 0xfbbf24);
-    erMat.opacity = 0.36 * cellAlpha;
-    cytoMat.opacity = 0.16 * cellAlpha;
+    erMat.opacity = 0.36 * cellAlpha * (1 - inNucleus);
+    cytoMat.opacity = 0.16 * cellAlpha * (1 - inNucleus);
 
-    // Continuous physiological background gradient: Street -> Dermal Crimson -> Deep Dark-Slate-Teal Plasma Lumen.
-    const dermalMix = smooth(-0.7, -1.4, M.L) * (1 - smooth(-2.15, -2.75, M.L));
-    const fluidBg = dead ? 0x0a0d12 : feverK > 0.1 ? 0x1c0b09 : sick ? 0x081620 : 0x071822;
-    const dermalBg = dead ? 0x1a1518 : 0x2e0b13;
-    const stageBg = dead ? 0x12151a : 0x10141c;
-    bg.set(fluidBg).lerp(tmpC.set(dermalBg), dermalMix).lerp(tmpC.set(stageBg), fig);
-    if (showStreetBehind) { ms.background = null; renderer.setClearColor(bg, 1 - fullBodyPull * 0.82); }
-    else { ms.background = bg; renderer.setClearColor(bg, 1); }
+    // 3D Chromatin strands inside the macrophage nucleus become crystal-clear as we enter the nucleus (L = -5.5 -> -7.35)
+    const chromAlpha = smooth(-5.35, -6.25, M.L);
+    chromatinGroup.visible = chromAlpha > 0.01;
+    if (chromatinGroup.visible) {
+      chromatinMat.opacity = chromAlpha;
+      chromatinStrandBMat.opacity = chromAlpha;
+      histoneMat.opacity = chromAlpha;
+      chromatinGroup.rotation.z = Math.sin(sec * 0.25) * 0.03;
+    }
+
+    // Continuous physiological background: Crimson Arterial Lumen -> Plasma Fluid -> Deep Nuclear Sapphire -> Quantum
+    const vascularBgHex = dead ? 0x1a1518 : 0x26060b;
+    const fluidBgHex = dead ? 0x0a0d12 : feverK > 0.1 ? 0x1c0b09 : sick ? 0x081620 : 0x071822;
+    const nuclearBgHex = 0x03060d;
+    const fluidMix = smooth(-2.35, -3.25, M.L);
+    const nucMix = smooth(-5.65, -7.10, M.L);
+    bg.setHex(vascularBgHex)
+      .lerp(tmpC.setHex(fluidBgHex), fluidMix)
+      .lerp(tmpC.setHex(nuclearBgHex), nucMix);
     capWallMat.uniforms.uLumenFog.value.copy(bg);
     rbcMat.uniforms.uFogColor.value.copy(bg);
     for (const m of [cellMat, nucleusMat]) { m.uniforms.uFogColor.value.copy(bg); m.uniforms.uFogNear.value = dist * 0.85; m.uniforms.uFogFar.value = dist * 3.2; }
 
-    // Virions & Antibodies (unchanged Rust micro sim driving at exact physiological coordinates).
+    // Virions & Antibodies (outside the nucleus)
     const fovy = THREE.MathUtils.degToRad(mcam.fov), cssH = innerHeight;
     if (M.shown.length !== n * 3) M.shown = Array.from(a.subarray(MICRO_HEADER_LEN, MICRO_HEADER_LEN + n * VIRION_STRIDE)).filter((_, i) => i % VIRION_STRIDE < 3);
     const ease = 1 - Math.exp(-dt * 10);
@@ -1248,25 +1327,26 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     }
     antibodies.count = nAb; antibodies.instanceMatrix.needsUpdate = true; if (antibodies.instanceColor) antibodies.instanceColor.needsUpdate = true;
 
-    // Zoom centre: standing person -> chest skin -> capillary -> cell -> focus virion + free 3D pan & tap-to-focus.
+    // Camera aims straight into the central Cell Nucleus -> Central Chromatin Strand (0, 0, 0)
     const centre = new THREE.Vector3();
-    if (M.focusIdx >= 0) centre.set(M.shown[M.focusIdx * 3], M.shown[M.focusIdx * 3 + 1], M.shown[M.focusIdx * 3 + 2]).multiplyScalar(focusBlend(Lf));
-    centre.y -= 0.08e6 * fullBodyPull;
     if (M.focusTarget) M.focusPos.lerp(M.focusTarget, 1 - Math.exp(-dt * 5.5));
     else M.focusPos.multiplyScalar(Math.exp(-dt * 5.5));
     centre.add(M.focusPos).add(M.pan);
     mcam.position.copy(centre).addScaledVector(M.dir, -dist);
     mcam.up.copy(M.up); mcam.lookAt(centre);
     mcam.near = Math.max(1e-4, dist * 0.015); mcam.far = Math.max(dist * 50, 1e7); mcam.updateProjectionMatrix();
-    drift.frame(centre, dist, t, 0.45 * Math.max(capAlpha, cellAlpha) * (1 - fig));
+    drift.frame(centre, dist, t, 0.45 * Math.max(capAlpha, cellAlpha) * (1 - inNucleus));
+
+    ms.background = bg;
+    renderer.setClearColor(bg, 1);
     renderer.render(ms, mcam);
-    if (M.L < -7.25) deepScales.render(M.L, M.dir, M.up, dt, t);
     return M.L;
   }
 
   return {
     personFrame, microFrame, goDown, leavePerson, enterPerson, enterVirtualForResident, zoomIn, exit, applyAction,
-    panBy, pickMicro, resetView,
+    panBy, pickMicro, resetView, setBioSystem,
+    get bioSystem() { return M.bioSystem; },
     pickDeep: (x, y) => (M.active && M.L < -7.25 ? deepScales.pick(x, y, M.L) : null),
     get hasOffset() { return !M.active ? false : M.L < -7.6 ? deepScales.hasOffset : (M.pan.lengthSq() > 1e-4 || !!M.focusTarget); },
     get focusLabel() { return !M.active ? '' : M.L < -7.6 ? deepScales.focusLabel : M.focusLabel; },

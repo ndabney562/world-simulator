@@ -5,6 +5,7 @@
 import {powerState, hud as goalsHud} from './goals-rules.js';
 import {nextStep} from './hud-rules.js';
 import {iconHtml} from './icons.js';
+import {BIO_SYSTEM_ORDER, BIO_SYSTEMS} from './bio-systems-rules.js';
 
 const narrow = () => matchMedia('(max-width:600px)').matches;
 
@@ -133,6 +134,35 @@ export function initHud(world = globalThis.worldSim) {
   });
   navControls.append(navModePill, recenterPill);
   document.body.append(navControls);
+
+  // ---- Floating Biological Systems Switcher (visible inside Human Micro scales) ----
+  const bioBar = Object.assign(document.createElement('div'), {
+    id: 'bio-system-bar', className: 'glass', hidden: true,
+  });
+  bioBar.setAttribute('role', 'tablist');
+  bioBar.setAttribute('aria-label', 'Human biological systems');
+  const bioBtns = [];
+  for (const id of BIO_SYSTEM_ORDER) {
+    const sys = BIO_SYSTEMS[id];
+    const b = Object.assign(document.createElement('button'), {
+      type: 'button', className: 'bio-pill', textContent: sys.shortLabel,
+    });
+    b.dataset.system = id;
+    b.style.setProperty('--sys-accent', sys.accent);
+    b.setAttribute('role', 'tab');
+    b.setAttribute('aria-selected', id === 'atlas' ? 'true' : 'false');
+    b.addEventListener('click', () => {
+      const w = globalThis.worldSim || world;
+      if (!w?.micro?.setBioSystem) return;
+      w.micro.setBioSystem(id);
+      w.discover?.clearInspect?.();
+      w.discover?.sync?.();
+      update();
+    });
+    bioBar.append(b);
+    bioBtns.push({id, b});
+  }
+  document.body.append(bioBar);
 
   const openScalePop = () => {
     const curL = parseFloat(readout.dataset.l || '7.1');
@@ -395,7 +425,7 @@ export function initHud(world = globalThis.worldSim) {
   const thumb = $('ruler-thumb'), scaleRef = $('scale-ref');
   const infEl = $('st-infected'), deadEl = $('st-dead');
   const siInf = stInline.querySelector('.si-inf'), siDead = stInline.querySelector('.si-dead');
-  let last = null, lastCtxH = '', lastStBot = '', lastScaleName = '';
+  let last = null, lastCtxH = '', lastStBot = '', lastScaleName = '', lastBioSys = '';
   function update() {
     if (thumb.dataset.name !== scaleRef.textContent) {
       thumb.dataset.name = scaleRef.textContent;
@@ -451,6 +481,20 @@ export function initHud(world = globalThis.worldSim) {
     if (showRecenter) {
       const txt = ts.label ? `Focused: ${ts.label} · Recenter` : 'Recenter';
       if (recenterPill.textContent !== txt) recenterPill.textContent = txt;
+    }
+    const curL = parseFloat(readout.dataset.l || '0');
+    const showBio = state.where === 'micro' && Number.isFinite(curL) && curL >= -2.25;
+    if (bioBar.hidden !== !showBio) bioBar.hidden = !showBio;
+    if (showBio) {
+      const activeSys = w?.micro?.bioSystem || 'atlas';
+      const changed = activeSys !== lastBioSys;
+      lastBioSys = activeSys;
+      for (const item of bioBtns) {
+        const on = item.id === activeSys;
+        item.b.classList.toggle('active', on);
+        item.b.setAttribute('aria-selected', String(on));
+        if (on && changed) item.b.scrollIntoView?.({inline: 'center', block: 'nearest'});
+      }
     }
     syncSubjectVitals();
     syncScrollFade();
