@@ -9,7 +9,8 @@ import {PATHOGEN_INFO, minLFor, hostKey, hostShares, cityPathogen} from './patho
 import {MICRO_HEADER_LEN, VIRION_STRIDE, ANTIBODY_STRIDE} from './sim.js';
 import {horizontalFov} from './view-math.js';
 import {humanSkinMaterial, humanFabricMaterial, macroSkinMaterial, vesselMaterial,
-  capillaryWallMaterial, mitochondriaMaterial, tissueMaterial, virionMaterial, floaters} from './micro-look.js';
+  capillaryWallMaterial, rbcMaterial, plasmaShaftMaterial, leukocyteMaterial,
+  mitochondriaMaterial, tissueMaterial, virionMaterial, floaters} from './micro-look.js';
 import {conditionsFor} from './streets-rules.js';
 import {DEEP_MIN_L} from './deep-scales-rules.js';
 import {initDeepScales} from './deep-scales.js';
@@ -276,14 +277,43 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     }
   }
 
-  // ---- 3. 3D Organic Capillary Lumen Wall Tunnel (L = -1.9 -> -3.7, 1.2 cm -> 200 um) ----
+  // ---- 3. Curved Scale-Adaptive Voronoi Capillary Lumen + Volumetric Plasma Shafts (L = -1.9 -> -5.3) ----
+  const capCorridor = new THREE.Group();
+  capCorridor.visible = false;
+  ms.add(capCorridor);
+
   const capWallMat = capillaryWallMaterial(THREE);
-  const capTunnelGeo = new THREE.CylinderGeometry(540, 440, 6400, 40, 32, true);
+  const capTunnelGeo = new THREE.CylinderGeometry(1.0, 0.92, 6.2, 56, 40, true);
   capTunnelGeo.rotateX(Math.PI / 2);
+  capTunnelGeo.translate(0, 0, -0.7);
+  {
+    const pos = capTunnelGeo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const z = pos.getZ(i);
+      pos.setX(i, pos.getX(i) + Math.sin(z * 0.48) * 0.14);
+      pos.setY(i, pos.getY(i) + Math.cos(z * 0.36) * 0.08);
+    }
+    capTunnelGeo.computeVertexNormals();
+  }
   const capTunnel = new THREE.Mesh(capTunnelGeo, capWallMat);
-  capTunnel.position.z = 500;
-  capTunnel.visible = false;
-  ms.add(capTunnel);
+  capTunnel.renderOrder = -2;
+  capCorridor.add(capTunnel);
+
+  // 3 layered diagonal volumetric plasma light shafts streaming down through the lumen.
+  const shaftMat = plasmaShaftMaterial(THREE);
+  const plasmaShafts = new THREE.Group();
+  [
+    {x: 0.18, y: 0.16, z: -0.25, w: 1.35, h: 3.1, rz: -0.58},
+    {x: -0.08, y: 0.10, z: -1.05, w: 1.55, h: 3.4, rz: -0.52},
+    {x: 0.12, y: -0.04, z: -1.85, w: 1.65, h: 3.6, rz: -0.64},
+  ].forEach(s => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.h), shaftMat);
+    m.position.set(s.x, s.y, s.z);
+    m.rotation.z = s.rz;
+    m.renderOrder = -1;
+    plasmaShafts.add(m);
+  });
+  capCorridor.add(plasmaShafts);
 
   // Subtle warm interstitial tissue backdrop bridging capillary -> cellular tissue.
   const tissueTex = canvasTex(THREE, 256, (g, n) => cellPattern(g, n, {fill: '#3c1b2c', edge: '#14080f', dots: '#5e2943'}, 5), 2e5 / 170);
@@ -311,57 +341,118 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     }); }
   ms.add(cells);
 
-  // ---- 4. Focus Cell: Organic Lipid Membrane, Chromatin Nucleus, ER Ribbons, Cristae Mitochondria, Cytoskeleton ----
+  // ---- 4. Focus Cell: Translucent Icy-Blue Amoeboid Leukocyte (Macrophage) with Pseudopodia & Organelles ----
   const focus = new THREE.Group(); ms.add(focus);
-  const membraneMat = tissueMaterial(THREE, {opacity: 0.44, rim: 0xf0abbc, nucleusAmount: 0, wobble: 0.035}); membraneMat.depthWrite = false;
-  const membrane = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM, 64, 40), membraneMat);
-  const nucleusMat = tissueMaterial(THREE, {opacity: 0.90, rim: 0xd8b4fe, nucleusAmount: 0, wobble: 0.022});
-  const nucleus = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM * 0.36, 40, 28), nucleusMat);
-  nucleus.renderOrder = -1;
-  nucleus.position.set(1.0, -0.6, 0); focus.add(membrane, nucleus);
-  const rimMat = new THREE.MeshBasicMaterial({color: 0xf0abbc, side: THREE.BackSide, transparent: true, opacity: 0.45});
-  const rimShell = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM * 1.028, 64, 40), rimMat); focus.add(rimShell);
-  const nucleolusMat = tissueMaterial(THREE, {color: 0x3b124d, rim: 0xc084fc, opacity: 0.72, nucleusAmount: 0, wobble: 0.04});
-  const nucleolus = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM * 0.135, 24, 16), nucleolusMat);
-  nucleolus.position.set(1.3, -0.45, 0.35); focus.add(nucleolus);
+  const membraneMat = leukocyteMaterial(THREE, {opacity: 0.76, wobble: 0.048});
+  const membraneGeo = new THREE.SphereGeometry(CELL_R_UM * 0.92, 64, 42);
+  {
+    const pos = membraneGeo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const n = Math.sin(x * 0.34 + 0.4) * Math.cos(y * 0.31 - 0.3) * 0.095 + Math.cos(z * 0.38 + x * 0.22) * 0.065;
+      const s = 1.0 + n;
+      pos.setXYZ(i, x * s, y * s, z * s * 0.92);
+    }
+    membraneGeo.computeVertexNormals();
+  }
+  const membrane = new THREE.Mesh(membraneGeo, membraneMat);
+  membrane.renderOrder = 2;
+  focus.add(membrane);
 
-  // Sinuous closed-loop Endoplasmic Reticulum (ER) cisternal ribbons wrapping the nucleus (zero open cut ends).
+  // 14 organic curved pseudopodia arms radiating out of the macrophage body with rounded club tips.
+  {
+    const golden = Math.PI * (3 - Math.sqrt(5));
+    for (let i = 0; i < 14; i++) {
+      const y0 = 1 - (i + 0.5) / 14 * 2;
+      const r0 = Math.sqrt(Math.max(0.05, 1 - y0 * y0));
+      const th = golden * i;
+      const dir = new THREE.Vector3(Math.cos(th) * r0, y0 * 0.85, Math.sin(th) * r0).normalize();
+      const perp = new THREE.Vector3(-dir.y, dir.x, 0.25).normalize();
+      const reach = i % 3 === 0 ? 17.8 : 13.8 + (i % 4) * 1.15;
+      const bend = (i % 2 === 0 ? 1 : -1) * (1.8 + (i % 3) * 0.75);
+      const pts = [
+        dir.clone().multiplyScalar(CELL_R_UM * 0.72),
+        dir.clone().multiplyScalar(CELL_R_UM * 1.02).addScaledVector(perp, bend * 0.45),
+        dir.clone().multiplyScalar((CELL_R_UM + reach) * 0.54).addScaledVector(perp, bend),
+        dir.clone().multiplyScalar(reach).addScaledVector(perp, bend * 0.55),
+      ];
+      const curve = new THREE.CatmullRomCurve3(pts);
+      const segs = 18, radSegs = 12;
+      const armGeo = new THREE.TubeGeometry(curve, segs, 1.32, radSegs, false);
+      const apos = armGeo.attributes.position;
+      for (let sIdx = 0; sIdx <= segs; sIdx++) {
+        const u = sIdx / segs;
+        const center = curve.getPointAt(u);
+        // Smooth organic taper closing cleanly to a rounded biological tip (zero seam ring).
+        const tipClose = u > 0.86 ? Math.sqrt(Math.max(0.01, 1.0 - Math.pow((u - 0.86) / 0.14, 2))) : 1.0;
+        const taper = (1.0 - 0.58 * u + 0.12 * Math.sin(u * Math.PI)) * tipClose;
+        for (let rIdx = 0; rIdx <= radSegs; rIdx++) {
+          const k = sIdx * (radSegs + 1) + rIdx;
+          const v = new THREE.Vector3(apos.getX(k), apos.getY(k), apos.getZ(k));
+          v.sub(center).multiplyScalar(taper).add(center);
+          apos.setXYZ(k, v.x, v.y, v.z);
+        }
+      }
+      armGeo.computeVertexNormals();
+      const armMesh = new THREE.Mesh(armGeo, membraneMat);
+      armMesh.renderOrder = 2;
+      focus.add(armMesh);
+    }
+  }
+
+  // Translucent multi-lobed leukocyte nucleus + nucleolus visible inside the icy-blue cytoplasm.
+  const nucleusMat = tissueMaterial(THREE, {opacity: 0.88, rim: 0x7dd3fc, nucleusAmount: 0, wobble: 0.022});
+  const nucleus = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM * 0.34, 36, 26), nucleusMat);
+  nucleus.renderOrder = 0;
+  nucleus.position.set(1.2, -0.5, -0.2); focus.add(nucleus);
+  const lobe2 = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM * 0.27, 28, 20), nucleusMat);
+  lobe2.position.set(-1.7, 0.85, 0.35); lobe2.renderOrder = 0; focus.add(lobe2);
+  const lobe3 = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM * 0.24, 24, 18), nucleusMat);
+  lobe3.position.set(0.3, 1.9, -0.45); lobe3.renderOrder = 0; focus.add(lobe3);
+
+  const rimMat = new THREE.MeshBasicMaterial({color: 0xbae6fd, side: THREE.BackSide, transparent: true, opacity: 0.32, depthWrite: false});
+  const rimShell = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM * 1.01, 56, 36), rimMat); focus.add(rimShell);
+  const nucleolusMat = tissueMaterial(THREE, {color: 0x0c4a6e, rim: 0x7dd3fc, opacity: 0.72, nucleusAmount: 0, wobble: 0.04});
+  const nucleolus = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM * 0.125, 24, 16), nucleolusMat);
+  nucleolus.position.set(1.4, -0.35, 0.35); focus.add(nucleolus);
+
+  // Sinuous closed-loop Endoplasmic Reticulum (ER) cisternal ribbons wrapping the nucleus.
   const erMat = new THREE.MeshPhysicalMaterial({
-    color: 0x67b7c8, emissive: 0x133844, roughness: 0.46, clearcoat: 0.25, transparent: true, opacity: 0.34, depthWrite: false,
+    color: 0x38bdf8, emissive: 0x0c4a6e, roughness: 0.42, clearcoat: 0.28, transparent: true, opacity: 0.36, depthWrite: false,
   });
   for (let k = 0; k < 4; k++) {
     const pts = [];
-    const baseR = 4.25 + k * 0.44, tilt = (k - 1.5) * 0.42;
+    const baseR = 4.15 + k * 0.42, tilt = (k - 1.5) * 0.42;
     for (let i = 0; i < 16; i++) {
       const u = i / 16, a = u * Math.PI * 2;
       const rad = baseR + Math.sin(a * 3 + k) * 0.35;
-      pts.push(new THREE.Vector3(1.0 + Math.cos(a) * rad, -0.6 + Math.sin(a) * rad * Math.cos(tilt), Math.sin(a) * rad * Math.sin(tilt) + Math.cos(a * 2 + k) * 0.85));
+      pts.push(new THREE.Vector3(0.4 + Math.cos(a) * rad, 0.2 + Math.sin(a) * rad * Math.cos(tilt), Math.sin(a) * rad * Math.sin(tilt) + Math.cos(a * 2 + k) * 0.8));
     }
-    focus.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 44, 0.105, 8, true), erMat));
+    focus.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 44, 0.095, 8, true), erMat));
   }
 
-  // 6 organic bean-shaped mitochondria with folded cristae shader (zero orange hot-dog capsules!).
+  // 6 organic bean-shaped mitochondria with folded cristae shader.
   const mitoMat = mitochondriaMaterial(THREE);
   const beanGeo = beanMitoGeometry(THREE);
   for (let i = 0; i < 6; i++) {
     const o = new THREE.Mesh(beanGeo, mitoMat);
-    const a = i * 1.08 + 0.4, rr = 6.2 + (i % 2) * 1.1;
-    o.position.set(Math.cos(a) * rr, Math.sin(a) * rr, ((i % 3) - 1) * 2.2);
+    const a = i * 1.08 + 0.4, rr = 5.6 + (i % 2) * 1.05;
+    o.position.set(Math.cos(a) * rr, Math.sin(a) * rr, ((i % 3) - 1) * 2.0);
     o.rotation.set(a * 0.5, i * 0.9, a + 0.8);
-    o.scale.setScalar(0.88 + (i % 3) * 0.14);
+    o.scale.setScalar(0.82 + (i % 3) * 0.12);
     focus.add(o);
   }
 
-  // Delicate cytoskeletal actin filaments radiating from perinuclear zone to the cell membrane.
-  const cytoMat = new THREE.MeshBasicMaterial({color: 0xf5d0dc, transparent: true, opacity: 0.14, depthWrite: false});
+  // Delicate icy-cyan cytoskeletal actin filaments radiating to the amoeboid membrane.
+  const cytoMat = new THREE.MeshBasicMaterial({color: 0xbae6fd, transparent: true, opacity: 0.16, depthWrite: false});
   for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2 + 0.2, z0 = ((i % 3) - 1) * 1.8;
+    const a = (i / 10) * Math.PI * 2 + 0.2, z0 = ((i % 3) - 1) * 1.6;
     const pts = [
-      new THREE.Vector3(1.0 + Math.cos(a) * 3.8, -0.6 + Math.sin(a) * 3.8, z0 * 0.5),
-      new THREE.Vector3(Math.cos(a + 0.12) * 6.8, Math.sin(a + 0.12) * 6.8, z0),
-      new THREE.Vector3(Math.cos(a - 0.05) * 9.3, Math.sin(a - 0.05) * 9.3, z0 * 0.7),
+      new THREE.Vector3(0.4 + Math.cos(a) * 3.6, 0.2 + Math.sin(a) * 3.6, z0 * 0.5),
+      new THREE.Vector3(Math.cos(a + 0.12) * 6.5, Math.sin(a + 0.12) * 6.5, z0),
+      new THREE.Vector3(Math.cos(a - 0.05) * 8.9, Math.sin(a - 0.05) * 8.9, z0 * 0.7),
     ];
-    focus.add(new THREE.Mesh(tube(THREE, pts, 0.032, 12, 5), cytoMat));
+    focus.add(new THREE.Mesh(tube(THREE, pts, 0.03, 12, 5), cytoMat));
   }
 
   const vMat = virionMaterial(THREE);
@@ -387,37 +478,39 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   const glows = new THREE.Points(glowGeo, new THREE.PointsMaterial({size: 16, sizeAttenuation: false, map: glowTex(THREE), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending}));
   glows.frustumCulled = false; ms.add(glows);
 
-  // ---- 3D Capillary Bloodstream Layer (L = -1.85 -> -3.95): 130 flowing biconcave red blood cells ----
+  // ---- 3D Capillary Bloodstream Layer: 96 smooth Evans-Fung biconcave RBCs inside capCorridor ----
   function rbcGeometry() {
-    const pts = [];
-    for (let i = 0; i <= 14; i++) {
-      const u = i / 14, r = u * 3.6;
-      const y = (0.42 + 1.12 * Math.sin(u * Math.PI) * Math.sin(u * Math.PI)) * (u < 0.98 ? 1 : 0);
-      pts.push(new THREE.Vector2(Math.max(0.01, r), y * 0.78));
+    const pts = [], steps = 28;
+    const evansY = u => {
+      const s = Math.sqrt(Math.max(0, 1 - u * u));
+      return 0.5 * s * (0.207 + 2.003 * u * u - 1.123 * u * u * u * u) * 2.75;
+    };
+    for (let i = 0; i <= steps; i++) {
+      const u = i / steps;
+      pts.push(new THREE.Vector2(Math.max(0.015, u * 3.6), evansY(u)));
     }
-    for (let i = 14; i >= 0; i--) {
-      const u = i / 14, r = u * 3.6;
-      const y = (0.42 + 1.12 * Math.sin(u * Math.PI) * Math.sin(u * Math.PI)) * (u < 0.98 ? 1 : 0);
-      pts.push(new THREE.Vector2(Math.max(0.01, r), -y * 0.78));
+    for (let i = steps - 1; i >= 0; i--) {
+      const u = i / steps;
+      pts.push(new THREE.Vector2(Math.max(0.015, u * 3.6), -evansY(u)));
     }
-    return new THREE.LatheGeometry(pts, 26);
+    const geo = new THREE.LatheGeometry(pts, 36);
+    geo.computeVertexNormals();
+    return geo;
   }
-  const RBC_N = 130;
-  const rbcMat = new THREE.MeshPhysicalMaterial({
-    color: 0xc81434, emissive: 0x3b0714, roughness: 0.34, metalness: 0.04,
-    clearcoat: 0.58, clearcoatRoughness: 0.22, transparent: true, opacity: 0,
-  });
+  const RBC_N = 96;
+  const rbcMat = rbcMaterial(THREE);
   const rbcs = new THREE.InstancedMesh(rbcGeometry(), rbcMat, RBC_N);
   const rbcData = [];
   { let s = 73; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
     for (let i = 0; i < RBC_N; i++) {
-      const a = r() * Math.PI * 2;
-      const rad = i < 36 ? (16 + r() * 95) : (40 + r() * 235);
-      const z = i < 36 ? ((r() - 0.5) * 260) : ((r() - 0.5) * 1400 + 80);
-      rbcData.push({x: Math.cos(a) * rad, y: Math.sin(a) * rad, z, rx: r() * 6, ry: r() * 6, sp: 0.45 + r() * 0.95, sc: 0.82 + r() * 0.42, macro: i >= 36});
+      const a = (i / RBC_N) * Math.PI * 2 + (r() - 0.5) * 0.45;
+      const zNorm = -2.85 + (i / RBC_N) * 3.45 + (r() - 0.5) * 0.25;
+      const nearCenter = Math.abs(zNorm) < 0.65;
+      const rNorm = nearCenter ? (0.42 + r() * 0.42) : (0.14 + Math.sqrt(r()) * 0.68);
+      rbcData.push({ang: a, rNorm, zNorm, rx: r() * 6, ry: r() * 6, sp: 0.22 + r() * 0.34, sc: 0.78 + r() * 0.48});
     }
   }
-  rbcs.frustumCulled = false; rbcs.visible = false; ms.add(rbcs);
+  rbcs.frustumCulled = false; rbcs.visible = false; capCorridor.add(rbcs);
 
   // ---- Interactive Micro FX: Homing Y-shaped Antibodies, Antiviral Sterilization Wave, Fever Thermal Surge ----
   const FX_AB_N = 12;
@@ -897,30 +990,42 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       dermisBedMat.opacity = vesselAlpha * 0.96;
     }
 
-    // 4) 3D Organic Capillary Lumen Wall Tunnel (L = -1.92 -> -3.72)
-    const capAlpha = smooth(-1.92, -2.42, M.L) * (1 - smooth(-3.32, -3.72, M.L));
-    capTunnel.visible = capAlpha > 0.01;
-    if (capTunnel.visible) {
-      capWallMat.uniforms.uOpacity.value = capAlpha;
+    // 4) Scale-Adaptive Curved Voronoi Capillary Lumen & Volumetric Plasma Light Shafts (L = -1.92 -> -5.35)
+    const capAlpha = smooth(-1.92, -2.40, M.L) * (1 - smooth(-4.55, -5.35, M.L));
+    const tunnelR = dist * 0.5206 * Math.max(0.95, mcam.aspect * 0.92);
+    capCorridor.visible = capAlpha > 0.01;
+    if (capCorridor.visible) {
+      capCorridor.position.set(0, 0, 0);
+      capCorridor.up.copy(M.up);
+      capCorridor.lookAt(v3.copy(M.dir).multiplyScalar(-10));
+      capCorridor.scale.setScalar(tunnelR);
+      capWallMat.uniforms.uOpacity.value = capAlpha * (0.98 - 0.32 * smooth(-3.65, -4.45, M.L));
       capWallMat.uniforms.uTime.value = sec;
+      shaftMat.uniforms.uOpacity.value = smooth(-2.45, -2.95, M.L) * (1 - smooth(-4.45, -5.20, M.L)) * 0.34;
+      shaftMat.uniforms.uTime.value = sec;
     }
 
-    // 5) 130 Flowing Biconcave Red Blood Cells (L = -1.85 -> -3.95)
-    const rbcAlpha = smooth(-1.85, -2.35, M.L) * (1 - smooth(-3.55, -3.95, M.L));
-    rbcs.visible = rbcAlpha > 0.02;
+    // 5) 96 Smooth Evans-Fung Biconcave Red Blood Cells flowing inside capCorridor (L = -1.85 -> -4.95)
+    const rbcAlpha = smooth(-1.85, -2.35, M.L) * (1 - smooth(-4.35, -4.95, M.L));
+    rbcs.visible = capCorridor.visible && rbcAlpha > 0.02;
     if (rbcs.visible) {
-      rbcMat.opacity = rbcAlpha * 0.92;
-      const macroKeep = 1 - smooth(-2.85, -3.25, M.L);
-      const macroScale = (1 + 4.2 * macroKeep) * macroKeep;
+      rbcMat.uniforms.uOpacity.value = rbcAlpha * 0.96;
+      rbcMat.uniforms.uFogNear.value = dist * 0.85;
+      rbcMat.uniforms.uFogFar.value = dist * 3.35;
+      const pushOut = smooth(-3.55, -4.25, M.L);
       const eul = new THREE.Euler();
       for (let i = 0; i < RBC_N; i++) {
         const d = rbcData[i];
-        const span = d.macro ? 1400 : 280;
-        const flowZ = ((d.z - sec * (d.macro ? 160 : 32) * d.sp + span * 0.5) % span + span) % span - span * 0.5;
-        eul.set(d.rx + sec * 0.65 * d.sp, d.ry + sec * 0.45 * d.sp, d.rx * 0.5);
+        const span = 3.55;
+        const flowZ = ((d.zNorm - sec * 0.14 * d.sp + 2.85) % span + span) % span - 2.85;
+        const curveX = Math.sin(flowZ * 0.48) * 0.14;
+        const curveY = Math.cos(flowZ * 0.36) * 0.08;
+        const rr = Math.min(0.86, d.rNorm + pushOut * 0.22);
+        const ang = d.ang + Math.sin(sec * 0.35 + i) * 0.08;
+        eul.set(d.rx + sec * 0.45 * d.sp, d.ry + sec * 0.32 * d.sp, d.rx * 0.5);
         q.setFromEuler(eul);
-        const sc = d.sc * (d.macro ? macroScale : 1.0);
-        m4.compose(v3.set(d.x + Math.sin(sec * 0.8 + i) * 6, d.y + Math.cos(sec * 0.7 + i) * 6, flowZ), q, s3.setScalar(sc));
+        const sc = 0.036 * d.sc * (1 - 0.18 * pushOut);
+        m4.compose(v3.set(curveX + Math.cos(ang) * rr, curveY + Math.sin(ang) * rr, flowZ), q, s3.setScalar(sc));
         rbcs.setMatrixAt(i, m4);
       }
       rbcs.instanceMatrix.needsUpdate = true;
@@ -966,49 +1071,54 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       }
     }
 
-    // 6) Endothelial Tissue & Focus Cell (L = -2.8 -> -7.2)
-    virions.visible = glows.visible = antibodies.visible = M.L < -3.2;
-    tissue.material.opacity = smooth(-2.4, -3.1, M.L) * (1 - lay.cells) * 0.65;
+    // 6) Translucent Icy-Blue Macrophage (Focus Cell), Virions & Subtle Deep Tissue (L = -2.65 -> -7.2)
+    // True monotonic physiological scale (CELL_R_UM = 10 um, ~20 um macrophage) with zero artificial jump.
+    const cellAlpha = smooth(-2.65, -3.25, M.L);
+    virions.visible = glows.visible = antibodies.visible = M.L < -3.05;
+    tissue.material.opacity = smooth(-3.6, -4.4, M.L) * (1 - lay.cells) * 0.16;
     tissue.visible = tissue.material.opacity > 0.01;
-    const cellAlpha = smooth(-2.85, -3.45, M.L);
     const U = cellMat.uniforms;
+    const bgCellsAlpha = smooth(-3.75, -4.65, M.L) * 0.26;
     U.uTime.value = sec; membraneMat.uniforms.uTime.value = sec; nucleusMat.uniforms.uTime.value = sec;
-    U.uOpacity.value = cellAlpha; cells.visible = cellAlpha > 0.01;
-    U.uColor.value.set(dead ? 0x262932 : feverK > 0.1 ? 0x5c1d18 : sick ? 0x521d2d : 0x422036);
-    U.uRim.value.set(dead ? 0x71717a : feverK > 0.1 ? 0xfbbf24 : sick ? 0xfb7185 : 0xe8a8c0);
-    U.uNucleus.value.set(dead ? 0x383c46 : sick ? 0x881337 : 0x6b2852);
+    U.uOpacity.value = bgCellsAlpha; cells.visible = bgCellsAlpha > 0.01;
+    U.uColor.value.set(dead ? 0x1e222a : feverK > 0.1 ? 0x451818 : 0x182b38);
+    U.uRim.value.set(dead ? 0x64748b : feverK > 0.1 ? 0xfbbf24 : 0x4b7b94);
+    U.uNucleus.value.set(dead ? 0x2a2e38 : 0x12202c);
     focus.visible = cellAlpha > 0.01;
-    membraneMat.uniforms.uColor.value.set(dead ? 0x2a2d36 : feverK > 0.1 ? 0x632018 : sick ? 0x541b2e : 0x3b2138);
-    membraneMat.uniforms.uOpacity.value = 0.46 * cellAlpha;
+    membraneMat.uniforms.uCore.value.set(dead ? 0x2a3441 : feverK > 0.1 ? 0x5c2b1e : 0x164e63);
+    membraneMat.uniforms.uAccent.value.set(dead ? 0x64748b : feverK > 0.1 ? 0xf59e0b : 0x38bdf8);
+    membraneMat.uniforms.uRim.value.set(dead ? 0x94a3b8 : feverK > 0.1 ? 0xfde68a : 0xbae6fd);
+    membraneMat.uniforms.uOpacity.value = 0.78 * cellAlpha;
     const fs = M.fightState;
-    const pulse = fs && !dead ? 1 + Math.sin(sec * (fs.pulseHz + feverK * 1.4) * Math.PI * 2) * (0.014 + fs.stress * 0.03 + feverK * 0.018) : 1 + Math.sin(sec * (1.4 + feverK * 1.6)) * (0.012 + feverK * 0.015);
+    const pulse = fs && !dead ? 1 + Math.sin(sec * (fs.pulseHz + feverK * 1.4) * Math.PI * 2) * (0.014 + fs.stress * 0.03 + feverK * 0.018) : 1 + Math.sin(sec * (1.4 + feverK * 1.6)) * (0.014 + feverK * 0.015);
     focus.scale.setScalar((fs && !dead ? fs.swellScale : 1) * pulse);
     const shieldTint = fs && fs.defense > 0.15 && !dead;
-    membraneMat.uniforms.uRim.value.set(dead ? 0x94a3b8 : feverK > 0.1 ? 0xfbbf24 : shieldTint ? 0x5eead4 : sick || fs?.stress > 0.35 ? 0xfb7185 : 0xf0abbc);
-    rimMat.opacity = (0.34 + (shieldTint ? 0.22 * fs.defense : 0) + feverK * 0.2) * cellAlpha * (1 - focusBlend(Lf));
-    rimMat.color.set(dead ? 0x64748b : feverK > 0.1 ? 0xf59e0b : shieldTint ? 0x5eead4 : sick || fs?.stress > 0.35 ? 0xf43f5e : 0xf0abbc);
-    nucleusMat.uniforms.uColor.value.set(dead ? 0x3f444f : sick ? 0x881337 : 0x4c1d57);
-    nucleusMat.uniforms.uRim.value.set(dead ? 0x94a3b8 : sick ? 0xfda4af : 0xd8b4fe);
-    nucleusMat.uniforms.uOpacity.value = 0.90 * cellAlpha;
+    rimMat.opacity = (0.26 + (shieldTint ? 0.18 * fs.defense : 0) + feverK * 0.16) * cellAlpha * (1 - focusBlend(Lf));
+    rimMat.color.set(dead ? 0x64748b : feverK > 0.1 ? 0xf59e0b : 0x7dd3fc);
+    nucleusMat.uniforms.uColor.value.set(dead ? 0x334155 : 0x164e63);
+    nucleusMat.uniforms.uRim.value.set(dead ? 0x94a3b8 : 0x7dd3fc);
+    nucleusMat.uniforms.uOpacity.value = 0.86 * cellAlpha;
     nucleolusMat.uniforms.uTime.value = sec;
     nucleolusMat.uniforms.uOpacity.value = 0.72 * cellAlpha;
-    mitoMat.uniforms.uOpacity.value = cellAlpha;
+    mitoMat.uniforms.uOpacity.value = cellAlpha * 0.88;
     mitoMat.uniforms.uOuter.value.set(dead ? 0x52525b : 0x9a3412);
     mitoMat.uniforms.uCristae.value.set(dead ? 0x71717a : 0xfbbf24);
-    erMat.opacity = 0.34 * cellAlpha;
-    cytoMat.opacity = 0.14 * cellAlpha;
+    erMat.opacity = 0.36 * cellAlpha;
+    cytoMat.opacity = 0.16 * cellAlpha;
 
-    // Continuous warm physiological background gradient: Street -> Dermal Crimson -> Capillary Plum -> Dark-Field Tissue.
-    const dermalMix = smooth(-0.7, -1.4, M.L) * (1 - smooth(-3.0, -4.0, M.L));
-    const fluidBg = dead ? 0x0c0e14 : feverK > 0.1 ? 0x240b09 : sick ? 0x1a0810 : 0x110a15;
+    // Continuous physiological background gradient: Street -> Dermal Crimson -> Deep Dark-Slate-Teal Plasma Lumen.
+    const dermalMix = smooth(-0.7, -1.4, M.L) * (1 - smooth(-2.15, -2.75, M.L));
+    const fluidBg = dead ? 0x0a0d12 : feverK > 0.1 ? 0x1c0b09 : sick ? 0x081620 : 0x071822;
     const dermalBg = dead ? 0x1a1518 : 0x2e0b13;
     const stageBg = dead ? 0x12151a : 0x10141c;
     bg.set(fluidBg).lerp(tmpC.set(dermalBg), dermalMix).lerp(tmpC.set(stageBg), fig);
     if (showStreetBehind) { ms.background = null; renderer.setClearColor(bg, 1 - fullBodyPull * 0.82); }
     else { ms.background = bg; renderer.setClearColor(bg, 1); }
-    for (const m of [cellMat, membraneMat, nucleusMat]) { m.uniforms.uFogColor.value.copy(bg); m.uniforms.uFogNear.value = dist * 0.85; m.uniforms.uFogFar.value = dist * 3.2; }
+    capWallMat.uniforms.uLumenFog.value.copy(bg);
+    rbcMat.uniforms.uFogColor.value.copy(bg);
+    for (const m of [cellMat, nucleusMat]) { m.uniforms.uFogColor.value.copy(bg); m.uniforms.uFogNear.value = dist * 0.85; m.uniforms.uFogFar.value = dist * 3.2; }
 
-    // Virions & Antibodies (unchanged Rust micro sim driving).
+    // Virions & Antibodies (unchanged Rust micro sim driving at exact physiological coordinates).
     const fovy = THREE.MathUtils.degToRad(mcam.fov), cssH = innerHeight;
     if (M.shown.length !== n * 3) M.shown = Array.from(a.subarray(MICRO_HEADER_LEN, MICRO_HEADER_LEN + n * VIRION_STRIDE)).filter((_, i) => i % VIRION_STRIDE < 3);
     const ease = 1 - Math.exp(-dt * 10);
@@ -1026,21 +1136,21 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       const size = shownSize(info.radiusUm, MIN_VIRION_PX, Math.max(dist * 0.5, v3.distanceTo(mcam.position)), fovy, cssH) * (st === 2 ? 1 - fade * 0.5 : 1);
       q.setFromAxisAngle(look.set(0.3, 1, 0.2).normalize(), still ? i : (t / 1000) * 0.6 + i);
       m4.compose(v3, q, s3.setScalar(size)); virions.setMatrixAt(i, m4);
-      col.set(st === 2 ? 0x9fb8a8 : st === 1 ? pal.bound : pal.virion); virions.setColorAt(i, col);
+      col.set(st === 2 ? 0x9fb8a8 : st === 1 ? pal.bound : 0xe11d58); virions.setColorAt(i, col);
       glowPos.set([v3.x, v3.y, v3.z], i * 3);
-      const g = st === 2 ? 0.3 * (1 - fade) : still ? 0.12 : 0.9;
+      const g = st === 2 ? 0.3 * (1 - fade) : still ? 0.12 : 0.85;
       glowCol.set([col.r * g, col.g * g, col.b * g], i * 3);
     }
     virions.count = n; virions.instanceMatrix.needsUpdate = true; if (virions.instanceColor) virions.instanceColor.needsUpdate = true;
     glowGeo.setDrawRange(0, n); glowGeo.attributes.position.needsUpdate = true; glowGeo.attributes.color.needsUpdate = true;
-    glows.material.size = 30 * Math.min(1, renderer.getPixelRatio()) * (1 - focusBlend(Lf) * 0.9);
+    glows.material.size = 24 * Math.min(1, renderer.getPixelRatio()) * (1 - focusBlend(Lf) * 0.9);
     const ab0 = MICRO_HEADER_LEN + n * VIRION_STRIDE;
     for (let i = 0; i < nAb; i++) {
       const o = ab0 + i * ANTIBODY_STRIDE; v3.set(a[o], a[o + 1], a[o + 2]);
       const size = shownSize(ANTIBODY_UM, MIN_ANTIBODY_PX, Math.max(dist * 0.5, v3.distanceTo(mcam.position)), fovy, cssH) * 1.6;
       q.setFromAxisAngle(look.set(Math.sin(i), Math.cos(i), 0.4).normalize(), t / 700 + i);
       m4.compose(v3, q, s3.setScalar(size)); antibodies.setMatrixAt(i, m4);
-      antibodies.setColorAt(i, col.set(a[o + 3] ? pal.antibody : 0x9ff0c8));
+      antibodies.setColorAt(i, col.set(a[o + 3] ? pal.antibody : 0x7dd3fc));
     }
     antibodies.count = nAb; antibodies.instanceMatrix.needsUpdate = true; if (antibodies.instanceColor) antibodies.instanceColor.needsUpdate = true;
 
@@ -1051,7 +1161,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     mcam.position.copy(centre).addScaledVector(M.dir, -dist);
     mcam.up.copy(M.up); mcam.lookAt(centre);
     mcam.near = Math.max(1e-4, dist * 0.015); mcam.far = Math.max(dist * 50, 1e7); mcam.updateProjectionMatrix();
-    drift.frame(centre, dist, t, 0.36 * cellAlpha * (1 - fig));
+    drift.frame(centre, dist, t, 0.45 * Math.max(capAlpha, cellAlpha) * (1 - fig));
     renderer.render(ms, mcam);
     if (M.L < -7.25) deepScales.render(M.L, M.dir, M.up, dt, t);
     return M.L;

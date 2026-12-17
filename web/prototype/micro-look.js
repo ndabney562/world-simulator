@@ -285,11 +285,16 @@ export function vesselMaterial(THREE, {color = 0x991b1b, glow = 0xdc2626, opacit
   });
 }
 
-// Organic Capillary Lumen Wall shader (rendered inside the vessel tunnel at L = -1.8 -> -3.6).
+// Organic Voronoi Endothelial Capillary Lumen Wall shader.
+// Renders seamless 360-degree polygonal endothelial cobblestones with plump wet crimson-rose
+// pillow relief, pink-peach specular ridge highlights, dark burgundy intercellular junctions,
+// and smooth atmospheric convergence into a deep dark-slate-teal plasma lumen.
 export function capillaryWallMaterial(THREE) {
   const uniforms = {
-    uColor: {value: new THREE.Color(0x5c111d)},
-    uRim: {value: new THREE.Color(0xdc3852)},
+    uColor: {value: new THREE.Color(0x7c182c)},
+    uHighlight: {value: new THREE.Color(0xf6a1b0)},
+    uSeam: {value: new THREE.Color(0x28060e)},
+    uLumenFog: {value: new THREE.Color(0x091c26)},
     uOpacity: {value: 0},
     uTime: {value: 0},
   };
@@ -302,33 +307,288 @@ export function capillaryWallMaterial(THREE) {
       uniform float uTime;
       varying vec3 vN;
       varying vec3 vV;
-      varying vec3 vPos;
+      varying vec3 vLocal;
+      varying float vDepth;
       void main() {
-        // Organic pulsing endothelial lumen ridges.
-        float rib = sin(position.z * 0.014 + uTime * 1.4) * 14.0 + cos(atan(position.y, position.x) * 6.0 + position.z * 0.008) * 12.0;
-        vec3 p = position + normalize(vec3(position.x, position.y, 0.0)) * rib;
+        // Gentle living arterial pulse along the endothelial wall.
+        float pulse = 1.0 + 0.014 * sin(position.z * 2.2 - uTime * 2.4);
+        vec3 p = vec3(position.x * pulse, position.y * pulse, position.z);
+        vLocal = p;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         vN = normalize(normalMatrix * normal);
         vV = normalize(-mv.xyz);
-        vPos = p;
+        vDepth = -mv.z;
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: `
-      uniform vec3 uColor, uRim;
+      uniform vec3 uColor, uHighlight, uSeam, uLumenFog;
       uniform float uOpacity, uTime;
       varying vec3 vN;
       varying vec3 vV;
-      varying vec3 vPos;
+      varying vec3 vLocal;
+      varying float vDepth;
+
+      // Seamless periodic 2D hash wrapping along X with period P (zero seam around cylinder).
+      vec2 hash2P(vec2 p, float per) {
+        p.x = mod(p.x, per);
+        if (p.x < 0.0) p.x += per;
+        vec2 q = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
+        return fract(sin(q) * 43758.5453);
+      }
+
+      // Returns (edgeDist = distance to Voronoi seam, centerDist = distance to cell center, cellId).
+      vec3 voronoiCyl(vec2 x, float per) {
+        vec2 n = floor(x), f = fract(x);
+        float md = 8.0, md2 = 8.0;
+        vec2 bestCell = vec2(0.0);
+        for (int j = -1; j <= 1; j++) {
+          for (int i = -1; i <= 1; i++) {
+            vec2 g = vec2(float(i), float(j));
+            vec2 cell = n + g;
+            vec2 o = 0.14 + 0.72 * hash2P(cell, per);
+            vec2 r = g + o - f;
+            float d = dot(r, r);
+            if (d < md) { md2 = md; md = d; bestCell = cell; }
+            else if (d < md2) { md2 = d; }
+          }
+        }
+        float d1 = sqrt(md), d2 = sqrt(md2);
+        float id = hash2P(bestCell, per).x;
+        return vec3(d2 - d1, d1, id);
+      }
+
+      float endoHeight(vec2 uv, float per) {
+        vec3 v = voronoiCyl(uv, per);
+        // Plump domed endothelial cell pillow with soft organic intercellular furrow.
+        float pillow = smoothstep(0.02, 0.28, v.x);
+        float dome = pow(pillow, 0.58) * (1.0 - 0.16 * v.y * v.y);
+        return dome;
+      }
+
       void main() {
         vec3 n = normalize(-vN);
         vec3 v = normalize(vV);
+
+        // Seamless cylindrical Voronoi coordinates (18 endothelial cells around circumference).
+        float ang = atan(vLocal.y, vLocal.x);
+        float per = 18.0;
+        vec2 uv = vec2((ang / 6.2831853 + 0.5) * per, vLocal.z * 2.75 + sin(ang * 2.0) * 0.22);
+
+        vec3 vor = voronoiCyl(uv, per);
+        float eps = 0.045;
+        float hC = endoHeight(uv, per);
+        float hX = endoHeight(uv + vec2(eps, 0.0), per);
+        float hY = endoHeight(uv + vec2(0.0, eps), per);
+
+        // Construct tangent basis along cylinder wall to perturb normal for wet 3D specular highlights.
+        vec3 tAxis = normalize(vec3(-vLocal.y, vLocal.x, 0.0));
+        vec3 bAxis = normalize(cross(n, tAxis));
+        vec3 bumpN = normalize(n + tAxis * ((hC - hX) * 2.4) + bAxis * ((hC - hY) * 2.4));
+
+        // Upper-right diagonal volumetric plasma key light + cool cyan lumen bounce.
+        vec3 keyL = normalize(vec3(0.42, 0.62, 0.66));
+        vec3 fillL = normalize(vec3(-0.55, -0.35, 0.72));
+
+        float wrap = clamp((dot(bumpN, keyL) + 0.40) / 1.40, 0.0, 1.0);
+        float fill = clamp((dot(bumpN, fillL) + 0.48) / 1.48, 0.0, 1.0);
+        float spec = pow(clamp(dot(reflect(-keyL, bumpN), v), 0.0, 1.0), 28.0);
+        float specSharp = pow(clamp(dot(reflect(-keyL, bumpN), v), 0.0, 1.0), 78.0);
+        float fres = pow(1.0 - clamp(dot(bumpN, v), 0.0, 1.0), 2.3);
+
+        // Rich wet crimson-rose endothelial variation (deeper, less chalky).
+        vec3 cellTint = mix(uColor * 0.78, uColor * 1.28 + vec3(0.10, 0.02, 0.03), vor.z);
+        float seamMask = smoothstep(0.025, 0.18, vor.x);
+        float ridgeGlow = smoothstep(0.05, 0.20, vor.x) * (1.0 - smoothstep(0.20, 0.46, vor.x));
+
+        vec3 base = mix(uSeam, cellTint, seamMask);
+        vec3 col = base * (0.30 + 0.76 * wrap + 0.16 * fill);
+        // Translucent subsurface pink-peach ridge glow along cell rims + wet membrane specular.
+        col += uHighlight * (ridgeGlow * 0.34 + fres * 0.36);
+        col += vec3(1.0, 0.84, 0.86) * (spec * 0.30 + specSharp * 0.44) * seamMask;
+        // Subtle cool cyan plasma bounce from the illuminated lumen core.
+        col += vec3(0.10, 0.30, 0.40) * fres * 0.22;
+
+        // Smooth perspective fade into the deep dark-slate-teal plasma lumen at far -z.
+        float farFade = smoothstep(-0.35, -3.55, vLocal.z);
+        col = mix(col, uLumenFog, farFade * 0.88);
+        float nearFade = 1.0 - smoothstep(1.35, 2.25, vLocal.z);
+        float alpha = uOpacity * nearFade * (1.0 - farFade * 0.92);
+
+        gl_FragColor = vec4(col, alpha);
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
+// Photorealistic biconcave Red Blood Cell shader with hemoglobin subsurface scattering,
+// wet plasma specular highlight, and atmospheric depth fog into the slate-teal lumen.
+export function rbcMaterial(THREE) {
+  const uniforms = {
+    uCore: {value: new THREE.Color(0x9b1128)},
+    uSss: {value: new THREE.Color(0xf43f5e)},
+    uFogColor: {value: new THREE.Color(0x091c26)},
+    uFogNear: {value: 400},
+    uFogFar: {value: 2200},
+    uOpacity: {value: 0},
+  };
+  return new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthWrite: true,
+    vertexShader: `
+      varying vec3 vN;
+      varying vec3 vV;
+      varying vec3 vLocal;
+      varying float vDepth;
+      void main() {
+        #ifdef USE_INSTANCING
+          mat4 im = instanceMatrix;
+        #else
+          mat4 im = mat4(1.0);
+        #endif
+        vLocal = position;
+        vec4 mv = modelViewMatrix * im * vec4(position, 1.0);
+        vN = normalize(normalMatrix * mat3(im) * normal);
+        vV = normalize(-mv.xyz);
+        vDepth = -mv.z;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      uniform vec3 uCore, uSss, uFogColor;
+      uniform float uFogNear, uFogFar, uOpacity;
+      varying vec3 vN;
+      varying vec3 vV;
+      varying vec3 vLocal;
+      varying float vDepth;
+      void main() {
+        vec3 n = normalize(vN);
+        vec3 v = normalize(vV);
+        vec3 keyL = normalize(vec3(0.45, 0.68, 0.58));
+        vec3 backL = normalize(vec3(0.35, 0.55, -0.75));
+
         float ndv = clamp(dot(n, v), 0.0, 1.0);
-        // Endothelial cobblestone cell relief along the inner capillary wall.
-        float ang = atan(vPos.y, vPos.x);
-        float cell = 0.5 + 0.5 * sin(ang * 12.0 + sin(vPos.z * 0.012) * 1.5) * cos(vPos.z * 0.014);
-        float depthFade = smoothstep(-2400.0, -400.0, vPos.z) * (1.0 - smoothstep(1400.0, 2800.0, vPos.z));
-        vec3 col = uColor * (0.48 + 0.52 * cell) + uRim * (pow(1.0 - ndv, 2.0) * 0.52 + cell * 0.14);
-        gl_FragColor = vec4(col, uOpacity * depthFade * 0.72);
+        float wrap = clamp((dot(n, keyL) + 0.42) / 1.42, 0.0, 1.0);
+        float fres = pow(1.0 - ndv, 2.2);
+        // Thinner biconcave center transmits more backlit ruby-red hemoglobin light.
+        float radial = clamp(length(vLocal.xz) / 3.6, 0.0, 1.0);
+        float dimpleThin = 1.0 - smoothstep(0.0, 0.62, radial);
+        float backScatter = clamp(dot(-n, backL) * 0.5 + 0.5, 0.0, 1.0);
+
+        float spec = pow(clamp(dot(reflect(-keyL, n), v), 0.0, 1.0), 38.0);
+        float specBroad = pow(clamp(dot(reflect(-keyL, n), v), 0.0, 1.0), 12.0);
+
+        vec3 base = mix(uCore * 0.72, uCore * 1.18, smoothstep(0.15, 0.85, radial));
+        vec3 col = base * (0.28 + 0.78 * wrap);
+        col += uSss * (fres * 0.58 + dimpleThin * (0.22 + 0.24 * backScatter));
+        col += vec3(1.0, 0.84, 0.86) * (spec * 0.46 + specBroad * 0.12);
+
+        float fog = smoothstep(uFogNear, uFogFar, vDepth);
+        col = mix(col, uFogColor, fog * 0.82);
+        gl_FragColor = vec4(col, uOpacity * (1.0 - fog * 0.35));
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
+// Soft diagonal volumetric plasma light shafts streaming through the capillary lumen.
+export function plasmaShaftMaterial(THREE) {
+  const uniforms = {
+    uColor: {value: new THREE.Color(0x7dd3fc)},
+    uOpacity: {value: 0},
+    uTime: {value: 0},
+  };
+  return new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform float uOpacity, uTime;
+      varying vec2 vUv;
+      void main() {
+        // Soft striated diagonal light rays fading smoothly at both ends and edges.
+        float across = sin(vUv.x * 3.14159265);
+        float along = smoothstep(0.0, 0.28, vUv.y) * (1.0 - smoothstep(0.45, 1.0, vUv.y));
+        float rays = 0.65 + 0.35 * sin(vUv.x * 16.0 + uTime * 0.35) * cos(vUv.x * 7.0 - uTime * 0.22);
+        float a = across * across * along * rays * uOpacity;
+        gl_FragColor = vec4(uColor, a);
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
+// Translucent icy-blue / cyan amoeboid Leukocyte (Macrophage) membrane shader.
+// Matches the luminous translucent biological white blood cell with glowing Fresnel rim
+// and internal cytoplasmic grain engaging virions inside the capillary lumen.
+export function leukocyteMaterial(THREE, {opacity = 0.72, wobble = 0.042} = {}) {
+  const uniforms = {
+    uCore: {value: new THREE.Color(0x164e63)},
+    uRim: {value: new THREE.Color(0xbae6fd)},
+    uAccent: {value: new THREE.Color(0x38bdf8)},
+    uOpacity: {value: opacity},
+    uTime: {value: 0},
+    uWobble: {value: wobble},
+  };
+  return new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `
+      uniform float uTime, uWobble;
+      varying vec3 vN;
+      varying vec3 vV;
+      varying vec3 vLocal;
+      void main() {
+        float w1 = sin(position.x * 2.6 + uTime * 1.1) * cos(position.y * 2.4 - uTime * 0.85);
+        float w2 = sin(position.z * 3.1 + uTime * 0.75);
+        vec3 p = position * (1.0 + uWobble * (w1 * 0.65 + w2 * 0.35));
+        vLocal = p;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        vN = normalize(normalMatrix * normal);
+        vV = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      uniform vec3 uCore, uRim, uAccent;
+      uniform float uOpacity, uTime;
+      varying vec3 vN;
+      varying vec3 vV;
+      varying vec3 vLocal;
+      float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+      float noise(vec3 p) {
+        vec3 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+          mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y),
+          f.z
+        );
+      }
+      void main() {
+        vec3 n = normalize(vN);
+        vec3 v = normalize(vV);
+        vec3 keyL = normalize(vec3(0.45, 0.72, 0.52));
+        float ndv = clamp(dot(n, v), 0.0, 1.0);
+        float fres = pow(1.0 - ndv, 2.0);
+        float rimSharp = pow(1.0 - ndv, 3.8);
+        float wrap = clamp((dot(n, keyL) + 0.45) / 1.45, 0.0, 1.0);
+        float spec = pow(clamp(dot(reflect(-keyL, n), v), 0.0, 1.0), 42.0);
+
+        float grain = noise(vLocal * 2.2 + vec3(uTime * 0.08)) * 0.55 + noise(vLocal * 6.5) * 0.45;
+        vec3 col = uCore * (0.38 + 0.65 * wrap) * (0.82 + 0.36 * grain);
+        col += uAccent * (fres * 0.68 + grain * 0.16);
+        col += uRim * (rimSharp * 0.92 + spec * 0.55);
+
+        float a = uOpacity * mix(0.28, 0.96, pow(1.0 - ndv, 1.35));
+        gl_FragColor = vec4(col, a);
         #include <colorspace_fragment>
       }`,
   });
@@ -390,7 +650,7 @@ export function tissueMaterial(THREE, {opacity = 1, rim = 0xe2a8b8, nucleus = 0x
     uOpacity: {value: opacity},
     uTime: {value: 0},
     uWobble: {value: wobble},
-    uFogColor: {value: new THREE.Color(0x14080e)},
+    uFogColor: {value: new THREE.Color(0x091c26)},
     uFogNear: {value: 1},
     uFogFar: {value: 10},
   };
@@ -481,16 +741,17 @@ export function tissueMaterial(THREE, {opacity = 1, rim = 0xe2a8b8, nucleus = 0x
   return mat;
 }
 
-// A virion's surface: velvet sheen + glowing rim so every spike reads sharply against dark fluid.
+// A virion's surface: crimson-magenta translucent velvet sheen + luminous rose-pink rim
+// so every glycoprotein spike reads sharply against the dark slate-teal plasma lumen.
 export function virionMaterial(THREE) {
   const m = new THREE.MeshPhysicalMaterial({
-    color: 0xffffff, roughness: 0.48, metalness: 0.05, sheen: 1, sheenRoughness: 0.4,
-    sheenColor: new THREE.Color(0xffd6c8), clearcoat: 0.35, clearcoatRoughness: 0.4,
-    emissive: 0x1a080c, vertexColors: true,
+    color: 0xffffff, roughness: 0.36, metalness: 0.04, sheen: 1, sheenRoughness: 0.32,
+    sheenColor: new THREE.Color(0xffb4c8), clearcoat: 0.48, clearcoatRoughness: 0.28,
+    emissive: 0x2e0818, vertexColors: true,
   });
   m.onBeforeCompile = sh => {
     sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      { float f = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.1); totalEmissiveRadiance += diffuseColor.rgb * f * 0.85 + vec3(1.0, 0.92, 0.9) * f * 0.3; }`);
+      { float f = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 1.85); totalEmissiveRadiance += diffuseColor.rgb * f * 1.05 + vec3(1.0, 0.78, 0.88) * f * 0.48; }`);
   };
   return m;
 }
@@ -501,15 +762,17 @@ export function floaters(THREE, tex, n = 900) {
   const pos = new Float32Array(n * 3), col = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
     pos.set([(r() - 0.5) * 3.2, (r() - 0.5) * 3.2, (r() - 0.5) * 3.2], i * 3);
-    const k = 0.25 + r() * 0.6;
-    col.set([k * 0.92, k * 0.76, k * 0.82], i * 3);
+    const k = 0.28 + r() * 0.65;
+    // Cool plasma-lit micro-bokeh (icy blue-white + occasional warm rose-amber protein glint).
+    if (i % 5 === 0) col.set([k * 0.96, k * 0.68, k * 0.74], i * 3);
+    else col.set([k * 0.66, k * 0.88, k * 1.0], i * 3);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   const pts = new THREE.Points(g, new THREE.PointsMaterial({
     map: tex, size: 1, sizeAttenuation: true, vertexColors: true,
-    transparent: true, opacity: 0.32, depthWrite: false, blending: THREE.AdditiveBlending,
+    transparent: true, opacity: 0.36, depthWrite: false, blending: THREE.AdditiveBlending,
   }));
   pts.frustumCulled = false;
   return {
@@ -517,7 +780,7 @@ export function floaters(THREE, tex, n = 900) {
     frame(centre, dist, t, opacity) {
       pts.position.copy(centre); pts.scale.setScalar(dist);
       pts.rotation.set(t * 0.000025, t * 0.00004, 0);
-      pts.material.size = dist * 0.015; pts.material.opacity = opacity; pts.visible = opacity > 0.01;
+      pts.material.size = dist * 0.017; pts.material.opacity = opacity; pts.visible = opacity > 0.01;
     },
   };
 }
