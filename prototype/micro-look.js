@@ -394,15 +394,15 @@ export function capillaryWallMaterial(THREE) {
         float specSharp = pow(clamp(dot(reflect(-keyL, bumpN), v), 0.0, 1.0), 78.0);
         float fres = pow(1.0 - clamp(dot(bumpN, v), 0.0, 1.0), 2.3);
 
-        // Rich wet crimson-rose endothelial variation (deeper, less chalky).
-        vec3 cellTint = mix(uColor * 0.78, uColor * 1.28 + vec3(0.10, 0.02, 0.03), vor.z);
-        float seamMask = smoothstep(0.025, 0.18, vor.x);
-        float ridgeGlow = smoothstep(0.05, 0.20, vor.x) * (1.0 - smoothstep(0.20, 0.46, vor.x));
+        // Soft wet crimson-rose endothelial variation (organic tissue, not sharp tiles).
+        vec3 cellTint = mix(uColor * 0.84, uColor * 1.18 + vec3(0.07, 0.02, 0.025), vor.z);
+        float seamMask = smoothstep(0.0, 0.28, vor.x);
+        float ridgeGlow = smoothstep(0.04, 0.22, vor.x) * (1.0 - smoothstep(0.22, 0.50, vor.x));
 
-        vec3 base = mix(uSeam, cellTint, seamMask);
-        vec3 col = base * (0.30 + 0.76 * wrap + 0.16 * fill);
-        // Translucent subsurface pink-peach ridge glow along cell rims + wet membrane specular.
-        col += uHighlight * (ridgeGlow * 0.34 + fres * 0.36);
+        vec3 base = mix(uSeam * 1.15, cellTint, seamMask);
+        vec3 col = base * (0.34 + 0.72 * wrap + 0.16 * fill);
+        // Subtle subsurface pink-peach ridge glow along cell rims + wet membrane specular.
+        col += uHighlight * (ridgeGlow * 0.18 + fres * 0.28);
         col += vec3(1.0, 0.84, 0.86) * (spec * 0.30 + specSharp * 0.44) * seamMask;
         // Subtle cool cyan plasma bounce from the illuminated lumen core.
         col += vec3(0.10, 0.30, 0.40) * fres * 0.22;

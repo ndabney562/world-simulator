@@ -828,7 +828,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     mRight.crossVectors(M.dir, M.up).normalize();
     const step = dist * 1.15;
     M.pan.addScaledVector(mRight, -rightNorm * step).addScaledVector(M.up, upNorm * step);
-    const maxPan = Math.max(85, dist * 5.5);
+    const maxPan = Math.max(250, dist * 8.0);
     if (M.pan.length() > maxPan) M.pan.setLength(maxPan);
   }
   function pickMicro(clientX, clientY) {

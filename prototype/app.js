@@ -766,11 +766,11 @@ function frame(t) {
     const wantTier = ultraClose ? 2 : low ? 1 : 0;
     if (wantTier !== streetSharp) {
       streetSharp = wantTier;
-      tileset.dynamicScreenSpaceError = !low && PHONE;
+      tileset.dynamicScreenSpaceError = !low;
       tileset.skipLevelOfDetail = true;
       tileset.preferLeaves = low;
-      tileset.cullRequestsWhileMoving = !low;
-      tileset.maximumScreenSpaceError = ultraClose ? (PHONE ? 2.5 : 3.5) : low ? (PHONE ? 3.5 : 4.0) : (PHONE ? 12 : 8);
+      tileset.cullRequestsWhileMoving = true;
+      tileset.maximumScreenSpaceError = ultraClose ? (PHONE ? 3.0 : 4.0) : low ? (PHONE ? 4.0 : 5.0) : (PHONE ? 12 : 9);
     }
   }
   if (keysHeld.size && (space.active || micro?.active)) {
@@ -802,20 +802,30 @@ function frame(t) {
     const off = railShift(); if (off) scam.setViewOffset(innerWidth, innerHeight, off, 0, innerWidth, innerHeight); else scam.clearViewOffset(); // centre the scene in the space left of the zoom rail
     scam.updateProjectionMatrix();
     look.frame(camPos, dist, space.L, THREE.MathUtils.degToRad(scam.fov));
-    kuiper.material.opacity = 0.5 * smooth(12.6, 13.2, space.L) * (1 - smooth(16, 17, space.L));
-    oort.material.opacity = 0.6 * smooth(14.3, 15, space.L) * (1 - 0.75 * smooth(15.6, 16.4, space.L)) * (1 - smooth(17.5, 18.5, space.L));
+    const kuiperOp = 0.5 * smooth(12.6, 13.2, space.L) * (1 - smooth(16, 17, space.L));
+    kuiper.visible = kuiperOp > 0.005; kuiper.material.opacity = kuiperOp;
+    const oortOp = 0.6 * smooth(14.3, 15, space.L) * (1 - 0.75 * smooth(15.6, 16.4, space.L)) * (1 - smooth(17.5, 18.5, space.L));
+    oort.visible = oortOp > 0.005; oort.material.opacity = oortOp;
     for (const m of innerOrbits) m.opacity = (m.userData.base ?? 0.42) * (1 - smooth(12.3, 12.9, space.L));
     for (const m of outerOrbits) m.opacity = 0.42 * (1 - smooth(14.6, 15.4, space.L)); // past the planets they shrink into a ring on the Sun
-    belt.material.opacity = 0.7 * smooth(10.9, 11.4, space.L) * (1 - smooth(12.4, 12.9, space.L)); // gone by the Solar System stop, where it rings the Sun
-    namedStars.material.opacity = smooth(15.7, 16.2, space.L) * (1 - smooth(18.2, 19.0, space.L));
+    const beltOp = 0.7 * smooth(10.9, 11.4, space.L) * (1 - smooth(12.4, 12.9, space.L));
+    belt.visible = beltOp > 0.005; belt.material.opacity = beltOp; // gone by the Solar System stop, where it rings the Sun
+    const namedOp = smooth(15.7, 16.2, space.L) * (1 - smooth(18.2, 19.0, space.L));
+    namedStars.visible = namedOp > 0.005; namedStars.material.opacity = namedOp;
     const galFade = smooth(18.6, 19.8, space.L) * (1 - smooth(23.6, 24.4, space.L));
-    galaxy.haze.material.opacity = 0.5 * galFade;
-    neighbours.material.opacity = smooth(16.0, 16.8, space.L) * (1 - smooth(19.2, 19.9, space.L)); // gone before they shrink into a knot on the Sun
-    gal.material.opacity = 0.6 * galFade;
-    galaxy.lanes.material.opacity = 0.35 * galFade; galaxy.core.material.opacity = 0.8 * smooth(18.8, 20.2, space.L) * (1 - smooth(23.6, 24.4, space.L));
+    const galVis = galFade > 0.005;
+    galaxy.haze.visible = galVis; galaxy.haze.material.opacity = 0.5 * galFade;
+    const neighOp = smooth(16.0, 16.8, space.L) * (1 - smooth(19.2, 19.9, space.L));
+    neighbours.visible = neighOp > 0.005; neighbours.material.opacity = neighOp; // gone before they shrink into a knot on the Sun
+    gal.visible = galVis; gal.material.opacity = 0.6 * galFade;
+    galaxy.lanes.visible = galVis; galaxy.lanes.material.opacity = 0.35 * galFade;
+    const galCoreOp = 0.8 * smooth(18.8, 20.2, space.L) * (1 - smooth(23.6, 24.4, space.L));
+    galaxy.core.visible = galCoreOp > 0.005; galaxy.core.material.opacity = galCoreOp;
     const andFade = smooth(21.4, 22.4, space.L) * (1 - smooth(23.8, 24.6, space.L));
-    andromeda.material.opacity = 0.58 * andFade; andCore.visible = andFade > 0.01; andCore.material.opacity = 0.65 * andFade;
-    localGroup.material.opacity = smooth(22.0, 22.8, space.L) * (1 - smooth(24.0, 24.8, space.L));
+    andromeda.visible = andFade > 0.005; andromeda.material.opacity = 0.58 * andFade;
+    andCore.visible = andFade > 0.01; andCore.material.opacity = 0.65 * andFade;
+    const lgOp = smooth(22.0, 22.8, space.L) * (1 - smooth(24.0, 24.8, space.L));
+    localGroup.visible = lgOp > 0.005; localGroup.material.opacity = lgOp;
     supercluster.setOpacity(smooth(22.4, 23.5, space.L) * (1 - smooth(25.3, 26.2, space.L)));
     web.setOpacity(smooth(24.5, 25.8, space.L));
     if (plague) plagueSpace(plague.snapshot, dist, space.L);

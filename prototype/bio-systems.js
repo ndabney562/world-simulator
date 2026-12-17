@@ -420,7 +420,7 @@ function buildOrganInteriors(THREE, tissueBump) {
   {
     const g = new THREE.Group();
     const villusMat = new THREE.MeshPhysicalMaterial({
-      color: 0xb56654, emissive: 0x36140d, emissiveIntensity: 0.32, roughness: 0.58, clearcoat: 0.28, sheen: 0.38, bumpMap: tissueBump, bumpScale: 0.055,
+      color: 0xb56654, emissive: 0x3b1810, emissiveIntensity: 0.42, roughness: 0.76, clearcoat: 0.12, sheen: 0.45, bumpMap: tissueBump, bumpScale: 0.06,
     });
     const lipidMat = new THREE.MeshPhysicalMaterial({
       color: 0xeab308, emissive: 0x713f12, emissiveIntensity: 0.45, roughness: 0.30, clearcoat: 0.72,
@@ -458,7 +458,7 @@ function buildOrganInteriors(THREE, tissueBump) {
       const tubeR = 0.60 - ((-z) / 7.8) * 0.14;
       const sc = 0.88 + (i % 5) * 0.09;
       const sy = sc * (0.95 + (i % 3) * 0.14);
-      const pos = new THREE.Vector3(Math.cos(ang) * (tubeR + 0.05), Math.sin(ang) * (tubeR + 0.05), z);
+      const pos = new THREE.Vector3(Math.cos(ang) * (tubeR + 0.11), Math.sin(ang) * (tubeR + 0.11), z);
       villi.push({pos, ang, sc, sy, ph: i * 0.37});
       eul.set(0, 0, ang + Math.PI / 2);
       q.setFromEuler(eul);
@@ -842,7 +842,7 @@ export function initBioSystems({THREE, renderer}) {
   lumenScene.fog = new THREE.FogExp2(0x26060b, 0.22);
   const lumenKey = new THREE.DirectionalLight(0xfff4f4, 1.35);
   lumenKey.position.set(6, 12, 16);
-  const lumenHemi = new THREE.HemisphereLight(0xeef6ff, 0x1a0c12, 0.72);
+  const lumenHemi = new THREE.HemisphereLight(0xfff1f2, 0x381218, 1.35);
   lumenScene.add(lumenKey, lumenHemi);
 
   const arteryPortal = new THREE.Group();
@@ -944,8 +944,8 @@ export function initBioSystems({THREE, renderer}) {
             float apAng = atan(apP.y, apP.x);
             float apWobble = 1.0 + 0.08 * sin(apAng * 5.0 + 0.6) + 0.05 * cos(apAng * 9.0 - 0.4);
             float apDist = length(apP) / apWobble;
-            float apEdge = smoothstep(uApRadius, uApRadius + uApFeather * 2.2, apDist);
-            gl_FragColor.rgb *= mix(0.62, 1.0, apEdge);
+            float apEdge = smoothstep(uApRadius, uApRadius + uApFeather * 2.4, apDist);
+            gl_FragColor.rgb *= mix(0.75, 1.0, apEdge);
             if (apDist < uApRadius) discard;
           }
           #include <dithering_fragment>
@@ -1247,17 +1247,18 @@ export function initBioSystems({THREE, renderer}) {
     distCur += (bioRes.idealDist - distCur) * kCam;
 
     bioCam.aspect = innerWidth / innerHeight;
-    tmpFreeTarget.copy(focusCur).add(pan);
+    tmpFreeTarget.copy(focusCur);
     let target = tmpFreeTarget;
     effDir.copy(dir);
     if (bioRes.diveLocked) {
       const lockEase = smooth(-1.28, -1.68, bioRes.L);
       tmpLockedTarget.copy(diveAnchor.startTarget).lerp(bioRes.portalTarget, lockEase);
       target = tmpFreeTarget.lerp(tmpLockedTarget, lockEase);
-      // Smoothly align camera straight down the lumen axis so you never see the tunnel from the side!
+      // Gently guide camera toward lumen axis without locking out user orbit
       tmpNegNormal.copy(diveAnchor.normal).negate();
-      effDir.lerp(tmpNegNormal, smooth(-1.32, -1.95, bioRes.L)).normalize();
+      effDir.lerp(tmpNegNormal, smooth(-1.45, -2.05, bioRes.L) * 0.45).normalize();
     }
+    target.add(pan);
     lastCamTarget.copy(target);
 
     bioCam.position.copy(target).addScaledVector(effDir, -distCur);

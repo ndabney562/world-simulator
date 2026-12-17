@@ -822,10 +822,7 @@ export function initDeepScales({THREE, renderer}) {
     if (!w.active) return w;
 
     const band = deepBandForL(L);
-    if (band && band !== lastBand) {
-      if (lastBand) resetView();
-      lastBand = band;
-    }
+    if (band && band !== lastBand) lastBand = band;
 
     for (const k of Object.keys(fx)) if (fx[k] > 0) fx[k] = Math.max(0, fx[k] - dt);
     const sec = t / 1000;
