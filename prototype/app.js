@@ -465,7 +465,7 @@ function panActiveView(dxNorm, dyNorm) {
   const step = dist * 0.95;
   space.pan.addScaledVector(right, -dxNorm * step).addScaledVector(space.up, dyNorm * step);
 }
-let navMode = PHONE ? 'move' : 'orbit';
+let navMode = 'move';
 function setNavMode(mode) { navMode = mode === 'move' ? 'move' : 'orbit'; }
 function toggleNavMode() { setNavMode(navMode === 'move' ? 'orbit' : 'move'); return navMode; }
 function traversalState() {
@@ -516,7 +516,10 @@ canvas.addEventListener('wheel', e => { e.preventDefault(); zoomBy(e.deltaY * 0.
 canvas.addEventListener('pointerdown', e => {
   canvas.setPointerCapture(e.pointerId);
   pinch.set(e.pointerId, {x: e.clientX, y: e.clientY});
-  if (pinch.size === 1) drag = {x: e.clientX, y: e.clientY, mode: (e.button === 2 || e.button === 1 || e.shiftKey || navMode === 'move') ? 'pan' : 'orbit'};
+  if (pinch.size === 1) {
+    const wantMove = navMode === 'move', alt = (e.button === 2 || e.button === 1 || e.shiftKey);
+    drag = {x: e.clientX, y: e.clientY, mode: (wantMove !== alt) ? 'pan' : 'orbit'};
+  }
 });
 canvas.addEventListener('pointermove', e => {
   if (!pinch.has(e.pointerId)) return;
@@ -770,7 +773,7 @@ function frame(t) {
       tileset.skipLevelOfDetail = true;
       tileset.preferLeaves = low;
       tileset.cullRequestsWhileMoving = true;
-      tileset.maximumScreenSpaceError = ultraClose ? (PHONE ? 3.0 : 4.0) : low ? (PHONE ? 4.0 : 5.0) : (PHONE ? 12 : 9);
+      tileset.maximumScreenSpaceError = ultraClose ? (PHONE ? 3.0 : 2.5) : low ? (PHONE ? 4.0 : 4.5) : (PHONE ? 12 : 9);
     }
   }
   if (keysHeld.size && (space.active || micro?.active)) {
