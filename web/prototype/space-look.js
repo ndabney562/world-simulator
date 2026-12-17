@@ -165,14 +165,22 @@ export function initSpaceLook({THREE, renderer, sscene, sunPos, i2f}) {
     get loaded() { return loaded; },
     frame(camPos, dist, L, fovy) {
       const H = renderer.domElement.clientHeight || innerHeight;
+      const planetKeep = 1 - smooth(14.8, 16.0, L);
+      const sunKeep = 1 - smooth(22.0, 23.0, L);
       for (const b of bodies) {
+        const isSun = b === sunBody;
+        const keep = isSun ? sunKeep : planetKeep;
+        b.mesh.visible = keep > 0.01;
+        if (b.glow) b.glow.visible = keep > 0.01;
+        if (keep <= 0.01) continue;
         const d = Math.max(1, camPos.distanceTo(b.mesh.position));
-        const shown = shownRadius(b.r, d, fovy, H, b === sunBody ? b.minPx * (1 - 0.72 * smooth(16.5, 18.5, L)) : b.minPx); // a small marker, not a giant ball, across the galaxy
+        const minPx = (isSun ? b.minPx * (1 - 0.72 * smooth(16.5, 18.5, L)) : b.minPx) * keep;
+        const shown = shownRadius(b.r, d, fovy, H, minPx); // a small marker, not a giant ball, across the galaxy
         b.mesh.scale.setScalar(shown);
         if (b.glow) {
           const metresPerPx = 2 * d * Math.tan(fovy / 2) / H, px = b.r / metresPerPx;
-          b.glow.scale.setScalar(shown * (b === sunBody ? 9 : 5.5));
-          b.glow.material.opacity = (b === sunBody ? 1 : 0.6) * (1 - smooth(8, 40, px)) * (b === sunBody ? 1 - 0.55 * smooth(16, 18, L) : 1 - smooth(14.5, 15.5, L));
+          b.glow.scale.setScalar(shown * (isSun ? 9 : 5.5));
+          b.glow.material.opacity = (isSun ? 1 : 0.6) * keep * (1 - smooth(8, 40, px)) * (isSun ? 1 - 0.55 * smooth(16, 18, L) : 1 - smooth(14.5, 15.5, L));
         }
       }
       halo.scale.setScalar(Math.max(6.957e8 * 30, dist * 0.12)); halo.material.opacity = 0.35 * (1 - smooth(15.5, 17.5, L));
