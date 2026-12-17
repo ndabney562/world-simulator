@@ -398,6 +398,7 @@ export function initDeepScales({THREE, renderer}) {
 
   // ---- 3. CARBON-12 NUCLEUS: Textured Quark-Bag Nucleons (6p + 6n in 3×⁴He) + Meson Halo ----
   const nucGroup = new THREE.Group();
+  nucGroup.position.y = 0.45;
   ds.add(nucGroup);
   const nucBioMats = [];
   const pMat = makeBioSurfaceMat(THREE, {color: 0xea580c, rim: 0xfdba74, deep: 0x431407, bump: 0.085, freq: 4.8, speed: 1.4});

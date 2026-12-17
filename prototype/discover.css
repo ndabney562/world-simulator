@@ -62,11 +62,23 @@ body.host-open #discover-whisper {
 }
 
 @media (max-width: 640px) {
-  #discover-whisper {
-    width: calc(100vw - 64px);
-    bottom: calc(86px + env(safe-area-inset-bottom, 0px));
+  #discover-whisper,
+  body.sv-open #discover-whisper {
+    width: calc(100vw - 56px);
+    bottom: calc(100px + env(safe-area-inset-bottom, 0px));
+  }
+  #discover-whisper .dw-head {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
   }
   #discover-whisper .dw-fact {
     font-size: 11.5px;
+  }
+  /* On narrow mobile deep scales, #readout and #discover-whisper already name the active scale;
+     suppress the redundant floating rail pill so it never overlaps the whisper caption. */
+  body.hud.micro #ruler-thumb::after {
+    opacity: 0 !important;
   }
 }
