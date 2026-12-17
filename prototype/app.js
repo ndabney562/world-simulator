@@ -314,16 +314,92 @@ const galaxy = look.galaxy(pCount(70000), gcPos, [galX, galY, galNormal], 52000,
 objects.push({name: 'Milky Way', sub: 'our galaxy, ~100,000 ly', pos: gcPos.clone().addScaledVector(galY, 47000 * LY), r: 5e4 * LY, show: [20.2, 23.4]}); // named at the disc's far end, clear of 'You are here'
 objects.push({name: 'You are here', sub: 'the Sun', pos: sunPos, r: 1, show: [17.5, 21.6], left: true}); // left of the Sun, off the galaxy's core
 const andPos = gcPos.clone().add(eclToFixed(0.7, 0.5, 0.2).normalize().multiplyScalar(2.5e6 * LY));
-cloud(pCount(30000), andPos, () => { const [x, y, z, k] = galaxyPoint(70000, 2.2); return [x, z * 1.2 + y * 0.35, y, k]; }, 0xffe7c4, 1.4, 0.5);
-objects.push({name: 'Andromeda', sub: '2.5 million ly away', pos: andPos, r: 7e4 * LY, show: [22.0, 24.8]});
-objects.push({name: 'Local Group', pos: gcPos.clone().lerp(andPos, 0.5), r: 5e6 * LY, show: [23.2, 25.2]});
-// Galaxies of the Local Group and beyond, then the cosmic web out to the observable universe.
-const localGroup = cloud(60, gcPos, () => { const r = (0.1 + rnd() * 4) * 1e6 * LY, u = rnd() * 2 - 1, t = rnd() * Math.PI * 2, s = Math.sqrt(1 - u * u); return [r * s * Math.cos(t), r * s * Math.sin(t), r * u, 0.8]; }, 0xffe9cc, 2.5);
-const web = cloud(pCount(90000), gcPos, () => { // filaments: points jittered around random segments
-  const R = 4.4e26, a = new THREE.Vector3(gauss(), gauss(), gauss()).normalize().multiplyScalar(Math.cbrt(rnd()) * R);
-  const b = a.clone().add(new THREE.Vector3(gauss(), gauss(), gauss()).multiplyScalar(R * 0.06)); const t = rnd();
-  const p = a.lerp(b, t).add(new THREE.Vector3(gauss(), gauss(), gauss()).multiplyScalar(R * 0.004)); return [p.x, p.y, p.z, 0.4 + rnd() * 0.8];
-}, 0xb9a3ff, 1.4, 0.6);
+const andromeda = cloud(pCount(30000), andPos, () => { const [x, y, z, k] = galaxyPoint(70000, 2.2); return [x, z * 1.2 + y * 0.35, y, k]; }, 0xffe7c4, 1.8, 0.58);
+const andCore = look.glowSprite(0xffd7a8, 0.65); andCore.position.copy(andPos); andCore.scale.setScalar(7.5e4 * LY); andCore.visible = false;
+objects.push({name: 'Andromeda', sub: '2.5 million ly away', pos: andPos, r: 7e4 * LY, show: [22.0, 23.8]});
+objects.push({name: 'Local Group', sub: '~10 million ly', pos: gcPos.clone().lerp(andPos, 0.5), r: 5e6 * LY, show: [22.5, 24.0]});
+// Rich Local Group galaxies (~10 Mly) + nested Laniakea Supercluster web (~520 Mly) + Observable Universe Cosmic Web (93 Gly).
+const localGroup = cloud(pCount(240), gcPos, () => { const r = (0.2 + rnd() ** 0.7 * 7.5) * 1e6 * LY, u = rnd() * 2 - 1, t = rnd() * Math.PI * 2, s = Math.sqrt(1 - u * u); return [r * s * Math.cos(t), r * s * Math.sin(t), r * u, 0.55 + rnd() * 0.7]; }, 0xffe4c4, 3.0, 0);
+function buildCosmicWeb(R, nodeCount, galCount, hazeCount, {hazeSize, ptSize, seeds = [], lineHex = 0x7c6aff}) {
+  const nodes = seeds.map(v => v.clone());
+  while (nodes.length < nodeCount) {
+    const u = rnd() * 2 - 1, t = rnd() * Math.PI * 2, s = Math.sqrt(1 - u * u);
+    const rad = (0.08 + Math.cbrt(rnd()) * 0.92) * R;
+    nodes.push(new THREE.Vector3(rad * s * Math.cos(t), rad * s * Math.sin(t), rad * u));
+  }
+  const edges = [], seen = new Set();
+  for (let i = 0; i < nodes.length; i++) {
+    const dists = [];
+    for (let j = 0; j < nodes.length; j++) if (i !== j) dists.push([nodes[i].distanceToSquared(nodes[j]), j]);
+    dists.sort((a, b) => a[0] - b[0]);
+    for (let k = 0; k < Math.min(3, dists.length); k++) {
+      const j = dists[k][1], key = i < j ? `${i}_${j}` : `${j}_${i}`;
+      if (seen.has(key)) continue; seen.add(key);
+      const mid = nodes[i].clone().lerp(nodes[j], 0.5);
+      const span = nodes[i].distanceTo(nodes[j]);
+      mid.add(new THREE.Vector3(gauss(), gauss(), gauss()).multiplyScalar(span * 0.12));
+      edges.push([nodes[i], mid, nodes[j], span]);
+    }
+  }
+  const sampleEdge = (e, u) => {
+    const a = e[0], m = e[1], b = e[2], iu = 1 - u;
+    return new THREE.Vector3(iu * iu * a.x + 2 * iu * u * m.x + u * u * b.x, iu * iu * a.y + 2 * iu * u * m.y + u * u * b.y, iu * iu * a.z + 2 * iu * u * m.z + u * u * b.z);
+  };
+  const mkPts = (count, size, attenuate, gen) => {
+    const pos = new Float32Array(count * 3), col = new Float32Array(count * 3), c = new THREE.Color();
+    for (let i = 0; i < count; i++) { const [x, y, z, hex, k] = gen(i); pos.set([x, y, z], i * 3); c.set(hex).multiplyScalar(k); col.set([c.r, c.g, c.b], i * 3); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const m = new THREE.PointsMaterial({size, sizeAttenuation: attenuate, map: look.starTex, vertexColors: true, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending});
+    const p = new THREE.Points(g, m); p.position.copy(gcPos); p.visible = false; sscene.add(p); return p;
+  };
+  const pts = mkPts(galCount, ptSize, false, i => {
+    if (i < galCount * 0.28) {
+      const n = nodes[Math.floor(rnd() * nodes.length)], spr = R * 0.022 * Math.abs(gauss());
+      const u = rnd() * 2 - 1, t = rnd() * Math.PI * 2, s = Math.sqrt(1 - u * u);
+      const hex = rnd() < 0.55 ? 0xffd599 : rnd() < 0.82 ? 0xffe9cc : 0xc4b5fd;
+      return [n.x + spr * s * Math.cos(t), n.y + spr * s * Math.sin(t), n.z + spr * u, hex, 0.75 + rnd() * 0.65];
+    }
+    const e = edges[Math.floor(rnd() * edges.length)], p = sampleEdge(e, rnd());
+    const jitter = e[3] * (0.025 + rnd() * 0.045);
+    const hex = rnd() < 0.45 ? 0xa78bfa : rnd() < 0.78 ? 0x93c5fd : 0xfde68a;
+    return [p.x + gauss() * jitter, p.y + gauss() * jitter, p.z + gauss() * jitter, hex, 0.5 + rnd() * 0.65];
+  });
+  const haze = mkPts(hazeCount, hazeSize, true, i => {
+    if (i < nodes.length) return [nodes[i].x, nodes[i].y, nodes[i].z, 0xffc880, 0.55];
+    const e = edges[Math.floor(rnd() * edges.length)], p = sampleEdge(e, rnd());
+    return [p.x, p.y, p.z, rnd() < 0.65 ? 0x7c5cff : 0x60a5fa, 0.28];
+  });
+  const linePos = [];
+  for (const e of edges) {
+    let prev = e[0];
+    for (let s = 1; s <= 4; s++) { const next = sampleEdge(e, s / 4); linePos.push(prev.x, prev.y, prev.z, next.x, next.y, next.z); prev = next; }
+  }
+  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(linePos, 3));
+  const lines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({color: lineHex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending}));
+  lines.position.copy(gcPos); lines.visible = false; sscene.add(lines);
+  return {pts, haze, lines, setOpacity(a) {
+    const vis = a > 0.01;
+    pts.visible = haze.visible = lines.visible = vis;
+    if (!vis) return;
+    pts.material.opacity = 0.85 * a; haze.material.opacity = 0.34 * a; lines.material.opacity = 0.22 * a;
+  }};
+}
+const virgoRel = eclToFixed(-0.35, 0.82, 0.44).normalize().multiplyScalar(5.4e7 * LY);
+const greatAttrRel = eclToFixed(0.68, -0.52, -0.51).normalize().multiplyScalar(1.8e8 * LY);
+const perseusRel = eclToFixed(-0.78, -0.42, 0.46).normalize().multiplyScalar(2.4e8 * LY);
+const comaRel = eclToFixed(0.18, 0.88, -0.44).normalize().multiplyScalar(3.2e8 * LY);
+const supercluster = buildCosmicWeb(2.8e24, 44, pCount(28000), pCount(2200), {
+  hazeSize: 1.9e23, ptSize: 2.2, lineHex: 0x8b7aff,
+  seeds: [new THREE.Vector3(0, 0, 0), virgoRel, greatAttrRel, perseusRel, comaRel],
+});
+objects.push({name: 'Virgo Cluster', sub: '~54 million ly', pos: gcPos.clone().add(virgoRel), r: 8e6 * LY, show: [23.3, 25.1]});
+objects.push({name: 'Great Attractor', sub: 'Laniakea core', pos: gcPos.clone().add(greatAttrRel), r: 4e7 * LY, show: [23.7, 25.5]});
+objects.push({name: 'Perseus–Pisces', sub: 'supercluster', pos: gcPos.clone().add(perseusRel), r: 5e7 * LY, show: [23.9, 25.6]});
+objects.push({name: 'Coma Cluster', sub: '~320 million ly', pos: gcPos.clone().add(comaRel), r: 4e7 * LY, show: [24.0, 25.7]});
+const web = buildCosmicWeb(4.4e26, 210, pCount(68000), pCount(3200), {
+  hazeSize: 2.6e25, ptSize: 1.85, lineHex: 0x7c5cff,
+  seeds: [new THREE.Vector3(0, 0, 0)],
+});
 objects.push({name: 'Observable Universe', sub: '93 billion light-years', pos: gcPos, r: 4.4e26, show: [26.0, 28]});
 { // edge of the observable universe
   const g = new THREE.SphereGeometry(4.4e26, 64, 32), m = new THREE.MeshBasicMaterial({color: 0x6b4dd6, transparent: true, opacity: 0.08, side: THREE.BackSide, depthWrite: false});
@@ -592,12 +668,16 @@ function frame(t) {
     for (const m of outerOrbits) m.opacity = 0.42 * (1 - smooth(14.6, 15.4, space.L)); // past the planets they shrink into a ring on the Sun
     belt.material.opacity = 0.7 * smooth(10.9, 11.4, space.L) * (1 - smooth(12.4, 12.9, space.L)); // gone by the Solar System stop, where it rings the Sun
     namedStars.material.opacity = smooth(15.7, 16.2, space.L) * (1 - smooth(18.2, 19.0, space.L));
-    galaxy.haze.material.opacity = 0.5 * smooth(18.6, 19.8, space.L);
+    const galFade = smooth(18.6, 19.8, space.L) * (1 - smooth(23.6, 24.4, space.L));
+    galaxy.haze.material.opacity = 0.5 * galFade;
     neighbours.material.opacity = smooth(16.0, 16.8, space.L) * (1 - smooth(19.2, 19.9, space.L)); // gone before they shrink into a knot on the Sun
-    gal.material.opacity = 0.6 * smooth(18.6, 19.8, space.L);
-    galaxy.lanes.material.opacity = 0.35 * smooth(18.6, 19.8, space.L); galaxy.core.material.opacity = 0.8 * smooth(18.8, 20.2, space.L);
-    localGroup.material.opacity = smooth(22, 22.8, space.L);
-    web.material.opacity = 0.6 * smooth(23.8, 25, space.L);
+    gal.material.opacity = 0.6 * galFade;
+    galaxy.lanes.material.opacity = 0.35 * galFade; galaxy.core.material.opacity = 0.8 * smooth(18.8, 20.2, space.L) * (1 - smooth(23.6, 24.4, space.L));
+    const andFade = smooth(21.4, 22.4, space.L) * (1 - smooth(23.8, 24.6, space.L));
+    andromeda.material.opacity = 0.58 * andFade; andCore.visible = andFade > 0.01; andCore.material.opacity = 0.65 * andFade;
+    localGroup.material.opacity = smooth(22.0, 22.8, space.L) * (1 - smooth(24.0, 24.8, space.L));
+    supercluster.setOpacity(smooth(22.4, 23.5, space.L) * (1 - smooth(25.3, 26.2, space.L)));
+    web.setOpacity(smooth(24.5, 25.8, space.L));
     if (plague) plagueSpace(plague.snapshot, dist, space.L);
     for (const hook of spaceFrameHooks) hook(rawDt, dist, space.L);
     if (streets?.active) streets.leave();
