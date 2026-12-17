@@ -13,6 +13,7 @@ import {humanSkinMaterial, humanFabricMaterial, macroSkinMaterial, vesselMateria
 import {conditionsFor} from './streets-rules.js';
 import {DEEP_MIN_L} from './deep-scales-rules.js';
 import {initDeepScales} from './deep-scales.js';
+import {createTwilightEnv, createHeroHumanManager} from './hero-human.js';
 
 const PERSON_TOP_L = 0.3;   // the Person stop's log10 width when no street resident is followed (a 3D figure in the micro scene)
 const MAX_V = 36 + 24, MAX_AB = 24;
@@ -178,9 +179,11 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   // ---------- the three.js micro scene (units: micrometres) ----------
   const ms = new THREE.Scene();
   const mcam = new THREE.PerspectiveCamera(55, 1, 1e-3, 1e9);
-  ms.add(new THREE.AmbientLight(0xfff6f2, 0.78));
-  const sunL = new THREE.DirectionalLight(0xfff4ea, 1.85); sunL.position.set(0.45, 0.8, 1); ms.add(sunL);
-  const rim = new THREE.DirectionalLight(0xb8d4f8, 0.65); rim.position.set(-1, -0.4, 0.35); ms.add(rim);
+  ms.environment = createTwilightEnv(THREE, renderer);
+  ms.add(new THREE.AmbientLight(0xdce6f2, 0.65));
+  const sunL = new THREE.DirectionalLight(0xfff4e4, 1.55); sunL.position.set(-0.65, 1.1, 0.95); ms.add(sunL);
+  const rim = new THREE.DirectionalLight(0xdbeafe, 0.55); rim.position.set(0.95, 0.45, -0.5); ms.add(rim);
+  const heroHuman = createHeroHumanManager(THREE, ms);
 
   // ---- 1. 3D Displaced Macro Skin Surface + 3D Vellus Hairs (L = -0.25 -> -2.0, 56 cm -> 1.0 cm) ----
   const macroSkinMat = macroSkinMaterial(THREE);
@@ -800,7 +803,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     renderer.setClearColor(0x000000, 1);
     sim.micro.close(); streets.setNote(''); hostCard();
     if (virtual) {
-      for (const m of Object.values(figs)) m.root.visible = false;
+      for (const m of Object.values(heroHuman.cache)) m.root.visible = false;
       setPathogen('virus');
       const cp = ccam.positionCartographic;
       if (backToPerson && cp && cp.height < 600) {
@@ -848,31 +851,16 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     // 1) Articulated Full-Body Human (L = 0.30 -> -0.72): smoothly zooms into bare upper-chest skin without freezing!
     const fig = M.virtual ? smooth(-0.78, -0.22, M.L) : 0;
     const fullBodyPull = M.virtual ? smooth(-0.08, 0.28, M.L) : 0;
-    if (fullBodyPull > 0) dist *= 1 + (mcam.aspect > 1 ? 0.98 : 0.16) * fullBodyPull;
+    if (fullBodyPull > 0) dist *= 1 + (mcam.aspect > 1 ? 1.16 : 0.14) * fullBodyPull;
 
-    let f = figs[V.female ? 'f' : 'm'];
-    if (M.virtual && !f) f = figs[V.female ? 'f' : 'm'] = (() => { const x = buildFigure(V.female); ms.add(x.root); return x; })();
-    for (const k of Object.keys(figs)) figs[k].root.visible = M.virtual && figs[k] === f && fig > 0.01;
+    const nearCity = M.virtual ? cityOf(V.city) : null;
+    const f = M.virtual ? heroHuman.getOrLoad({female: V.female, lat: nearCity?.lat ?? 0, lon: nearCity?.lon ?? 0, id: V.id}) : null;
+    for (const m of Object.values(heroHuman.cache)) m.root.visible = M.virtual && m === f && fig > 0.01;
     if (f && M.virtual) {
-      dressFigure(f, V.id, health);
-      const breath = alive ? Math.sin(sec * 1.15) : 0;
-      f.mats.skin.uniforms.uOpacity.value = fig;
-      f.mats.shirt.uniforms.uOpacity.value = fig;
-      f.mats.pants.uniforms.uOpacity.value = fig;
-      f.mats.hair.uniforms.uOpacity.value = fig;
-      f.mats.shoe.uniforms.uOpacity.value = fig;
-      f.mats.eye.opacity = fig;
-      f.mats.ground.opacity = fig * fullBodyPull;
-      f.mats.facade.opacity = fig * fullBodyPull;
-      f.mats.shadow.opacity = 0.85 * fig * fullBodyPull;
-      // Smoothly shift target from full-body center (y = -0.82) to exposed neck/clavicle skin (y = -1.46) as we zoom in!
-      f.body.position.set(0, -1.46 + 0.64 * fullBodyPull, -0.07);
-      f.rig.person.rotation.y = (0.16 + (alive ? Math.sin(sec * 0.26) * 0.05 : 0)) * fullBodyPull;
-      f.rig.upper.position.y = 0.92 + breath * 0.004;
-      f.rig.head.rotation.y = (alive ? Math.sin(sec * 0.42) * 0.05 : 0) * fullBodyPull;
-      for (const arm of f.rig.arms) {
-        arm.armG.rotation.z = arm.sx * (0.085 + breath * 0.012);
-      }
+      heroHuman.update(f, {fig, fullBodyPull, sec, alive, sick, dead, heartbeat});
+      const fc = figureColours(V.id, health, false, shirtOf(V.id), M.pathogen);
+      macroSkinMat.uniforms.uColor.value.set(dead ? 0x8f9296 : sick ? 0xc89e8c : fc.skin);
+      macroSkinMat.uniforms.uDermis.value.set(dead ? 0x4b3f44 : sick ? 0x9e1b28 : 0x8f2428);
     }
 
     // Seamless Street -> Human blend: keep blurred street visible behind standing person, then transition into warm skin/tissue.
@@ -1075,7 +1063,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     state: M,
     get active() { return M.active; }, get person() { return P.id; }, get following() { return P.id >= 0; },
     onPathogen(f) { pathHooks.push(f); },
-    get street() { const f = figs[V.female ? 'f' : 'm']; return f && f.root.visible ? {ground: f.mats.ground.opacity, textured: !!f.mats.ground.map, facade: f.mats.facade.opacity} : null; },
+    get street() { const f = Object.values(heroHuman.cache).find(m => m.root.visible); return f ? {ground: f.mats.ground.opacity, textured: true, facade: f.mats.facade.opacity} : null; },
     get host() { return M.virtual ? V : null; },
     get pending() { return false; }, get easing() { return P.ease || P.dive !== null; },
     snapshot: () => (M.active ? sim.micro.snapshot() : null),
