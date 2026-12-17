@@ -202,6 +202,7 @@ export function createHeroHumanManager(THREE, parentScene) {
 
       person.add(model);
       entry.ready = true;
+      entry.readyAt = performance.now();
     }, undefined, err => {
       console.error('Failed to load photogrammetry human GLB:', meta.url, err);
     });
@@ -215,14 +216,17 @@ export function createHeroHumanManager(THREE, parentScene) {
     else if (sick) tmpTint.setHex(0xf3d4cc);
     else tmpTint.setHex(0xffffff);
 
+    const readyFade = entry.ready ? Math.min(1, (performance.now() - (entry.readyAt || 0)) / 340) : 0;
+    const effFig = fig * readyFade;
+
     for (const m of entry.mats.all) {
-      m.opacity = fig;
-      m.depthWrite = fig > 0.82;
+      m.opacity = effFig;
+      m.depthWrite = effFig > 0.82;
       if (m.color && m.userData.baseColor) {
         m.color.copy(m.userData.baseColor).multiply(tmpTint);
       }
     }
-    entry.mats.shadow.opacity = 0.78 * fig * fullBodyPull;
+    entry.mats.shadow.opacity = 0.78 * effFig * fullBodyPull;
 
     // Subtle living breathing and relaxed stance sway.
     const breath = alive ? Math.sin(sec * 1.15) : 0;
@@ -234,7 +238,8 @@ export function createHeroHumanManager(THREE, parentScene) {
     const standY = entry.height * 0.45;
     entry.body.position.set(0, -focusY + (focusY - standY) * fullBodyPull, -0.05);
     entry.person.rotation.y = (0.12 + (alive ? Math.sin(sec * 0.22) * 0.03 : 0)) * fullBodyPull;
+    return effFig;
   }
 
-  return {getOrLoad, update, cache};
+  return {getOrLoad, preload: getOrLoad, update, cache};
 }
