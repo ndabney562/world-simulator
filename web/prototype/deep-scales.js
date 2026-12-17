@@ -6,7 +6,7 @@
 //   4. Proton (Lattice QCD: u-u-d valence quarks + volumetric Y gluon flux + sea · 0.84 fm)
 //   5. Planck Scale (THEORETICAL: smooth volumetric spacetime quantum foam · 1.6×10⁻³⁵ m)
 // Shares the existing WebGLRenderer (zero extra WebGL context) and supports live interactive verbs.
-import {deepLayerWeights} from './deep-scales-rules.js';
+import {deepLayerWeights, deepBandForL, inspectEntryFor} from './deep-scales-rules.js';
 
 function radialTex(THREE, inner = 'rgba(255,255,255,1)', mid = 'rgba(255,255,255,0.42)') {
   const c = document.createElement('canvas');
@@ -65,21 +65,24 @@ export function initDeepScales({THREE, renderer}) {
     const ang = i * 0.46;
     const r = 0.88;
     const y1 = Math.sin(ang) * r, z1 = Math.cos(ang) * r;
-    const b1 = new THREE.Mesh(beadGeo, strandA); b1.position.set(x, y1, z1); dnaRoot.add(b1);
-    const b2 = new THREE.Mesh(beadGeo, strandB); b2.position.set(x, -y1, -z1); dnaRoot.add(b2);
+    const b1 = new THREE.Mesh(beadGeo, strandA); b1.position.set(x, y1, z1); b1.userData.inspectId = 'dna_helix'; dnaRoot.add(b1);
+    const b2 = new THREE.Mesh(beadGeo, strandB); b2.position.set(x, -y1, -z1); b2.userData.inspectId = 'dna_helix'; dnaRoot.add(b2);
     // Perpendicular base-pair rung connecting strandA directly to strandB
     const rung = new THREE.Mesh(rungGeo, rungMat);
     rung.position.set(x, 0, 0);
     const dirVec = new THREE.Vector3(0, y1, z1).normalize();
     rung.quaternion.setFromUnitVectors(yAxis, dirVec);
+    rung.userData.inspectId = 'dna_helix';
     dnaRoot.add(rung);
   }
   const polMesh = new THREE.Mesh(new THREE.SphereGeometry(1.12, 32, 24), polMat);
   polMesh.scale.set(1.25, 0.90, 0.92);
+  polMesh.userData.inspectId = 'rna_pol';
   molGroup.add(polMesh);
   const mrnaBeads = [];
   for (let i = 0; i < 12; i++) {
     const m = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), mrnaMat);
+    m.userData.inspectId = 'mrna_chain';
     molGroup.add(m);
     mrnaBeads.push(m);
   }
@@ -102,23 +105,25 @@ export function initDeepScales({THREE, renderer}) {
   const leftHalf = new THREE.Group(), rightHalf = new THREE.Group();
   atomGroup.add(leftHalf, rightHalf);
   const atomSpecsLeft = [
-    [-2.4, 0.9, 0, cMat, 0.34], [-1.3, 1.5, 0, oMat, 0.36], [-1.3, 0.1, 0, nMat, 0.34],
-    [-2.4, -0.7, 0, cMat, 0.34], [-1.3, -1.4, 0, nMat, 0.34], [-3.5, 0.2, 0, nMat, 0.34],
-    [-0.45, 0.1, 0, hMat, 0.20], [-0.45, -1.4, 0, hMat, 0.20],
+    [-2.4, 0.9, 0, cMat, 0.34, 'carbon_atom'], [-1.3, 1.5, 0, oMat, 0.36, 'oxygen_atom'], [-1.3, 0.1, 0, nMat, 0.34, 'nitrogen_atom'],
+    [-2.4, -0.7, 0, cMat, 0.34, 'carbon_atom'], [-1.3, -1.4, 0, nMat, 0.34, 'nitrogen_atom'], [-3.5, 0.2, 0, nMat, 0.34, 'nitrogen_atom'],
+    [-0.45, 0.1, 0, hMat, 0.20, 'hydrogen_atom'], [-0.45, -1.4, 0, hMat, 0.20, 'hydrogen_atom'],
   ];
   const atomSpecsRight = [
-    [2.4, 0.8, 0, cMat, 0.34], [1.3, 1.5, 0, nMat, 0.34], [1.3, 0.1, 0, nMat, 0.34],
-    [2.4, -0.8, 0, cMat, 0.34], [1.3, -1.4, 0, oMat, 0.36], [3.5, 0.0, 0, cMat, 0.34],
-    [0.45, 1.5, 0, hMat, 0.20],
+    [2.4, 0.8, 0, cMat, 0.34, 'carbon_atom'], [1.3, 1.5, 0, nMat, 0.34, 'nitrogen_atom'], [1.3, 0.1, 0, nMat, 0.34, 'nitrogen_atom'],
+    [2.4, -0.8, 0, cMat, 0.34, 'carbon_atom'], [1.3, -1.4, 0, oMat, 0.36, 'oxygen_atom'], [3.5, 0.0, 0, cMat, 0.34, 'carbon_atom'],
+    [0.45, 1.5, 0, hMat, 0.20, 'hydrogen_atom'],
   ];
   const atomCloudMeshes = [];
   const addAtoms = (specs, parent) => {
-    for (const [x, y, z, mat, r] of specs) {
+    for (const [x, y, z, mat, r, inspectId] of specs) {
       const a = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), mat);
       a.position.set(x, y, z);
+      a.userData.inspectId = inspectId;
       parent.add(a);
       const cl = new THREE.Mesh(new THREE.SphereGeometry(r * 2.1, 20, 14), cloudMat);
       cl.position.set(x, y, z);
+      cl.userData.inspectId = inspectId;
       parent.add(cl);
       atomCloudMeshes.push(cl);
     }
@@ -127,9 +132,10 @@ export function initDeepScales({THREE, renderer}) {
   addAtoms(atomSpecsRight, rightHalf);
   const hbonds = [];
   for (const hy of [1.5, 0.1, -1.4]) {
-    const hb = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 1.7, 12), hbondMat);
+    const hb = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 1.75, 12), hbondMat);
     hb.rotation.z = Math.PI / 2;
     hb.position.set(0, hy, 0);
+    hb.userData.inspectId = 'hbond';
     atomGroup.add(hb);
     hbonds.push(hb);
   }
@@ -153,6 +159,7 @@ export function initDeepScales({THREE, renderer}) {
     for (const [x, y, z, isP] of tet) {
       const m = new THREE.Mesh(nucGeo, isP ? pMat : nNucMat);
       m.position.set(x, y, z);
+      m.userData.inspectId = isP ? 'proton_nuc' : 'neutron_nuc';
       cl.add(m);
     }
     nucGroup.add(cl);
@@ -177,6 +184,7 @@ export function initDeepScales({THREE, renderer}) {
     const sp = new THREE.Sprite(sm);
     sp.scale.setScalar(1.45);
     sp.position.copy(quarkDirs[i]).multiplyScalar(2.15);
+    sp.userData.inspectId = i < 2 ? 'up_quark' : 'down_quark';
     protGroup.add(sp);
     quarkSprites.push(sp);
   }
@@ -205,6 +213,7 @@ export function initDeepScales({THREE, renderer}) {
     depthWrite: false, blending: THREE.AdditiveBlending,
   });
   const fluxPts = new THREE.Points(fluxGeo, fluxPtsMat);
+  fluxPts.userData.inspectId = 'gluon_flux';
   protGroup.add(fluxPts);
 
   const SEA_N = 1800;
@@ -286,11 +295,13 @@ export function initDeepScales({THREE, renderer}) {
     `,
   });
   const foamQuad = new THREE.Mesh(new THREE.PlaneGeometry(8.2, 8.2), foamMat);
+  foamQuad.userData.inspectId = 'planck_foam';
   planckGroup.add(foamQuad);
   const wormholeMat = new THREE.MeshBasicMaterial({
     color: 0x38bdf8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false,
   });
   const wormholeTorus = new THREE.Mesh(new THREE.TorusGeometry(2.1, 0.16, 20, 64), wormholeMat);
+  wormholeTorus.userData.inspectId = 'planck_foam';
   planckGroup.add(wormholeTorus);
 
   function triggerAction(kind) {
@@ -417,5 +428,29 @@ export function initDeepScales({THREE, renderer}) {
     return w;
   }
 
-  return {render, triggerAction};
+  // Zero-allocation 3D raycast picker for direct tap-to-inspect on the active deep scale.
+  const raycaster = new THREE.Raycaster();
+  raycaster.params.Points.threshold = 0.45;
+  const ndc = new THREE.Vector2();
+  const groupByBand = {molecular: molGroup, atomic: atomGroup, nucleus: nucGroup, proton: protGroup, planck: planckGroup};
+
+  function pick(clientX, clientY, L) {
+    const band = deepBandForL(L);
+    const grp = band ? groupByBand[band] : null;
+    if (!grp || !grp.visible) return null;
+    ndc.set((clientX / innerWidth) * 2 - 1, -(clientY / innerHeight) * 2 + 1);
+    dcam.updateMatrixWorld();
+    raycaster.setFromCamera(ndc, dcam);
+    const hits = raycaster.intersectObjects(grp.children, true);
+    for (const h of hits) {
+      const id = h.object?.userData?.inspectId;
+      if (id) {
+        const entry = inspectEntryFor(id);
+        if (entry) return {id, entry};
+      }
+    }
+    return null;
+  }
+
+  return {render, triggerAction, pick};
 }
