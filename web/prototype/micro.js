@@ -175,10 +175,11 @@ function beanMitoGeometry(THREE) {
   return g;
 }
 
-export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toast, cityName = id => `City ${id}`}) {
+export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toast, cityName = id => `City ${id}`, groundDist}) {
   const ccam = viewer.camera, ctl = viewer.scene.screenSpaceCameraController;
+  const getGroundDist = groundDist || (() => ccam.positionCartographic?.height ?? Infinity);
   const body = document.body;
-  const P = {id: -1, range: PERSON_RANGE.start, ease: false, locked: false, dive: null, pitch: -0.14};
+  const P = {id: -1, range: PERSON_RANGE.start, ease: false, locked: false, dive: null, pitch: -0.18};
   const pathHooks = [];
 
   // ---------- the three.js micro scene (units: micrometres) ----------
@@ -414,6 +415,43 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   lobe2.position.set(-2.3, 0.95, 0.35); lobe2.renderOrder = 0; focus.add(lobe2);
   const lobe3 = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM * 0.24, 24, 18), nucleusMat);
   lobe3.position.set(2.1, 1.45, -0.45); lobe3.renderOrder = 0; focus.add(lobe3);
+
+  // Mesoscale 3D Nuclear Interior & Chromatin Territory Loops (0.35 um - 3.4 um)
+  // Bridges the 2.8 um -> 282 nm gap (L = -4.8 -> -6.9) so entering the nucleus never drops into a black void.
+  const nuclearInteriorGroup = new THREE.Group();
+  const laminaMat = new THREE.MeshPhysicalMaterial({
+    color: 0x0a2540, emissive: 0x072642, emissiveIntensity: 0.55,
+    roughness: 0.55, side: THREE.BackSide, transparent: true, opacity: 0, depthWrite: false,
+  });
+  const laminaShell = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM * 0.34, 32, 24), laminaMat);
+  nuclearInteriorGroup.add(laminaShell);
+  const mesoChromMatA = new THREE.MeshPhysicalMaterial({
+    color: 0x38bdf8, emissive: 0x0c345c, emissiveIntensity: 0.55,
+    roughness: 0.32, clearcoat: 0.50, transparent: true, opacity: 0, depthWrite: false,
+  });
+  const mesoChromMatB = new THREE.MeshPhysicalMaterial({
+    color: 0x818cf8, emissive: 0x1e1b5e, emissiveIntensity: 0.48,
+    roughness: 0.34, clearcoat: 0.45, transparent: true, opacity: 0, depthWrite: false,
+  });
+  for (let i = 0; i < 14; i++) {
+    const a0 = (i / 14) * Math.PI * 2 + 0.25;
+    const rad = 0.42 + (i % 4) * 0.48;
+    const zSpan = 0.35 + (i % 3) * 0.52;
+    const pts = [];
+    for (let k = 0; k <= 16; k++) {
+      const u = (k / 16) * 2 - 1;
+      const a = a0 + u * 1.15;
+      const rr = rad + Math.sin(u * 4.5 + i) * 0.16;
+      pts.push(new THREE.Vector3(Math.cos(a) * rr, Math.sin(a) * rr * 0.86, u * zSpan + Math.cos(u * 3 + i) * 0.18));
+    }
+    const rTube = 0.045 + (i % 3) * 0.022;
+    nuclearInteriorGroup.add(new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 28, rTube, 8, false),
+      i % 2 === 0 ? mesoChromMatA : mesoChromMatB,
+    ));
+  }
+  nuclearInteriorGroup.visible = false;
+  focus.add(nuclearInteriorGroup);
 
   // High-resolution 30 nm chromatin fiber & 11 nm nucleosome spools physically inside the central cell nucleus
   // Scaled to true nanometer dimensions (0.012 um = 12 nm nucleosome) so at L = -6.75 (178 nm across)
@@ -879,6 +917,10 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     C.Cartesian3.add(target, C.Cartesian3.multiplyByScalar(C.Ellipsoid.WGS84.geodeticSurfaceNormal(target, aimUp), lift, aimUp), target);
     ccam.lookAt(target, new C.HeadingPitchRange(h, p, r));
     const L = LForRange(r, hfovE());
+    if (!P.ease && P.dive === null && r <= PERSON_RANGE.enter + 0.25 && performance.now() - lastExitAt > 1200) {
+      enter(L);
+      return M.L;
+    }
     if (P.dive !== null && !P.ease) { const want = P.dive; P.dive = null; enter(L); M.targetL = want; }
     return L;
   }
@@ -917,14 +959,14 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   function zoomIn() {
     if (M.active || P.ease || descentTimer) return false;
     if (P.id >= 0) {
-      if (C.Cartesian3.magnitude(ccam.position) > PERSON_RANGE.enter + 0.15) return false;
+      if (C.Cartesian3.magnitude(ccam.position) > PERSON_RANGE.enter + 0.35) return false;
       enter(-0.22);
       return true;
     }
     if (performance.now() - lastExitAt < 1200) return false;
-    const h = ccam.positionCartographic?.height ?? Infinity;
-    // At street ground level (<= 18 m), lock onto the nearest walking 3D human in the real 3D street.
-    if (h > 18 || !plague.snapshot?.placeCount) return false;
+    const h = getGroundDist();
+    // At street ground level (<= 28 m above ground), lock onto the nearest walking 3D human in the real 3D street.
+    if (h > 28 || !plague.snapshot?.placeCount) return false;
     const override = pickStreetOverride();
     if (override) {
       enterPerson(override.resident, 3.8);
@@ -1114,7 +1156,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
 
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v3 = new THREE.Vector3(), s3 = new THREE.Vector3(), col = new THREE.Color(), bg = new THREE.Color(), tmpC = new THREE.Color();
   const look = new THREE.Vector3(0, 0, 1);
-  let lastDof = -1;
+  let lastDof = -1, wasInAtlas = false;
   function microFrame(dt, t, simDt = dt) {
     M.targetL = Math.max(M.targetL, DEEP_MIN_L);
     M.L += (M.targetL - M.L) * (1 - Math.exp(-dt * 6));
@@ -1165,8 +1207,15 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     // 1) Solid 100%-Opaque NIH Visible Human Atlas + Hollow Organ Stencil Portals (L = -0.15 -> -2.22)
     const bioRes = bioSystems.update(M.bioSystem, M.L, sec, dead);
     if (bioRes) {
+      wasInAtlas = true;
       bioSystems.render(bioRes, M.dir, M.up, M.pan, dt);
       return M.L;
+    }
+    if (wasInAtlas) {
+      wasInAtlas = false;
+      M.pan.set(0, 0, 0);
+      M.focusPos.set(0, 0, 0);
+      M.focusTarget = null;
     }
 
     // 2) Inside the Crimson Vessel Lumen -> Capillary Bed (L <= -2.22 -> -5.35)
@@ -1287,8 +1336,18 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     erMat.opacity = 0.36 * cellAlpha * (1 - inNucleus);
     cytoMat.opacity = 0.16 * cellAlpha * (1 - inNucleus);
 
-    // 3D Chromatin strands inside the macrophage nucleus become crystal-clear as we enter the nucleus (L = -5.5 -> -7.35)
-    const chromAlpha = smooth(-5.35, -6.25, M.L);
+    // Mesoscale nuclear lamina + 3D chromatin territory loops (L = -4.8 -> -6.9)
+    const mesoNucAlpha = smooth(-4.85, -5.55, M.L) * (1 - smooth(-6.55, -7.25, M.L));
+    nuclearInteriorGroup.visible = mesoNucAlpha > 0.01;
+    if (nuclearInteriorGroup.visible) {
+      laminaMat.opacity = mesoNucAlpha * 0.52;
+      mesoChromMatA.opacity = mesoNucAlpha * 0.85;
+      mesoChromMatB.opacity = mesoNucAlpha * 0.82;
+      nuclearInteriorGroup.rotation.z = Math.sin(sec * 0.18) * 0.04;
+    }
+
+    // 3D Chromatin strands inside the macrophage nucleus become crystal-clear as we enter the nucleus (L = -4.95 -> -7.35)
+    const chromAlpha = smooth(-4.95, -5.85, M.L);
     chromatinGroup.visible = chromAlpha > 0.01;
     if (chromatinGroup.visible) {
       chromatinMat.opacity = chromAlpha;
@@ -1298,7 +1357,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     }
 
     // Continuous physiological background: Crimson Arterial Lumen -> Plasma Fluid -> Deep Nuclear Sapphire -> Quantum
-    const vascularBgHex = dead ? 0x1a1518 : bioPortalSpecFor(M.bioSystem).lumenBgHex;
+    const vascularBgHex = dead ? 0x1a1518 : bioPortalSpecFor(bioSystems.activeSysId || M.bioSystem).lumenBgHex;
     const fluidBgHex = dead ? 0x0a0d12 : feverK > 0.1 ? 0x1c0b09 : sick ? 0x081620 : 0x071822;
     const nuclearBgHex = 0x03060d;
     const fluidMix = smooth(-2.35, -3.25, M.L);

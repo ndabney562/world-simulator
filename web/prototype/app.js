@@ -99,9 +99,9 @@ const viewer = new C.Viewer('earth', {
 const scene = viewer.scene, ccam = viewer.camera;
 viewer.useBrowserRecommendedResolution = true;
 if (PHONE) {
-  viewer.resolutionScale = 1.0;
+  viewer.resolutionScale = Math.min(devicePixelRatio || 1, 1.5);
   scene.msaaSamples = 1;
-  if (scene.postProcessStages?.fxaa) scene.postProcessStages.fxaa.enabled = false;
+  if (scene.postProcessStages?.fxaa) scene.postProcessStages.fxaa.enabled = true;
 }
 // Offline fallback Earth (Natural Earth II, bundled with Cesium) until photoreal tiles load, and
 // for good when there is no key or they fail; hidden once the Google tiles are on screen.
@@ -611,7 +611,7 @@ earthEl.addEventListener('touchmove', e => {
     earthPinch.set('handoff', true);
     micro?.leavePerson();
     enterSpace();
-  } else if (startDist > 0 && d / startDist > 1.38 && (ccam.positionCartographic?.height ?? Infinity) <= 18) {
+  } else if (startDist > 0 && d / startDist > (micro?.following ? 1.22 : 1.32) && (centreDist <= 28 || !!micro?.following)) {
     if (micro?.zoomIn()) earthPinch.set('handoff', true);
   }
 }, {capture: true, passive: true});
@@ -754,21 +754,23 @@ function drawLabels(L, camPos) {
 }
 
 // ---------- frame loop ----------
-let lastT = performance.now(), streetSharp = false;
+let lastT = performance.now(), streetSharp = -1;
 function frame(t) {
   const rawDt = Math.min(0.5, (t - lastT) / 1000), dt = Math.min(0.05, rawDt); lastT = t;
   if (plague) plague.tick(fx?.hold()); // a hit-stop holds the sim clock for a beat
   fx?.frame(rawDt, space.active ? 'space' : micro?.active ? 'micro' : 'earth');
   if (tileset && !space.active && !micro?.active) {
-    const hNow = ccam.positionCartographic?.height ?? 1e7;
-    const low = hNow < 650;
-    if (low !== streetSharp) {
-      streetSharp = low;
+    const hNow = Math.min(centreDist, ccam.positionCartographic?.height ?? 1e7);
+    const ultraClose = hNow < 140 || !!micro?.following;
+    const low = ultraClose || hNow < 650;
+    const wantTier = ultraClose ? 2 : low ? 1 : 0;
+    if (wantTier !== streetSharp) {
+      streetSharp = wantTier;
       tileset.dynamicScreenSpaceError = !low && PHONE;
       tileset.skipLevelOfDetail = !low;
       tileset.preferLeaves = low;
       tileset.cullRequestsWhileMoving = !low;
-      tileset.maximumScreenSpaceError = low ? (PHONE ? 2.5 : 1.5) : (PHONE ? 12 : 8);
+      tileset.maximumScreenSpaceError = ultraClose ? 1.0 : low ? (PHONE ? 2.0 : 1.5) : (PHONE ? 12 : 8);
     }
   }
   if (keysHeld.size && (space.active || micro?.active)) {
@@ -848,7 +850,7 @@ loadSim(undefined, 20261213).then(sim => {
   // Living streets (#221): residents of the city under the camera, on the tiles' ground.
   streets = initStreets({C, viewer, sim, plague, toast, tileset: () => tileset, wantsTiles: () => !!ionToken});
   // Micro scales (#227, ADR 0046): follow one resident, then dive into their cells.
-  micro = initMicro({THREE, renderer, C, viewer, sim, streets, plague, toast, cityName: id => sim.placeName(id) || `Place ${id}`});
+  micro = initMicro({THREE, renderer, C, viewer, sim, streets, plague, toast, cityName: id => sim.placeName(id) || `Place ${id}`, groundDist: () => centreDist});
   // The deepest ruler stop is named for what lives there (ADR 0048): Virus, Bacterium, Fungus or Prion.
   micro.onPathogen(name => {
     const m = LANDMARKS[VIRUS_LANDMARK_IDX], i = PATHOGEN_INFO[name]; m.name = m.key = i.label; m.L = stopLFor(name);

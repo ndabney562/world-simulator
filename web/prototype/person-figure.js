@@ -24,7 +24,7 @@ const ROCKETBOX = {
 // Calibrated against a 1.75 m reference pole in CesiumJS: rescales Bip01's 0.01 cm->m root 3x3
 // while keeping Bip01 pelvis translation (~0.92 m) intact so feet rest on z = 0 at ~1.72-1.78 m.
 const ROOT_SCALE = {female: 21.6, male: 21.9};
-const ARM_DROP_Y = 0.88; // radians to lower Rocketbox A-pose arms naturally to the sides
+const ARM_DROP_Y = 1.06; // radians to lower Rocketbox A-pose arms naturally to the sides
 
 // Mid-distance ring (45m-140m): lightweight shaded 3D primitives (head, torso, two legs).
 const SIMPLE = {
@@ -83,12 +83,17 @@ export function initPersonFigure({C, viewer, streets}) {
       if (moved > 2) moved = 0;
       else if (moved > 1e-3) {
         C.Cartesian3.normalize(d, d);
-        F.fwd = F.fwd ? C.Cartesian3.normalize(C.Cartesian3.lerp(F.fwd, d, Math.min(1, dt * 6), F.fwd), F.fwd) : C.Cartesian3.clone(d);
+        F.fwd = F.fwd ? C.Cartesian3.normalize(C.Cartesian3.lerp(F.fwd, d, 1 - Math.exp(-dt * 6), F.fwd), F.fwd) : C.Cartesian3.clone(d);
       }
     }
     F.last = C.Cartesian3.clone(F.foot, F.last || new C.Cartesian3());
-    if (dt > 0) F.speed += (moved / dt - F.speed) * Math.min(1, dt * 4);
-    F.phase = (F.phase + moved / STRIDE_M * 2 * Math.PI) % (2 * Math.PI * 1000);
+    if (dt > 0) {
+      const instSpeed = dt > 1e-4 ? Math.min(4.5, moved / dt) : F.speed;
+      const rate = moved > 1e-4 ? 5.5 : 2.6;
+      F.speed += (instSpeed - F.speed) * (1 - Math.exp(-dt * rate));
+      if (F.speed < 0.03) F.speed = 0;
+    }
+    F.phase = (F.phase + (F.speed * dt / STRIDE_M) * 2 * Math.PI) % (2 * Math.PI * 1000);
     if (!F.fwd) {
       F.fwd = C.Cartesian3.cross(C.Cartesian3.UNIT_Z, U, new C.Cartesian3());
       C.Cartesian3.normalize(C.Cartesian3.cross(U, F.fwd, F.fwd), F.fwd);
@@ -119,11 +124,15 @@ export function initPersonFigure({C, viewer, streets}) {
               for (const idx of [0, 1, 2, 4, 5, 6, 8, 9, 10]) mat[idx] *= fac;
               root.matrix = mat;
             }
-            const grab = name => { const n = m.getNode(name); return n ? {node: n, rest: n.matrix.clone()} : null; };
+            const grab = name => { const n = m.getNode(name); return n ? {node: n, rest: n.matrix.clone(), out: n.matrix.clone()} : null; };
             F.bones = {
+              pelvis: grab('Bip01 Pelvis'),
               spine: grab('Bip01 Spine'),
+              spine1: grab('Bip01 Spine1'),
+              head: grab('Bip01 Head'),
               lThigh: grab('Bip01 L Thigh'), rThigh: grab('Bip01 R Thigh'),
               lCalf: grab('Bip01 L Calf'), rCalf: grab('Bip01 R Calf'),
+              lFoot: grab('Bip01 L Foot'), rFoot: grab('Bip01 R Foot'),
               lArm: grab('Bip01 L UpperArm'), rArm: grab('Bip01 R UpperArm'),
               lFore: grab('Bip01 L Forearm'), rFore: grab('Bip01 R Forearm'),
             };
@@ -134,12 +143,29 @@ export function initPersonFigure({C, viewer, streets}) {
         .catch(e => console.warn('rocketbox load failed', url, e));
     }
 
+    function setBoneX(b, rad) {
+      if (!b) return;
+      C.Matrix3.fromRotationX(rad, r3);
+      C.Matrix4.fromRotation(r3, rotM4);
+      C.Matrix4.multiply(b.rest, rotM4, b.out);
+      b.node.matrix = b.out;
+    }
     function setBoneZ(b, rad) {
       if (!b) return;
       C.Matrix3.fromRotationZ(rad, r3);
       C.Matrix4.fromRotation(r3, rotM4);
+      C.Matrix4.multiply(b.rest, rotM4, b.out);
+      b.node.matrix = b.out;
+    }
+    function setBoneXZ(b, radX, radZ) {
+      if (!b) return;
+      C.Matrix3.fromRotationX(radX, r3);
+      C.Matrix4.fromRotation(r3, rotM4);
       C.Matrix4.multiply(b.rest, rotM4, tmpM4);
-      b.node.matrix = tmpM4.clone();
+      C.Matrix3.fromRotationZ(radZ, r3);
+      C.Matrix4.fromRotation(r3, rotM4);
+      C.Matrix4.multiply(tmpM4, rotM4, b.out);
+      b.node.matrix = b.out;
     }
     function setBoneYZ(b, radY, radZ) {
       if (!b) return;
@@ -148,8 +174,8 @@ export function initPersonFigure({C, viewer, streets}) {
       C.Matrix4.multiply(b.rest, rotM4, tmpM4);
       C.Matrix3.fromRotationZ(radZ, r3);
       C.Matrix4.fromRotation(r3, rotM4);
-      C.Matrix4.multiply(tmpM4, rotM4, tmpM4b);
-      b.node.matrix = tmpM4b.clone();
+      C.Matrix4.multiply(tmpM4, rotM4, b.out);
+      b.node.matrix = b.out;
     }
     function placeShadow(centre, zAxis) {
       C.Cartesian3.cross(zAxis, C.Cartesian3.cross(R, zAxis, t2), xA);
@@ -201,7 +227,10 @@ export function initPersonFigure({C, viewer, streets}) {
       placeShadow(along(F.foot, U, 0.02), U);
 
       const P = walkPose(F.phase, F.speed, health);
-      // Orient Rocketbox model: local +X is forward, local +Y is left, local +Z is up.
+      const gaitK = dead ? 0 : Math.min(1, F.speed / 1.15);
+      const ph = F.phase;
+      // Natural biomechanical gait timing: double-peak bob, pelvis counter-twist, soft heel-strike knee bend, ankle push-off
+      const natBob = gaitK * 0.032 * (0.5 - 0.5 * Math.cos(ph * 2));
       if (dead) {
         C.Cartesian3.negate(U, xA);
         C.Cartesian3.clone(Lft, yA);
@@ -214,23 +243,44 @@ export function initPersonFigure({C, viewer, streets}) {
         C.Matrix3.setColumn(m3, 0, Fw, m3);
         C.Matrix3.setColumn(m3, 1, Lft, m3);
         C.Matrix3.setColumn(m3, 2, U, m3);
-        C.Cartesian3.add(F.foot, C.Cartesian3.multiplyByScalar(U, -P.bob, t1), O);
+        C.Cartesian3.add(F.foot, C.Cartesian3.multiplyByScalar(U, -natBob, t1), O);
       }
       C.Matrix4.fromRotationTranslation(m3, O, F.model.modelMatrix);
 
-      // Drive live Bip01 skeletal walk / run / idle / sick / dead pose.
+      // Drive lifelike Bip01 skeletal gait (hip/pelvis counter-twist, natural stride, knee flexion, ankle roll, arm swing, idle breath)
       const b = F.bones;
       if (b) {
-        const strideK = dead ? 0 : 1.05;
-        setBoneZ(b.lThigh, P.legL * strideK);
-        setBoneZ(b.rThigh, P.legR * strideK);
-        setBoneZ(b.lCalf, -P.kneeL * strideK);
-        setBoneZ(b.rCalf, -P.kneeR * strideK);
-        setBoneYZ(b.lArm, ARM_DROP_Y, -P.armL * 0.95);
-        setBoneYZ(b.rArm, -ARM_DROP_Y, -P.armR * 0.95);
-        setBoneZ(b.lFore, -(dead ? 0.08 : P.elbow * 0.72));
-        setBoneZ(b.rFore, -(dead ? 0.08 : P.elbow * 0.72));
-        setBoneZ(b.spine, -(dead ? 0 : P.lean * 0.85));
+        const tSec = performance.now() * 0.001;
+        const idleBreath = dead ? 0 : (1 - gaitK) * Math.sin(tSec * 1.9 + F.id) * 0.018;
+        const sinP = Math.sin(ph), cosP = Math.cos(ph);
+        // Smooth asymmetric stride: leg swings slightly further forward than back, knee bends cleanly during swing + softens at heel strike
+        const thighL = gaitK * (0.48 * sinP + 0.06 * Math.sin(ph * 2));
+        const thighR = gaitK * (-0.48 * sinP - 0.06 * Math.sin(ph * 2));
+        const kneeL = gaitK * (0.78 * Math.pow(Math.max(0, -cosP), 1.35) + 0.14 * Math.max(0, sinP));
+        const kneeR = gaitK * (0.78 * Math.pow(Math.max(0, cosP), 1.35) + 0.14 * Math.max(0, -sinP));
+        const footL = gaitK * (0.24 * Math.max(0, cosP) - 0.28 * Math.max(0, -sinP));
+        const footR = gaitK * (0.24 * Math.max(0, -cosP) - 0.28 * Math.max(0, sinP));
+        const armSwingL = gaitK * (-0.38 * sinP);
+        const armSwingR = gaitK * (0.38 * sinP);
+        const elbowL = dead ? 0.08 : 0.18 + gaitK * (0.22 + 0.18 * Math.max(0, -sinP));
+        const elbowR = dead ? 0.08 : 0.18 + gaitK * (0.22 + 0.18 * Math.max(0, sinP));
+        const hipTwist = gaitK * 0.09 * sinP;
+
+        setBoneX(b.pelvis, hipTwist);
+        setBoneXZ(b.spine, -hipTwist * 0.65, -(dead ? 0 : P.lean * 0.85 + idleBreath));
+        setBoneXZ(b.spine1, -hipTwist * 0.55, -idleBreath * 0.8);
+        setBoneX(b.head, hipTwist * 0.25);
+
+        setBoneZ(b.lThigh, thighL);
+        setBoneZ(b.rThigh, thighR);
+        setBoneZ(b.lCalf, -kneeL);
+        setBoneZ(b.rCalf, -kneeR);
+        setBoneZ(b.lFoot, footL);
+        setBoneZ(b.rFoot, footR);
+        setBoneYZ(b.lArm, ARM_DROP_Y, armSwingL);
+        setBoneYZ(b.rArm, -ARM_DROP_Y, armSwingR);
+        setBoneZ(b.lFore, -elbowL);
+        setBoneZ(b.rFore, -elbowR);
       }
       show(true);
       return true;
