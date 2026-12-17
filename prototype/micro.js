@@ -1156,6 +1156,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
 
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v3 = new THREE.Vector3(), s3 = new THREE.Vector3(), col = new THREE.Color(), bg = new THREE.Color(), tmpC = new THREE.Color();
   const look = new THREE.Vector3(0, 0, 1);
+  const rbcEul = new THREE.Euler();
   let lastDof = -1, wasInAtlas = false;
   function microFrame(dt, t, simDt = dt) {
     M.targetL = Math.max(M.targetL, DEEP_MIN_L);
@@ -1218,12 +1219,17 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       M.focusTarget = null;
     }
 
-    // 2) Inside the Crimson Vessel Lumen -> Capillary Bed (L <= -2.22 -> -5.35)
-    // Camera is ALREADY inside the circular crimson vessel lumen — zero fade-in, continuous endothelial wall!
+    // 2) Inside the Organ/Capillary Lumen -> Capillary Bed (L <= -2.22 -> -5.35)
+    // Seamlessly inherit the exited organ's mucosal palette and blend smoothly into crimson capillary endothelium!
     const capAlpha = 1 - smooth(-4.55, -5.35, M.L);
     const tunnelR = dist * 0.5206 * Math.max(0.95, mcam.aspect * 0.92);
     capCorridor.visible = capAlpha > 0.01;
     if (capCorridor.visible) {
+      const orgSpec = bioPortalSpecFor(bioSystems.activeSysId || M.bioSystem);
+      const orgToCap = smooth(-2.22, -3.05, M.L);
+      capWallMat.uniforms.uColor.value.setHex(orgSpec.wallA).lerp(tmpC.setHex(0x7c182c), orgToCap);
+      capWallMat.uniforms.uSeam.value.setHex(orgSpec.wallB).lerp(tmpC.setHex(0x28060e), orgToCap);
+      capWallMat.uniforms.uHighlight.value.setHex(orgSpec.wallRim).lerp(tmpC.setHex(0xf6a1b0), orgToCap);
       capCorridor.position.set(0, 0, 0);
       capCorridor.up.copy(M.up);
       capCorridor.lookAt(v3.copy(M.dir).multiplyScalar(-10));
@@ -1242,7 +1248,6 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       rbcMat.uniforms.uFogNear.value = dist * 0.85;
       rbcMat.uniforms.uFogFar.value = dist * 3.35;
       const pushOut = smooth(-3.55, -4.25, M.L);
-      const eul = new THREE.Euler();
       for (let i = 0; i < RBC_N; i++) {
         const d = rbcData[i];
         const span = 3.55;
@@ -1251,8 +1256,8 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
         const curveY = Math.cos(flowZ * 0.36) * 0.08;
         const rr = Math.min(0.86, d.rNorm + pushOut * 0.22);
         const ang = d.ang + Math.sin(sec * 0.35 + i) * 0.08;
-        eul.set(d.rx + sec * 0.45 * d.sp, d.ry + sec * 0.32 * d.sp, d.rx * 0.5);
-        q.setFromEuler(eul);
+        rbcEul.set(d.rx + sec * 0.45 * d.sp, d.ry + sec * 0.32 * d.sp, d.rx * 0.5);
+        q.setFromEuler(rbcEul);
         const sc = 0.036 * d.sc * (1 - 0.18 * pushOut);
         m4.compose(v3.set(curveX + Math.cos(ang) * rr, curveY + Math.sin(ang) * rr, flowZ), q, s3.setScalar(sc));
         rbcs.setMatrixAt(i, m4);
@@ -1300,10 +1305,10 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       }
     }
 
-    // 4) Macrophage -> Cell Nucleus -> Coiled 3D Chromatin Fibers (L = -2.65 -> -7.35)
+    // 4) Macrophage -> Cell Nucleus -> Coiled 3D Chromatin Fibers (L = -2.30 -> -7.35)
     // Extracellular virions stay outside the nucleus (hidden once camera enters nuclear envelope at L < -6.35)
     const inNucleus = smooth(-5.85, -6.65, M.L);
-    const cellAlpha = smooth(-2.65, -3.35, M.L);
+    const cellAlpha = smooth(-2.30, -2.90, M.L);
     virions.visible = glows.visible = antibodies.visible = M.L < -3.05 && M.L > -6.35;
     tissue.material.opacity = smooth(-3.6, -4.4, M.L) * (1 - lay.cells) * 0.16 * (1 - inNucleus);
     tissue.visible = tissue.material.opacity > 0.01;

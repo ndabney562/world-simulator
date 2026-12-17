@@ -216,7 +216,7 @@ document.getElementById('search').addEventListener('keydown', async e => {
 // ---------- Space (three.js) ----------
 const canvas = document.getElementById('space');
 const renderer = new THREE.WebGLRenderer({canvas, alpha: true, antialias: !PHONE, powerPreference: 'high-performance', logarithmicDepthBuffer: true});
-renderer.setPixelRatio(PHONE ? Math.min(devicePixelRatio, 1.35) : Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, PHONE ? 1.35 : 1.5));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.18;
@@ -754,7 +754,7 @@ function drawLabels(L, camPos) {
 }
 
 // ---------- frame loop ----------
-let lastT = performance.now(), streetSharp = -1;
+let lastT = performance.now(), streetSharp = -1, lastMicroStreetAt = 0;
 function frame(t) {
   const rawDt = Math.min(0.5, (t - lastT) / 1000), dt = Math.min(0.05, rawDt); lastT = t;
   if (plague) plague.tick(fx?.hold()); // a hit-stop holds the sim clock for a beat
@@ -767,10 +767,10 @@ function frame(t) {
     if (wantTier !== streetSharp) {
       streetSharp = wantTier;
       tileset.dynamicScreenSpaceError = !low && PHONE;
-      tileset.skipLevelOfDetail = !low;
+      tileset.skipLevelOfDetail = true;
       tileset.preferLeaves = low;
       tileset.cullRequestsWhileMoving = !low;
-      tileset.maximumScreenSpaceError = ultraClose ? 1.0 : low ? (PHONE ? 2.0 : 1.5) : (PHONE ? 12 : 8);
+      tileset.maximumScreenSpaceError = ultraClose ? (PHONE ? 2.5 : 2.0) : low ? (PHONE ? 3.5 : 2.5) : (PHONE ? 12 : 8);
     }
   }
   if (keysHeld.size && (space.active || micro?.active)) {
@@ -826,7 +826,7 @@ function frame(t) {
     drawLabels(space.L, camPos);
     updateReadout(space.L);
   } else if (micro?.active) { // the micro view (Cesium idles underneath)
-    if (streets) streets.update();
+    if (streets && t - lastMicroStreetAt > 500) { lastMicroStreetAt = t; streets.update(); }
     figure?.frame(-1, false, rawDt);
     const L = micro.microFrame(rawDt, t, rawDt); // eases by the real frame time, so a slow device is not slowed further
     updateReadout(L ?? EARTH_MIN_L);
