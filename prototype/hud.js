@@ -6,6 +6,7 @@ import {powerState, hud as goalsHud} from './goals-rules.js';
 import {nextStep} from './hud-rules.js';
 import {iconHtml} from './icons.js';
 import {BIO_SYSTEM_ORDER, BIO_SYSTEMS} from './bio-systems-rules.js';
+import {NON_HUMAN_MATTER_IDS, MATTER_TYPES} from './matter-rules.js';
 
 const narrow = () => matchMedia('(max-width:600px)').matches;
 
@@ -135,12 +136,36 @@ export function initHud(world = globalThis.worldSim) {
   navControls.append(navModePill, recenterPill);
   document.body.append(navControls);
 
-  // ---- Floating Biological Systems Switcher (visible inside Human Micro scales) ----
+  // ---- Floating Universal Matter & Biological Systems Switcher ----
   const bioBar = Object.assign(document.createElement('div'), {
     id: 'bio-system-bar', className: 'glass', hidden: true,
   });
   bioBar.setAttribute('role', 'tablist');
-  bioBar.setAttribute('aria-label', 'Human biological systems');
+  bioBar.setAttribute('aria-label', 'Matter & human biological systems');
+  const matterBtns = [];
+  for (const id of NON_HUMAN_MATTER_IDS) {
+    const m = MATTER_TYPES[id];
+    const b = Object.assign(document.createElement('button'), {
+      type: 'button', className: 'bio-pill matter-pill', textContent: m.shortLabel,
+    });
+    b.dataset.matter = id;
+    b.style.setProperty('--sys-accent', m.accent);
+    b.setAttribute('role', 'tab');
+    b.setAttribute('aria-selected', 'false');
+    b.addEventListener('click', () => {
+      const w = globalThis.worldSim || world;
+      if (!w?.micro?.setMatter) return;
+      w.micro.setMatter(id);
+      w.discover?.clearInspect?.();
+      w.discover?.sync?.();
+      update();
+    });
+    bioBar.append(b);
+    matterBtns.push({id, b});
+  }
+  const bioSep = Object.assign(document.createElement('span'), {className: 'bio-sep'});
+  bioSep.setAttribute('aria-hidden', 'true');
+  bioBar.append(bioSep);
   const bioBtns = [];
   for (const id of BIO_SYSTEM_ORDER) {
     const sys = BIO_SYSTEMS[id];
@@ -483,14 +508,22 @@ export function initHud(world = globalThis.worldSim) {
       if (recenterPill.textContent !== txt) recenterPill.textContent = txt;
     }
     const curL = parseFloat(readout.dataset.l || '0');
-    const showBio = state.where === 'micro' && Number.isFinite(curL) && curL >= -2.25;
+    const activeMatter = w?.micro?.matter || 'human';
+    const showBio = state.where === 'micro' && Number.isFinite(curL) && (activeMatter !== 'human' ? curL >= -7.5 : curL >= -2.25);
     if (bioBar.hidden !== !showBio) bioBar.hidden = !showBio;
     if (showBio) {
       const activeSys = w?.micro?.bioSystem || 'atlas';
-      const changed = activeSys !== lastBioSys;
-      lastBioSys = activeSys;
+      const activeKey = activeMatter === 'human' ? `human:${activeSys}` : `matter:${activeMatter}`;
+      const changed = activeKey !== lastBioSys;
+      lastBioSys = activeKey;
+      for (const item of matterBtns) {
+        const on = activeMatter === item.id;
+        item.b.classList.toggle('active', on);
+        item.b.setAttribute('aria-selected', String(on));
+        if (on && changed) item.b.scrollIntoView?.({inline: 'center', block: 'nearest'});
+      }
       for (const item of bioBtns) {
-        const on = item.id === activeSys;
+        const on = activeMatter === 'human' && item.id === activeSys;
         item.b.classList.toggle('active', on);
         item.b.setAttribute('aria-selected', String(on));
         if (on && changed) item.b.scrollIntoView?.({inline: 'center', block: 'nearest'});
