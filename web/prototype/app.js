@@ -240,7 +240,7 @@ sscene.add(new THREE.AmbientLight(0x404858, 0.18));
 // Lit, textured bodies, the Sun's glow and the real sky (space-look.js); textures load on the first trip to space.
 const look = initSpaceLook({THREE, renderer, sscene, sunPos, i2f});
 const earth = look.earth;
-look.planet('Moon', 1737400, 0x9a9a96, moonPos);
+const moonMesh = look.planet('Moon', 1737400, 0x9a9a96, moonPos).mesh;
 
 // Planets: circular orbits at true radii, true sizes, today's mean longitudes (J2000 elements).
 const PLANETS = [
@@ -257,12 +257,15 @@ const objects = [ // things that get a screen label
   {name: 'Sun', pos: sunPos, r: 6.957e8, show: [9.6, 12.6]}, // not at the Solar System stop: Jupiter's and Saturn's labels need the room
   {name: 'Sun', pos: sunPos, r: 6.957e8, show: [14.6, 17.2]},
 ];
+const spaceTargets = [{mesh: earth, obj: objects[0]}, {mesh: moonMesh, obj: objects[1]}];
 const innerOrbits = [], outerOrbits = []; // orbits inside 2 AU fade out at the Solar System stop, where they would ring the Sun
 for (const [name, a, r, L0, rate, color] of PLANETS) {
   const orbitMat = new THREE.LineBasicMaterial({color: new THREE.Color(color).lerp(new THREE.Color(0xbfdcff), 0.45), transparent: true, opacity: 0.42, depthWrite: false}); // each orbit in its planet's colour
   const lon = (L0 + rate * daysJ2000) * Math.PI / 180;
   const p = look.planet(name, r, color, helioToFixed(a * AU * Math.cos(lon), a * AU * Math.sin(lon))).mesh;
-  objects.push({name, pos: p.position, r, show: [Math.log10(a * AU) - 1.8, Math.log10(a * AU) + 2.2]});
+  const obj = {name, pos: p.position, r, show: [Math.log10(a * AU) - 1.8, Math.log10(a * AU) + 2.2]};
+  objects.push(obj);
+  spaceTargets.push({mesh: p, obj});
   const pts = []; for (let i = 0; i <= 256; i++) { const t = i / 256 * Math.PI * 2; pts.push(helioToFixed(a * AU * Math.cos(t), a * AU * Math.sin(t))); }
   const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), orbitMat); sscene.add(line);
   (a < 2 ? innerOrbits : outerOrbits).push(orbitMat);
@@ -411,10 +414,11 @@ objects.push({name: 'Observable Universe', sub: '93 billion light-years', pos: g
 // Background stars that follow the camera (the sky), faded out once the galaxy itself is in view.
 // (The sky itself is the Milky Way panorama in space-look.js.)
 
-// Space camera state: zoom centre moves Earth -> Sun -> galactic centre -> universe as you zoom out.
-const space = {active: false, L: 9.7, targetL: 9.7, dir: new THREE.Vector3(0, 0, -1), up: new THREE.Vector3(0, 0, 1), aim: new THREE.Vector3()};
+// Space camera state: zoom centre moves Earth -> Sun -> galactic centre -> universe as you zoom out, or tracks any focused body + free 3D pan.
+const space = {active: false, L: 9.7, targetL: 9.7, dir: new THREE.Vector3(0, 0, -1), up: new THREE.Vector3(0, 0, 1), aim: new THREE.Vector3(), pan: new THREE.Vector3(), focus: null};
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 function zoomCentre(L) {
+  if (space.focus) return space.focus.pos.clone();
   const c = new THREE.Vector3().lerp(sunPos, smooth(9.9, 11.4, L)); // the Sun is centred by the inner planets stop
   c.lerp(gcPos, smooth(19.4, 21.2, L));
   return c;
@@ -423,12 +427,53 @@ const hfovRad = () => 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(scam.fov) 
 const distForL = L => 10 ** L / (2 * Math.tan(hfovRad() / 2));
 const LforDist = d => Math.log10(2 * d * Math.tan(hfovRad() / 2));
 
+function focusSpaceObject(o) {
+  if (!o) return;
+  if (!space.active) enterSpace();
+  const curCentre = zoomCentre(space.L).add(space.aim).add(space.pan);
+  space.focus = o;
+  space.pan.set(0, 0, 0);
+  space.aim.copy(curCentre).sub(o.pos);
+  showcase.dragAt = performance.now(); showcase.want = null;
+  let idealL = space.L;
+  if (o.name === 'Earth') idealL = Math.max(LforDist(SWITCH_M) + 0.14, Math.min(space.L, 9.8));
+  else if (o.star) idealL = Math.min(space.L, 16.4);
+  else if (o.r > 100) idealL = Math.min(MAX_L, Math.max(7.2, Math.log10(o.r * 5.8)));
+  if (idealL < space.L - 0.15 || o.name === 'Earth') space.targetL = idealL;
+}
+function recenter() {
+  if (space.active) {
+    const curCentre = zoomCentre(space.L).add(space.aim).add(space.pan);
+    space.focus = null;
+    space.pan.set(0, 0, 0);
+    space.aim.copy(curCentre).sub(zoomCentre(space.L));
+    if (space.targetL < LforDist(SWITCH_M) + 0.08) space.targetL = LforDist(SWITCH_M) + 0.12;
+  } else if (micro?.active) {
+    micro.resetView();
+  }
+}
+function panActiveView(dxNorm, dyNorm) {
+  if (micro?.active) { micro.panBy(dxNorm, dyNorm); return; }
+  if (!space.active) return;
+  showcase.dragAt = performance.now(); showcase.want = null;
+  const dist = distForL(space.L);
+  const right = new THREE.Vector3().crossVectors(space.dir, space.up).normalize();
+  const step = dist * 0.95;
+  space.pan.addScaledVector(right, -dxNorm * step).addScaledVector(space.up, dyNorm * step);
+}
+function traversalState() {
+  if (space.active) return {offCenter: !!(space.focus || space.pan.lengthSq() > 1), label: space.focus ? space.focus.name : ''};
+  if (micro?.active) return {offCenter: !!micro.hasOffset, label: micro.focusLabel || ''};
+  return {offCenter: false, label: ''};
+}
+
 let spacePauseTimer = null;
 function enterSpace() {
   clearTimeout(spacePauseTimer);
   const p = ccam.positionWC, d = ccam.directionWC, u = ccam.upWC;
   // Start from Cesium's exact pose (position, direction, up) so the first space frame matches
   // the last Earth frame; space.aim then eases the zoom centre onto Earth's centre (no snap).
+  space.focus = null; space.pan.set(0, 0, 0);
   space.dir.set(d.x, d.y, d.z).normalize(); space.up.set(u.x, u.y, u.z).normalize();
   scam.fov = THREE.MathUtils.radToDeg(ccam.frustum.fovy || ccam.frustum.fov);
   scam.updateProjectionMatrix();
@@ -444,31 +489,48 @@ function exitSpace() {
   viewer.useDefaultRenderLoop = true;
   const d = distForL(space.L) * 0.98, pos = space.aim.clone().addScaledVector(space.dir, -d);
   ccam.setView({destination: new C.Cartesian3(pos.x, pos.y, pos.z), orientation: {direction: new C.Cartesian3(space.dir.x, space.dir.y, space.dir.z), up: new C.Cartesian3(space.up.x, space.up.y, space.up.z)}});
+  space.focus = null; space.pan.set(0, 0, 0);
   space.active = false; document.body.classList.remove('space');
 }
 
-// ---------- input in space ----------
-// The #space canvas also shows the micro view (micro.js); the same gestures zoom and orbit it.
+// ---------- input in space & micro ----------
+// The #space canvas also shows the micro & deep views: orbit (left-drag), pan (right/middle/Shift-drag or 2-finger pan), zoom (wheel/pinch), keyboard WASD/Arrows/Q/E/R.
 let drag = null; const pinch = new Map();
+const keysHeld = new Set();
 function zoomBy(dL) {
   if (micro?.active) micro.state.targetL = Math.max(FLOOR_L, micro.state.targetL + dL * deepZoomStepScale(micro.state.L));
-  else space.targetL = Math.min(MAX_L, space.targetL + dL);
+  else {
+    const minSpaceL = space.focus && space.focus.name !== 'Earth' ? Math.max(6.4, Math.log10(Math.max(1e6, (space.focus.r || 1e6) * 2.4))) : -Infinity;
+    space.targetL = Math.max(minSpaceL, Math.min(MAX_L, space.targetL + dL));
+  }
 }
+canvas.addEventListener('contextmenu', e => e.preventDefault());
 canvas.addEventListener('wheel', e => { e.preventDefault(); zoomBy(e.deltaY * 0.0022); }, {passive: false});
-canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); pinch.set(e.pointerId, {x: e.clientX, y: e.clientY}); if (pinch.size === 1) drag = {x: e.clientX, y: e.clientY}; });
+canvas.addEventListener('pointerdown', e => {
+  canvas.setPointerCapture(e.pointerId);
+  pinch.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  if (pinch.size === 1) drag = {x: e.clientX, y: e.clientY, mode: (e.button === 2 || e.button === 1 || e.shiftKey) ? 'pan' : 'orbit'};
+});
 canvas.addEventListener('pointermove', e => {
   if (!pinch.has(e.pointerId)) return;
   const prev = pinch.get(e.pointerId);
   if (pinch.size === 2) {
-    const [a, b] = [...pinch.values()]; const before = Math.hypot(a.x - b.x, a.y - b.y);
+    const [a, b] = [...pinch.values()];
+    const before = Math.hypot(a.x - b.x, a.y - b.y);
+    const midBeforeX = (a.x + b.x) * 0.5, midBeforeY = (a.y + b.y) * 0.5;
     pinch.set(e.pointerId, {x: e.clientX, y: e.clientY});
-    const [c, d] = [...pinch.values()]; const after = Math.hypot(c.x - d.x, c.y - d.y);
+    const [c, d] = [...pinch.values()];
+    const after = Math.hypot(c.x - d.x, c.y - d.y);
+    const midAfterX = (c.x + d.x) * 0.5, midAfterY = (c.y + d.y) * 0.5;
     if (before > 0 && after > 0) zoomBy(Math.log10(before / after) * 1.6);
+    panActiveView((midAfterX - midBeforeX) / innerWidth, (midAfterY - midBeforeY) / innerHeight);
     return;
   }
   pinch.set(e.pointerId, {x: e.clientX, y: e.clientY});
   if (drag && !micro?.active) { showcase.dragAt = performance.now(); showcase.want = null; }
-  if (drag) { // orbit around the zoom centre
+  if (drag?.mode === 'pan') {
+    panActiveView((e.clientX - prev.x) / innerWidth, (e.clientY - prev.y) / innerHeight);
+  } else if (drag) { // orbit around the zoom centre
     const dx = (e.clientX - prev.x) * 0.005, dy = (e.clientY - prev.y) * 0.005;
     const st = micro?.active ? micro.state : space;
     const right = new THREE.Vector3().crossVectors(st.dir, st.up).normalize();
@@ -477,14 +539,42 @@ canvas.addEventListener('pointermove', e => {
   }
 });
 const ray = new THREE.Raycaster();
+function pickSpaceTarget(clientX, clientY) {
+  ray.setFromCamera(new THREE.Vector2(clientX / innerWidth * 2 - 1, -(clientY / innerHeight) * 2 + 1), scam);
+  const hits = ray.intersectObjects(spaceTargets.map(t => t.mesh), false);
+  if (!hits.length) return null;
+  return spaceTargets.find(t => t.mesh === hits[0].object)?.obj || null;
+}
 canvas.addEventListener('click', e => {
-  if (!plague || !plague.armed || moved > 6 || micro?.active) return;
-  ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), scam);
-  const hit = ray.intersectObject(earth)[0];
-  if (!hit) { toast('Tap on the Earth itself, or zoom in.'); return; }
-  const g = C.Cartographic.fromCartesian(new C.Cartesian3(hit.point.x, hit.point.y, hit.point.z));
-  plague.castAt(C.Math.toDegrees(g.latitude), C.Math.toDegrees(g.longitude));
+  if (moved > 6 || micro?.active) return;
+  if (plague && plague.armed) {
+    ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), scam);
+    const hit = ray.intersectObject(earth)[0];
+    if (!hit) { toast('Tap on the Earth itself, or zoom in.'); return; }
+    const g = C.Cartographic.fromCartesian(new C.Cartesian3(hit.point.x, hit.point.y, hit.point.z));
+    plague.castAt(C.Math.toDegrees(g.latitude), C.Math.toDegrees(g.longitude));
+    return;
+  }
+  const hitObj = pickSpaceTarget(e.clientX, e.clientY);
+  if (hitObj) focusSpaceObject(hitObj);
 });
+canvas.addEventListener('dblclick', e => {
+  if (micro?.active) {
+    const hit = micro.pickMicro(e.clientX, e.clientY);
+    if (hit?.label) toast(`Focused: ${hit.label}`, 1800);
+  } else if (space.active) {
+    const hitObj = pickSpaceTarget(e.clientX, e.clientY);
+    if (hitObj) focusSpaceObject(hitObj);
+  }
+});
+addEventListener('keydown', e => {
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable)) return;
+  const k = e.key.toLowerCase();
+  if (k === 'r' && (space.active || micro?.active)) { recenter(); return; }
+  if (['w', 'a', 's', 'd', 'q', 'e', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) keysHeld.add(k);
+});
+addEventListener('keyup', e => { keysHeld.delete(e.key.toLowerCase()); });
+addEventListener('blur', () => keysHeld.clear());
 let moved = 0;
 canvas.addEventListener('pointerdown', () => { moved = 0; }, true);
 canvas.addEventListener('pointermove', e => { if (e.buttons) moved += Math.abs(e.movementX) + Math.abs(e.movementY); }, true);
@@ -569,12 +659,13 @@ function flyToL(L, instant = false) {
   micro?.leavePerson();
   if (L > LforDist(SWITCH_M)) {
     if (!space.active) enterSpace();
+    space.focus = null; space.pan.set(0, 0, 0);
     space.targetL = L; if (instant) space.L = L;
     showcase.dragAt = -1e9; showcase.band = null; // a ruler tap always shows the stop at its best
     if (instant) { showcaseFrame(0, true); }
     return;
   }
-  if (space.active) { space.targetL = Math.max(L, EARTH_MIN_L); flight = {L}; return; } // zoom in, then hand back to Earth
+  if (space.active) { space.focus = null; space.pan.set(0, 0, 0); space.targetL = Math.max(L, EARTH_MIN_L); flight = {L}; return; } // zoom in, then hand back to Earth
   const c = ccam.positionCartographic, width = 10 ** L;
   // When zooming to Street scale from orbit or non-street coordinates, glide cleanly to the nearest modelled street
   if (!instant && L >= 1.4 && L <= 3.0 && !streets?.active && AREAS.length) {
@@ -599,7 +690,13 @@ function flyToL(L, instant = false) {
 
 // ---------- labels ----------
 const labelsEl = document.getElementById('labels');
-for (const o of objects) { o.el = document.createElement('div'); o.el.className = 'lbl'; o.el.innerHTML = o.name + (o.sub ? `<small>${o.sub}</small>` : ''); labelsEl.appendChild(o.el); }
+for (const o of objects) {
+  o.el = document.createElement('div'); o.el.className = 'lbl';
+  o.el.innerHTML = o.name + (o.sub ? `<small>${o.sub}</small>` : '');
+  o.el.title = `Focus on ${o.name}`;
+  o.el.addEventListener('click', e => { e.stopPropagation(); if (space.active && o.vis) focusSpaceObject(o); });
+  labelsEl.appendChild(o.el);
+}
 const tmp = new THREE.Vector3();
 const LABEL_PRIO = {Sun: 0, Earth: 1, Jupiter: 2, Saturn: 3, Venus: 4, Mars: 4, Mercury: 4, Uranus: 4, Neptune: 4, Moon: 5, Pluto: 5}; // close labels: the most important one shows
 const labelCands = [];
@@ -629,7 +726,7 @@ function drawLabels(L, camPos) {
     const vis = o.want;
     if (vis) { o.w ||= o.el.offsetWidth; const flip = (o.left && o.sx - 14 - o.w > 4) || o.sx + 14 + o.w > railLeft - (Math.abs(o.sy - thumbY) < 30 ? 130 : 0); if (flip !== o.flip) { o.flip = flip; o.el.classList.toggle('left', flip); } } // clear of the zoom rail
     if (vis) { if (o.sx !== o.x) { o.x = o.sx; o.el.style.left = `${o.sx}px`; } if (o.sy !== o.y) { o.y = o.sy; o.el.style.top = `${o.sy}px`; } }
-    if (o.vis !== vis) { o.vis = vis; o.el.style.opacity = vis ? 1 : 0; } // only on a change: no DOM writes while hidden
+    if (o.vis !== vis) { o.vis = vis; o.el.style.opacity = vis ? 1 : 0; o.el.classList.toggle('vis', vis); } // only on a change: no DOM writes while hidden
   }
 }
 
@@ -647,18 +744,29 @@ function frame(t) {
       tileset.maximumScreenSpaceError = low ? (PHONE ? 8 : 6) : (PHONE ? 12 : 8);
     }
   }
+  if (keysHeld.size && (space.active || micro?.active)) {
+    const pStep = rawDt * 0.55;
+    const dx = (keysHeld.has('a') || keysHeld.has('arrowleft') ? 1 : 0) - (keysHeld.has('d') || keysHeld.has('arrowright') ? 1 : 0);
+    const dy = (keysHeld.has('w') || keysHeld.has('arrowup') ? 1 : 0) - (keysHeld.has('s') || keysHeld.has('arrowdown') ? 1 : 0);
+    if (dx || dy) panActiveView(dx * pStep, dy * pStep);
+    if (keysHeld.has('e')) zoomBy(-rawDt * 1.4);
+    if (keysHeld.has('q')) zoomBy(rawDt * 1.4);
+  }
   if (space.active) {
     renderer.setClearColor(0x000000, 1);
     space.L += (space.targetL - space.L) * (1 - Math.exp(-dt * 7.5));
     if (flight && Math.abs(space.L - flight.L) < 0.05) flight = null;
-    if (space.targetL < LforDist(SWITCH_M) && space.L < LforDist(SWITCH_M) + 0.02) {
+    const canHandBack = (!space.focus || space.focus.name === 'Earth') && space.pan.lengthSq() < (SWITCH_M * 0.5) ** 2;
+    if (canHandBack && space.targetL < LforDist(SWITCH_M) && space.L < LforDist(SWITCH_M) + 0.02) {
       const want = flight ? flight.L : null; exitSpace(); flight = null;
       if (want !== null) flyToL(want); else updateReadout(LforDist(SWITCH_M));
       requestAnimationFrame(frame); return;
     }
-    space.aim.multiplyScalar(Math.exp(-rawDt * 2.2));
+    space.aim.multiplyScalar(Math.exp(-rawDt * (space.focus ? 9.2 : 3.2)));
+    const dist = distForL(space.L);
+    if (space.aim.lengthSq() < (dist * 1e-4) ** 2) space.aim.set(0, 0, 0);
     showcaseFrame(rawDt);
-    const dist = distForL(space.L), centre = zoomCentre(space.L).add(space.aim);
+    const centre = zoomCentre(space.L).add(space.aim).add(space.pan);
     const camPos = centre.clone().addScaledVector(space.dir, -dist);
     scam.position.copy(camPos); scam.up.copy(space.up); scam.lookAt(centre);
     scam.near = Math.max(1, dist * 1e-6); scam.far = dist * 1e5;
@@ -728,11 +836,11 @@ loadSim(undefined, 20261213).then(sim => {
     if (micro.person !== id) { micro.leavePerson(); micro.enterPerson(id); micro.goDown(EARTH_MIN_L); }
     else flyToL(micro.active ? currentL - 1 : -4.2);
   });
-  const spacePose = () => { const dist = distForL(space.L), c = zoomCentre(space.L).add(space.aim); return {p: c.clone().addScaledVector(space.dir, -dist).toArray(), d: space.dir.toArray()}; };
+  const spacePose = () => { const dist = distForL(space.L), c = zoomCentre(space.L).add(space.aim).add(space.pan); return {p: c.clone().addScaledVector(space.dir, -dist).toArray(), d: space.dir.toArray()}; };
   // Every cast reacts (ADR 0049 item 2): impact, mark, shake, hit-stop, sound, numbers, spread.
   fx = initFx({C, viewer, sfx, streets, plague, phone: PHONE});
   plague.onReset(() => fx.clear());
-  globalThis.worldSim = {globeLook, spaceLook: look, spacePose, collision, sim, plague, streets, micro, fx, sfx, get figure() { return figure; }, space, flyToL, enterSpace, exitSpace, viewer, scam, THREE, sscene, earth, LANDMARKS, onSpaceFrame: f => spaceFrameHooks.push(f)}; // for tests and debugging
+  globalThis.worldSim = {globeLook, spaceLook: look, spacePose, collision, sim, plague, streets, micro, fx, sfx, get figure() { return figure; }, space, flyToL, enterSpace, exitSpace, focusSpaceObject, recenter, traversalState, viewer, scam, THREE, sscene, earth, LANDMARKS, onSpaceFrame: f => spaceFrameHooks.push(f)}; // for tests and debugging
 }).catch(err => { console.error(err); toast('Simulation failed to load.', 6000); });
 
 requestAnimationFrame(frame);

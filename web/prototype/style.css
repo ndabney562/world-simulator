@@ -54,7 +54,8 @@ body.space #search-bar #help{pointer-events:auto}
 
 #labels{position:fixed;inset:0;pointer-events:none;z-index:5}
 /* space labels (graphics bar, ADR 0049): a navy pill with a gold tick, in the HUD's rounded font */
-.lbl{position:absolute;transform:translate(12px,-50%);font:700 12px/1.15 ui-rounded,"SF Pro Rounded",-apple-system,system-ui,sans-serif;color:#fff;background:rgba(21,27,49,.82);border:1px solid rgba(255,255,255,.14);padding:3px 8px 4px;border-radius:9px;white-space:nowrap;transition:opacity .2s;box-shadow:0 2px 8px rgba(0,0,0,.35)}
+.lbl{position:absolute;transform:translate(12px,-50%);font:700 12px/1.15 ui-rounded,"SF Pro Rounded",-apple-system,system-ui,sans-serif;color:#fff;background:rgba(21,27,49,.82);border:1px solid rgba(255,255,255,.14);padding:3px 8px 4px;border-radius:9px;white-space:nowrap;transition:opacity .2s;box-shadow:0 2px 8px rgba(0,0,0,.35);pointer-events:none}
+.lbl.vis{pointer-events:auto;cursor:pointer}
 .lbl::before{content:"";position:absolute;left:-9px;top:50%;width:8px;height:2px;margin-top:-1px;border-radius:1px;background:#ffd23f}
 .lbl small{display:block;color:#b8c2e0;font-size:10px;font-weight:600}
 .lbl.left{transform:translate(calc(-100% - 12px),-50%)}

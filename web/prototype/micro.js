@@ -687,9 +687,48 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
 
   const deepScales = initDeepScales({THREE, renderer});
   const M = {active: false, virtual: false, minL: MICRO_MIN_L, pathogen: 'virus', L: 0, targetL: -1, top: 0.5, dir: new THREE.Vector3(0, 0.42, -1).normalize(), up: new THREE.Vector3(0, 1, 0),
+    pan: new THREE.Vector3(), focusPos: new THREE.Vector3(), focusTarget: null, focusLabel: '',
     snap: null, shown: [], focusIdx: -1, lastCond: '', lastSend: 0, lastInfo: 0, health: 0};
   const hfov = () => 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(mcam.fov) / 2) * mcam.aspect);
   const distForL = L => rangeForL(L, hfov()) / UM; // micrometres
+  const mRay = new THREE.Raycaster(), mRight = new THREE.Vector3();
+  function panBy(rightNorm, upNorm) {
+    if (!M.active) return;
+    if (M.L < -7.6) { deepScales.panBy(rightNorm, upNorm, M.dir, M.up); return; }
+    const dist = distForL(M.L);
+    mRight.crossVectors(M.dir, M.up).normalize();
+    const step = dist * 0.95;
+    M.pan.addScaledVector(mRight, -rightNorm * step).addScaledVector(M.up, upNorm * step);
+    const maxPan = Math.max(25, dist * 2.2);
+    if (M.pan.length() > maxPan) M.pan.setLength(maxPan);
+  }
+  function pickMicro(clientX, clientY) {
+    if (!M.active) return null;
+    if (M.L < -7.25) return deepScales.pick(clientX, clientY, M.L);
+    const ndc = new THREE.Vector2((clientX / innerWidth) * 2 - 1, -(clientY / innerHeight) * 2 + 1);
+    mRay.setFromCamera(ndc, mcam);
+    const checks = [
+      [virions.visible && virions.count > 0 ? virions : null, PATHOGEN_INFO[M.pathogen]?.label || 'Pathogen'],
+      [rbcs.visible ? rbcs : null, 'Red Blood Cell'],
+      [focus.visible ? focus : null, 'Macrophage'],
+      [cells.visible ? cells : null, 'Tissue Cell'],
+    ];
+    for (const [obj, label] of checks) {
+      if (!obj) continue;
+      const hits = mRay.intersectObject(obj, true);
+      if (hits.length) {
+        M.focusTarget = hits[0].point.clone();
+        M.pan.set(0, 0, 0);
+        M.focusLabel = label;
+        return {label, point: hits[0].point};
+      }
+    }
+    return null;
+  }
+  function resetView() {
+    M.pan.set(0, 0, 0); M.focusTarget = null; M.focusLabel = '';
+    deepScales.resetView();
+  }
 
   // ---------- person mode (Cesium) ----------
   const hfovE = () => horizontalFov(ccam.frustum.fov, ccam.frustum.aspectRatio);
@@ -840,6 +879,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     M.targetL = Math.max(DEEP_MIN_L, Math.min(L, PERSON_TOP_L));
     M.L = instant ? M.targetL : (fromDive ? PERSON_TOP_L + 0.55 : PERSON_TOP_L + 0.25);
     M.dir.set(0, -0.05, -1).normalize(); M.up.set(0, 1, 0);
+    M.pan.set(0, 0, 0); M.focusPos.set(0, 0, 0); M.focusTarget = null; M.focusLabel = ''; deepScales.resetView();
     body.classList.add('micro'); body.classList.add('host-open');
     if (M.targetL <= -0.8) { if (instant) viewer.useDefaultRenderLoop = false; else scheduleCesiumPause(); }
     hostCard();
@@ -882,6 +922,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     open();
     M.active = true; M.top = fromL; M.L = fromL; M.targetL = Math.min(fromL - 0.9, -0.3);
     M.dir.set(0, 0.42, -1).normalize(); M.up.set(0, 1, 0);
+    M.pan.set(0, 0, 0); M.focusPos.set(0, 0, 0); M.focusTarget = null; M.focusLabel = ''; deepScales.resetView();
     body.classList.add('micro');
     scheduleCesiumPause();
   }
@@ -892,6 +933,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     const virtual = M.virtual;
     viewer.useDefaultRenderLoop = true;
     M.active = false; M.virtual = false;
+    M.pan.set(0, 0, 0); M.focusPos.set(0, 0, 0); M.focusTarget = null; M.focusLabel = ''; deepScales.resetView();
     body.classList.remove('micro', 'host-open', 'micro-person');
     renderer.setClearColor(0x000000, 1);
     sim.micro.close(); streets.setNote(''); hostCard();
@@ -1154,10 +1196,13 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     }
     antibodies.count = nAb; antibodies.instanceMatrix.needsUpdate = true; if (antibodies.instanceColor) antibodies.instanceColor.needsUpdate = true;
 
-    // Zoom centre: the standing person -> chest skin -> capillary -> cell -> focus virion.
+    // Zoom centre: standing person -> chest skin -> capillary -> cell -> focus virion + free 3D pan & tap-to-focus.
     const centre = new THREE.Vector3();
     if (M.focusIdx >= 0) centre.set(M.shown[M.focusIdx * 3], M.shown[M.focusIdx * 3 + 1], M.shown[M.focusIdx * 3 + 2]).multiplyScalar(focusBlend(Lf));
     centre.y -= 0.08e6 * fullBodyPull;
+    if (M.focusTarget) M.focusPos.lerp(M.focusTarget, 1 - Math.exp(-dt * 5.5));
+    else M.focusPos.multiplyScalar(Math.exp(-dt * 5.5));
+    centre.add(M.focusPos).add(M.pan);
     mcam.position.copy(centre).addScaledVector(M.dir, -dist);
     mcam.up.copy(M.up); mcam.lookAt(centre);
     mcam.near = Math.max(1e-4, dist * 0.015); mcam.far = Math.max(dist * 50, 1e7); mcam.updateProjectionMatrix();
@@ -1169,7 +1214,10 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
 
   return {
     personFrame, microFrame, goDown, leavePerson, enterPerson, zoomIn, exit, applyAction,
+    panBy, pickMicro, resetView,
     pickDeep: (x, y) => (M.active && M.L < -7.25 ? deepScales.pick(x, y, M.L) : null),
+    get hasOffset() { return !M.active ? false : M.L < -7.6 ? deepScales.hasOffset : (M.pan.lengthSq() > 1e-4 || !!M.focusTarget); },
+    get focusLabel() { return !M.active ? '' : M.L < -7.6 ? deepScales.focusLabel : M.focusLabel; },
     state: M,
     get active() { return M.active; }, get person() { return P.id; }, get following() { return P.id >= 0; },
     onPathogen(f) { pathHooks.push(f); },

@@ -594,9 +594,64 @@ export function initDeepScales({THREE, renderer}) {
     return true;
   }
 
+  // ---- Free 3D Pan & Tap-to-Focus State for Deep Scales ----
+  const panVec = new THREE.Vector3();
+  const focusTarget = new THREE.Vector3();
+  const focusCur = new THREE.Vector3();
+  const panRight = new THREE.Vector3();
+  const camTarget = new THREE.Vector3();
+  let focusLabel = '';
+  let lastBand = null;
+  let lastCamDist = 9.2;
+
+  function camDistForL(L, aspect) {
+    const base = aspect < 0.85 ? 14.0 : 9.2;
+    const clamp01 = v => Math.min(1, Math.max(0, v));
+    let zoomFactor = 1.0;
+    if (L > -9.1) {
+      zoomFactor = 1.25 - 0.67 * clamp01((-7.5 - L) / 1.5);
+    } else if (L > -12.0) {
+      zoomFactor = 1.18 - 0.62 * clamp01((-9.1 - L) / 2.2);
+    } else if (L > -14.7) {
+      zoomFactor = 1.18 - 0.56 * clamp01((-12.0 - L) / 2.6);
+    } else if (L > -21.0) {
+      zoomFactor = 1.15 - 0.53 * clamp01((-14.7 - L) / 2.8);
+    } else {
+      zoomFactor = 1.05 - 0.30 * clamp01((-21.0 - L) / 14.0);
+    }
+    return base * zoomFactor;
+  }
+
+  function panBy(rightDelta, upDelta, dir, up) {
+    panRight.crossVectors(dir, up).normalize();
+    const step = lastCamDist * 0.95;
+    panVec.addScaledVector(panRight, -rightDelta * step).addScaledVector(up, upDelta * step);
+    panVec.x = Math.max(-5.8, Math.min(5.8, panVec.x));
+    panVec.y = Math.max(-3.6, Math.min(3.6, panVec.y));
+    panVec.z = Math.max(-3.6, Math.min(3.6, panVec.z));
+  }
+
+  function focusAt(point, label = '') {
+    focusTarget.copy(point);
+    panVec.set(0, 0, 0);
+    focusLabel = label;
+  }
+
+  function resetView() {
+    panVec.set(0, 0, 0);
+    focusTarget.set(0, 0, 0);
+    focusLabel = '';
+  }
+
   function render(L, dir, up, dt, t) {
     const w = deepLayerWeights(L);
     if (!w.active) return w;
+
+    const band = deepBandForL(L);
+    if (band && band !== lastBand) {
+      if (lastBand) resetView();
+      lastBand = band;
+    }
 
     for (const k of Object.keys(fx)) if (fx[k] > 0) fx[k] = Math.max(0, fx[k] - dt);
     const sec = t / 1000;
@@ -709,12 +764,19 @@ export function initDeepScales({THREE, renderer}) {
     }
 
     dcam.aspect = innerWidth / innerHeight;
-    const camDist = dcam.aspect < 0.85 ? 14.5 : 9.6;
-    dcam.position.copy(dir).multiplyScalar(-camDist);
+    const easeK = 1 - Math.exp(-Math.min(0.1, dt || 0.016) * 6.5);
+    focusCur.lerp(focusTarget, easeK);
+    camTarget.copy(focusCur).add(panVec);
+    const camDist = camDistForL(L, dcam.aspect);
+    lastCamDist = camDist;
+    dcam.position.copy(camTarget).addScaledVector(dir, -camDist);
     dcam.up.copy(up);
-    dcam.lookAt(0, 0, 0);
+    dcam.lookAt(camTarget);
     dcam.updateProjectionMatrix();
-    if (planckGroup.visible) foamQuad.quaternion.copy(dcam.quaternion);
+    if (planckGroup.visible) {
+      foamQuad.position.copy(camTarget);
+      foamQuad.quaternion.copy(dcam.quaternion);
+    }
 
     if (w.cellFade > 0.02) {
       const prevAuto = renderer.autoClear;
@@ -729,7 +791,7 @@ export function initDeepScales({THREE, renderer}) {
     return w;
   }
 
-  // Zero-allocation 3D raycast picker for direct tap-to-inspect on the active deep scale.
+  // Zero-allocation 3D raycast picker for direct tap-to-inspect & tap-to-focus on the active deep scale.
   const raycaster = new THREE.Raycaster();
   raycaster.params.Points.threshold = 0.45;
   const ndc = new THREE.Vector2();
@@ -747,11 +809,19 @@ export function initDeepScales({THREE, renderer}) {
       const id = h.object?.userData?.inspectId;
       if (id) {
         const entry = inspectEntryFor(id);
-        if (entry) return {id, entry};
+        if (entry) {
+          const shortName = entry.title.split('·')[0].trim();
+          if (band !== 'planck') focusAt(h.point, shortName);
+          return {id, entry, point: h.point.clone()};
+        }
       }
     }
     return null;
   }
 
-  return {render, triggerAction, pick};
+  return {
+    render, triggerAction, pick, panBy, focusAt, resetView,
+    get hasOffset() { return panVec.lengthSq() > 0.01 || focusTarget.lengthSq() > 0.01; },
+    get focusLabel() { return focusLabel; },
+  };
 }
