@@ -151,6 +151,82 @@ function makeElectronCloudMat(THREE) {
   });
 }
 
+// Volumetric quantum charge-density shader for protons & neutrons (replaces flat polka-dot spheres).
+function makeNucleonQuantumMat(THREE, {color, rim, deep}) {
+  return new THREE.ShaderMaterial({
+    transparent: false,
+    depthWrite: true,
+    uniforms: {
+      uTime: {value: 0},
+      uOpacity: {value: 1},
+      uPulse: {value: 0},
+      uColor: {value: new THREE.Color(color)},
+      uRim: {value: new THREE.Color(rim)},
+      uDeep: {value: new THREE.Color(deep)},
+    },
+    vertexShader: `
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      varying vec3 vLocal;
+      uniform float uTime;
+      float hash(vec3 p) {
+        p = fract(p * 0.3183099 + 0.1); p *= 17.0;
+        return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+      }
+      float vnoise(vec3 x) {
+        vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+          mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
+      }
+      void main() {
+        vec3 p = position * 4.2 + vec3(uTime * 1.1, -uTime * 0.8, uTime * 0.6);
+        float n = vnoise(p) * 0.6 + vnoise(p * 2.2) * 0.4;
+        vLocal = position;
+        vec3 disp = position + normal * (n - 0.5) * 0.095;
+        vec4 mv = modelViewMatrix * vec4(disp, 1.0);
+        vNormal = normalize(normalMatrix * normal);
+        vViewDir = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      varying vec3 vLocal;
+      uniform float uTime;
+      uniform float uOpacity;
+      uniform float uPulse;
+      uniform vec3 uColor;
+      uniform vec3 uRim;
+      uniform vec3 uDeep;
+      float hash(vec3 p) {
+        p = fract(p * 0.3183099 + 0.1); p *= 17.0;
+        return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+      }
+      float vnoise(vec3 x) {
+        vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+          mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
+      }
+      void main() {
+        vec3 N = normalize(vNormal), V = normalize(vViewDir);
+        vec3 q = vLocal * 5.2 + vec3(uTime * 1.4, uTime * 0.9, -uTime * 1.1);
+        float f1 = vnoise(q);
+        float f2 = vnoise(q * 2.1 + vec3(f1 * 1.8));
+        float turb = clamp(f1 * 0.55 + f2 * 0.45, 0.0, 1.0);
+        float ndv = clamp(dot(N, V), 0.0, 1.0);
+        float core = pow(ndv, 1.35);
+        float fresnel = pow(1.0 - ndv, 2.2);
+        vec3 col = mix(uDeep, uColor, turb * 0.78 + core * 0.32);
+        col += uRim * (fresnel * (0.95 + uPulse * 0.55) + pow(turb, 2.6) * 0.35);
+        gl_FragColor = vec4(col, uOpacity);
+      }
+    `,
+  });
+}
+
 // Pulsing electrostatic hydrogen-bond field shader.
 function makeHBondMat(THREE) {
   return new THREE.ShaderMaterial({
@@ -442,12 +518,20 @@ export function initDeepScales({THREE, renderer}) {
   const nucGroup = new THREE.Group();
   ds.add(nucGroup);
   const nucBioMats = [];
-  const pMat = makeBioSurfaceMat(THREE, {color: 0xea580c, rim: 0xfdba74, deep: 0x431407, bump: 0.085, freq: 4.8, speed: 1.4});
-  const targetProtonMat = makeBioSurfaceMat(THREE, {color: 0xea580c, rim: 0xfdba74, deep: 0x431407, bump: 0.085, freq: 4.8, speed: 1.4});
-  const nNucMat = makeBioSurfaceMat(THREE, {color: 0x3b82f6, rim: 0x93c5fd, deep: 0x172554, bump: 0.085, freq: 4.8, speed: 1.4});
+  const pMat = makeNucleonQuantumMat(THREE, {color: 0xd9480f, rim: 0xfdba74, deep: 0x3b0d06});
+  const targetProtonMat = makeNucleonQuantumMat(THREE, {color: 0xd9480f, rim: 0xfdba74, deep: 0x3b0d06});
+  const nNucMat = makeNucleonQuantumMat(THREE, {color: 0x2563eb, rim: 0x93c5fd, deep: 0x0f172a});
   nucBioMats.push(pMat, nNucMat);
 
-  const nucGeo = new THREE.IcosahedronGeometry(0.47, 3);
+  const nucAuraMat = new THREE.SpriteMaterial({
+    map: glowMap, color: 0xfb923c, transparent: true, opacity: 0.32,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const nucAura = new THREE.Sprite(nucAuraMat);
+  nucAura.scale.setScalar(6.2);
+  nucGroup.add(nucAura);
+
+  const nucGeo = new THREE.IcosahedronGeometry(0.47, 4);
   // Central target Proton at (0, 0, 0) — the 3 Quarks + Gluon Flux Tube live physically INSIDE it!
   const targetProtonMesh = new THREE.Mesh(nucGeo, targetProtonMat);
   targetProtonMesh.position.set(0, 0, 0);
@@ -499,10 +583,14 @@ export function initDeepScales({THREE, renderer}) {
   ds.add(protGroup);
   const quarkColors = [0xff4d6d, 0x34d399, 0x38bdf8];
   const quarkDirs = [
-    new THREE.Vector3(-0.88, 0.46, 0.08).normalize(),
-    new THREE.Vector3(0.86, 0.50, -0.06).normalize(),
-    new THREE.Vector3(0.02, -0.96, 0.05).normalize(),
+    new THREE.Vector3(-0.85, 0.44, 0.30).normalize(),
+    new THREE.Vector3(0.84, 0.48, -0.26).normalize(),
+    new THREE.Vector3(0.04, -0.94, 0.22).normalize(),
   ];
+  const fluxTubeMat = new THREE.MeshBasicMaterial({
+    color: 0xc4b5fd, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const fluxTubes = [];
   const quarkSprites = [];
   for (let i = 0; i < 3; i++) {
     const sm = new THREE.SpriteMaterial({
@@ -515,6 +603,15 @@ export function initDeepScales({THREE, renderer}) {
     sp.userData.inspectId = i < 2 ? 'up_quark' : 'down_quark';
     protGroup.add(sp);
     quarkSprites.push(sp);
+
+    const endPt = quarkDirs[i].clone().multiplyScalar(2.15);
+    const midPt = endPt.clone().multiplyScalar(0.5);
+    midPt.z += (i % 2 === 0 ? 0.14 : -0.14);
+    const tubeGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, 0), midPt, endPt]), 18, 0.16, 10, false);
+    const tube = new THREE.Mesh(tubeGeo, fluxTubeMat);
+    tube.userData.inspectId = 'gluon_flux';
+    protGroup.add(tube);
+    fluxTubes.push(tube);
   }
   const FLUX_N = 540;
   const fluxPos = new Float32Array(FLUX_N * 3), fluxCol = new Float32Array(FLUX_N * 3);
@@ -527,14 +624,14 @@ export function initDeepScales({THREE, renderer}) {
     p.y += (rnd() - 0.5) * spread * 2;
     p.z += (rnd() - 0.5) * spread * 2;
     fluxPos.set([p.x, p.y, p.z], i * 3);
-    const c = new THREE.Color(0xf8fafc).lerp(new THREE.Color(quarkColors[arm]), t * 0.65);
+    const c = new THREE.Color(0xc4b5fd).lerp(new THREE.Color(quarkColors[arm]), t * 0.72);
     fluxCol.set([c.r, c.g, c.b], i * 3);
   }
   const fluxGeo = new THREE.BufferGeometry();
   fluxGeo.setAttribute('position', new THREE.BufferAttribute(fluxPos, 3));
   fluxGeo.setAttribute('color', new THREE.BufferAttribute(fluxCol, 3));
   const fluxPtsMat = new THREE.PointsMaterial({
-    size: 0.52, map: glowMap, vertexColors: true, transparent: true, opacity: 0.72,
+    size: 0.44, map: glowMap, vertexColors: true, transparent: true, opacity: 0.52,
     depthWrite: false, blending: THREE.AdditiveBlending,
   });
   const fluxPts = new THREE.Points(fluxGeo, fluxPtsMat);
@@ -606,22 +703,62 @@ export function initDeepScales({THREE, renderer}) {
       void main() {
         vec2 uv = (vUv - 0.5) * 2.0;
         float r = length(uv);
-        float mask = smoothstep(1.0, 0.18, r);
-        vec3 p = vec3(uv * (2.6 + uSpike * 0.8), uTime * 0.35);
+        float mask = smoothstep(1.45, 0.35, r);
+        vec3 p = vec3(uv * (3.2 + uSpike * 0.9), uTime * 0.32);
         float n1 = fbm(p);
-        float n2 = fbm(p * 1.9 + vec3(n1 * 2.2, -n1 * 1.8, uTime * 0.25));
-        float ridges = pow(1.0 - abs(n2 * 2.0 - 1.0), 3.2);
-        vec3 deep = vec3(0.03, 0.06, 0.16);
-        vec3 violet = vec3(0.42, 0.26, 0.88);
+        float n2 = fbm(p * 2.1 + vec3(n1 * 2.4, -n1 * 1.9, uTime * 0.25));
+        float n3 = fbm(p * 3.8 - vec3(n2 * 1.6, n1 * 1.4, uTime * 0.4));
+        float ridges = pow(1.0 - abs(n2 * 2.0 - 1.0), 2.8);
+        float bubbles = smoothstep(0.56, 0.86, n3);
+        vec3 deep = vec3(0.02, 0.04, 0.11);
+        vec3 violet = vec3(0.45, 0.24, 0.92);
         vec3 cyan = mix(vec3(0.22, 0.84, 1.0), vec3(1.0, 0.72, 0.30), uSpike);
-        vec3 col = mix(deep, violet, smoothstep(0.25, 0.78, n1)) + cyan * ridges * (0.95 + uSpike * 0.75);
+        vec3 gold = vec3(0.98, 0.80, 0.42);
+        vec3 col = mix(deep, violet, smoothstep(0.22, 0.78, n1))
+                 + cyan * ridges * (1.05 + uSpike * 0.75)
+                 + gold * bubbles * 0.42;
         gl_FragColor = vec4(col, uOpacity * mask);
       }
     `,
   });
-  const foamQuad = new THREE.Mesh(new THREE.PlaneGeometry(8.2, 8.2), foamMat);
+  const foamQuad = new THREE.Mesh(new THREE.PlaneGeometry(26.0, 26.0), foamMat);
   foamQuad.userData.inspectId = 'planck_foam';
   planckGroup.add(foamQuad);
+
+  // 3D displaced spacetime-foam geodesic shells & virtual-pair fluctuations for true 3D orbit parallax
+  const foamShellMatA = new THREE.MeshBasicMaterial({
+    color: 0x67e8f9, wireframe: true, transparent: true, opacity: 0.24,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const foamShellMatB = new THREE.MeshBasicMaterial({
+    color: 0xa78bfa, wireframe: true, transparent: true, opacity: 0.18,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const foamShellA = new THREE.Mesh(new THREE.IcosahedronGeometry(3.2, 2), foamShellMatA);
+  const foamShellB = new THREE.Mesh(new THREE.IcosahedronGeometry(4.6, 2), foamShellMatB);
+  foamShellA.userData.inspectId = foamShellB.userData.inspectId = 'planck_foam';
+  planckGroup.add(foamShellA, foamShellB);
+
+  const FOAM_N = 1400;
+  const foamPos = new Float32Array(FOAM_N * 3), foamCol = new Float32Array(FOAM_N * 3);
+  const foamPalette = [new THREE.Color(0x38bdf8), new THREE.Color(0xa78bfa), new THREE.Color(0xfbbf24), new THREE.Color(0xf472b6)];
+  for (let i = 0; i < FOAM_N; i++) {
+    const u = rnd() * 2 - 1, t = rnd() * Math.PI * 2, r = 0.6 + Math.pow(rnd(), 0.55) * 6.8;
+    const s = Math.sqrt(1 - u * u);
+    foamPos.set([r * s * Math.cos(t), r * s * Math.sin(t), r * u], i * 3);
+    const fc = foamPalette[i % foamPalette.length];
+    foamCol.set([fc.r, fc.g, fc.b], i * 3);
+  }
+  const foamPtsGeo = new THREE.BufferGeometry();
+  foamPtsGeo.setAttribute('position', new THREE.BufferAttribute(foamPos, 3));
+  foamPtsGeo.setAttribute('color', new THREE.BufferAttribute(foamCol, 3));
+  const foamPtsMat = new THREE.PointsMaterial({
+    size: 0.28, map: glowMap, vertexColors: true, transparent: true, opacity: 0,
+    depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+  const foamPts = new THREE.Points(foamPtsGeo, foamPtsMat);
+  foamPts.userData.inspectId = 'planck_foam';
+  planckGroup.add(foamPts);
   const wormholeMat = new THREE.MeshBasicMaterial({
     color: 0x38bdf8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false,
   });
@@ -781,12 +918,14 @@ export function initDeepScales({THREE, renderer}) {
     }
 
     // ---- 3. CARBON-12 NUCLEUS (6p + 6n): Physically sitting at the center of that Carbon-12 atom! ----
-    // Visible from L = -10.9 (crisp glowing core inside the Carbon-12 electron cloud) -> L = -14.15 (1.0x) -> L = -15.3 (expands past edges!)
-    const showNuc = L < -10.9 && L > -15.75;
+    // Visible from L = -10.6 (crisp glowing core inside the Carbon-12 electron cloud) -> L = -14.15 (1.0x) -> fades out cleanly by -15.05 as Proton QCD takes over
+    const showNuc = L < -10.6 && L > -15.05;
     nucGroup.visible = showNuc;
     if (showNuc) {
-      const nucScale = Math.max(0.14, Math.min(11.5, Math.pow(1.62, -(L - (-14.15)))));
+      const nucScale = Math.max(0.05, Math.min(11.5, Math.pow(1.62, -(L - (-14.15)))));
       nucGroup.scale.setScalar(nucScale);
+      const nucFade = 1 - smooth(-14.65, -15.02, L);
+      nucAuraMat.opacity = 0.32 * smooth(-10.6, -11.8, L) * nucFade;
       const hoy = Math.min(1, fx.hoyle);
       const neu = Math.min(1, fx.neutron);
       const lockNuc = smooth(-14.35, -14.90, L);
@@ -826,12 +965,16 @@ export function initDeepScales({THREE, renderer}) {
       protGroup.scale.setScalar(protScale);
       const qcd = Math.min(1, fx.qcd);
       const pull = Math.min(1, fx.quarkPull);
-      protGroup.rotation.y = sec * (0.32 + qcd * 1.1);
+      // Bounded 3D precession + in-plane roll so the 3-quark Y-flux never collapses into an edge-on line
+      protGroup.rotation.y = Math.sin(sec * 0.45) * 0.40;
+      protGroup.rotation.x = Math.cos(sec * 0.35) * 0.26;
+      protGroup.rotation.z = sec * (0.28 + qcd * 0.85);
       seaPts.rotation.z = -sec * (0.25 + qcd * 1.1);
       const protOut = 1 - smooth(-17.5, -24.5, L);
       seaMat.opacity = (0.50 + qcd * 0.34) * protOut;
-      fluxPtsMat.opacity = (0.72 + qcd * 0.28) * protOut;
-      fluxPtsMat.size = 0.52 + qcd * 0.28;
+      fluxPtsMat.opacity = (0.52 + qcd * 0.25) * protOut;
+      fluxPtsMat.size = 0.44 + qcd * 0.24;
+      fluxTubeMat.opacity = (0.20 + qcd * 0.22) * protOut;
       for (let i = 0; i < 3; i++) {
         const stretch = 2.15 + (i === 0 ? pull * 1.25 : 0) + Math.sin(sec * (4 + qcd * 8) + i * 2) * 0.10;
         quarkSprites[i].position.copy(quarkDirs[i]).multiplyScalar(stretch);
@@ -841,18 +984,25 @@ export function initDeepScales({THREE, renderer}) {
     }
 
     // ---- 5. PLANCK SCALE (THEORETICAL): Deepening smoothly from the QCD vacuum ----
-    planckGroup.visible = w.planck > 0.01;
+    const planckVis = Math.max(w.planck, smooth(-16.5, -22.5, L) * 0.45);
+    planckGroup.visible = planckVis > 0.01;
     if (planckGroup.visible) {
       const vac = Math.min(1, fx.vacuum);
       const wh = Math.min(1, fx.wormhole);
       foamMat.uniforms.uTime.value = sec * (1 + vac * 1.8);
-      foamMat.uniforms.uOpacity.value = w.planck;
+      foamMat.uniforms.uOpacity.value = planckVis;
       foamMat.uniforms.uSpike.value = vac;
+      foamShellA.rotation.set(sec * 0.18, sec * 0.24, 0);
+      foamShellB.rotation.set(-sec * 0.14, sec * 0.16, sec * 0.11);
+      foamShellMatA.opacity = planckVis * 0.045;
+      foamShellMatB.opacity = planckVis * 0.032;
+      foamPts.rotation.y = sec * 0.12;
+      foamPtsMat.opacity = planckVis * 0.72;
       wormholeTorus.visible = wh > 0.02;
       wormholeTorus.rotation.x = sec * 1.1;
       wormholeTorus.rotation.y = sec * 0.8;
       wormholeTorus.scale.setScalar(0.85 + Math.sin(wh * Math.PI) * 0.55);
-      wormholeMat.opacity = w.planck * wh * 0.78;
+      wormholeMat.opacity = planckVis * wh * 0.78;
     }
 
     dcam.aspect = innerWidth / innerHeight;
@@ -868,7 +1018,7 @@ export function initDeepScales({THREE, renderer}) {
     if (planckGroup.visible) {
       foamQuad.position.copy(camTarget);
       foamQuad.quaternion.copy(dcam.quaternion);
-      foamQuad.scale.setScalar(0.35 + 0.85 * Math.min(1, w.planck));
+      foamQuad.scale.setScalar(0.65 + 0.55 * Math.min(1, planckVis));
     }
 
     ds.background = deepBgColor;

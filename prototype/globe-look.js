@@ -107,12 +107,15 @@ export function gradeTiles(C, tileset) {
         float hB = fract(sin(dot(cellB, vec3(39.346, 11.135, 83.155))) * 24634.6345);
         float sparkle = smoothstep(0.45, 0.96, hA) * 0.75 + smoothstep(0.35, 0.9, hB) * 0.45;
         vec3 lampTint = mix(vec3(1.0, 0.74, 0.42), vec3(0.92, 0.95, 1.0), smoothstep(0.75, 0.98, hA));
+        float streetClose = 1.0 - smoothstep(450.0, 2600.0, distEC);
         float far = smoothstep(1.2e5, 6.0e5, distEC);
         float midWeight = cityMask * built * (0.18 + 1.15 * sparkle);
         float farWeight = pow(lightLum, 1.8) * (0.45 + 1.1 * built);
-        vec3 lights = lampTint * mix(midWeight, farWeight, far);
+        vec3 lights = lampTint * mix(midWeight, farWeight, far) * (1.0 - streetClose);
         vec3 night = c * vec3(0.022, 0.03, 0.06) + vec3(0.0008, 0.0012, 0.003) + lights * 0.72; // moonlit navy + crisp urban lights
-        material.diffuse = mix(night, c * mix(0.78, 1.0, smoothstep(0.0, 0.35, sun)), day);
+        vec3 graded = mix(night, c * mix(0.78, 1.0, smoothstep(0.0, 0.35, sun)), day);
+        vec3 streetLit = c * mix(vec3(0.78, 0.82, 0.90), vec3(1.0), day);
+        material.diffuse = mix(graded, streetLit, streetClose);
       }`,
   });
 }
