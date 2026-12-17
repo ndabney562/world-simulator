@@ -17,16 +17,32 @@ const QUICK_CITIES = [
   {name: 'Sydney', lat: -33.8861, lon: 151.2111, h: 1400},
 ];
 
-const SCALE_STOPS = [
-  {L: 26.9, label: 'Universe', sub: '93B ly'},
-  {L: 21.0, label: 'Galaxy', sub: '100k ly'},
-  {L: 13.1, label: 'Solar System', sub: '10B km'},
-  {L: 7.1, label: 'Planet', sub: '12,700 km'},
-  {L: 4.6, label: 'City', sub: '40 km'},
-  {L: 2.4, label: 'Street', sub: '250 m'},
-  {L: 0.3, label: 'Human', sub: '2 m'},
-  {L: -4.2, label: 'Cell', sub: '60 µm'},
-  {L: -6.6, label: 'Pathogen', sub: '250 nm'},
+const SCALE_GROUPS = [
+  {title: 'Cosmic', stops: [
+    {L: 26.9, label: 'Universe', sub: '93B ly'},
+    {L: 24.3, label: 'Supercluster', sub: '520M ly'},
+    {L: 21.0, label: 'Galaxy', sub: '100k ly'},
+    {L: 17.2, label: 'Interstellar', sub: '15 ly'},
+    {L: 13.1, label: 'Solar System', sub: '10B km'},
+  ]},
+  {title: 'Earth', stops: [
+    {L: 7.1, label: 'Planet', sub: '12,700 km'},
+    {L: 4.6, label: 'City', sub: '40 km'},
+    {L: 2.4, label: 'Street', sub: '250 m'},
+  ]},
+  {title: 'Body & Cell', stops: [
+    {L: 0.3, label: 'Human', sub: '2 m'},
+    {L: -2.0, label: 'Capillary', sub: '1 cm'},
+    {L: -4.2, label: 'Cell', sub: '60 µm'},
+    {L: -6.6, label: 'Pathogen', sub: '250 nm'},
+  ]},
+  {title: 'Quantum', stops: [
+    {L: -8.7, label: 'Molecular', sub: '2 nm'},
+    {L: -10.2, label: 'Atomic', sub: '60 pm'},
+    {L: -14.2, label: 'Nucleus', sub: '6 fm'},
+    {L: -15.1, label: 'Proton', sub: '0.8 fm'},
+    {L: -34.8, label: 'Planck', sub: '10⁻³⁵ m'},
+  ]},
 ];
 
 function toast(msg, ms = 2600) {
@@ -59,30 +75,47 @@ export function initHud(world = globalThis.worldSim) {
     if (ico) ico.innerHTML = iconHtml(k);
   }
 
-  // ---- Interactive Scale Switcher Popover (1-tap jump to any scale) ----
+  // ---- Interactive Scale Switcher Popover (1-tap jump to all 17 physical scales) ----
   const scalePop = Object.assign(document.createElement('div'), {
     id: 'scale-popover', className: 'glass', hidden: true,
   });
   scalePop.setAttribute('role', 'menu');
   scalePop.setAttribute('aria-label', 'Jump to scale');
-  scalePop.innerHTML = `<div class="sp-head"><span>SCALE</span><span class="sp-hint">Tap to jump</span></div><div class="sp-grid"></div>`;
-  const spGrid = scalePop.querySelector('.sp-grid');
+  scalePop.innerHTML = `<div class="sp-head"><span>SCALE LAYERS</span><span class="sp-hint">Tap to jump</span></div><div class="sp-scroll"></div>`;
+  const spScroll = scalePop.querySelector('.sp-scroll');
   const spButtons = [];
-  for (const stop of SCALE_STOPS) {
-    const b = Object.assign(document.createElement('button'), {
-      type: 'button', className: 'sp-stop',
-    });
-    b.dataset.l = String(stop.L);
-    b.innerHTML = `<b>${stop.label}</b><small>${stop.sub}</small>`;
-    b.addEventListener('click', () => {
-      const w = globalThis.worldSim || world;
-      closeScalePop();
-      if (w?.flyToL) w.flyToL(stop.L);
-    });
-    spGrid.append(b);
-    spButtons.push({stop, b});
+  for (const group of SCALE_GROUPS) {
+    const sec = Object.assign(document.createElement('div'), {className: 'sp-group'});
+    sec.innerHTML = `<div class="sp-group-title">${group.title}</div><div class="sp-grid"></div>`;
+    const grid = sec.querySelector('.sp-grid');
+    for (const stop of group.stops) {
+      const b = Object.assign(document.createElement('button'), {
+        type: 'button', className: 'sp-stop',
+      });
+      b.dataset.l = String(stop.L);
+      b.innerHTML = `<b>${stop.label}</b><small>${stop.sub}</small>`;
+      b.addEventListener('click', () => {
+        const w = globalThis.worldSim || world;
+        closeScalePop();
+        if (w?.flyToL) w.flyToL(stop.L);
+      });
+      grid.append(b);
+      spButtons.push({stop, b});
+    }
+    spScroll.append(sec);
   }
   document.body.append(scalePop);
+
+  // ---- Floating Recenter / Active Focus Pill (appears when roaming or focused off-center) ----
+  const recenterPill = Object.assign(document.createElement('button'), {
+    id: 'recenter-pill', type: 'button', className: 'glass', hidden: true,
+  });
+  recenterPill.setAttribute('aria-label', 'Recenter view');
+  recenterPill.addEventListener('click', () => {
+    const w = globalThis.worldSim || world;
+    w?.recenter?.();
+  });
+  document.body.append(recenterPill);
 
   const openScalePop = () => {
     const curL = parseFloat(readout.dataset.l || '7.1');
@@ -196,8 +229,8 @@ export function initHud(world = globalThis.worldSim) {
         <button id="menu-sound" type="button" class="secondary menu-row-btn"><span class="ico" id="menu-sound-ico"></span><span id="menu-sound-lbl">Sound: On</span></button>
       </div>
       <div class="menu-tips">
-        <span><b>Tap the scale pill</b> in the bottom-left to jump anywhere from Virus to Universe</span>
-        <span><b>Tap any resident</b> on a street to inspect their body &amp; cells</span>
+        <span><b>Tap the scale pill</b> in the bottom-left to jump across all 17 scales (Planck to Universe)</span>
+        <span><b>Free 3D roam:</b> drag to orbit · right-drag / 2-finger pan / WASD to fly · tap labels or double-tap to focus · press R to recenter</span>
       </div>
     </div>`;
   document.body.append(menu);
@@ -385,6 +418,13 @@ export function initHud(world = globalThis.worldSim) {
     const vis = [...slot, next].find(el => shown(el) && !aside(el));
     const ctxH = `${vis ? Math.ceil(vis.getBoundingClientRect().height) + 6 : 0}px`;
     if (ctxH !== lastCtxH) { lastCtxH = ctxH; document.documentElement.style.setProperty('--ctx-h', ctxH); }
+    const ts = w?.traversalState?.();
+    const showRecenter = !!ts?.offCenter;
+    if (recenterPill.hidden !== !showRecenter) recenterPill.hidden = !showRecenter;
+    if (showRecenter) {
+      const txt = ts.label ? `Focused: ${ts.label} · Recenter` : 'Free Roam · Recenter';
+      if (recenterPill.textContent !== txt) recenterPill.textContent = txt;
+    }
     syncSubjectVitals();
     syncScrollFade();
   }
