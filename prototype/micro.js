@@ -801,7 +801,9 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   }
 
   return {
-    personFrame, microFrame, goDown, leavePerson, enterPerson, zoomIn, exit, applyAction, state: M,
+    personFrame, microFrame, goDown, leavePerson, enterPerson, zoomIn, exit, applyAction,
+    pickDeep: (x, y) => (M.active && M.L < -7.25 ? deepScales.pick(x, y, M.L) : null),
+    state: M,
     get active() { return M.active; }, get person() { return P.id; }, get following() { return P.id >= 0; },
     onPathogen(f) { pathHooks.push(f); },
     get street() { const f = figs[V.female ? 'f' : 'm']; return f && f.root.visible ? {ground: f.mats.ground.opacity, textured: !!f.mats.ground.map, facade: f.mats.facade.opacity} : null; }, // the Person stop's street (tests)
