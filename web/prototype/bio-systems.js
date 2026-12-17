@@ -1191,6 +1191,10 @@ export function initBioSystems({THREE, renderer}) {
 
     const showPortal = state.loaded && diveAnchor.locked && apRadius > 0.02;
     arteryPortal.visible = showPortal;
+    // As camera approaches the -2.22 capillary handoff, expand the lumen interior outward past the viewport
+    // so villi/alveoli/etc. fly past the edges rather than hard-cutting at -2.22.
+    const lumenFlyPast = 1.0 + smooth(-2.02, -2.22, L) * 1.45;
+    arteryPortal.scale.set(lumenFlyPast, lumenFlyPast, 1.0);
     state.activeInteriorKind = portalSpec.interiorKind;
     for (const [kind, entry] of Object.entries(interiors)) {
       const on = showPortal && kind === portalSpec.interiorKind;

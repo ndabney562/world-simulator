@@ -519,7 +519,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   focus.add(chromatinGroup);
 
   const rimMat = new THREE.MeshBasicMaterial({color: 0xbae6fd, side: THREE.BackSide, transparent: true, opacity: 0.32, depthWrite: false});
-  const rimShell = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM * 1.01, 56, 36), rimMat); focus.add(rimShell);
+  const rimShell = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM * 1.01, 56, 36), rimMat); rimShell.visible = false; focus.add(rimShell);
   const nucleolusMat = tissueMaterial(THREE, {color: 0x0c4a6e, rim: 0x7dd3fc, opacity: 0.72, nucleusAmount: 0, wobble: 0.04});
   const nucleolus = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM * 0.125, 24, 16), nucleolusMat);
   nucleolus.position.set(1.4, -0.35, 0.35); focus.add(nucleolus);
@@ -1220,13 +1220,15 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     }
 
     // 2) Inside the Organ/Capillary Lumen -> Capillary Bed (L <= -2.22 -> -5.35)
-    // Seamlessly inherit the exited organ's mucosal palette and blend smoothly into crimson capillary endothelium!
-    const capAlpha = 1 - smooth(-4.55, -5.35, M.L);
-    const tunnelR = dist * 0.5206 * Math.max(0.95, mcam.aspect * 0.92);
+    // Fixed physical lumen radius (anchored at L = -2.55) so zooming past L = -2.55 physically expands
+    // the capillary wall and RBCs past all 4 edges of the viewport onto the focus macrophage cell!
+    const capAlpha = 1 - smooth(-3.65, -4.45, M.L);
+    const capBaseDist = distForL(-2.55);
+    const tunnelR = capBaseDist * 0.5206 * Math.max(0.95, mcam.aspect * 0.92);
     capCorridor.visible = capAlpha > 0.01;
     if (capCorridor.visible) {
       const orgSpec = bioPortalSpecFor(bioSystems.activeSysId || M.bioSystem);
-      const orgToCap = smooth(-2.22, -3.05, M.L);
+      const orgToCap = smooth(-2.22, -2.85, M.L);
       capWallMat.uniforms.uColor.value.setHex(orgSpec.wallA).lerp(tmpC.setHex(0x7c182c), orgToCap);
       capWallMat.uniforms.uSeam.value.setHex(orgSpec.wallB).lerp(tmpC.setHex(0x28060e), orgToCap);
       capWallMat.uniforms.uHighlight.value.setHex(orgSpec.wallRim).lerp(tmpC.setHex(0xf6a1b0), orgToCap);
@@ -1234,20 +1236,20 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       capCorridor.up.copy(M.up);
       capCorridor.lookAt(v3.copy(M.dir).multiplyScalar(-10));
       capCorridor.scale.setScalar(tunnelR);
-      capWallMat.uniforms.uOpacity.value = capAlpha * (0.98 - 0.32 * smooth(-3.65, -4.45, M.L));
+      capWallMat.uniforms.uOpacity.value = capAlpha * (0.98 - 0.35 * smooth(-3.25, -4.05, M.L));
       capWallMat.uniforms.uTime.value = sec;
-      shaftMat.uniforms.uOpacity.value = smooth(-2.35, -2.95, M.L) * (1 - smooth(-4.45, -5.20, M.L)) * 0.34;
+      shaftMat.uniforms.uOpacity.value = smooth(-2.35, -2.95, M.L) * (1 - smooth(-3.65, -4.35, M.L)) * 0.34;
       shaftMat.uniforms.uTime.value = sec;
     }
 
     // 3) 96 Smooth Evans-Fung Biconcave Red Blood Cells flowing inside the capillary lumen
-    const rbcAlpha = 1 - smooth(-4.35, -4.95, M.L);
+    const rbcAlpha = 1 - smooth(-3.45, -4.15, M.L);
     rbcs.visible = capCorridor.visible && rbcAlpha > 0.02;
     if (rbcs.visible) {
       rbcMat.uniforms.uOpacity.value = rbcAlpha * 0.96;
-      rbcMat.uniforms.uFogNear.value = dist * 0.85;
-      rbcMat.uniforms.uFogFar.value = dist * 3.35;
-      const pushOut = smooth(-3.55, -4.25, M.L);
+      rbcMat.uniforms.uFogNear.value = capBaseDist * 0.85;
+      rbcMat.uniforms.uFogFar.value = capBaseDist * 3.35;
+      const pushOut = smooth(-2.85, -3.65, M.L);
       for (let i = 0; i < RBC_N; i++) {
         const d = rbcData[i];
         const span = 3.55;

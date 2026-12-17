@@ -97,9 +97,9 @@ const viewer = new C.Viewer('earth', {
   contextOptions: {webgl: {alpha: false}},
 });
 const scene = viewer.scene, ccam = viewer.camera;
-viewer.useBrowserRecommendedResolution = true;
+viewer.useBrowserRecommendedResolution = false;
+viewer.resolutionScale = PHONE ? 1.25 : 1.0;
 if (PHONE) {
-  viewer.resolutionScale = Math.min(devicePixelRatio || 1, 1.5);
   scene.msaaSamples = 1;
   if (scene.postProcessStages?.fxaa) scene.postProcessStages.fxaa.enabled = true;
 }
@@ -177,9 +177,9 @@ function earthVisibleWidth(now) {
     // Skip synchronous GPU depth-buffer readback (scene.pickPosition) on mobile GPUs to avoid frame stalls.
     centreDist = h < 2e6 ? h / Math.max(0.2, Math.sin(-ccam.pitch)) : centreFromEarth - R_EARTH;
   } else {
-    // pickPosition reads the depth buffer back: 5 times a second while the camera moves, once a second while still.
+    // pickPosition reads the depth buffer back: throttle to avoid GPU pipeline stalls on laptops.
     const moving = !C.Cartesian3.equalsEpsilon(ccam.positionWC, pickedAt, 0, 1e-3) || !C.Cartesian3.equalsEpsilon(ccam.directionWC, pickedDir, 1e-6, 0);
-    if (now - lastPick > (moving ? 200 : 1000)) {
+    if (now - lastPick > (moving ? 600 : 1500)) {
       lastPick = now; C.Cartesian3.clone(ccam.positionWC, pickedAt); C.Cartesian3.clone(ccam.directionWC, pickedDir);
       let d = null;
       if (h < 2e6 && scene.pickPositionSupported) {
@@ -770,7 +770,7 @@ function frame(t) {
       tileset.skipLevelOfDetail = true;
       tileset.preferLeaves = low;
       tileset.cullRequestsWhileMoving = !low;
-      tileset.maximumScreenSpaceError = ultraClose ? (PHONE ? 2.5 : 2.0) : low ? (PHONE ? 3.5 : 2.5) : (PHONE ? 12 : 8);
+      tileset.maximumScreenSpaceError = ultraClose ? (PHONE ? 2.5 : 3.5) : low ? (PHONE ? 3.5 : 4.0) : (PHONE ? 12 : 8);
     }
   }
   if (keysHeld.size && (space.active || micro?.active)) {
