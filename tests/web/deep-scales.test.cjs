@@ -81,3 +81,38 @@ test('scaleModeFor and verbsForScale route all cosmic and quantum scales with >=
     assert.ok(verbsForScale(mode).length >= 2, `${mode} has at least 2 interactive verbs`);
   }
 });
+
+test('direct 3D tap-to-inspect targets cover all 5 deep scales and link to valid causal actions', async () => {
+  const {INSPECT_TARGETS, inspectEntryFor, causalEffectFor} = await deep();
+  const byScale = new Set();
+  for (const [id, entry] of Object.entries(INSPECT_TARGETS)) {
+    assert.equal(inspectEntryFor(id), entry);
+    assert.ok(entry.title && entry.fact && entry.action && entry.actionLabel, `${id} has complete metadata`);
+    assert.ok(causalEffectFor(entry.action), `${id} action ${entry.action} has a causal physics rule`);
+    byScale.add(entry.scale);
+  }
+  for (const scale of ['molecular', 'atomic', 'nucleus', 'proton', 'planck']) {
+    assert.ok(byScale.has(scale), `inspectable 3D subjects exist for ${scale}`);
+  }
+  assert.match(inspectEntryFor('planck_foam').title, /THEORETICAL/);
+  assert.equal(inspectEntryFor('nonexistent_target'), null);
+});
+
+test('cross-scale causal physics maps every cosmic and deep verb to real simulation ripples', async () => {
+  const {causalEffectFor} = await deep();
+  const {verbsForScale} = await verbs();
+  const validSimEffects = new Set(['none', 'aid', 'outbreak', 'disaster', 'aid_global', 'disaster_global']);
+  for (const mode of ['cosmic', 'galaxy', 'molecular', 'atomic', 'nucleus', 'proton', 'planck']) {
+    for (const v of verbsForScale(mode)) {
+      const c = causalEffectFor(v.id);
+      assert.ok(c, `verb ${v.id} (${mode}) has a causal physics mapping`);
+      assert.ok(validSimEffects.has(c.simEffect), `verb ${v.id} has valid simEffect ${c.simEffect}`);
+      assert.ok(c.toast && c.flash, `verb ${v.id} has feedback toast and flash`);
+    }
+  }
+  assert.equal(causalEffectFor('transcribe').simEffect, 'aid');
+  assert.equal(causalEffectFor('uv_mutate').simEffect, 'outbreak');
+  assert.equal(causalEffectFor('supernova').simEffect, 'disaster_global');
+  assert.equal(causalEffectFor('unknown_verb'), null);
+});
+

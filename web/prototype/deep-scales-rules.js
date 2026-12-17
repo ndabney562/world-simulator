@@ -240,3 +240,218 @@ export function discoverForL(L) {
   }
   return L > 27 ? DISCOVER_ENTRIES[0] : DISCOVER_ENTRIES[DISCOVER_ENTRIES.length - 1];
 }
+
+// Direct 3D tap-to-inspect catalog: touching any 3D subject in a deep scale updates
+// the borderless whisper caption with that component's exact science and an inline action.
+export const INSPECT_TARGETS = {
+  rna_pol: {
+    id: 'rna_pol',
+    scale: 'molecular',
+    title: 'RNA POLYMERASE II · ~550 kDa',
+    fact: 'Molecular transcription engine unzipping human DNA at ~40 base pairs per second to read the IFITM3 antiviral gene.',
+    action: 'transcribe',
+    actionLabel: 'Transcribe IFITM3',
+  },
+  mrna_chain: {
+    id: 'mrna_chain',
+    scale: 'molecular',
+    title: 'NASCENT IFITM3 mRNA · SINGLE STRAND',
+    fact: 'Carries the antiviral blueprint to ribosomes, building membrane proteins that physically block viral fusion.',
+    action: 'transcribe',
+    actionLabel: 'Boost Expression',
+  },
+  dna_helix: {
+    id: 'dna_helix',
+    scale: 'molecular',
+    title: 'HUMAN DNA DOUBLE HELIX · 2.0 nm',
+    fact: 'Two antiparallel sugar-phosphate backbones bridged by base-pair rungs—vulnerable to UV-induced thymine dimers.',
+    action: 'uv_mutate',
+    actionLabel: 'Pulse UV Photon',
+  },
+  hbond: {
+    id: 'hbond',
+    scale: 'atomic',
+    title: 'G≡C TRIPLE HYDROGEN BOND · 0.29 nm',
+    fact: 'Three electrostatic bridges between Guanine and Cytosine—strong enough to stabilize DNA, weak enough for enzymes to unzip.',
+    action: 'hbond_excite',
+    actionLabel: 'Excite Vibration',
+  },
+  oxygen_atom: {
+    id: 'oxygen_atom',
+    scale: 'atomic',
+    title: 'OXYGEN ATOM (Z=8) · ELECTRONEGATIVE ACCEPTOR',
+    fact: 'Pulls shared electrons tightly, creating the partial negative charge that anchors the hydrogen bond.',
+    action: 'ionize',
+    actionLabel: 'Ionize Shell',
+  },
+  nitrogen_atom: {
+    id: 'nitrogen_atom',
+    scale: 'atomic',
+    title: 'NITROGEN ATOM (Z=7) · H-BOND DONOR/ACCEPTOR',
+    fact: 'Ring nitrogen atoms define the geometry of purine and pyrimidine bases and donate hydrogen bonds.',
+    action: 'ionize',
+    actionLabel: 'Excite Orbital',
+  },
+  hydrogen_atom: {
+    id: 'hydrogen_atom',
+    scale: 'atomic',
+    title: 'HYDROGEN PROTON (Z=1) · QUANTUM TUNNELING',
+    fact: 'A single proton shared between nitrogen and oxygen—light enough to occasionally quantum-tunnel across the bond.',
+    action: 'hbond_excite',
+    actionLabel: 'Thermal Pulse',
+  },
+  carbon_atom: {
+    id: 'carbon_atom',
+    scale: 'atomic',
+    title: 'CARBON BACKBONE ATOM (Z=6) · TETRAVALENT',
+    fact: 'Forms four covalent bonds that give organic molecules both structural rigidity and chemical diversity.',
+    action: 'ionize',
+    actionLabel: 'Ionize Valence',
+  },
+  proton_nuc: {
+    id: 'proton_nuc',
+    scale: 'nucleus',
+    title: 'PROTON (p⁺) · +1e CHARGE · 938.3 MeV',
+    fact: 'Positively charged nucleon resisting electrostatic repulsion through the short-range residual strong force.',
+    action: 'hoyle_res',
+    actionLabel: 'Excite Hoyle State',
+  },
+  neutron_nuc: {
+    id: 'neutron_nuc',
+    scale: 'nucleus',
+    title: 'NEUTRON (n⁰) · NEUTRAL STABILIZER · 939.6 MeV',
+    fact: 'Adds strong-force binding without electric repulsion, stabilizing the three ⁴He alpha clusters inside Carbon-12.',
+    action: 'neutron_cap',
+    actionLabel: 'Neutron Capture',
+  },
+  up_quark: {
+    id: 'up_quark',
+    scale: 'proton',
+    title: 'VALENCE UP QUARK (u) · +⅔e CHARGE',
+    fact: 'Two up quarks and one down quark give the proton its +1 charge, yet supply only ~1% of its total mass.',
+    action: 'quark_pull',
+    actionLabel: 'Stretch Flux Tube',
+  },
+  down_quark: {
+    id: 'down_quark',
+    scale: 'proton',
+    title: 'VALENCE DOWN QUARK (d) · −⅓e CHARGE',
+    fact: 'Locked inside by color confinement—pulling harder pumps energy into the gluon field until new quark pairs snap into existence.',
+    action: 'quark_pull',
+    actionLabel: 'Test Confinement',
+  },
+  gluon_flux: {
+    id: 'gluon_flux',
+    scale: 'proton',
+    title: 'LATTICE QCD GLUON FLUX TUBE · ~99% MASS',
+    fact: 'Self-interacting gluons form a Y-shaped color-field tube whose kinetic and binding energy generates almost all visible mass.',
+    action: 'qcd_surge',
+    actionLabel: 'Surge Gluon Field',
+  },
+  planck_foam: {
+    id: 'planck_foam',
+    scale: 'planck',
+    title: 'QUANTUM SPACETIME FOAM · THEORETICAL · 1.6×10⁻³⁵ m',
+    fact: 'THEORETICAL: Uncertainty fluctuations at the Planck energy may continuously twist geometry into microscopic foam handles.',
+    action: 'vacuum_spike',
+    actionLabel: 'Vacuum Spike',
+  },
+};
+
+export function inspectEntryFor(targetId) {
+  return INSPECT_TARGETS[targetId] || null;
+}
+
+// Cross-scale causal propagation rules: every deep or cosmic verb maps to real simulation
+// ripples in the Rust planet/micro engine (simEffect: none | aid | outbreak | disaster | aid_global | disaster_global).
+export const CAUSAL_EFFECTS = {
+  transcribe: {
+    simEffect: 'aid',
+    microAction: 'antiviral',
+    flash: 'rgba(52,211,153,0.24)',
+    toast: 'IFITM3 transcribed — antiviral resistance boosting host & city immunity',
+  },
+  uv_mutate: {
+    simEffect: 'outbreak',
+    microAction: 'surge',
+    flash: 'rgba(244,63,94,0.26)',
+    toast: 'UV thymine dimer — DNA stress accelerating pathogen replication',
+  },
+  hbond_excite: {
+    simEffect: 'none',
+    microAction: 'fever',
+    flash: 'rgba(245,158,11,0.22)',
+    toast: 'Thermal phonon surge — host temperature rising, immune kinetics boosted',
+  },
+  ionize: {
+    simEffect: 'outbreak',
+    microAction: 'surge',
+    flash: 'rgba(251,191,36,0.26)',
+    toast: 'Ionizing radiation — free radicals stressing host cells',
+  },
+  hoyle_res: {
+    simEffect: 'aid',
+    microAction: 'bless',
+    flash: 'rgba(96,210,255,0.22)',
+    toast: 'Hoyle resonance pulse — radiative energy stabilizing cellular repair',
+  },
+  neutron_cap: {
+    simEffect: 'disaster',
+    microAction: 'infect',
+    flash: 'rgba(249,115,22,0.28)',
+    toast: 'Neutron activation — localized radiation stress rippling upward',
+  },
+  qcd_surge: {
+    simEffect: 'none',
+    microAction: 'fever',
+    flash: 'rgba(56,189,248,0.22)',
+    toast: 'Gluon binding surge — localized energy density spike',
+  },
+  quark_pull: {
+    simEffect: 'disaster',
+    microAction: 'surge',
+    flash: 'rgba(244,63,94,0.28)',
+    toast: 'String breaking — quark-antiquark hadron shower cascading upward',
+  },
+  vacuum_spike: {
+    simEffect: 'disaster_global',
+    microAction: 'fever',
+    flash: 'rgba(167,139,250,0.32)',
+    toast: 'THEORETICAL: Vacuum fluctuation — metric tremor echoing to macro scales',
+  },
+  wormhole: {
+    simEffect: 'aid_global',
+    microAction: 'antiviral',
+    flash: 'rgba(56,189,248,0.28)',
+    toast: 'THEORETICAL: Quantum foam bridge — non-local stabilization pulse',
+  },
+  supernova: {
+    simEffect: 'disaster_global',
+    microAction: null,
+    flash: 'rgba(251,191,36,0.38)',
+    toast: 'Nearby Supernova — cosmic gamma-ray wave striking Earth',
+  },
+  sgr_flare: {
+    simEffect: 'disaster_global',
+    microAction: null,
+    flash: 'rgba(167,139,250,0.36)',
+    toast: 'Sagittarius A* relativistic flare — galactic radiation pulse hitting Earth',
+  },
+  dark_energy: {
+    simEffect: 'aid_global',
+    microAction: null,
+    flash: 'rgba(56,189,248,0.28)',
+    toast: 'Dark Energy expansion pulse — cosmic web stretching & cooling',
+  },
+  filament_merge: {
+    simEffect: 'disaster_global',
+    microAction: null,
+    flash: 'rgba(129,140,248,0.34)',
+    toast: 'Filament cluster collision — gravitational shockwave across local group',
+  },
+};
+
+export function causalEffectFor(verbId) {
+  return CAUSAL_EFFECTS[verbId] || null;
+}
+

@@ -8,6 +8,7 @@ import {
   scaleModeFor, verbsForScale, pickImpactLatLon, createSpaceProjectile, stepSpaceProjectile,
   createCellFight, findCellTargets, scoreCellShot, pickStreetTarget, streetVerbMeta,
 } from './scale-verbs-rules.js';
+import {causalEffectFor, deepBandForL} from './deep-scales-rules.js';
 import {iconHtml} from './icons.js';
 
 const POLL_MS = 250;
@@ -278,6 +279,16 @@ export function initScaleVerbs(w) {
   spaceCanvas?.addEventListener('pointerdown', e => { downX = e.clientX; downY = e.clientY; }, true);
   spaceCanvas?.addEventListener('click', e => {
     if (Math.hypot(e.clientX - downX, e.clientY - downY) > 10) return;
+    if (micro?.active && micro.state.L < -7.25) {
+      const hit = micro.pickDeep?.(e.clientX, e.clientY);
+      if (hit?.entry) {
+        sfx?.play?.('click');
+        w.discover?.inspect?.(hit.entry, deepBandForL(micro.state.L));
+      } else {
+        w.discover?.clearInspect?.();
+      }
+      return;
+    }
     if (micro?.active && micro.state.L < -1.0) {
       handleCellTap(e.clientX, e.clientY);
     }
@@ -379,18 +390,36 @@ export function initScaleVerbs(w) {
       else flingFromSpace(verb.id);
       return;
     }
-    if (mode === 'galaxy' || mode === 'cosmic') {
-      sfx?.play?.(verb.sfx || 'comet');
-      screenFlash(mode === 'galaxy' ? 'rgba(167,139,250,0.34)' : 'rgba(56,189,248,0.28)');
-      toast(`${verb.name}: ${verb.desc}`, 2400);
-      return;
+    if (mode === 'galaxy' || mode === 'cosmic' || mode === 'molecular' || mode === 'atomic' || mode === 'nucleus' || mode === 'proton' || mode === 'planck') {
+      triggerDeepOrCosmicVerb(verb.id, verb);
     }
-    if (mode === 'molecular' || mode === 'atomic' || mode === 'nucleus' || mode === 'proton' || mode === 'planck') {
-      sfx?.play?.(verb.sfx || 'shoot');
-      micro?.applyAction?.(verb.id);
-      screenFlash(mode === 'planck' ? 'rgba(167,139,250,0.24)' : 'rgba(56,189,248,0.22)');
-      toast(`${verb.name}: ${verb.desc}`, 2400);
+  }
+
+  function triggerDeepOrCosmicVerb(verbId, verbMeta = null) {
+    const causal = causalEffectFor(verbId);
+    sfx?.play?.(verbMeta?.sfx || (causal?.simEffect?.includes('disaster') ? 'smite' : 'shoot'));
+    micro?.applyAction?.(verbId);
+    if (causal?.microAction) micro?.applyAction?.(causal.microAction);
+    const loc = currentStreetCoords();
+    if (causal?.simEffect === 'aid') {
+      sim?.aid?.(loc.lat, loc.lon);
+    } else if (causal?.simEffect === 'outbreak') {
+      sim?.castOutbreak?.(loc.lat, loc.lon);
+    } else if (causal?.simEffect === 'disaster') {
+      sim?.disaster?.(loc.lat, loc.lon);
+    } else if (causal?.simEffect === 'disaster_global') {
+      const p1 = pickImpactLatLon(spaceShotIndex++), p2 = pickImpactLatLon(spaceShotIndex++);
+      sim?.disaster?.(p1.lat, p1.lon);
+      sim?.disaster?.(p2.lat, p2.lon);
+      w.scaleDepth?.addCrater?.('asteroid', p1.lat, p1.lon);
+    } else if (causal?.simEffect === 'aid_global') {
+      const p1 = pickImpactLatLon(spaceShotIndex++), p2 = pickImpactLatLon(spaceShotIndex++);
+      sim?.aid?.(p1.lat, p1.lon);
+      sim?.aid?.(p2.lat, p2.lon);
     }
+    screenFlash(causal?.flash || 'rgba(56,189,248,0.24)');
+    toast(causal?.toast || (verbMeta ? `${verbMeta.name}: ${verbMeta.desc}` : verbId), 2600);
+    return true;
   }
 
   const MODE_LABEL = {
@@ -521,6 +550,7 @@ export function initScaleVerbs(w) {
     flingFromSpace,
     executeStreetVerb,
     handleCellTap,
+    triggerVerb: triggerDeepOrCosmicVerb,
     syncBar,
   };
 }

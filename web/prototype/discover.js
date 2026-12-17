@@ -1,7 +1,7 @@
 // Box-free integrated interactive discovery controller (ADR 0051):
 // Displays a single borderless cinematic whisper caption above the bottom dock as you explore
-// or interact across all 12 scales, with zero boxy popup cards over the 3D subject.
-import {discoverForL} from './deep-scales-rules.js';
+// or directly tap 3D subjects across all 14 scales, with zero boxy popup cards over the 3D view.
+import {discoverForL, deepBandForL} from './deep-scales-rules.js';
 
 export function initDiscover(w) {
   const root = document.createElement('aside');
@@ -11,11 +11,11 @@ export function initDiscover(w) {
   const head = document.createElement('div');
   head.className = 'dw-head';
   const titleEl = document.createElement('span');
-  const diveBtn = document.createElement('button');
-  diveBtn.type = 'button';
-  diveBtn.className = 'dw-dive';
-  diveBtn.hidden = true;
-  head.append(titleEl, diveBtn);
+  const actionBtn = document.createElement('button');
+  actionBtn.type = 'button';
+  actionBtn.className = 'dw-dive';
+  actionBtn.hidden = true;
+  head.append(titleEl, actionBtn);
 
   const factEl = document.createElement('p');
   factEl.className = 'dw-fact';
@@ -23,13 +23,51 @@ export function initDiscover(w) {
   document.body.append(root);
 
   let currentEntry = null;
+  let inspected = null; // {entry, band}
   let lastKey = '';
 
-  diveBtn.addEventListener('click', () => {
+  actionBtn.addEventListener('click', () => {
+    if (inspected?.entry?.action) {
+      w.scaleVerbs?.triggerVerb?.(inspected.entry.action);
+      return;
+    }
     if (currentEntry && Number.isFinite(currentEntry.diveL)) {
       w.flyToL?.(currentEntry.diveL);
     }
   });
+
+  function renderEntry(entry, isInspected) {
+    currentEntry = entry;
+    titleEl.textContent = entry.title;
+    factEl.textContent = entry.fact;
+    if (isInspected && entry.action && entry.actionLabel) {
+      actionBtn.textContent = `[${entry.actionLabel} →]`;
+      actionBtn.hidden = false;
+    } else if (!isInspected && Number.isFinite(entry.diveL) && entry.diveLabel) {
+      actionBtn.textContent = `[Dive to ${entry.diveLabel} →]`;
+      actionBtn.hidden = false;
+    } else {
+      actionBtn.hidden = true;
+    }
+  }
+
+  function inspect(entry, band) {
+    if (!entry) {
+      clearInspect();
+      return;
+    }
+    inspected = {entry, band};
+    lastKey = `inspect:${entry.id}`;
+    root.hidden = false;
+    renderEntry(entry, true);
+  }
+
+  function clearInspect() {
+    if (!inspected) return;
+    inspected = null;
+    lastKey = '';
+    sync();
+  }
 
   function sync() {
     const modalOpen = !document.getElementById('welcome')?.hidden
@@ -44,25 +82,27 @@ export function initDiscover(w) {
     const L = Number(readout?.dataset?.l ?? 2.4);
     if (!Number.isFinite(L)) return;
 
+    if (inspected) {
+      const activeBand = deepBandForL(L);
+      if (activeBand === inspected.band) {
+        root.hidden = false;
+        return;
+      }
+      inspected = null;
+      lastKey = '';
+    }
+
     const entry = discoverForL(L);
     const key = entry.id;
     root.hidden = false;
     if (key === lastKey) return;
     lastKey = key;
-    currentEntry = entry;
-    titleEl.textContent = entry.title;
-    factEl.textContent = entry.fact;
-    if (Number.isFinite(entry.diveL) && entry.diveLabel) {
-      diveBtn.textContent = `[Dive to ${entry.diveLabel} →]`;
-      diveBtn.hidden = false;
-    } else {
-      diveBtn.hidden = true;
-    }
+    renderEntry(entry, false);
   }
 
   sync();
   setInterval(sync, 280);
-  return {sync, get current() { return currentEntry; }};
+  return {sync, inspect, clearInspect, get current() { return currentEntry; }, get inspected() { return inspected?.entry || null; }};
 }
 
 if (typeof document !== 'undefined') {
