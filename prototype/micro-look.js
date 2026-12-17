@@ -378,14 +378,11 @@ export function capillaryWallMaterial(THREE) {
         float pillow = smoothstep(0.02, 0.28, vor.x);
         float hC = pow(pillow, 0.58) * (1.0 - 0.16 * vor.y * vor.y);
 
-        // Screen-space derivative bump mapping (1 Voronoi pass instead of 4 = 4x faster!).
-        vec3 dPdx = dFdx(-vV);
-        vec3 dPdy = dFdy(-vV);
-        vec3 r1 = cross(dPdy, n);
-        vec3 r2 = cross(n, dPdx);
-        float det = dot(dPdx, r1);
-        vec3 surfgrad = sign(det) * (dFdx(hC) * r1 + dFdy(hC) * r2);
-        vec3 bumpN = normalize(max(abs(det), 1e-5) * n - surfgrad * 0.38);
+        // Smooth analytical dome normal (zero 2x2 dFdx/dFdy quad blockiness, 1x Voronoi pass).
+        vec3 tAxis = normalize(vec3(-vLocal.y, vLocal.x, 0.0));
+        vec3 bAxis = normalize(cross(n, tAxis));
+        float domeSlope = (1.0 - pillow) * 1.15;
+        vec3 bumpN = normalize(n + tAxis * (sin(ang * per) * domeSlope) + bAxis * (cos(vLocal.z * 8.0) * domeSlope * 0.6));
 
         // Upper-right diagonal volumetric plasma key light + cool cyan lumen bounce.
         vec3 keyL = normalize(vec3(0.42, 0.62, 0.66));
