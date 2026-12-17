@@ -125,8 +125,8 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     return (clean && fillHeights(nodes, idx.map(k => plan[k]), clean)) || none;
   }
 
-  async function refineGroundHeights(area, graph) {
-    if (grounds.has(area.id)) return;
+  async function refineGroundHeights(area, graph, force = false) {
+    if (grounds.has(area.id) && !force) return;
     let set = wantsTiles() ? tileset() : null;
     for (let waited = 0; wantsTiles() && !set && waited < 15000; waited += 500) {
       await new Promise(r => setTimeout(r, 500));
@@ -177,7 +177,9 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     ui.banner.textContent = alivePop > 0 ? liveBannerText(area.name, n, alivePop, S.sheltered) : bannerText(area, n);
     ui.banner.hidden = false;
     document.body.classList.add('streets-on');
-    refineGroundHeights(area, graph);
+    refineGroundHeights(area, graph, false);
+    // Re-sample once after high-resolution street 3D tiles finish streaming so shoes sit flush on real sidewalks.
+    setTimeout(() => { if (S.area === area) refineGroundHeights(area, graph, true); }, 4200);
   }
 
   function leave() {
