@@ -1,5 +1,5 @@
-// Pure rules for ADR 0049 Item 3 (More verbs on every scale):
-// Globe/City specialty verbs, Street/Person god verbs, Cell/Virus interactive fight, and Space asteroid/comet flings.
+// Pure rules for ADR 0049 Item 3 & ADR 0051 (More verbs on every scale):
+// Cosmic Web, Milky Way, Solar System, Globe/City, Streets/Person, Cell/Virus, and Deep Quantum scales.
 // Zero DOM, Cesium, or Three.js dependencies so every rule is unit-tested in Node.
 
 export const SCALE_VERBS = {
@@ -22,18 +22,58 @@ export const SCALE_VERBS = {
     {id: 'fever', icon: '🌡️', name: 'Fever', sfx: 'quake', desc: 'Raise thermal immunity to speed up clearance'},
     {id: 'antiviral', icon: '💊', name: 'Antiviral', sfx: 'aid', desc: 'Sweep the membrane with an antiviral sterilization wave'},
   ],
+  molecular: [
+    {id: 'transcribe', icon: '🧬', name: 'Transcribe', sfx: 'aid', desc: 'Accelerate RNA Pol II antiviral IFITM3 transcription'},
+    {id: 'uv_mutate', icon: '☀️', name: 'UV Strike', sfx: 'smite', desc: 'Trigger a UV photon hit and base-pair repair response'},
+  ],
+  atomic: [
+    {id: 'hbond_excite', icon: '⚛️', name: 'Thermal Pulse', sfx: 'shoot', desc: 'Excite G≡C hydrogen bonds toward thermal unzipping'},
+    {id: 'ionize', icon: '⚡', name: 'Ionize', sfx: 'smite', desc: 'Strike outer electron shells with a high-energy photon'},
+  ],
+  nucleus: [
+    {id: 'hoyle_res', icon: '☢️', name: 'Hoyle State', sfx: 'quake', desc: 'Excite the Carbon-12 triple-alpha nuclear resonance'},
+    {id: 'neutron_cap', icon: '💥', name: 'Neutron Hit', sfx: 'comet', desc: 'Fire a fast neutron into the 6p+6n cluster'},
+  ],
+  proton: [
+    {id: 'qcd_surge', icon: '🔥', name: 'Gluon Surge', sfx: 'quake', desc: 'Spike strong-force confinement energy across the Y flux tube'},
+    {id: 'quark_pull', icon: '⚡', name: 'Quark Pull', sfx: 'smite', desc: 'Stretch a valence quark until color confinement snaps'},
+  ],
+  planck: [
+    {id: 'vacuum_spike', icon: '🌌', name: 'Vacuum Spike', sfx: 'comet', desc: 'Amplify theoretical spacetime metric fluctuations'},
+    {id: 'wormhole', icon: '🌀', name: 'Foam Handle', sfx: 'calm', desc: 'Form and collapse a transient virtual topology handle'},
+  ],
   space: [
     {id: 'asteroid', icon: '☄️', name: 'Asteroid', sfx: 'comet', impactPower: 'disaster', impactFx: 'volcano', desc: 'Hurl a flaming asteroid straight at Earth'},
     {id: 'comet', icon: '🌠', name: 'Comet', sfx: 'comet', impactPower: 'disaster', impactFx: 'tsunami', desc: 'Launch an icy comet for a planetary surge'},
     {id: 'solar_flare', icon: '☀️', name: 'Solar Flare', sfx: 'smite', impactPower: 'disaster', impactFx: 'lightning', desc: 'Unleash a coronal mass ejection & polar aurora'},
   ],
+  galaxy: [
+    {id: 'supernova', icon: '💥', name: 'Supernova', sfx: 'comet', desc: 'Detonate a core-collapse supernova in the Orion Spur'},
+    {id: 'sgr_flare', icon: '🌀', name: 'Sgr A* Flare', sfx: 'quake', desc: 'Trigger an accretion burst from the galactic core'},
+  ],
+  cosmic: [
+    {id: 'dark_energy', icon: '🌌', name: 'Expand', sfx: 'calm', desc: 'Accelerate dark-energy cosmic void expansion'},
+    {id: 'filament_merge', icon: '✨', name: 'Cluster Merge', sfx: 'quake', desc: 'Trigger gravitational infall along supercluster filaments'},
+  ],
 };
 
 // Determine which scale verb set applies right now.
-export function scaleModeFor({spaceActive = false, microActive = false, microL = 0, streetsActive = false, personFollowing = false} = {}) {
-  if (spaceActive) return 'space';
-  if (microActive && microL < -1.0) return 'micro';
-  if (streetsActive || personFollowing || (microActive && microL >= -1.0)) return 'street';
+export function scaleModeFor({spaceActive = false, spaceL = 12, microActive = false, microL = 0, streetsActive = false, personFollowing = false} = {}) {
+  if (spaceActive) {
+    if (spaceL >= 23.4) return 'cosmic';
+    if (spaceL >= 18.4) return 'galaxy';
+    return 'space';
+  }
+  if (microActive) {
+    if (microL <= -22.0) return 'planck';
+    if (microL <= -14.7) return 'proton';
+    if (microL <= -11.8) return 'nucleus';
+    if (microL <= -9.1) return 'atomic';
+    if (microL <= -7.6) return 'molecular';
+    if (microL < -1.0) return 'micro';
+    return 'street';
+  }
+  if (streetsActive || personFollowing) return 'street';
   return 'globe';
 }
 

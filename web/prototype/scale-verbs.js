@@ -377,10 +377,27 @@ export function initScaleVerbs(w) {
     if (mode === 'space') {
       if (verb.id === 'solar_flare') triggerSolarFlare();
       else flingFromSpace(verb.id);
+      return;
+    }
+    if (mode === 'galaxy' || mode === 'cosmic') {
+      sfx?.play?.(verb.sfx || 'comet');
+      screenFlash(mode === 'galaxy' ? 'rgba(167,139,250,0.34)' : 'rgba(56,189,248,0.28)');
+      toast(`${verb.name}: ${verb.desc}`, 2400);
+      return;
+    }
+    if (mode === 'molecular' || mode === 'atomic' || mode === 'nucleus' || mode === 'proton' || mode === 'planck') {
+      sfx?.play?.(verb.sfx || 'shoot');
+      micro?.applyAction?.(verb.id);
+      screenFlash(mode === 'planck' ? 'rgba(167,139,250,0.24)' : 'rgba(56,189,248,0.22)');
+      toast(`${verb.name}: ${verb.desc}`, 2400);
     }
   }
 
-  const MODE_LABEL = {globe: 'Earth', street: 'Street', micro: 'Cell Fight', space: 'Space'};
+  const MODE_LABEL = {
+    globe: 'Earth', street: 'Street', micro: 'Cell Fight', space: 'Space',
+    galaxy: 'Milky Way', cosmic: 'Cosmic Web',
+    molecular: 'Molecular', atomic: 'Atomic', nucleus: 'Nucleus', proton: 'Proton QCD', planck: 'Planck (Theory)',
+  };
 
   const globeBtns = new Map();
   function syncGlobeButtons(verbs, inCampaign) {
@@ -419,6 +436,7 @@ export function initScaleVerbs(w) {
   function syncBar() {
     const nextMode = scaleModeFor({
       spaceActive: !!space?.active,
+      spaceL: space?.L ?? 12,
       microActive: !!micro?.active,
       microL: micro?.state?.L ?? 0,
       streetsActive: !!streets?.active,

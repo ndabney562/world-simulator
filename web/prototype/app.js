@@ -14,6 +14,7 @@ import {initGlobeLook, gradeTiles} from './globe-look.js';
 import {initSpaceLook} from './space-look.js';
 import {declutter, showcaseBand, SHOWCASE, discPose, easeDir, NAMED_STARS, equatorialUnit} from './look-rules.js';
 import {fmtWidth, MICRO_MIN_L, PERSON_MAX_L} from './micro-rules.js';
+import {DEEP_MIN_L, DEEP_STOPS, rulerFracForL, LForRulerFrac, fmtWidthDeep, deepZoomStepScale} from './deep-scales-rules.js';
 import {PATHOGEN_INFO, stopLFor} from './pathogen-rules.js';
 import {nearestStop, RAIL_DRAG_PX} from './hud-rules.js';
 import {horizontalFov, heightForWidth, collisionQueryDue} from './view-math.js';
@@ -22,13 +23,14 @@ import {AREAS} from './streets-rules.js';
 const C = globalThis.Cesium;
 const AU = 1.495978707e11, LY = 9.4607e15, R_EARTH = 6371000;
 const SWITCH_M = 2.0e9;            // camera distance from Earth's centre where space takes over
-const MIN_L = MICRO_MIN_L, MAX_L = 27.0; // log10 of the visible width, metres (a virion to the universe)
+const MIN_L = MICRO_MIN_L, FLOOR_L = DEEP_MIN_L, MAX_L = 27.0; // log10 of visible width (Planck scale to universe)
 const EARTH_MIN_L = 0.3;           // Cesium alone goes no closer; below is person mode and the micro view
 const PHONE = !!globalThis.matchMedia?.('(pointer: coarse)').matches; // an iPhone: smaller tile cache, coarser tiles
 const toast = (msg, ms = 2600) => { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), ms); };
 
 // ---------- scale landmarks (ruler + readout) ----------
 const LANDMARKS = [
+  ...DEEP_STOPS.slice().reverse().map(s => ({L: s.L, name: s.name, key: s.key})),
   {L: -6.6, name: 'Virus', key: 'Pathogen'}, {L: -4.2, name: 'Cell', key: 'Cell'}, {L: -3.3, name: 'Tissue'}, {L: -2.0, name: 'Capillary'},
   {L: 0.3, name: 'Human', key: 'Human'}, {L: 1.6, name: 'Building'}, {L: 2.4, name: 'Street', key: 'Street'}, {L: 3.4, name: 'District'},
   {L: 4.6, name: 'City', key: 'City'}, {L: 6.0, name: 'Region'}, {L: 7.1, name: 'Planet Earth', key: 'Planet'}, {L: 9.0, name: 'Orbital'},
@@ -36,28 +38,28 @@ const LANDMARKS = [
   {L: 17.2, name: 'Interstellar', key: 'Interstellar'}, {L: 18.5, name: 'Local Arm'}, {L: 21.0, name: 'Milky Way', key: 'Galaxy'},
   {L: 23.0, name: 'Local Group'}, {L: 24.3, name: 'Supercluster'}, {L: 26.9, name: 'Observable Universe', key: 'Universe'},
 ];
+const VIRUS_LANDMARK_IDX = DEEP_STOPS.length;
 // The readout leads with plain words (the nearest landmark), then the width, then the power of ten.
 let currentL = 2.5, lastReadout = '';
 const readoutEl = document.getElementById('readout');
 function updateReadout(L) {
   currentL = L;
-  let best = LANDMARKS.find(m => m.name === 'Human') || LANDMARKS[4];
+  let best = LANDMARKS.find(m => m.name === 'Human') || LANDMARKS[VIRUS_LANDMARK_IDX + 4];
   for (const m of LANDMARKS) if (!m.off && Math.abs(m.L - L) < Math.abs(best.L - L)) best = m;
   const key = `${L.toFixed(1)}|${best.name}`;
   if (key !== lastReadout) {
     lastReadout = key;
     readoutEl.dataset.l = L.toFixed(2);
-    document.getElementById('scale-ref').textContent = Math.abs(best.L - L) < 0.9 ? best.name : `Near ${best.name.replace(/^The /, '')}`;
-    document.getElementById('scale-sub').textContent = fmtWidth(10 ** L);
+    document.getElementById('scale-ref').textContent = Math.abs(best.L - L) < 1.2 ? best.name : `Near ${best.name.replace(/^The /, '')}`;
+    document.getElementById('scale-sub').textContent = L < -7.2 ? fmtWidthDeep(L) : fmtWidth(10 ** L);
     document.getElementById('scale-main').innerHTML = `10<sup>${L.toFixed(1)}</sup> m`;
   }
   rulerThumb(L);
 }
 
 // ---------- ruler ----------
-const RULER_TOP = MAX_L, RULER_BOTTOM = -8;
 const track = document.getElementById('ruler-track'), thumb = document.getElementById('ruler-thumb');
-const yOf = L => `${((RULER_TOP - L) / (RULER_TOP - RULER_BOTTOM)) * 100}%`;
+const yOf = L => `${rulerFracForL(L) * 100}%`;
 for (const m of LANDMARKS) {
   const d = document.createElement('div'); d.className = 'mark' + (m.off ? ' off' : '') + (m.key ? ' key' : '');
   d.dataset.name = m.key || (m.off ? `${m.name} (coming soon)` : m.name);
@@ -66,13 +68,13 @@ for (const m of LANDMARKS) {
   track.appendChild(d); m.el = d;
 }
 // + and − step one power of ten; no gesture needed to discover zoom.
-document.getElementById('zoom-in').addEventListener('click', () => flyToL(currentL - 1));
-document.getElementById('zoom-out').addEventListener('click', () => flyToL(currentL + 1));
+document.getElementById('zoom-in').addEventListener('click', () => flyToL(currentL - deepZoomStepScale(currentL)));
+document.getElementById('zoom-out').addEventListener('click', () => flyToL(currentL + deepZoomStepScale(currentL)));
 let thumbL = NaN;
-function rulerThumb(L) { if (L === thumbL) return; thumbL = L; thumb.style.top = `calc(12px + (100% - 24px) * ${(RULER_TOP - L) / (RULER_TOP - RULER_BOTTOM)})`; for (const m of LANDMARKS) m.el.classList.toggle('near', Math.abs(m.L - L) < 0.35); }
+function rulerThumb(L) { if (L === thumbL) return; thumbL = L; thumb.style.top = `calc(12px + (100% - 24px) * ${rulerFracForL(L)})`; for (const m of LANDMARKS) m.el.classList.toggle('near', Math.abs(m.L - L) < 0.45); }
 (() => { // drag the ruler to scrub the zoom; a tap flies to the nearest named stop
   const ruler = document.getElementById('ruler-bar'); let press = null;
-  const Lat = y => { const r = track.getBoundingClientRect(); return RULER_TOP - ((y - r.top) / r.height) * (RULER_TOP - RULER_BOTTOM); };
+  const Lat = y => { const r = track.getBoundingClientRect(); return LForRulerFrac((y - r.top) / r.height); };
   ruler.addEventListener('pointerdown', e => { if (e.target.classList.contains('mark') && getComputedStyle(e.target).pointerEvents !== 'none') return; press = {y: e.clientY, drag: false}; ruler.setPointerCapture(e.pointerId); });
   ruler.addEventListener('pointermove', e => {
     if (!press) return;
@@ -370,7 +372,7 @@ function exitSpace() {
 // The #space canvas also shows the micro view (micro.js); the same gestures zoom and orbit it.
 let drag = null; const pinch = new Map();
 function zoomBy(dL) {
-  if (micro?.active) micro.state.targetL = Math.max(MICRO_MIN_L, micro.state.targetL + dL); // past the top it hands back to the person
+  if (micro?.active) micro.state.targetL = Math.max(FLOOR_L, micro.state.targetL + dL * deepZoomStepScale(micro.state.L));
   else space.targetL = Math.min(MAX_L, space.targetL + dL);
 }
 canvas.addEventListener('wheel', e => { e.preventDefault(); zoomBy(e.deltaY * 0.0022); }, {passive: false});
@@ -480,7 +482,7 @@ function railShift() {
 // ---------- fly to a scale (ruler) ----------
 let flight = null;
 function flyToL(L, instant = false) {
-  L = Math.min(MAX_L, Math.max(MIN_L, L));
+  L = Math.min(MAX_L, Math.max(FLOOR_L, L));
   if (L < PERSON_MAX_L && !space.active) { // Person, Cell, Virus: follow a resident, then dive (micro.js)
     if (micro) micro.goDown(L, instant); else toast('The street simulation is still loading.');
     return;
@@ -530,7 +532,7 @@ function drawLabels(L, camPos) {
   trackRect ||= track.getBoundingClientRect(); // the thumb moves along the track, not the whole rail
   const railLeft = (railRect?.width ? railRect.left : innerWidth) - 6;
   const top = (statusRect?.height ? statusRect.bottom : 0) + 8, bottom = railRect?.height ? railRect.bottom - 8 : innerHeight;
-  const thumbY = trackRect?.height ? trackRect.top + 12 + (trackRect.height - 24) * (RULER_TOP - L) / (RULER_TOP - RULER_BOTTOM) : -1e4;
+  const thumbY = trackRect?.height ? trackRect.top + 12 + (trackRect.height - 24) * rulerFracForL(L) : -1e4;
   for (const o of objects) {
     let vis = space.active && L >= o.show[0] && L <= o.show[1];
     if (vis) {
@@ -631,7 +633,7 @@ loadSim(undefined, 20261213).then(sim => {
   micro = initMicro({THREE, renderer, C, viewer, sim, streets, plague, toast, cityName: id => sim.placeName(id) || `Place ${id}`});
   // The deepest ruler stop is named for what lives there (ADR 0048): Virus, Bacterium, Fungus or Prion.
   micro.onPathogen(name => {
-    const m = LANDMARKS[0], i = PATHOGEN_INFO[name]; m.name = m.key = i.label; m.L = stopLFor(name);
+    const m = LANDMARKS[VIRUS_LANDMARK_IDX], i = PATHOGEN_INFO[name]; m.name = m.key = i.label; m.L = stopLFor(name);
     m.el.dataset.name = i.label; m.el.title = `Zoom to ${i.label}`; m.el.style.top = yOf(m.L); rulerThumb(currentL);
   });
   streets.onClose(() => micro.leavePerson());
