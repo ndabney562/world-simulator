@@ -1,14 +1,15 @@
 // Medical-Grade Unified Human Organism Atlas (NIH / HuBMAP Visible Human Project, CC BY 4.0)
-// with True Physical Spatial Nesting (ZERO crossfades / ZERO ghosted organs):
-//   - All active organs stay 100% opaque solid 3D tissue (depthWrite = true).
-//   - A real 3D Coronary Artery Ostium & Hollow Crimson Arterial Lumen is mounted directly
-//     on the anterior wall of the NIH heart.
-//   - Zooming from L = -0.35 -> -2.25 flies the camera straight INTO that circular artery mouth
-//     so the solid myocardium & lungs naturally expand past the viewport edges while the
-//     crimson arterial lumen surrounds the camera and narrows directly into the capillary bed.
+// with True 3D Physical Parent-Child Spatial Nesting across ALL 11 Human Organ Systems
+// (ZERO crossfades / ZERO ghosted organs):
+//   - All active NIH organs stay 100% opaque solid 3D tissue (depthWrite = true).
+//   - Every organ system mounts its own anatomically positioned 3D Stencil Organ Portal directly
+//     on the anterior surface of its NIH organ mesh (Heart, Brain, Lungs, Intestine, Muscle,
+//     Bone, Kidney, Pancreas, Spleen, Skin, Gonads).
+//   - Organic vertex-displaced wet-tissue micro-histology interiors + volumetric depth fog
+//     (zero primitive plastic shapes, zero harsh black end-caps, zero near-lens clipping).
 
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {bioSystemById} from './bio-systems-rules.js';
+import {bioSystemById, bioPortalSpecFor} from './bio-systems-rules.js';
 
 function smooth(a, b, x) {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -67,6 +68,21 @@ function createTissueBumpTexture(THREE) {
   return tex;
 }
 
+// Organic multi-octave vertex displacement so histological structures look like living wet tissue
+// (never smooth plastic cylinders, marbles, or capsules).
+function displaceOrganic(geo, amp = 0.08, freq = 14.0, seed = 1.0) {
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const n = Math.sin(x * freq + seed) * Math.cos(y * freq * 1.13 - seed * 0.7) * 0.55
+            + Math.sin(z * freq * 0.91 + x * freq * 0.6 + seed * 1.7) * 0.45;
+    const scale = 1.0 + n * amp;
+    pos.setXYZ(i, x * scale, y * scale, z * scale);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function createSkinEnvelopeMaterial(THREE) {
   return new THREE.ShaderMaterial({
     transparent: true,
@@ -104,15 +120,19 @@ function createSkinEnvelopeMaterial(THREE) {
   });
 }
 
-// Endothelial arterial intima shader for the inside of the Coronary Artery Ostium / Lumen
-// (matches micro-look.js capillaryWallMaterial palette so entering the artery turns directly into the capillary).
-function createArteryIntimaMaterial(THREE) {
+// Multi-pattern histological lumen shader with smooth depth atmospheric blending (zero black cutout hole).
+function createOrganLumenMaterial(THREE) {
   return new THREE.ShaderMaterial({
     side: THREE.BackSide,
     transparent: false,
     depthWrite: true,
     uniforms: {
       uTime: {value: 0},
+      uColA: {value: new THREE.Color(0x7a1724)},
+      uColB: {value: new THREE.Color(0x3d0a12)},
+      uRimCol: {value: new THREE.Color(0x731f29)},
+      uDeepCol: {value: new THREE.Color(0x26060b)},
+      uPattern: {value: 0},
     },
     vertexShader: `
       varying vec2 vUv;
@@ -131,6 +151,11 @@ function createArteryIntimaMaterial(THREE) {
       varying vec3 vNormal;
       varying vec3 vViewDir;
       uniform float uTime;
+      uniform vec3 uColA;
+      uniform vec3 uColB;
+      uniform vec3 uRimCol;
+      uniform vec3 uDeepCol;
+      uniform float uPattern;
       vec2 hash2(vec2 p) {
         p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
         return fract(sin(p) * 43758.5453);
@@ -142,7 +167,7 @@ function createArteryIntimaMaterial(THREE) {
           for (int i = -1; i <= 1; i++) {
             vec2 g = vec2(float(i), float(j));
             vec2 o = hash2(n + g);
-            o = 0.5 + 0.38 * sin(uTime * 0.35 + 6.2831 * o);
+            o = 0.5 + 0.35 * sin(uTime * 0.35 + 6.2831 * o);
             vec2 r = g + o - f;
             float d = dot(r, r);
             if (d < md) md = d;
@@ -151,20 +176,566 @@ function createArteryIntimaMaterial(THREE) {
         return sqrt(md);
       }
       void main() {
-        vec2 uv = vec2(vUv.x * 16.0, vUv.y * 10.0);
-        float cell = voronoi(uv);
-        float seam = smoothstep(0.42, 0.72, cell);
+        float seam = 0.0;
+        float glow = 0.0;
+        if (uPattern < 0.5) {
+          float cell = voronoi(vec2(vUv.x * 16.0, vUv.y * 10.0));
+          seam = smoothstep(0.42, 0.72, cell);
+        } else if (uPattern < 1.5) {
+          float cell = voronoi(vec2(vUv.x * 14.0, vUv.y * 9.0));
+          float fibers = 0.5 + 0.5 * sin(vUv.x * 72.0 + sin(vUv.y * 9.0) * 1.8);
+          float pulse = exp(-pow(fract(vUv.y * 2.2 - uTime * 0.38) - 0.5, 2.0) * 60.0);
+          seam = mix(smoothstep(0.30, 0.78, fibers), smoothstep(0.38, 0.72, cell), 0.45);
+          glow = pulse * 0.28;
+        } else if (uPattern < 2.5) {
+          float rings = 0.5 + 0.5 * sin(vUv.y * 42.0);
+          float cilia = voronoi(vec2(vUv.x * 22.0, vUv.y * 14.0));
+          seam = mix(smoothstep(0.32, 0.76, rings), smoothstep(0.36, 0.72, cilia), 0.52);
+        } else if (uPattern < 3.5) {
+          float folds = 0.5 + 0.5 * sin(vUv.y * 34.0 + sin(vUv.x * 20.0) * 1.1);
+          float micro = voronoi(vec2(vUv.x * 18.0, vUv.y * 12.0));
+          seam = mix(folds, smoothstep(0.36, 0.74, micro), 0.48);
+        } else if (uPattern < 4.5) {
+          float zBand = pow(abs(sin(vUv.y * 48.0)), 4.0);
+          float fiber = 0.5 + 0.5 * sin(vUv.x * 96.0 + sin(vUv.y * 8.0) * 0.6);
+          seam = clamp(0.55 * fiber + 0.45 * zBand, 0.0, 1.0);
+        } else if (uPattern < 5.5) {
+          float lam = 0.5 + 0.5 * sin(vUv.y * 54.0 + sin(vUv.x * 16.0) * 0.5);
+          float lac = 1.0 - smoothstep(0.08, 0.24, voronoi(vec2(vUv.x * 14.0, vUv.y * 10.0)));
+          seam = clamp(lam * 0.60 + lac * 0.50, 0.0, 1.0);
+        } else {
+          float mesh = voronoi(vec2(vUv.x * 12.0, vUv.y * 8.0));
+          seam = smoothstep(0.28, 0.58, mesh);
+          glow = smoothstep(0.55, 0.78, mesh) * 0.22;
+        }
+
         float ndv = clamp(abs(dot(normalize(vNormal), normalize(vViewDir))), 0.0, 1.0);
         float rim = pow(1.0 - ndv, 1.8);
-        vec3 base = mix(vec3(0.48, 0.09, 0.14), vec3(0.24, 0.04, 0.07), seam);
-        vec3 col = base + vec3(0.45, 0.12, 0.16) * rim * 0.55;
-        // Deep lumen darkening further down the artery into the capillary bed
-        float depthDark = smoothstep(0.0, 0.85, vUv.y);
-        col = mix(col, vec3(0.16, 0.03, 0.05), depthDark * 0.65);
+        vec3 base = mix(uColA, uColB, seam);
+        vec3 col = base + uRimCol * (rim * 0.42 + glow);
+        // Smooth atmospheric depth fade matching uDeepCol so the far end never forms a harsh black circle
+        float depthFade = smoothstep(0.12, 0.92, vUv.y);
+        col = mix(col, uDeepCol, depthFade * 0.92);
         gl_FragColor = vec4(col, 1.0);
       }
     `,
   });
+}
+
+// Build all 11 organic, wet-tissue 3D organ micro-histology interiors inside the hollow stencil tube.
+// Every geometry is sculpted & vertex-displaced with bumpMap and keeps the central camera corridor clear!
+function buildOrganInteriors(THREE, tissueBump) {
+  const interiors = {};
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v3 = new THREE.Vector3(), s3 = new THREE.Vector3(1, 1, 1);
+  const eul = new THREE.Euler();
+
+  // Shared miniature Evans-Fung biconcave red blood cell geometry
+  const miniRbcPts = [];
+  for (let i = 0; i <= 14; i++) {
+    const u = i / 14, s = Math.sqrt(Math.max(0, 1 - u * u));
+    const y = 0.5 * s * (0.207 + 2.003 * u * u - 1.123 * u * u * u * u) * 0.085;
+    miniRbcPts.push(new THREE.Vector2(Math.max(0.002, u * 0.105), y));
+  }
+  for (let i = 14; i >= 0; i--) {
+    const u = i / 14, s = Math.sqrt(Math.max(0, 1 - u * u));
+    const y = -0.5 * s * (0.207 + 2.003 * u * u - 1.123 * u * u * u * u) * 0.085;
+    miniRbcPts.push(new THREE.Vector2(Math.max(0.002, u * 0.105), y));
+  }
+  const miniRbcGeo = new THREE.LatheGeometry(miniRbcPts, 24);
+  const miniRbcMat = new THREE.MeshPhysicalMaterial({
+    color: 0xd61a2a, emissive: 0x520810, emissiveIntensity: 0.48, roughness: 0.22, clearcoat: 0.85,
+  });
+
+  // 1. VASCULAR (Cardiovascular / Atlas): 36 flowing Evans-Fung red blood cells (approved!)
+  {
+    const g = new THREE.Group();
+    const N = 36;
+    const mesh = new THREE.InstancedMesh(miniRbcGeo, miniRbcMat, N);
+    const seeds = [];
+    let s = 409; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < N; i++) {
+      seeds.push({ang: r() * Math.PI * 2, rad: 0.14 + r() * 0.23, z0: -0.95 - (i / N) * 5.8, rx: r() * 6, ry: r() * 6, sp: 0.35 + r() * 0.45});
+    }
+    mesh.frustumCulled = false;
+    g.add(mesh);
+    interiors.vascular = {
+      group: g,
+      mats: [miniRbcMat],
+      update(sec) {
+        for (let i = 0; i < N; i++) {
+          const d = seeds[i], span = 5.8;
+          const z = -0.95 - (((-d.z0 - 0.95 + sec * 0.65 * d.sp) % span) + span) % span;
+          eul.set(d.rx + sec * 0.6 * d.sp, d.ry + sec * 0.45 * d.sp, d.rx);
+          q.setFromEuler(eul);
+          m4.compose(v3.set(Math.cos(d.ang) * d.rad, Math.sin(d.ang) * d.rad, z), q, s3.setScalar(1));
+          mesh.setMatrixAt(i, m4);
+        }
+        mesh.instanceMatrix.needsUpdate = true;
+      },
+    };
+  }
+
+  // 2. NEURAL (Nervous): Organic undulating myelinated axons with smoothly tapered rounded myelin sheaths
+  //    (sculpted LatheGeometry with pinched paranodal collars at Nodes of Ranvier + soft dendritic tendrils)
+  {
+    const g = new THREE.Group();
+    const axonMat = new THREE.MeshPhysicalMaterial({
+      color: 0x5ea3d0, emissive: 0x0c3454, emissiveIntensity: 0.50, roughness: 0.32, clearcoat: 0.65, bumpMap: tissueBump, bumpScale: 0.015,
+    });
+    const myelinMat = new THREE.MeshPhysicalMaterial({
+      color: 0xbcd4e6, emissive: 0x162d47, emissiveIntensity: 0.32, roughness: 0.34, clearcoat: 0.70, sheen: 0.25, bumpMap: tissueBump, bumpScale: 0.025,
+    });
+    const pulseMat = new THREE.MeshBasicMaterial({color: 0x7dd3fc, transparent: true, opacity: 0.85});
+
+    // Organic sculpted myelin internode sleeve (tapered paranodal ends — zero flat cut pipe caps!)
+    const mylPts = [];
+    for (let i = 0; i <= 16; i++) {
+      const u = i / 16;
+      const y = (u - 0.5) * 0.44;
+      const bulge = Math.sin(u * Math.PI);
+      const r = 0.014 + 0.024 * Math.pow(bulge, 0.45) + 0.003 * Math.sin(u * Math.PI * 3);
+      mylPts.push(new THREE.Vector2(r, y));
+    }
+    const myelinGeo = displaceOrganic(new THREE.LatheGeometry(mylPts, 20), 0.05, 22.0, 2.1);
+    myelinGeo.rotateX(Math.PI / 2);
+
+    const axons = [];
+    for (let k = 0; k < 8; k++) {
+      const ang0 = (k / 8) * Math.PI * 2 + 0.22;
+      const rad = 0.30 + (k % 2) * 0.11;
+      const pts = [];
+      for (let j = 0; j <= 18; j++) {
+        const z = -0.45 - (j / 18) * 6.8;
+        const a = ang0 + Math.sin(z * 0.55 + k * 1.1) * 0.24;
+        const rr = rad + Math.cos(z * 0.42 + k) * 0.045;
+        pts.push(new THREE.Vector3(Math.cos(a) * rr, Math.sin(a) * rr, z));
+      }
+      const curve = new THREE.CatmullRomCurve3(pts);
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 52, 0.012, 10, false), axonMat));
+      for (let sIdx = 0; sIdx < 10; sIdx++) {
+        const u = (sIdx + 0.5) / 10;
+        const p = curve.getPointAt(u);
+        const tan = curve.getTangentAt(u);
+        const seg = new THREE.Mesh(myelinGeo, myelinMat);
+        seg.position.copy(p);
+        seg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), tan);
+        g.add(seg);
+      }
+      axons.push({curve, phase: k * 0.13});
+    }
+    const PULSE_N = 16;
+    const pulses = new THREE.InstancedMesh(new THREE.SphereGeometry(0.022, 12, 10), pulseMat, PULSE_N);
+    pulses.frustumCulled = false;
+    g.add(pulses);
+    interiors.neural = {
+      group: g,
+      mats: [axonMat, myelinMat, pulseMat],
+      update(sec) {
+        for (let i = 0; i < PULSE_N; i++) {
+          const ax = axons[i % axons.length];
+          const u = (sec * 0.28 + ax.phase + Math.floor(i / axons.length) * 0.5) % 1;
+          const p = ax.curve.getPointAt(u);
+          const sc = 0.7 + 0.4 * Math.sin(sec * 7 + i);
+          m4.compose(p, q.identity(), s3.setScalar(sc));
+          pulses.setMatrixAt(i, m4);
+        }
+        pulses.instanceMatrix.needsUpdate = true;
+      },
+    };
+  }
+
+  // 3. ALVEOLAR (Respiratory): Organic bumpy, irregularly-lobed alveolar sacs embedded into the bronchiole wall
+  //    + fine capillary threads + tiny delicate O2 / CO2 diffusion motes (zero shiny billiard balls!)
+  {
+    const g = new THREE.Group();
+    const alvMat = new THREE.MeshPhysicalMaterial({
+      color: 0xc26e7e, emissive: 0x3b121c, emissiveIntensity: 0.34, roughness: 0.48, clearcoat: 0.42, sheen: 0.30, bumpMap: tissueBump, bumpScale: 0.045,
+    });
+    const capThreadMat = new THREE.MeshPhysicalMaterial({
+      color: 0x991b27, emissive: 0x2e060b, emissiveIntensity: 0.35, roughness: 0.32, clearcoat: 0.72,
+    });
+    const o2Mat = new THREE.MeshBasicMaterial({color: 0xff6b81});
+    const co2Mat = new THREE.MeshBasicMaterial({color: 0x7dd3fc});
+
+    const sacGeoA = displaceOrganic(new THREE.SphereGeometry(0.145, 28, 22), 0.14, 16.0, 1.3);
+    const sacGeoB = displaceOrganic(new THREE.SphereGeometry(0.13, 26, 20), 0.16, 18.0, 4.7);
+    const sacs = [];
+    for (let i = 0; i < 48; i++) {
+      const ang = (i * 2.39996) % (Math.PI * 2);
+      const z = -0.85 - (i / 48) * 6.2;
+      const rad = 0.48 + (i % 3) * 0.045; // nestled naturally into the mucosal wall!
+      const m = new THREE.Mesh(i % 2 === 0 ? sacGeoA : sacGeoB, alvMat);
+      m.position.set(Math.cos(ang) * rad, Math.sin(ang) * rad, z);
+      m.rotation.set(i * 0.7, i * 1.1, ang);
+      const baseSc = 0.85 + (i % 4) * 0.15;
+      m.scale.set(baseSc, baseSc * 0.86, baseSc * 1.12);
+      g.add(m);
+      sacs.push({m, baseSc, ph: i * 0.35});
+    }
+    // Fine pulmonary capillary threads lacing over the alveolar wall
+    for (let k = 0; k < 4; k++) {
+      const pts = [];
+      for (let j = 0; j <= 20; j++) {
+        const u = j / 20, a = u * Math.PI * 2.5 + k * 1.57;
+        pts.push(new THREE.Vector3(Math.cos(a) * 0.44, Math.sin(a) * 0.44, -0.8 - u * 6.0));
+      }
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, 0.011, 8, false), capThreadMat));
+    }
+    const GAS_N = 28;
+    const o2 = new THREE.InstancedMesh(new THREE.SphereGeometry(0.010, 8, 6), o2Mat, GAS_N);
+    const co2 = new THREE.InstancedMesh(new THREE.SphereGeometry(0.009, 8, 6), co2Mat, GAS_N);
+    o2.frustumCulled = co2.frustumCulled = false;
+    g.add(o2, co2);
+    interiors.alveolar = {
+      group: g,
+      mats: [alvMat, capThreadMat, o2Mat, co2Mat],
+      update(sec) {
+        const breath = 1 + 0.045 * Math.sin(sec * 1.4);
+        for (const s of sacs) s.m.scale.set(s.baseSc * breath, s.baseSc * 0.86 * breath, s.baseSc * 1.12 * breath);
+        for (let i = 0; i < GAS_N; i++) {
+          const a = i * 1.7 + sec * 0.32;
+          const r1 = 0.12 + ((i * 0.13) % 0.22);
+          const z1 = -1.25 - ((i * 0.23 + sec * 0.42) % 5.4);
+          m4.compose(v3.set(Math.cos(a) * r1, Math.sin(a) * r1, z1), q.identity(), s3.setScalar(1));
+          o2.setMatrixAt(i, m4);
+          const z2 = -6.5 + ((i * 0.21 + sec * 0.36) % 5.2);
+          m4.compose(v3.set(Math.cos(-a) * (r1 + 0.04), Math.sin(-a) * (r1 + 0.04), z2), q.identity(), s3.setScalar(1));
+          co2.setMatrixAt(i, m4);
+        }
+        o2.instanceMatrix.needsUpdate = co2.instanceMatrix.needsUpdate = true;
+      },
+    };
+  }
+
+  // 4. VILLI (Digestive): Organic, velvety, curved & tapered intestinal villi densely carpeting the wall
+  //    (sculpted curved organic fingers with micro-velvet bumpMap — ZERO hot-dog capsules or giant marbles!)
+  {
+    const g = new THREE.Group();
+    const villusMat = new THREE.MeshPhysicalMaterial({
+      color: 0xb56654, emissive: 0x36140d, emissiveIntensity: 0.32, roughness: 0.58, clearcoat: 0.28, sheen: 0.38, bumpMap: tissueBump, bumpScale: 0.055,
+    });
+    const lipidMat = new THREE.MeshPhysicalMaterial({
+      color: 0xeab308, emissive: 0x713f12, emissiveIntensity: 0.45, roughness: 0.30, clearcoat: 0.72,
+    });
+
+    // Plump, rounded SEM-accurate intestinal villus (smooth rounded leaf/finger — zero trumpet flare or flat base!)
+    const vPts = [];
+    for (let i = 0; i <= 18; i++) {
+      const u = i / 18;
+      const y = u * 0.28;
+      // Gently rounded finger profile: plump body, softly domed tip
+      const tipCap = u > 0.80 ? Math.sqrt(Math.max(0.01, 1 - Math.pow((u - 0.80) / 0.20, 2))) : 1.0;
+      const r = (0.048 - 0.014 * u) * tipCap;
+      vPts.push(new THREE.Vector2(Math.max(0.002, r), y));
+    }
+    const vGeo = displaceOrganic(new THREE.LatheGeometry(vPts, 24), 0.10, 24.0, 3.2);
+    // Natural gentle organic bend along each villus
+    {
+      const pos = vGeo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const y = pos.getY(i);
+        pos.setX(i, pos.getX(i) + Math.pow(y / 0.28, 2) * 0.042);
+      }
+      vGeo.computeVertexNormals();
+    }
+
+    // Lush, densely packed carpet of 150 villi emerging organically from the mucosal folds
+    const villi = [];
+    for (let i = 0; i < 150; i++) {
+      const ang = (i * 2.39996) % (Math.PI * 2);
+      const z = -0.75 - (i / 150) * 6.4;
+      const tubeR = 0.60 - ((-z) / 7.8) * 0.14; // matches exact lumen wall radius at depth z
+      const m = new THREE.Mesh(vGeo, villusMat);
+      m.position.set(Math.cos(ang) * (tubeR + 0.05), Math.sin(ang) * (tubeR + 0.05), z);
+      m.rotation.z = ang + Math.PI / 2;
+      const sc = 0.88 + (i % 5) * 0.09;
+      m.scale.set(sc, sc * (0.95 + (i % 3) * 0.14), sc);
+      g.add(m);
+      villi.push({m, ph: i * 0.37});
+    }
+    const LIP_N = 26;
+    const lipids = new THREE.InstancedMesh(displaceOrganic(new THREE.SphereGeometry(0.012, 12, 10), 0.12, 20, 1), lipidMat, LIP_N);
+    lipids.frustumCulled = false;
+    g.add(lipids);
+    interiors.villi = {
+      group: g,
+      mats: [villusMat, lipidMat],
+      update(sec) {
+        for (const v of villi) v.m.rotation.x = Math.sin(sec * 1.2 + v.ph) * 0.14;
+        for (let i = 0; i < LIP_N; i++) {
+          const a = i * 2.1 + sec * 0.24;
+          const r = 0.12 + ((i * 0.09) % 0.16);
+          const z = -1.35 - ((i * 0.24 + sec * 0.38) % 5.4);
+          m4.compose(v3.set(Math.cos(a) * r, Math.sin(a) * r, z), q.identity(), s3.setScalar(0.8 + (i % 3) * 0.2));
+          lipids.setMatrixAt(i, m4);
+        }
+        lipids.instanceMatrix.needsUpdate = true;
+      },
+    };
+  }
+
+  // 5. SARCOMERE (Muscular): Organic undulating striated myofibril bundles + delicate endomysium connective wrap
+  //    (zero straight metal rods, zero neon hoops!)
+  {
+    const g = new THREE.Group();
+    const myofibrilMat = new THREE.MeshPhysicalMaterial({
+      color: 0x8f1d1d, emissive: 0x330707, emissiveIntensity: 0.34, roughness: 0.58, clearcoat: 0.26, sheen: 0.32, bumpMap: tissueBump, bumpScale: 0.05,
+    });
+    const endomysiumMat = new THREE.MeshPhysicalMaterial({
+      color: 0xd6b8a8, emissive: 0x2e1f18, emissiveIntensity: 0.22, roughness: 0.54, clearcoat: 0.24,
+    });
+    const caMat = new THREE.MeshBasicMaterial({color: 0xfde68a});
+
+    for (let k = 0; k < 14; k++) {
+      const ang = (k / 14) * Math.PI * 2;
+      const rad = 0.32 + (k % 2) * 0.11;
+      const pts = [];
+      for (let j = 0; j <= 16; j++) {
+        const z = -0.6 - (j / 16) * 6.6;
+        const a = ang + Math.sin(z * 0.65 + k) * 0.10;
+        pts.push(new THREE.Vector3(Math.cos(a) * rad, Math.sin(a) * rad, z));
+      }
+      const geo = displaceOrganic(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 56, 0.036, 18, false), 0.06, 22.0, k);
+      g.add(new THREE.Mesh(geo, myofibrilMat));
+    }
+    // Delicate organic collagenous endomysium rings wrapping the myofibril wall
+    const zDiscs = [];
+    for (let j = 0; j < 7; j++) {
+      const ringGeo = displaceOrganic(new THREE.TorusGeometry(0.45, 0.012, 14, 48), 0.08, 14.0, j * 1.7);
+      const r = new THREE.Mesh(ringGeo, endomysiumMat);
+      r.position.set(0, 0, -1.1 - j * 0.88);
+      g.add(r);
+      zDiscs.push({m: r, z0: -1.1 - j * 0.88});
+    }
+    const CA_N = 20;
+    const caMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.010, 8, 6), caMat, CA_N);
+    caMesh.frustumCulled = false;
+    g.add(caMesh);
+    interiors.sarcomere = {
+      group: g,
+      mats: [myofibrilMat, endomysiumMat, caMat],
+      update(sec) {
+        const contract = 0.06 * Math.sin(sec * 2.0);
+        for (let i = 0; i < zDiscs.length; i++) zDiscs[i].m.position.z = zDiscs[i].z0 * (1 - contract * 0.3);
+        for (let i = 0; i < CA_N; i++) {
+          const a = i * 1.9 + sec * 0.55;
+          const z = -1.35 - ((i * 0.28 + sec * 0.72) % 5.4);
+          m4.compose(v3.set(Math.cos(a) * 0.22, Math.sin(a) * 0.22, z), q.identity(), s3.setScalar(1));
+          caMesh.setMatrixAt(i, m4);
+        }
+        caMesh.instanceMatrix.needsUpdate = true;
+      },
+    };
+  }
+
+  // 6. OSTEON (Skeletal): Organic porous mineralized Haversian bone lamellae & trabecular struts
+  //    + central marrow sinusoid RBCs safely cleared from the camera near-plane (NEVER blocks lens!)
+  {
+    const g = new THREE.Group();
+    const boneMat = new THREE.MeshPhysicalMaterial({
+      color: 0xd9cfb8, emissive: 0x2b251b, emissiveIntensity: 0.30, roughness: 0.64, clearcoat: 0.14, bumpMap: tissueBump, bumpScale: 0.06,
+    });
+    for (let j = 0; j < 9; j++) {
+      const ringGeo = displaceOrganic(new THREE.TorusGeometry(0.46, 0.044, 14, 42), 0.16, 12.0, j * 2.1);
+      const ring = new THREE.Mesh(ringGeo, boneMat);
+      ring.position.set(0, 0, -0.85 - j * 0.78);
+      g.add(ring);
+    }
+    // Organic calcified trabecular bridges along the bone canal perimeter
+    for (let k = 0; k < 10; k++) {
+      const a1 = k * 0.65, a2 = a1 + 0.55;
+      const z = -1.0 - k * 0.58;
+      const pts = [
+        new THREE.Vector3(Math.cos(a1) * 0.50, Math.sin(a1) * 0.50, z),
+        new THREE.Vector3(Math.cos((a1 + a2) * 0.5) * 0.36, Math.sin((a1 + a2) * 0.5) * 0.36, z - 0.22),
+        new THREE.Vector3(Math.cos(a2) * 0.50, Math.sin(a2) * 0.50, z - 0.45),
+      ];
+      g.add(new THREE.Mesh(displaceOrganic(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.022, 8, false), 0.14, 18, k), boneMat));
+    }
+    const N = 20;
+    const marrowRbcs = new THREE.InstancedMesh(miniRbcGeo, miniRbcMat, N);
+    marrowRbcs.frustumCulled = false;
+    g.add(marrowRbcs);
+    interiors.osteon = {
+      group: g,
+      mats: [boneMat, miniRbcMat],
+      update(sec) {
+        for (let i = 0; i < N; i++) {
+          const a = i * 2.1 + sec * 0.22;
+          const rad = 0.15 + (i % 3) * 0.055; // keeps central camera axis 100% clear!
+          const z = -1.75 - ((i * 0.27 + sec * 0.36) % 5.2);
+          eul.set(i + sec * 0.4, i * 0.7 + sec * 0.3, 0);
+          q.setFromEuler(eul);
+          m4.compose(v3.set(Math.cos(a) * rad, Math.sin(a) * rad, z), q, s3.setScalar(0.78));
+          marrowRbcs.setMatrixAt(i, m4);
+        }
+        marrowRbcs.instanceMatrix.needsUpdate = true;
+      },
+    };
+  }
+
+  // 7. GLOMERULUS (Urinary): Organic twisted glomerular capillary loops + podocyte ridges + delicate ultrafiltrate
+  {
+    const g = new THREE.Group();
+    const capMat = new THREE.MeshPhysicalMaterial({color: 0x991b22, emissive: 0x330709, emissiveIntensity: 0.38, roughness: 0.30, clearcoat: 0.78, bumpMap: tissueBump, bumpScale: 0.03});
+    const podoMat = new THREE.MeshPhysicalMaterial({color: 0xd9b87a, emissive: 0x3b280b, emissiveIntensity: 0.32, roughness: 0.44, clearcoat: 0.40, bumpMap: tissueBump, bumpScale: 0.04});
+    const filtMat = new THREE.MeshBasicMaterial({color: 0xfbbf24});
+    for (let k = 0; k < 6; k++) {
+      const pts = [];
+      for (let j = 0; j <= 18; j++) {
+        const u = j / 18, a = u * Math.PI * 3.2 + k * 1.05;
+        pts.push(new THREE.Vector3(Math.cos(a) * 0.34, Math.sin(a) * 0.34, -0.85 - u * 6.0));
+      }
+      g.add(new THREE.Mesh(displaceOrganic(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, 0.038, 10, false), 0.10, 20, k), k % 2 === 0 ? capMat : podoMat));
+    }
+    const N = 24;
+    const filt = new THREE.InstancedMesh(new THREE.SphereGeometry(0.011, 8, 6), filtMat, N);
+    filt.frustumCulled = false;
+    g.add(filt);
+    interiors.glomerulus = {
+      group: g,
+      mats: [capMat, podoMat, filtMat],
+      update(sec) {
+        for (let i = 0; i < N; i++) {
+          const a = i * 1.6 + sec * 0.36;
+          const r = 0.14 + ((i * 0.11) % 0.18);
+          const z = -1.35 - ((i * 0.24 + sec * 0.50) % 5.4);
+          m4.compose(v3.set(Math.cos(a) * r, Math.sin(a) * r, z), q.identity(), s3.setScalar(1));
+          filt.setMatrixAt(i, m4);
+        }
+        filt.instanceMatrix.needsUpdate = true;
+      },
+    };
+  }
+
+  // 8. ISLET (Endocrine): Organic lobular pancreatic beta-cell acini + delicate hormone vesicles
+  {
+    const g = new THREE.Group();
+    const betaMat = new THREE.MeshPhysicalMaterial({color: 0xc48f52, emissive: 0x331f0a, emissiveIntensity: 0.34, roughness: 0.46, clearcoat: 0.45, bumpMap: tissueBump, bumpScale: 0.045});
+    const hormMat = new THREE.MeshBasicMaterial({color: 0xd8b4fe});
+    const acGeo = displaceOrganic(new THREE.SphereGeometry(0.13, 26, 20), 0.15, 16, 2.5);
+    for (let i = 0; i < 36; i++) {
+      const ang = (i * 2.39996) % (Math.PI * 2);
+      const z = -0.85 - (i / 36) * 6.0;
+      const m = new THREE.Mesh(acGeo, betaMat);
+      m.position.set(Math.cos(ang) * 0.46, Math.sin(ang) * 0.46, z);
+      m.rotation.set(i * 0.6, i * 0.9, ang);
+      g.add(m);
+    }
+    const N = 28;
+    const vesicles = new THREE.InstancedMesh(new THREE.SphereGeometry(0.012, 8, 6), hormMat, N);
+    vesicles.frustumCulled = false;
+    g.add(vesicles);
+    interiors.islet = {
+      group: g,
+      mats: [betaMat, hormMat],
+      update(sec) {
+        for (let i = 0; i < N; i++) {
+          const a = i * 2.2 + sec * 0.30;
+          const r = 0.14 + ((i * 0.12) % 0.18);
+          const z = -1.35 - ((i * 0.22 + sec * 0.44) % 5.4);
+          m4.compose(v3.set(Math.cos(a) * r, Math.sin(a) * r, z), q.identity(), s3.setScalar(0.85 + 0.25 * Math.sin(sec * 3 + i)));
+          vesicles.setMatrixAt(i, m4);
+        }
+        vesicles.instanceMatrix.needsUpdate = true;
+      },
+    };
+  }
+
+  // 9. LYMPHOID (Lymphatic & Immune): Reticular trabeculae + organic amoeboid leukocytes
+  {
+    const g = new THREE.Group();
+    const leukMat = new THREE.MeshPhysicalMaterial({color: 0x38bdf8, emissive: 0x0c4a6e, emissiveIntensity: 0.48, roughness: 0.30, clearcoat: 0.76, bumpMap: tissueBump, bumpScale: 0.04});
+    const retMat = new THREE.MeshPhysicalMaterial({color: 0x5eead4, emissive: 0x134e4a, emissiveIntensity: 0.35, roughness: 0.44});
+    for (let k = 0; k < 10; k++) {
+      const a1 = k * 0.72, a2 = a1 + 1.8;
+      const z = -0.95 - k * 0.62;
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(Math.cos(a1) * 0.50, Math.sin(a1) * 0.50, z),
+        new THREE.Vector3(Math.cos(a1 + 0.9) * 0.28, Math.sin(a1 + 0.9) * 0.28, z - 0.22),
+        new THREE.Vector3(Math.cos(a2) * 0.50, Math.sin(a2) * 0.50, z - 0.45),
+      ]);
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.011, 8, false), retMat));
+    }
+    const N = 20;
+    const leukGeo = displaceOrganic(new THREE.SphereGeometry(0.068, 22, 16), 0.18, 18, 5.1);
+    const leukos = new THREE.InstancedMesh(leukGeo, leukMat, N);
+    leukos.frustumCulled = false;
+    g.add(leukos);
+    interiors.lymphoid = {
+      group: g,
+      mats: [leukMat, retMat],
+      update(sec) {
+        for (let i = 0; i < N; i++) {
+          const a = i * 1.9 + sec * 0.22;
+          const r = 0.16 + ((i * 0.13) % 0.20);
+          const z = -1.45 - ((i * 0.28 + sec * 0.32) % 5.4);
+          eul.set(i + sec * 0.3, i * 0.5 + sec * 0.25, 0);
+          q.setFromEuler(eul);
+          m4.compose(v3.set(Math.cos(a) * r, Math.sin(a) * r, z), q, s3.setScalar(0.85 + 0.15 * Math.sin(sec * 2 + i)));
+          leukos.setMatrixAt(i, m4);
+        }
+        leukos.instanceMatrix.needsUpdate = true;
+      },
+    };
+  }
+
+  // 10. FOLLICLE (Integumentary): Organic hair shaft + dermal collagen fibers + thermoregulatory RBCs
+  {
+    const g = new THREE.Group();
+    const hairMat = new THREE.MeshPhysicalMaterial({color: 0x452c1e, emissive: 0x1a0e08, emissiveIntensity: 0.28, roughness: 0.44, clearcoat: 0.52, bumpMap: tissueBump, bumpScale: 0.03});
+    const shaftGeo = displaceOrganic(new THREE.CylinderGeometry(0.075, 0.058, 6.8, 20, 18), 0.06, 16, 2.2);
+    shaftGeo.rotateX(Math.PI / 2);
+    const shaft = new THREE.Mesh(shaftGeo, hairMat);
+    shaft.position.set(0.24, 0.12, -3.9);
+    g.add(shaft);
+    const N = 16;
+    const dermalRbcs = new THREE.InstancedMesh(miniRbcGeo, miniRbcMat, N);
+    dermalRbcs.frustumCulled = false;
+    g.add(dermalRbcs);
+    interiors.follicle = {
+      group: g,
+      mats: [hairMat, miniRbcMat],
+      update(sec) {
+        for (let i = 0; i < N; i++) {
+          const a = i * 1.4 + sec * 0.28;
+          const z = -1.45 - ((i * 0.32 + sec * 0.38) % 5.2);
+          eul.set(i + sec * 0.5, i * 0.8 + sec * 0.35, 0);
+          q.setFromEuler(eul);
+          m4.compose(v3.set(-0.22 + Math.cos(a) * 0.10, -0.08 + Math.sin(a) * 0.10, z), q, s3.setScalar(0.78));
+          dermalRbcs.setMatrixAt(i, m4);
+        }
+        dermalRbcs.instanceMatrix.needsUpdate = true;
+      },
+    };
+  }
+
+  // 11. GAMETE (Reproductive): Organic granulosa follicle wall surrounding luminous zona & gamete
+  {
+    const g = new THREE.Group();
+    const granMat = new THREE.MeshPhysicalMaterial({color: 0xd97595, emissive: 0x421324, emissiveIntensity: 0.36, roughness: 0.42, clearcoat: 0.58, bumpMap: tissueBump, bumpScale: 0.04});
+    const zonaMat = new THREE.MeshPhysicalMaterial({color: 0xfef3c7, emissive: 0x78350f, emissiveIntensity: 0.44, roughness: 0.26, clearcoat: 0.84, bumpMap: tissueBump, bumpScale: 0.02});
+    const granGeo = displaceOrganic(new THREE.SphereGeometry(0.095, 22, 16), 0.14, 18, 6.2);
+    for (let i = 0; i < 40; i++) {
+      const a = (i * 2.39996) % (Math.PI * 2);
+      const z = -0.85 - (i / 40) * 5.8;
+      const m = new THREE.Mesh(granGeo, granMat);
+      m.position.set(Math.cos(a) * 0.46, Math.sin(a) * 0.46, z);
+      g.add(m);
+    }
+    const core = new THREE.Mesh(displaceOrganic(new THREE.SphereGeometry(0.15, 28, 22), 0.06, 14, 1.1), zonaMat);
+    core.position.set(0, 0, -2.9);
+    g.add(core);
+    interiors.gamete = {
+      group: g,
+      mats: [granMat, zonaMat],
+      update(sec) {
+        core.scale.setScalar(1 + 0.035 * Math.sin(sec * 1.5));
+      },
+    };
+  }
+
+  return interiors;
 }
 
 export function initBioSystems({THREE, renderer}) {
@@ -186,24 +757,19 @@ export function initBioSystems({THREE, renderer}) {
 
   const tissueBump = createTissueBumpTexture(THREE);
   const skinEnvMat = createSkinEnvelopeMaterial(THREE);
-  const arteryIntimaMat = createArteryIntimaMaterial(THREE);
+  const organLumenMat = createOrganLumenMaterial(THREE);
 
-  // ---- Physical 3D Coronary Artery Ostium & Hollow Arterial Lumen (True Stencil 3D Portal) ----
-  // 1) ostiumRimGroup sits on the anterior surface of the NIH heart inside bioScene.
-  // 2) maskScene writes stencil = 1 strictly inside the circular opening of the ostium lip.
-  // 3) lumenScene renders the unobstructed Voronoi crimson arterial intima + 36 flowing Evans-Fung RBCs
-  //    ONLY through that circular opening (or full-screen once the camera passes inside the lumen),
-  //    so ZERO heart/spine/lung polygons can EVER poke through the hollow artery walls!
+  // ---- Dynamic Per-Organ 3D Stencil Portal (shared across all 11 organ systems) ----
   const ostiumRimGroup = new THREE.Group();
   ostiumRimGroup.visible = false;
   const ostiumLipMat = new THREE.MeshPhysicalMaterial({
     color: 0x991b27,
     emissive: 0x33060c,
     emissiveIntensity: 0.42,
-    roughness: 0.26,
-    clearcoat: 0.90,
+    roughness: 0.28,
+    clearcoat: 0.85,
     bumpMap: tissueBump,
-    bumpScale: 0.03,
+    bumpScale: 0.035,
   });
   const ostiumCollarGeo = new THREE.CylinderGeometry(0.62, 0.94, 0.85, 48, 8, true);
   ostiumCollarGeo.rotateX(Math.PI / 2);
@@ -230,79 +796,82 @@ export function initBioSystems({THREE, renderer}) {
   maskScene.add(ostiumMaskMesh);
 
   const lumenScene = new THREE.Scene();
-  const lumenKey = new THREE.DirectionalLight(0xffe4e6, 1.35);
+  lumenScene.fog = new THREE.FogExp2(0x26060b, 0.22);
+  const lumenKey = new THREE.DirectionalLight(0xfff4f4, 1.35);
   lumenKey.position.set(6, 12, 16);
-  const lumenHemi = new THREE.HemisphereLight(0xffb4be, 0x26050a, 0.65);
+  const lumenHemi = new THREE.HemisphereLight(0xeef6ff, 0x1a0c12, 0.72);
   lumenScene.add(lumenKey, lumenHemi);
 
   const arteryPortal = new THREE.Group();
   lumenScene.add(arteryPortal);
 
-  // Hollow Voronoi-textured crimson endothelial intima lining extending inward (-Z)
-  const arteryTubeGeo = new THREE.CylinderGeometry(0.60, 0.44, 7.6, 56, 28, true);
+  // Hollow multi-pattern histological lumen wall extending inward (-Z)
+  const arteryTubeGeo = new THREE.CylinderGeometry(0.60, 0.46, 7.8, 56, 28, true);
   arteryTubeGeo.rotateX(Math.PI / 2);
-  arteryTubeGeo.translate(0, 0, -3.8);
-  const arteryTube = new THREE.Mesh(arteryTubeGeo, arteryIntimaMat);
-  arteryPortal.add(arteryTube);
+  arteryTubeGeo.translate(0, 0, -3.9);
+  arteryPortal.add(new THREE.Mesh(arteryTubeGeo, organLumenMat));
 
-  // Deep crimson lumen end-cap so the far tunnel fades into dark arterial depth
-  const lumenCapMat = new THREE.MeshBasicMaterial({color: 0x1a0306, side: THREE.DoubleSide});
-  const lumenCap = new THREE.Mesh(new THREE.CircleGeometry(0.46, 32), lumenCapMat);
-  lumenCap.position.set(0, 0, -7.58);
+  // Soft depth-matched end-cap (blends seamlessly with FogExp2 — zero harsh black circle!)
+  const lumenCapMat = new THREE.MeshBasicMaterial({color: 0x26060b, side: THREE.DoubleSide});
+  const lumenCap = new THREE.Mesh(new THREE.CircleGeometry(0.50, 32), lumenCapMat);
+  lumenCap.position.set(0, 0, -7.75);
   arteryPortal.add(lumenCap);
 
-  // Warm intravascular point lights illuminating the flowing RBCs inside the coronary lumen
-  const lumenLight = new THREE.PointLight(0xffa6b0, 3.6, 10.0, 1.2);
+  // Interior illumination inside the hollow lumen
+  const lumenLight = new THREE.PointLight(0xffe4e6, 3.2, 10.0, 1.2);
   lumenLight.position.set(0, 0.08, -1.6);
   arteryPortal.add(lumenLight);
-  const lumenLightDeep = new THREE.PointLight(0xff6b7a, 2.8, 9.0, 1.3);
+  const lumenLightDeep = new THREE.PointLight(0xbae6fd, 2.4, 9.0, 1.3);
   lumenLightDeep.position.set(0, -0.05, -4.5);
   arteryPortal.add(lumenLightDeep);
 
-  // Miniature Evans-Fung red blood cells physically flowing inside the artery lumen!
-  const miniRbcPts = [];
-  for (let i = 0; i <= 14; i++) {
-    const u = i / 14, s = Math.sqrt(Math.max(0, 1 - u * u));
-    const y = 0.5 * s * (0.207 + 2.003 * u * u - 1.123 * u * u * u * u) * 0.085;
-    miniRbcPts.push(new THREE.Vector2(Math.max(0.002, u * 0.105), y));
+  // Mount all 11 organic 3D organ interiors inside arteryPortal
+  const interiors = buildOrganInteriors(THREE, tissueBump);
+  const allLumenMats = new Set([organLumenMat, lumenCapMat]);
+  for (const entry of Object.values(interiors)) {
+    entry.group.visible = false;
+    arteryPortal.add(entry.group);
+    for (const m of entry.mats) allLumenMats.add(m);
   }
-  for (let i = 14; i >= 0; i--) {
-    const u = i / 14, s = Math.sqrt(Math.max(0, 1 - u * u));
-    const y = -0.5 * s * (0.207 + 2.003 * u * u - 1.123 * u * u * u * u) * 0.085;
-    miniRbcPts.push(new THREE.Vector2(Math.max(0.002, u * 0.105), y));
-  }
-  const miniRbcGeo = new THREE.LatheGeometry(miniRbcPts, 24);
-  const miniRbcMat = new THREE.MeshPhysicalMaterial({
-    color: 0xd61a2a, emissive: 0x520810, emissiveIntensity: 0.48, roughness: 0.20, clearcoat: 0.88,
-  });
-  const MINI_RBC_N = 36;
-  const miniRbcs = new THREE.InstancedMesh(miniRbcGeo, miniRbcMat, MINI_RBC_N);
-  const miniRbcSeeds = [];
-  {
-    let s = 409; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-    for (let i = 0; i < MINI_RBC_N; i++) {
-      miniRbcSeeds.push({
-        ang: r() * Math.PI * 2,
-        rad: 0.08 + r() * 0.27,
-        z0: -0.55 - (i / MINI_RBC_N) * 6.2,
-        rx: r() * 6, ry: r() * 6, sp: 0.35 + r() * 0.45,
-      });
-    }
-  }
-  miniRbcs.frustumCulled = false;
-  arteryPortal.add(miniRbcs);
-  const lumenMats = [arteryIntimaMat, lumenCapMat, miniRbcMat];
+  const lumenMats = [...allLumenMats];
 
   const state = {
     loaded: false,
     loading: false,
     organs: [],
+    organBoxes: {},
     sysBounds: {},
+    portals: {},
     heartMesh: null,
     lungsMesh: null,
     heartCenter: new THREE.Vector3(0.4, 8.2, 1.2),
-    vesselMouth: new THREE.Vector3(0.4, 8.35, 3.85),
+    activeMouth: new THREE.Vector3(0.4, 8.35, 3.85),
+    activeInteriorKind: 'vascular',
   };
+
+  function computePortalAnchors() {
+    const tmpC = new THREE.Vector3();
+    const allSys = ['atlas', 'cardiovascular', 'nervous', 'respiratory', 'digestive',
+      'muscular', 'skeletal', 'urinary', 'endocrine', 'lymphatic', 'integumentary', 'reproductive'];
+    for (const sysId of allSys) {
+      const spec = bioPortalSpecFor(sysId);
+      const box = state.organBoxes[spec.organKey] || state.sysBounds[sysId]?.box;
+      if (box) {
+        box.getCenter(tmpC);
+        let zFront = box.max.z + 0.32;
+        if (sysId === 'atlas' || sysId === 'cardiovascular') {
+          const vBox = state.organBoxes['cardiovascular__vasculature'];
+          if (vBox) zFront = Math.max(zFront, vBox.max.z + 0.35);
+        } else if (sysId === 'nervous') {
+          const eBox = state.organBoxes['nervous__eyes'];
+          if (eBox) zFront = Math.max(zFront, eBox.max.z + 0.35);
+        }
+        state.portals[sysId] = new THREE.Vector3(tmpC.x + spec.offset[0], tmpC.y + spec.offset[1], zFront);
+      } else {
+        state.portals[sysId] = new THREE.Vector3(state.heartCenter.x + 0.12, state.heartCenter.y + 0.15, 3.85);
+      }
+    }
+  }
 
   function ensureLoaded() {
     if (state.loaded || state.loading) return;
@@ -316,7 +885,6 @@ export function initBioSystems({THREE, renderer}) {
       const tmpBox = new THREE.Box3();
       const tmpCenter = new THREE.Vector3();
       const tmpSize = new THREE.Vector3();
-      let thoraxFrontZ = 3.2;
 
       model.traverse(obj => {
         if (!obj.isMesh) return;
@@ -356,6 +924,11 @@ export function initBioSystems({THREE, renderer}) {
         tmpBox.getSize(tmpSize);
         const radius = Math.max(2.0, tmpSize.length() * 0.5);
 
+        if (key) {
+          if (!state.organBoxes[key]) state.organBoxes[key] = new THREE.Box3();
+          state.organBoxes[key].union(tmpBox);
+        }
+
         if (!spec.skinEnvelope) {
           if (!sysBox[spec.sys]) sysBox[spec.sys] = new THREE.Box3();
           sysBox[spec.sys].union(tmpBox);
@@ -377,27 +950,19 @@ export function initBioSystems({THREE, renderer}) {
         if (key === 'cardiovascular__heart') {
           state.heartMesh = obj;
           state.heartCenter.copy(tmpCenter);
-          thoraxFrontZ = Math.max(thoraxFrontZ, tmpBox.max.z);
-        } else if (key === 'cardiovascular__vasculature') {
-          thoraxFrontZ = Math.max(thoraxFrontZ, tmpBox.max.z);
         } else if (key === 'respiratory__lungs') {
           state.lungsMesh = obj;
         }
       });
 
-      // Anchor the Coronary Artery Ostium cleanly on the anterior-most surface of the heart (+Z)
-      state.vesselMouth.set(state.heartCenter.x + 0.12, state.heartCenter.y + 0.15, thoraxFrontZ + 0.35);
-      ostiumRimGroup.position.copy(state.vesselMouth);
-      ostiumMaskMesh.position.set(state.vesselMouth.x, state.vesselMouth.y, state.vesselMouth.z + 0.02);
-      arteryPortal.position.copy(state.vesselMouth);
-
       for (const [sysId, box] of Object.entries(sysBox)) {
         const c = new THREE.Vector3(), sz = new THREE.Vector3();
         box.getCenter(c);
         box.getSize(sz);
-        state.sysBounds[sysId] = {center: c, radius: Math.max(4.5, sz.length() * 0.5)};
+        state.sysBounds[sysId] = {center: c, radius: Math.max(4.5, sz.length() * 0.5), box};
       }
 
+      computePortalAnchors();
       atlasHolder.add(model);
       state.loaded = true;
       state.loading = false;
@@ -410,19 +975,12 @@ export function initBioSystems({THREE, renderer}) {
   const ray = new THREE.Raycaster();
   const fullCenter = new THREE.Vector3(0, 5.2, 0);
   const focusCur = new THREE.Vector3(0, 5.2, 0);
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v3 = new THREE.Vector3(), s3 = new THREE.Vector3(1, 1, 1);
-  const eul = new THREE.Euler();
   const straightDir = new THREE.Vector3(0, 0, -1);
   const effDir = new THREE.Vector3();
   let distCur = 58;
   let lastActive = false;
 
-  // True Physical Dive Update (ZERO ghosted organ crossfade!):
-  // - L = -0.15 .. -2.22: NIH Visible Human stays 100% opaque solid geometry.
-  // - Camera flies from full body (L = -0.38) -> thorax/heart (L = -1.35) -> straight into
-  //   the circular Coronary Artery Ostium (L = -1.75) -> DEEP INSIDE the hollow crimson arterial lumen (L = -2.12).
-  // - At L <= -2.22, the camera is already deep inside the circular arterial tube and hands off seamlessly
-  //   to micro.js's identically-styled crimson endothelial capillary corridor!
+  // True Physical Dive Update across ALL 11 Organ Systems (ZERO ghosted organ crossfade!)
   function update(systemId, L, sec, dead) {
     const active = L > -2.22;
     lastActive = active;
@@ -431,7 +989,6 @@ export function initBioSystems({THREE, renderer}) {
     ensureLoaded();
     atlasHolder.scale.setScalar(1.0);
 
-    // Physiological motion: subtle cardiac beat + respiratory lung expansion
     if (state.loaded && !dead) {
       const beatPhase = (sec * 1.13) % 1;
       const beat = 1.0 + 0.022 * Math.exp(-Math.pow((beatPhase - 0.14) / 0.055, 2));
@@ -442,10 +999,10 @@ export function initBioSystems({THREE, renderer}) {
 
     const focusAll = systemId === 'atlas';
     const diveT = Math.min(1, Math.max(0, (-0.38 - L) / 1.80));
+    const portalSpec = bioPortalSpecFor(systemId);
 
-    // Skin envelope dissolves early as camera enters the thoracic cavity
     const skinDiveFade = 1 - smooth(0.05, 0.42, diveT);
-    skinEnvMat.uniforms.uOpacity.value = systemId === 'integumentary' ? 0.92 : (focusAll ? 0.44 * skinDiveFade : 0.20 * skinDiveFade);
+    skinEnvMat.uniforms.uOpacity.value = systemId === 'integumentary' ? 0.94 : (focusAll ? 0.44 * skinDiveFade : 0.20 * skinDiveFade);
 
     // All active organs stay 100% OPAQUE (never ghosted!)
     for (const o of state.organs) {
@@ -463,52 +1020,63 @@ export function initBioSystems({THREE, renderer}) {
       o.mat.emissiveIntensity = selected ? (o.mat.userData.baseEmissive ?? 0.30) * (focusAll ? 1.0 : 1.25) : 0.07;
     }
 
-    // Show & animate the Coronary Artery Ostium + internal RBCs once diving into the heart/organ
+    // Position & style the 3D Stencil Organ Portal for the active organ system
+    const mouthPos = state.portals[systemId] || state.activeMouth;
+    state.activeMouth.copy(mouthPos);
+    ostiumRimGroup.position.copy(mouthPos);
+    ostiumMaskMesh.position.set(mouthPos.x, mouthPos.y, mouthPos.z + 0.02);
+    arteryPortal.position.copy(mouthPos);
+
+    ostiumLipMat.color.setHex(portalSpec.lipColor);
+    ostiumLipMat.emissive.setHex(portalSpec.lipEmissive);
+    organLumenMat.uniforms.uColA.value.setHex(portalSpec.wallA);
+    organLumenMat.uniforms.uColB.value.setHex(portalSpec.wallB);
+    organLumenMat.uniforms.uRimCol.value.setHex(portalSpec.wallRim);
+    organLumenMat.uniforms.uDeepCol.value.setHex(portalSpec.lumenBgHex);
+    organLumenMat.uniforms.uPattern.value = portalSpec.pattern;
+    lumenCapMat.color.setHex(portalSpec.lumenBgHex);
+    lumenScene.fog.color.setHex(portalSpec.lumenBgHex);
+    lumenLight.color.setHex(portalSpec.wallRim);
+
     const showPortal = state.loaded && diveT > 0.22;
     ostiumRimGroup.visible = showPortal;
     arteryPortal.visible = showPortal;
-    if (showPortal) {
-      arteryIntimaMat.uniforms.uTime.value = sec;
-      for (let i = 0; i < MINI_RBC_N; i++) {
-        const d = miniRbcSeeds[i];
-        const span = 6.2;
-        const z = -0.55 - (((-d.z0 - 0.55 + sec * 0.65 * d.sp) % span) + span) % span;
-        eul.set(d.rx + sec * 0.6 * d.sp, d.ry + sec * 0.45 * d.sp, d.rx);
-        q.setFromEuler(eul);
-        m4.compose(v3.set(Math.cos(d.ang) * d.rad, Math.sin(d.ang) * d.rad, z), q, s3);
-        miniRbcs.setMatrixAt(i, m4);
-      }
-      miniRbcs.instanceMatrix.needsUpdate = true;
+    state.activeInteriorKind = portalSpec.interiorKind;
+    for (const [kind, entry] of Object.entries(interiors)) {
+      const on = showPortal && kind === portalSpec.interiorKind;
+      entry.group.visible = on;
+      if (on) entry.update(sec);
     }
+    if (showPortal) organLumenMat.uniforms.uTime.value = sec;
 
     const sys = bioSystemById(systemId);
     const b = (!focusAll && state.sysBounds[systemId]) ? state.sysBounds[systemId] : null;
-    // Aim straight down the centerline of the Coronary Artery Ostium (-Z) so the camera passes cleanly THROUGH the circular mouth!
-    const intoLumen = smooth(0.55, 1.0, diveT);
-    const vesselTarget = state.vesselMouth.clone().add(new THREE.Vector3(0, 0, -4.4 * intoLumen));
+    // Calibrate portal entry timing uniformly across ALL organs (small or large!) so:
+    //   - L ≈ -1.55 shows the 100% solid NIH organ with the circular stencil portal cleanly framed
+    //   - L <= -1.95 passes smoothly inside the circular portal into the unobstructed organ lumen!
+    const intoLumen = smooth(0.58, 1.0, diveT);
+    const portalTarget = mouthPos.clone().add(new THREE.Vector3(0, 0, -4.4 * intoLumen));
+    const organBox = state.organBoxes[portalSpec.organKey];
+    const organCenter = organBox ? organBox.getCenter(new THREE.Vector3()) : (b ? b.center : portalTarget);
     const focusPos = focusAll
-      ? fullCenter.clone().lerp(state.heartCenter, smooth(0.05, 0.42, diveT)).lerp(vesselTarget, smooth(0.38, 0.78, diveT))
-      : (b ? b.center.clone().lerp(vesselTarget, smooth(0.45, 0.85, diveT)) : vesselTarget);
+      ? fullCenter.clone().lerp(state.heartCenter, smooth(0.05, 0.42, diveT)).lerp(portalTarget, smooth(0.38, 0.78, diveT))
+      : organCenter.clone().lerp(portalTarget, smooth(0.35, 0.76, diveT));
 
     const isPortrait = typeof innerWidth !== 'undefined' && typeof innerHeight !== 'undefined' && innerWidth < innerHeight;
-    // Ease portrait aspectBoost back to 1.0 as we enter the artery lumen so phone enters the exact same depth as desktop!
     const aspectBoost = isPortrait ? (1.0 + 0.32 * (1 - smooth(0.55, 0.85, diveT))) : 1.0;
 
-    let baseDist;
-    if (focusAll) {
-      baseDist = 58 * aspectBoost;
-    } else if (b) {
-      baseDist = Math.max(12, Math.min(46, b.radius * 2.15)) * aspectBoost;
-    } else {
-      baseDist = 34 * aspectBoost;
-    }
-
-    const zoomMult = Math.pow(0.032, Math.pow(diveT, 1.05));
-    const idealDist = Math.max(1.85, baseDist * zoomMult);
+    // Normalize camera approach distance so smaller organs (Brain, Pancreas, Kidneys) don't enter the portal prematurely!
+    const organBaseDist = focusAll
+      ? 58
+      : (b ? Math.max(24, Math.min(46, b.radius * 2.15)) : 34);
+    const baseDist = organBaseDist * aspectBoost;
+    const zoomMult = Math.pow(0.036, Math.pow(diveT, 1.05));
+    const idealDist = Math.max(1.95, baseDist * zoomMult);
 
     return {
-      bgHex: dead ? 0x0a0d12 : (diveT > 0.78 ? 0x26060b : 0x0b0f17),
+      bgHex: dead ? 0x0a0d12 : (diveT > 0.78 ? portalSpec.lumenBgHex : 0x0b0f17),
       system: sys,
+      portalSpec,
       mode: 'atlas',
       focusPos,
       idealDist,
@@ -524,7 +1092,6 @@ export function initBioSystems({THREE, renderer}) {
     focusCur.lerp(bioRes.focusPos, kCam);
     distCur += (bioRes.idealDist - distCur) * kCam;
 
-    // Align camera smoothly along the centerline (-Z) of the Coronary Artery Ostium as we fly inside
     const alignT = smooth(0.55, 0.88, bioRes.diveT);
     effDir.copy(dir).lerp(straightDir, alignT).normalize();
 
@@ -537,14 +1104,13 @@ export function initBioSystems({THREE, renderer}) {
     bioCam.far = 1200;
     bioCam.updateProjectionMatrix();
 
-    const insideLumen = bioRes.showPortal && bioCam.position.z <= state.vesselMouth.z + 0.08;
+    const insideLumen = bioRes.showPortal && bioCam.position.z <= state.activeMouth.z + 0.08;
     const prevAutoClear = renderer.autoClear;
     renderer.autoClear = false;
     renderer.setClearColor(bioRes.bgHex, 1);
     renderer.clear(true, true, true);
 
     if (insideLumen) {
-      // Camera is INSIDE the circular coronary artery lumen: render pure unobstructed arterial wall + flowing RBCs!
       for (const m of lumenMats) {
         m.stencilWrite = false;
         m.stencilFunc = THREE.AlwaysStencilFunc;
@@ -552,7 +1118,6 @@ export function initBioSystems({THREE, renderer}) {
       lumenScene.background = new THREE.Color(bioRes.bgHex);
       renderer.render(lumenScene, bioCam);
     } else {
-      // Camera is OUTSIDE the ostium: render 100% solid NIH body + heart, then render unobstructed hollow lumen strictly inside the circular opening via stencil!
       bioScene.background = new THREE.Color(bioRes.bgHex);
       renderer.render(bioScene, bioCam);
       if (bioRes.showPortal) {

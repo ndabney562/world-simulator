@@ -15,7 +15,7 @@ import {AREAS, conditionsFor} from './streets-rules.js';
 import {DEEP_MIN_L} from './deep-scales-rules.js';
 import {initDeepScales} from './deep-scales.js';
 import {initBioSystems} from './bio-systems.js';
-import {bioSystemById} from './bio-systems-rules.js';
+import {bioSystemById, bioPortalSpecFor} from './bio-systems-rules.js';
 import {createTwilightEnv, createHeroHumanManager} from './hero-human.js';
 
 const PERSON_TOP_L = 0.3;   // the Person stop's log10 width when no street resident is followed (a 3D figure in the micro scene)
@@ -1279,7 +1279,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     }
 
     // Continuous physiological background: Crimson Arterial Lumen -> Plasma Fluid -> Deep Nuclear Sapphire -> Quantum
-    const vascularBgHex = dead ? 0x1a1518 : 0x26060b;
+    const vascularBgHex = dead ? 0x1a1518 : bioPortalSpecFor(M.bioSystem).lumenBgHex;
     const fluidBgHex = dead ? 0x0a0d12 : feverK > 0.1 ? 0x1c0b09 : sick ? 0x081620 : 0x071822;
     const nuclearBgHex = 0x03060d;
     const fluidMix = smooth(-2.35, -3.25, M.L);

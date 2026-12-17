@@ -52,3 +52,21 @@ test('bioDiscoveryFor returns interconnected macro and cellular scientific entri
   assert.equal(cell.diveL, -8.6);
   assert.match(cell.fact, /glomerular|podocyte/i);
 });
+
+test('every human organ system defines a dedicated 3D stencil portal specification', async () => {
+  const {BIO_SYSTEM_ORDER, BIO_PORTAL_SPECS, bioPortalSpecFor} = await import(modUrl);
+  const seenKinds = new Set();
+  for (const id of BIO_SYSTEM_ORDER) {
+    const spec = BIO_PORTAL_SPECS[id];
+    assert.ok(spec, `missing portal spec for ${id}`);
+    assert.equal(bioPortalSpecFor(id), spec);
+    assert.ok(typeof spec.organKey === 'string' && spec.organKey.includes('__'));
+    assert.ok(typeof spec.portalName === 'string' && spec.portalName.length > 4);
+    assert.equal(spec.offset.length, 2);
+    assert.equal(typeof spec.lumenBgHex, 'number');
+    assert.equal(typeof spec.pattern, 'number');
+    seenKinds.add(spec.interiorKind);
+  }
+  assert.equal(seenKinds.size, 11, 'all 11 organ systems should have distinct histological interiors');
+  assert.equal(bioPortalSpecFor('invalid').interiorKind, 'vascular');
+});
