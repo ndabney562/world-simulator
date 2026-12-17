@@ -11,7 +11,7 @@ import {horizontalFov} from './view-math.js';
 import {humanSkinMaterial, humanFabricMaterial, macroSkinMaterial, vesselMaterial,
   capillaryWallMaterial, rbcMaterial, plasmaShaftMaterial, leukocyteMaterial,
   mitochondriaMaterial, tissueMaterial, virionMaterial, floaters} from './micro-look.js';
-import {conditionsFor} from './streets-rules.js';
+import {AREAS, conditionsFor} from './streets-rules.js';
 import {DEEP_MIN_L} from './deep-scales-rules.js';
 import {initDeepScales} from './deep-scales.js';
 import {createTwilightEnv, createHeroHumanManager} from './hero-human.js';
@@ -697,9 +697,9 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     if (M.L < -7.6) { deepScales.panBy(rightNorm, upNorm, M.dir, M.up); return; }
     const dist = distForL(M.L);
     mRight.crossVectors(M.dir, M.up).normalize();
-    const step = dist * 0.95;
+    const step = dist * 1.15;
     M.pan.addScaledVector(mRight, -rightNorm * step).addScaledVector(M.up, upNorm * step);
-    const maxPan = Math.max(25, dist * 2.2);
+    const maxPan = Math.max(85, dist * 5.5);
     if (M.pan.length() > maxPan) M.pan.setLength(maxPan);
   }
   function pickMicro(clientX, clientY) {
@@ -732,12 +732,14 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
 
   // ---------- person mode (Cesium) ----------
   const hfovE = () => horizontalFov(ccam.frustum.fov, ccam.frustum.aspectRatio);
-  function enterPerson(id) {
+  function enterPerson(id, range = PERSON_RANGE.start) {
     if (P.id !== id) { P.locked = false; }
     P.id = id; streets.follow(id); streets.select(id);
-    P.range = PERSON_RANGE.start; P.ease = true; P.dive = null;
+    P.range = personStopRange(range); P.ease = true; P.dive = null;
     ctl.minimumZoomDistance = PERSON_RANGE.enter - 0.3;
     body.classList.add('person');
+    const zb = document.getElementById('resident-zoom');
+    if (zb) zb.textContent = 'Dive into cells';
   }
   let descentTimer = null;
   function cancelDescent() { if (descentTimer) { clearTimeout(descentTimer); descentTimer = null; } }
@@ -750,6 +752,8 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     ccam.lookAtTransform(C.Matrix4.IDENTITY);
     ctl.minimumZoomDistance = 2;
     body.classList.remove('person');
+    const zb = document.getElementById('resident-zoom');
+    if (zb) zb.textContent = 'Follow';
   }
   const target = new C.Cartesian3(), aimUp = new C.Cartesian3();
   function personFrame(dt) {
@@ -787,22 +791,40 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     return Math.max(rL, 2.1 / span / (2 * Math.tan(ccam.frustum.fovy / 2)));
   }
   let lastExitAt = 0, microPauseTimer = null;
+  function pickStreetOverride() {
+    if (!streets.active) return null;
+    const rid = pickResident(streets.onScreen(), viewer.scene.canvas.clientWidth, viewer.scene.canvas.clientHeight, streets.selected);
+    if (rid < 0) return null;
+    return {resident: rid, health: streets.healthOf(rid), female: (rid & 1) === 1, city: streets.place || 0};
+  }
+  function nearestStreetArea() {
+    const cp = ccam.positionCartographic;
+    const lat = cp ? C.Math.toDegrees(cp.latitude) : AREAS[0].lat;
+    const lon = cp ? C.Math.toDegrees(cp.longitude) : AREAS[0].lon;
+    let best = AREAS[0], bd = Infinity;
+    for (const a of AREAS) {
+      const d = (a.lat - lat) ** 2 + (a.lon - lon) ** 2;
+      if (d < bd) { bd = d; best = a; }
+    }
+    return best;
+  }
   function zoomIn() {
     if (M.active || P.ease || descentTimer) return false;
     if (P.id >= 0) {
       if (C.Cartesian3.magnitude(ccam.position) > PERSON_RANGE.enter + 0.15) return false;
-      enter(LForRange(C.Cartesian3.magnitude(ccam.position), hfovE()));
+      enter(-0.22);
       return true;
     }
     if (performance.now() - lastExitAt < 1200) return false;
     const h = ccam.positionCartographic?.height ?? Infinity;
-    if (h > 140 || !plague.snapshot?.placeCount) return false;
-    if (streets.active) {
-      const id = pickResident(streets.onScreen(), viewer.scene.canvas.clientWidth, viewer.scene.canvas.clientHeight, streets.selected);
-      if (id >= 0) { enterPerson(id); return true; }
+    // At street ground level (<= 18 m), lock onto the nearest walking 3D human in the real 3D street.
+    if (h > 18 || !plague.snapshot?.placeCount) return false;
+    const override = pickStreetOverride();
+    if (override) {
+      enterPerson(override.resident, 3.8);
+      return true;
     }
-    enterVirtual(PERSON_TOP_L, false, true);
-    return true;
+    return false;
   }
   const grab = () => { cancelDescent(); P.ease = false; P.dive = null; };
   viewer.scene.canvas.addEventListener('pointerdown', grab, true);
@@ -811,35 +833,48 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   function goDown(L, instant) {
     L = Math.max(DEEP_MIN_L, L);
     cancelDescent();
-    if (M.active) {
-      if (M.virtual) { M.targetL = Math.max(DEEP_MIN_L, Math.min(L, M.top)); if (instant) M.L = M.targetL; return; }
-      if (L < 0) { M.targetL = L; if (instant) M.L = L; return; }
-      exit(true);
-    }
-    if (P.id < 0 && streets.active) {
-      const id = pickResident(streets.onScreen(), viewer.scene.canvas.clientWidth, viewer.scene.canvas.clientHeight, streets.selected);
-      if (id >= 0) enterPerson(id);
-    }
-    if (P.id < 0) {
-      const h = ccam.positionCartographic?.height ?? 0;
-      if (!instant && h > 1200 && plague.snapshot?.placeCount) {
-        const cp = ccam.positionCartographic;
-        const id = sim.nearestPlace(C.Math.toDegrees(cp.latitude), C.Math.toDegrees(cp.longitude));
-        const near = cityOf(id);
-        const destLon = near?.lon ?? C.Math.toDegrees(cp.longitude), destLat = near?.lat ?? C.Math.toDegrees(cp.latitude);
-        ccam.flyTo({destination: C.Cartesian3.fromDegrees(destLon, destLat, 260), orientation: {heading: ccam.heading, pitch: C.Math.toRadians(-58), roll: 0}, duration: 0.72});
-        descentTimer = setTimeout(() => { descentTimer = null; if (!M.active && P.id < 0) enterVirtual(L, false, true); }, 520);
+    // Human scale (L >= -0.15) stays natively inside the real 3D Cesium street following a walking 3D human.
+    if (L >= -0.15) {
+      if (M.active) exit(true);
+      if (streets.active) {
+        const ov = pickStreetOverride();
+        const rid = ov?.resident ?? (streets.selected >= 0 ? streets.selected : 0);
+        enterPerson(rid, 3.8);
         return;
       }
-      enterVirtual(L, instant, false);
+      const area = nearestStreetArea();
+      ccam.flyTo({
+        destination: C.Cartesian3.fromDegrees(area.lon, area.lat - 0.00042, 26),
+        orientation: {heading: 0, pitch: C.Math.toRadians(-16), roll: 0},
+        duration: instant ? 0 : 0.9,
+      });
+      let tries = 0;
+      const waitForStreet = () => {
+        descentTimer = null;
+        if (M.active) return;
+        if (streets.active) {
+          const ov = pickStreetOverride();
+          if (ov) { enterPerson(ov.resident, 3.8); return; }
+        }
+        if (++tries < 25) descentTimer = setTimeout(waitForStreet, 180);
+      };
+      descentTimer = setTimeout(waitForStreet, instant ? 180 : 650);
       return;
     }
-    const rL = rangeForL(L, hfovE());
-    if (L >= 0 || rL >= PERSON_RANGE.enter) { P.range = Math.min(PERSON_RANGE.max, Math.max(PERSON_RANGE.back, L >= 0 ? personStopRange(rL) : rL)); P.dive = null; }
-    else { P.range = PERSON_RANGE.enter; P.dive = L; }
-    P.ease = true;
-    if (instant && P.locked) { P.ease = false; const h = ccam.heading, p = ccam.pitch; streets.footOf(P.id, target); ccam.lookAt(target, new C.HeadingPitchRange(h, p, P.range));
-      if (P.dive !== null) { const want = P.dive; P.dive = null; enter(LForRange(P.range, hfovE())); M.targetL = M.L = want; } }
+    // Sub-human scales (Macro Skin -> Capillary -> Cell -> Deep Quantum)
+    if (M.active) {
+      M.targetL = Math.max(DEEP_MIN_L, Math.min(L, M.top));
+      if (instant) M.L = M.targetL;
+      return;
+    }
+    if (P.id >= 0) {
+      enter(-0.22);
+      M.targetL = L;
+      if (instant) M.L = L;
+      return;
+    }
+    const override = pickStreetOverride();
+    enterVirtual(L, instant, false, override);
   }
 
   // ---------- the micro view ----------
@@ -868,25 +903,39 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     clearTimeout(microPauseTimer);
     microPauseTimer = setTimeout(() => { if (M.active && !body.classList.contains('micro-person')) viewer.useDefaultRenderLoop = false; }, 450);
   }
-  function enterVirtual(L, instant, fromDive = false) {
+  function enterVirtual(L, instant, fromDive = false, override = null) {
     if (!plague.snapshot?.placeCount) { toast('The planet simulation is still loading.'); return; }
-    const cp = viewer.camera.positionCartographic, id = sim.nearestPlace(C.Math.toDegrees(cp.latitude), C.Math.toDegrees(cp.longitude)), near = cityOf(id);
+    const cp = viewer.camera.positionCartographic;
+    const id = override?.city ?? sim.nearestPlace(C.Math.toDegrees(cp.latitude), C.Math.toDegrees(cp.longitude));
+    const near = cityOf(id);
     const share = hostShares(near), pick = sim.micro.pick(hostKey(id, V.picks++), share.infectedPpm, share.deadPpm);
-    Object.assign(V, {id: pick.resident, health: pick.health, manualHealth: false, female: pick.female, city: id, name: cityName(id)});
+    Object.assign(V, {
+      id: override?.resident ?? pick.resident,
+      health: override?.health ?? pick.health,
+      manualHealth: false,
+      female: override?.female ?? pick.female,
+      city: id,
+      name: cityName(id),
+    });
     M.virtual = true;
     open();
-    M.active = true; M.top = PERSON_TOP_L;
-    M.targetL = Math.max(DEEP_MIN_L, Math.min(L, PERSON_TOP_L));
-    M.L = instant ? M.targetL : (fromDive ? PERSON_TOP_L + 0.55 : PERSON_TOP_L + 0.25);
+    M.active = true; M.top = -0.15;
+    M.targetL = Math.max(DEEP_MIN_L, Math.min(L, M.top));
+    M.L = instant ? M.targetL : Math.min(M.top, M.targetL + 0.25);
     M.dir.set(0, -0.05, -1).normalize(); M.up.set(0, 1, 0);
     M.pan.set(0, 0, 0); M.focusPos.set(0, 0, 0); M.focusTarget = null; M.focusLabel = ''; deepScales.resetView();
     body.classList.add('micro'); body.classList.add('host-open');
-    if (M.targetL <= -0.8) { if (instant) viewer.useDefaultRenderLoop = false; else scheduleCesiumPause(); }
+    if (instant) viewer.useDefaultRenderLoop = false; else scheduleCesiumPause();
     hostCard();
+  }
+  function enterVirtualForResident(residentId, L = -1.5) {
+    const health = streets.active ? streets.healthOf(residentId) : 0;
+    const city = streets.active && streets.place != null ? streets.place : undefined;
+    enterVirtual(L, false, true, {resident: residentId, health, female: (residentId & 1) === 1, city});
   }
   const hostEl = {card: document.getElementById('host-card'), name: document.getElementById('host-name'), meta: document.getElementById('host-meta'), note: document.getElementById('host-note'), dive: document.getElementById('host-dive'), close: document.getElementById('host-close')};
   hostEl.close?.addEventListener('click', () => exit(true));
-  hostEl.dive?.addEventListener('click', () => { if (M.active) M.targetL = M.L > -1.0 ? -4.2 : PERSON_TOP_L; });
+  hostEl.dive?.addEventListener('click', () => { if (!M.active) return; if (M.L > -1.0) M.targetL = -4.2; else exit(true); });
   function hostCard(note = '') {
     if (!hostEl.card) return;
     hostEl.card.hidden = !M.virtual;
@@ -935,14 +984,20 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     M.active = false; M.virtual = false;
     M.pan.set(0, 0, 0); M.focusPos.set(0, 0, 0); M.focusTarget = null; M.focusLabel = ''; deepScales.resetView();
     body.classList.remove('micro', 'host-open', 'micro-person');
+    document.documentElement.style.setProperty('--human-dof', '0');
+    lastDof = -1;
     renderer.setClearColor(0x000000, 1);
     sim.micro.close(); streets.setNote(''); hostCard();
     if (virtual) {
       for (const m of Object.values(heroHuman.cache)) m.root.visible = false;
       setPathogen('virus');
+      if (backToPerson && streets.active) {
+        const ov = pickStreetOverride();
+        if (ov) { enterPerson(ov.resident, 3.8); return; }
+      }
       const cp = ccam.positionCartographic;
-      if (backToPerson && cp && cp.height < 600) {
-        ccam.flyTo({destination: C.Cartesian3.fromRadians(cp.longitude, cp.latitude, 950), orientation: {heading: ccam.heading, pitch: C.Math.toRadians(-45), roll: 0}, duration: 0.55});
+      if (backToPerson && cp && cp.height < 18) {
+        ccam.flyTo({destination: C.Cartesian3.fromRadians(cp.longitude, cp.latitude, 45), orientation: {heading: ccam.heading, pitch: C.Math.toRadians(-22), roll: 0}, duration: 0.45});
       }
       return;
     }
@@ -953,6 +1008,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
 
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v3 = new THREE.Vector3(), s3 = new THREE.Vector3(), col = new THREE.Color(), bg = new THREE.Color(), tmpC = new THREE.Color();
   const look = new THREE.Vector3(0, 0, 1);
+  let lastDof = -1;
   function microFrame(dt, t, simDt = dt) {
     M.targetL = Math.max(M.targetL, DEEP_MIN_L);
     M.L += (M.targetL - M.L) * (1 - Math.exp(-dt * 6));
@@ -983,29 +1039,25 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     const beatPhase = ((sec * bpm / 60) % 1);
     const heartbeat = alive ? Math.exp(-Math.pow((beatPhase - 0.14) / 0.06, 2)) + 0.45 * Math.exp(-Math.pow((beatPhase - 0.30) / 0.07, 2)) : 0;
 
-    // 1) Articulated Full-Body Human (L = 0.30 -> -0.72): smoothly zooms into bare upper-chest skin without freezing!
-    const fig = M.virtual ? smooth(-0.78, -0.22, M.L) : 0;
-    const fullBodyPull = M.virtual ? smooth(-0.08, 0.28, M.L) : 0;
-    if (fullBodyPull > 0) dist *= 1 + (mcam.aspect > 1 ? 1.16 : 0.14) * fullBodyPull;
+    // 1) Street & Human scale live natively in 3D Cesium with animated 3D Rocketbox humans (zero static cutout overlay).
+    const fig = 0;
+    const fullBodyPull = 0;
+    for (const m of Object.values(heroHuman.cache)) m.root.visible = false;
+    const hostId = Math.max(0, M.virtual ? V.id : P.id);
+    const fc = figureColours(hostId, health, false, shirtOf(hostId), M.pathogen);
+    macroSkinMat.uniforms.uColor.value.set(dead ? 0x8f9296 : sick ? 0xc89e8c : fc.skin);
+    macroSkinMat.uniforms.uDermis.value.set(dead ? 0x4b3f44 : sick ? 0x9e1b28 : 0x8f2428);
 
-    const nearCity = M.virtual ? cityOf(V.city) : null;
-    const f = M.virtual ? heroHuman.getOrLoad({female: V.female, lat: nearCity?.lat ?? 0, lon: nearCity?.lon ?? 0, id: V.id}) : null;
-    for (const m of Object.values(heroHuman.cache)) m.root.visible = M.virtual && m === f && fig > 0.01;
-    if (f && M.virtual) {
-      heroHuman.update(f, {fig, fullBodyPull, sec, alive, sick, dead, heartbeat});
-      const fc = figureColours(V.id, health, false, shirtOf(V.id), M.pathogen);
-      macroSkinMat.uniforms.uColor.value.set(dead ? 0x8f9296 : sick ? 0xc89e8c : fc.skin);
-      macroSkinMat.uniforms.uDermis.value.set(dead ? 0x4b3f44 : sick ? 0x9e1b28 : 0x8f2428);
+    const showStreetBehind = false;
+    body.classList.remove('micro-person');
+    if (lastDof !== 0) {
+      lastDof = 0;
+      document.documentElement.style.setProperty('--human-dof', '0');
     }
+    if (viewer.useDefaultRenderLoop && M.active) viewer.useDefaultRenderLoop = false;
 
-    // Seamless Street -> Human blend: keep blurred street visible behind standing person, then transition into warm skin/tissue.
-    const showStreetBehind = fig > 0.25 && fullBodyPull > 0.08;
-    body.classList.toggle('micro-person', showStreetBehind);
-    if (showStreetBehind && !viewer.useDefaultRenderLoop) viewer.useDefaultRenderLoop = true;
-    else if (!showStreetBehind && viewer.useDefaultRenderLoop && M.active) viewer.useDefaultRenderLoop = false;
-
-    // 2) 3D Displaced Macro Skin Surface + 3D Vellus Hairs (L = -0.25 -> -2.05)
-    const skinIn = M.virtual ? smooth(-0.22, -0.62, M.L) : 1;
+    // 2) 3D Displaced Macro Skin Surface + 3D Vellus Hairs (L = -0.15 -> -2.05)
+    const skinIn = 1;
     const skinOut = 1 - smooth(-1.55, -2.08, M.L);
     const skinAlpha = skinIn * skinOut;
     const skinTrans = smooth(-1.02, -1.65, M.L);
@@ -1213,7 +1265,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   }
 
   return {
-    personFrame, microFrame, goDown, leavePerson, enterPerson, zoomIn, exit, applyAction,
+    personFrame, microFrame, goDown, leavePerson, enterPerson, enterVirtualForResident, zoomIn, exit, applyAction,
     panBy, pickMicro, resetView,
     pickDeep: (x, y) => (M.active && M.L < -7.25 ? deepScales.pick(x, y, M.L) : null),
     get hasOffset() { return !M.active ? false : M.L < -7.6 ? deepScales.hasOffset : (M.pan.lengthSq() > 1e-4 || !!M.focusTarget); },

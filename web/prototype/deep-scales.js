@@ -624,11 +624,11 @@ export function initDeepScales({THREE, renderer}) {
 
   function panBy(rightDelta, upDelta, dir, up) {
     panRight.crossVectors(dir, up).normalize();
-    const step = lastCamDist * 0.95;
+    const step = lastCamDist * 1.05;
     panVec.addScaledVector(panRight, -rightDelta * step).addScaledVector(up, upDelta * step);
-    panVec.x = Math.max(-5.8, Math.min(5.8, panVec.x));
-    panVec.y = Math.max(-3.6, Math.min(3.6, panVec.y));
-    panVec.z = Math.max(-3.6, Math.min(3.6, panVec.z));
+    panVec.x = Math.max(-10.5, Math.min(10.5, panVec.x));
+    panVec.y = Math.max(-7.0, Math.min(7.0, panVec.y));
+    panVec.z = Math.max(-7.0, Math.min(7.0, panVec.z));
   }
 
   function focusAt(point, label = '') {

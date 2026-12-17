@@ -106,7 +106,23 @@ export function initHud(world = globalThis.worldSim) {
   }
   document.body.append(scalePop);
 
-  // ---- Floating Recenter / Active Focus Pill (appears when roaming or focused off-center) ----
+  // ---- Floating 3D Navigation Cluster: 1-tap Move/Orbit toggle + Recenter pill ----
+  const navControls = Object.assign(document.createElement('div'), {
+    id: 'nav-controls', hidden: true,
+  });
+  const navModePill = Object.assign(document.createElement('button'), {
+    id: 'nav-mode-pill', type: 'button', className: 'glass', hidden: true,
+  });
+  navModePill.setAttribute('aria-label', 'Toggle 1-finger Move or Orbit');
+  navModePill.addEventListener('click', () => {
+    const w = globalThis.worldSim || world;
+    const nextMode = w?.toggleNavMode?.();
+    if (nextMode) {
+      navModePill.dataset.mode = nextMode;
+      navModePill.textContent = nextMode === 'move' ? 'Move' : 'Orbit';
+      toast(nextMode === 'move' ? '1-finger drag moves freely' : '1-finger drag orbits', 1600);
+    }
+  });
   const recenterPill = Object.assign(document.createElement('button'), {
     id: 'recenter-pill', type: 'button', className: 'glass', hidden: true,
   });
@@ -115,7 +131,8 @@ export function initHud(world = globalThis.worldSim) {
     const w = globalThis.worldSim || world;
     w?.recenter?.();
   });
-  document.body.append(recenterPill);
+  navControls.append(navModePill, recenterPill);
+  document.body.append(navControls);
 
   const openScalePop = () => {
     const curL = parseFloat(readout.dataset.l || '7.1');
@@ -419,10 +436,20 @@ export function initHud(world = globalThis.worldSim) {
     const ctxH = `${vis ? Math.ceil(vis.getBoundingClientRect().height) + 6 : 0}px`;
     if (ctxH !== lastCtxH) { lastCtxH = ctxH; document.documentElement.style.setProperty('--ctx-h', ctxH); }
     const ts = w?.traversalState?.();
+    const showMode = !!ts?.in3D;
     const showRecenter = !!ts?.offCenter;
+    const showCluster = showMode || showRecenter;
+    if (navControls.hidden !== !showCluster) navControls.hidden = !showCluster;
+    if (navModePill.hidden !== !showMode) navModePill.hidden = !showMode;
+    if (showMode) {
+      const mode = ts.navMode === 'move' ? 'move' : 'orbit';
+      if (navModePill.dataset.mode !== mode) navModePill.dataset.mode = mode;
+      const mTxt = mode === 'move' ? 'Move' : 'Orbit';
+      if (navModePill.textContent !== mTxt) navModePill.textContent = mTxt;
+    }
     if (recenterPill.hidden !== !showRecenter) recenterPill.hidden = !showRecenter;
     if (showRecenter) {
-      const txt = ts.label ? `Focused: ${ts.label} · Recenter` : 'Free Roam · Recenter';
+      const txt = ts.label ? `Focused: ${ts.label} · Recenter` : 'Recenter';
       if (recenterPill.textContent !== txt) recenterPill.textContent = txt;
     }
     syncSubjectVitals();

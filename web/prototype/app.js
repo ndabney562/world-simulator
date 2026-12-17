@@ -81,7 +81,7 @@ function rulerThumb(L) { if (L === thumbL) return; thumbL = L; thumb.style.top =
     if (!press.drag && Math.abs(e.clientY - press.y) < RAIL_DRAG_PX) return;
     press.drag = true; flyToL(Lat(e.clientY), true);
   });
-  ruler.addEventListener('pointerup', e => { if (press && !press.drag) flyToL(nearestStop(Lat(e.clientY), LANDMARKS.filter(m => m.key && !m.off).map(m => m.L))); press = null; });
+  ruler.addEventListener('pointerup', e => { if (!PHONE && press && !press.drag) flyToL(nearestStop(Lat(e.clientY), LANDMARKS.filter(m => m.key && !m.off).map(m => m.L))); press = null; });
   ruler.addEventListener('pointercancel', () => { press = null; });
 })();
 
@@ -461,10 +461,13 @@ function panActiveView(dxNorm, dyNorm) {
   const step = dist * 0.95;
   space.pan.addScaledVector(right, -dxNorm * step).addScaledVector(space.up, dyNorm * step);
 }
+let navMode = PHONE ? 'move' : 'orbit';
+function setNavMode(mode) { navMode = mode === 'move' ? 'move' : 'orbit'; }
+function toggleNavMode() { setNavMode(navMode === 'move' ? 'orbit' : 'move'); return navMode; }
 function traversalState() {
-  if (space.active) return {offCenter: !!(space.focus || space.pan.lengthSq() > 1), label: space.focus ? space.focus.name : ''};
-  if (micro?.active) return {offCenter: !!micro.hasOffset, label: micro.focusLabel || ''};
-  return {offCenter: false, label: ''};
+  if (space.active) return {offCenter: !!(space.focus || space.pan.lengthSq() > 1), label: space.focus ? space.focus.name : '', in3D: true, navMode};
+  if (micro?.active) return {offCenter: !!micro.hasOffset, label: micro.focusLabel || '', in3D: true, navMode};
+  return {offCenter: false, label: '', in3D: false, navMode};
 }
 
 let spacePauseTimer = null;
@@ -509,7 +512,7 @@ canvas.addEventListener('wheel', e => { e.preventDefault(); zoomBy(e.deltaY * 0.
 canvas.addEventListener('pointerdown', e => {
   canvas.setPointerCapture(e.pointerId);
   pinch.set(e.pointerId, {x: e.clientX, y: e.clientY});
-  if (pinch.size === 1) drag = {x: e.clientX, y: e.clientY, mode: (e.button === 2 || e.button === 1 || e.shiftKey) ? 'pan' : 'orbit'};
+  if (pinch.size === 1) drag = {x: e.clientX, y: e.clientY, mode: (e.button === 2 || e.button === 1 || e.shiftKey || navMode === 'move') ? 'pan' : 'orbit'};
 });
 canvas.addEventListener('pointermove', e => {
   if (!pinch.has(e.pointerId)) return;
@@ -592,16 +595,32 @@ earthEl.addEventListener('wheel', e => {
   if (handled) { e.preventDefault(); e.stopPropagation(); }
 }, {capture: true, passive: false});
 earthEl.addEventListener('touchmove', e => {
-  if (e.touches.length !== 2) return; const [a, b] = e.touches; const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  if (e.touches.length !== 2) return;
+  if (earthPinch.get('handoff') || space.active || micro?.active) return;
+  const [a, b] = e.touches;
+  const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  const startDist = earthPinch.get('start') ?? d;
+  if (!earthPinch.has('start')) earthPinch.set('start', d);
   const prev = earthPinch.get('d'); earthPinch.set('d', d);
   if (!prev) return;
-  if (space.active || micro?.active) zoomBy(Math.log10(prev / d) * 1.6); // the same gesture carries on in space or the micro view
-  else if (d < prev - 2 && (earthPinch.get('far') || nearLimit())) { micro?.leavePerson(); enterSpace(); }
-  else if (d > prev + 2) micro?.zoomIn();
+  if ((d < startDist * 0.78 || d < prev - 6) && (earthPinch.get('far') || nearLimit())) {
+    earthPinch.set('handoff', true);
+    micro?.leavePerson();
+    enterSpace();
+  } else if (startDist > 0 && d / startDist > 1.38 && (ccam.positionCartographic?.height ?? Infinity) <= 18) {
+    if (micro?.zoomIn()) earthPinch.set('handoff', true);
+  }
 }, {capture: true, passive: true});
 // Decide at the start of the gesture: Cesium can move the camera on the first pinch frame, before touchmove sees it.
-earthEl.addEventListener('touchstart', () => { if (!earthPinch.has('far')) earthPinch.set('far', nearLimit()); }, {capture: true, passive: true});
-earthEl.addEventListener('touchend', () => earthPinch.clear(), {capture: true});
+earthEl.addEventListener('touchstart', e => {
+  if (!earthPinch.has('far')) earthPinch.set('far', nearLimit());
+  if (e.touches.length === 2) {
+    const [a, b] = e.touches;
+    const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    earthPinch.set('start', d); earthPinch.set('d', d);
+  }
+}, {capture: true, passive: true});
+earthEl.addEventListener('touchend', e => { if (e.touches.length < 2) earthPinch.clear(); }, {capture: true});
 
 // ---------- showcase framing (graphics bar) ----------
 // Each band of space scales has a view that shows it best (look-rules.js showcaseBand, discPose): the planets from
@@ -833,14 +852,15 @@ loadSim(undefined, 20261213).then(sim => {
   streets.figureProbe((id, kind) => figure.isDrawn(id, kind));
   document.getElementById('resident-zoom').addEventListener('click', () => {
     const id = streets.selected; if (id < 0) return;
-    if (micro.person !== id) { micro.leavePerson(); micro.enterPerson(id); micro.goDown(EARTH_MIN_L); }
-    else flyToL(micro.active ? currentL - 1 : -4.2);
+    if (!micro.active && micro.person !== id) micro.enterPerson(id);
+    else if (!micro.active) micro.goDown(-1.5);
+    else flyToL(currentL - 1);
   });
   const spacePose = () => { const dist = distForL(space.L), c = zoomCentre(space.L).add(space.aim).add(space.pan); return {p: c.clone().addScaledVector(space.dir, -dist).toArray(), d: space.dir.toArray()}; };
   // Every cast reacts (ADR 0049 item 2): impact, mark, shake, hit-stop, sound, numbers, spread.
   fx = initFx({C, viewer, sfx, streets, plague, phone: PHONE});
   plague.onReset(() => fx.clear());
-  globalThis.worldSim = {globeLook, spaceLook: look, spacePose, collision, sim, plague, streets, micro, fx, sfx, get figure() { return figure; }, space, flyToL, enterSpace, exitSpace, focusSpaceObject, recenter, traversalState, viewer, scam, THREE, sscene, earth, LANDMARKS, onSpaceFrame: f => spaceFrameHooks.push(f)}; // for tests and debugging
+  globalThis.worldSim = {globeLook, spaceLook: look, spacePose, collision, sim, plague, streets, micro, fx, sfx, get figure() { return figure; }, space, flyToL, enterSpace, exitSpace, focusSpaceObject, recenter, traversalState, setNavMode, toggleNavMode, get navMode() { return navMode; }, viewer, scam, THREE, sscene, earth, LANDMARKS, onSpaceFrame: f => spaceFrameHooks.push(f)}; // for tests and debugging
 }).catch(err => { console.error(err); toast('Simulation failed to load.', 6000); });
 
 requestAnimationFrame(frame);
