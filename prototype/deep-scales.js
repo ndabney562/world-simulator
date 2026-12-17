@@ -1,11 +1,11 @@
-// Three.js continuous sub-cellular & quantum renderer (ADR 0051):
+// Three.js continuous sub-cellular & quantum renderer (ADR 0051, Phase 10 realism shaders):
 // Smoothly extends micro.js below Virus (L < -7.2) with zero cuts into:
-//   1. Molecular (IFITM3 DNA double helix + RNA Pol II + nascent mRNA · 2.0 nm)
-//   2. Atomic (G≡C triple hydrogen bonds + translucent electron clouds · 0.29 nm)
-//   3. Carbon-12 Nucleus (exact 6p + 6n in 3×⁴He alpha-cluster geometry · 5.4 fm)
+//   1. Molecular (Cryo-EM IFITM3 DNA double helix + multi-lobe RNA Pol II + nascent mRNA + solvent mist · 2.0 nm)
+//   2. Atomic (G≡C covalent rings + volumetric electron-density clouds + pulsing H-bond fields · 0.29 nm)
+//   3. Carbon-12 Nucleus (exact 6p + 6n in 3×⁴He alpha clusters + meson exchange halo · 5.4 fm)
 //   4. Proton (Lattice QCD: u-u-d valence quarks + volumetric Y gluon flux + sea · 0.84 fm)
-//   5. Planck Scale (THEORETICAL: smooth volumetric spacetime quantum foam · 1.6×10⁻³⁵ m)
-// Shares the existing WebGLRenderer (zero extra WebGL context) and supports live interactive verbs.
+//   5. Planck Scale (THEORETICAL: smooth 4-octave fBM volumetric spacetime foam · 1.6×10⁻³⁵ m)
+// Shares the existing WebGLRenderer (zero extra WebGL context) and supports live tap-to-inspect & causal verbs.
 import {deepLayerWeights, deepBandForL, inspectEntryFor} from './deep-scales-rules.js';
 
 function radialTex(THREE, inner = 'rgba(255,255,255,1)', mid = 'rgba(255,255,255,0.42)') {
@@ -19,6 +19,177 @@ function radialTex(THREE, inner = 'rgba(255,255,255,1)', mid = 'rgba(255,255,255
   g.fillStyle = gr;
   g.fillRect(0, 0, 64, 64);
   return new THREE.CanvasTexture(c);
+}
+
+// Organic cryo-EM / quantum subsurface-scattering surface shader (eliminates plastic sphere look).
+function makeBioSurfaceMat(THREE, {color, rim, deep, bump = 0.08, freq = 3.6, speed = 0.7}) {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: true,
+    uniforms: {
+      uTime: {value: 0},
+      uOpacity: {value: 1},
+      uPulse: {value: 0},
+      uColor: {value: new THREE.Color(color)},
+      uRim: {value: new THREE.Color(rim)},
+      uDeep: {value: new THREE.Color(deep)},
+      uBump: {value: bump},
+      uFreq: {value: freq},
+      uSpeed: {value: speed},
+    },
+    vertexShader: `
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      varying vec3 vLocal;
+      varying float vNoise;
+      uniform float uTime;
+      uniform float uBump;
+      uniform float uFreq;
+      uniform float uSpeed;
+      float hash(vec3 p) {
+        p = fract(p * 0.3183099 + 0.1);
+        p *= 17.0;
+        return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+      }
+      float vnoise(vec3 x) {
+        vec3 i = floor(x), f = fract(x);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(mix(hash(i + vec3(0,0,0)), hash(i + vec3(1,0,0)), f.x),
+              mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+          mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x),
+              mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
+      }
+      void main() {
+        vec3 p = position * uFreq + vec3(0.0, uTime * uSpeed, uTime * uSpeed * 0.5);
+        float n = vnoise(p) * 0.65 + vnoise(p * 2.15) * 0.35;
+        vNoise = n;
+        vLocal = position;
+        vec3 displaced = position + normal * (n - 0.5) * uBump;
+        vec4 mvPos = modelViewMatrix * vec4(displaced, 1.0);
+        vNormal = normalize(normalMatrix * normal);
+        vViewDir = normalize(-mvPos.xyz);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      varying vec3 vLocal;
+      varying float vNoise;
+      uniform float uOpacity;
+      uniform float uPulse;
+      uniform vec3 uColor;
+      uniform vec3 uRim;
+      uniform vec3 uDeep;
+      void main() {
+        vec3 N = normalize(vNormal);
+        vec3 V = normalize(vViewDir);
+        vec3 L1 = normalize(vec3(0.52, 0.72, 0.85));
+        vec3 L2 = normalize(vec3(-0.65, -0.35, -0.55));
+        float diff = max(dot(N, L1), 0.0);
+        float wrap = clamp((dot(N, L1) + 0.55) / 1.55, 0.0, 1.0);
+        float back = pow(clamp(dot(-L2, V), 0.0, 1.0), 2.0) * 0.32;
+        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.4);
+        float spec = pow(max(dot(reflect(-L1, N), V), 0.0), 18.0) * 0.24;
+        float micro = 0.84 + vNoise * 0.34;
+        vec3 base = mix(uDeep, uColor, wrap * micro);
+        vec3 col = base + uRim * (fresnel * (0.78 + uPulse * 0.55) + back) + vec3(1.0, 0.97, 0.92) * spec;
+        col += uRim * uPulse * 0.22;
+        gl_FragColor = vec4(col, uOpacity);
+      }
+    `,
+  });
+}
+
+// Soft volumetric electron probability cloud (fades smoothly to zero at boundary—no hard sphere edge).
+function makeElectronCloudMat(THREE) {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uTime: {value: 0},
+      uOpacity: {value: 0.35},
+      uColor: {value: new THREE.Color(0x38bdf8)},
+      uIon: {value: 0},
+    },
+    vertexShader: `
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      varying vec3 vPos;
+      void main() {
+        vPos = position;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vNormal = normalize(normalMatrix * normal);
+        vViewDir = normalize(-mvPos.xyz);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      varying vec3 vPos;
+      uniform float uTime;
+      uniform float uOpacity;
+      uniform vec3 uColor;
+      uniform float uIon;
+      void main() {
+        float ndv = max(dot(normalize(vNormal), normalize(vViewDir)), 0.0);
+        // Gaussian-like orbital radial falloff: dense core fading smoothly to 0 at edge
+        float core = pow(ndv, 2.35);
+        float shell = pow(ndv, 0.9) * smoothstep(0.0, 0.55, ndv) * 0.45;
+        float wave = 0.86 + 0.14 * sin(vPos.x * 7.0 + vPos.y * 6.0 - uTime * (2.6 + uIon * 5.0));
+        float alpha = (core * 0.72 + shell * 0.42) * wave * uOpacity;
+        gl_FragColor = vec4(uColor * (1.0 + uIon * 0.45), alpha);
+      }
+    `,
+  });
+}
+
+// Pulsing electrostatic hydrogen-bond field shader (soft dotted/wave energy bridge, never a flat bar).
+function makeHBondMat(THREE) {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: {value: 0},
+      uOpacity: {value: 0.8},
+      uColor: {value: new THREE.Color(0x67e8f9)},
+      uExcite: {value: 0},
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      void main() {
+        vUv = uv;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vNormal = normalize(normalMatrix * normal);
+        vViewDir = normalize(-mvPos.xyz);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: `
+      varying vec2 vUv;
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      uniform float uTime;
+      uniform float uOpacity;
+      uniform vec3 uColor;
+      uniform float uExcite;
+      void main() {
+        float ndv = abs(dot(normalize(vNormal), normalize(vViewDir)));
+        float radial = pow(ndv, 1.6);
+        float ends = smoothstep(0.0, 0.14, vUv.y) * smoothstep(1.0, 0.86, vUv.y);
+        float pulses = 0.42 + 0.58 * pow(0.5 + 0.5 * sin(vUv.y * 22.0 - uTime * (4.2 + uExcite * 9.0)), 2.2);
+        float alpha = radial * ends * pulses * uOpacity;
+        gl_FragColor = vec4(uColor * (1.1 + uExcite * 0.55), alpha);
+      }
+    `,
+  });
 }
 
 export function initDeepScales({THREE, renderer}) {
@@ -39,100 +210,185 @@ export function initDeepScales({THREE, renderer}) {
     transcribe: 0, uv: 0, hbond: 0, ionize: 0,
     hoyle: 0, neutron: 0, qcd: 0, quarkPull: 0, vacuum: 0, wormhole: 0,
   };
+  let seed = 1337;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 
-  // ---- 1. MOLECULAR: IFITM3 DNA Double Helix + RNA Pol II + nascent mRNA ----
+  // ---- 1. MOLECULAR: Cryo-EM IFITM3 DNA Double Helix + Multi-Lobe RNA Pol II + mRNA + Solvent ----
   const molGroup = new THREE.Group();
   ds.add(molGroup);
-  const molMats = [];
-  const mkStd = (opts, list) => {
-    const m = new THREE.MeshStandardMaterial({transparent: true, opacity: 1, ...opts});
-    list.push(m);
+  const molBioMats = [];
+  const mkMolBio = opts => {
+    const m = makeBioSurfaceMat(THREE, opts);
+    molBioMats.push(m);
     return m;
   };
-  const strandA = mkStd({color: 0x38bdf8, emissive: 0x0c4a6e, roughness: 0.30}, molMats);
-  const strandB = mkStd({color: 0x818cf8, emissive: 0x1e1b4b, roughness: 0.30}, molMats);
-  const rungMat = mkStd({color: 0x94a3b8, emissive: 0x1e293b, roughness: 0.42}, molMats);
-  const polMat = mkStd({color: 0xf59e0b, emissive: 0x78350f, roughness: 0.36, metalness: 0.08}, molMats);
-  const mrnaMat = mkStd({color: 0x34d399, emissive: 0x065f46, roughness: 0.28}, molMats);
+  const strandAMat = mkMolBio({color: 0x38bdf8, rim: 0xbae6fd, deep: 0x0c2d4d, bump: 0.032, freq: 6.2, speed: 0.5});
+  const strandBMat = mkMolBio({color: 0x818cf8, rim: 0xc7d2fe, deep: 0x1e1b4b, bump: 0.032, freq: 6.2, speed: 0.5});
+  const rungAMat = mkMolBio({color: 0x64748b, rim: 0x93c5fd, deep: 0x1e293b, bump: 0.02, freq: 8.0, speed: 0.4});
+  const rungBMat = mkMolBio({color: 0x475569, rim: 0xa5b4fc, deep: 0x0f172a, bump: 0.02, freq: 8.0, speed: 0.4});
+  const polMat = mkMolBio({color: 0xe08e36, rim: 0xfde68a, deep: 0x451a03, bump: 0.14, freq: 2.8, speed: 0.85});
+  const mrnaMat = mkMolBio({color: 0x34d399, rim: 0xa7f3d0, deep: 0x064e3b, bump: 0.035, freq: 7.0, speed: 0.9});
 
-  const beadGeo = new THREE.SphereGeometry(0.16, 16, 12);
-  const rungGeo = new THREE.CylinderGeometry(0.052, 0.052, 1.72, 10);
   const dnaRoot = new THREE.Group();
   molGroup.add(dnaRoot);
   const yAxis = new THREE.Vector3(0, 1, 0);
+  const ptsA = [], ptsB = [];
+  const beadGeo = new THREE.SphereGeometry(0.155, 16, 12);
+  const halfRungGeo = new THREE.CylinderGeometry(0.048, 0.062, 0.78, 10);
+
   for (let i = -14; i <= 14; i++) {
     const x = i * 0.42;
     const ang = i * 0.46;
     const r = 0.88;
     const y1 = Math.sin(ang) * r, z1 = Math.cos(ang) * r;
-    const b1 = new THREE.Mesh(beadGeo, strandA); b1.position.set(x, y1, z1); b1.userData.inspectId = 'dna_helix'; dnaRoot.add(b1);
-    const b2 = new THREE.Mesh(beadGeo, strandB); b2.position.set(x, -y1, -z1); b2.userData.inspectId = 'dna_helix'; dnaRoot.add(b2);
-    // Perpendicular base-pair rung connecting strandA directly to strandB
-    const rung = new THREE.Mesh(rungGeo, rungMat);
-    rung.position.set(x, 0, 0);
+    ptsA.push(new THREE.Vector3(x, y1, z1));
+    ptsB.push(new THREE.Vector3(x, -y1, -z1));
+
+    const b1 = new THREE.Mesh(beadGeo, strandAMat);
+    b1.position.set(x, y1, z1);
+    b1.userData.inspectId = 'dna_helix';
+    dnaRoot.add(b1);
+
+    const b2 = new THREE.Mesh(beadGeo, strandBMat);
+    b2.position.set(x, -y1, -z1);
+    b2.userData.inspectId = 'dna_helix';
+    dnaRoot.add(b2);
+
+    // Complementary paired half-rungs meeting at the central hydrogen-bond cleft
     const dirVec = new THREE.Vector3(0, y1, z1).normalize();
-    rung.quaternion.setFromUnitVectors(yAxis, dirVec);
-    rung.userData.inspectId = 'dna_helix';
-    dnaRoot.add(rung);
+    const rA = new THREE.Mesh(halfRungGeo, rungAMat);
+    rA.position.set(x, y1 * 0.46, z1 * 0.46);
+    rA.quaternion.setFromUnitVectors(yAxis, dirVec);
+    rA.userData.inspectId = 'dna_helix';
+    dnaRoot.add(rA);
+
+    const rB = new THREE.Mesh(halfRungGeo, rungBMat);
+    rB.position.set(x, -y1 * 0.46, -z1 * 0.46);
+    rB.quaternion.setFromUnitVectors(yAxis, dirVec.clone().negate());
+    rB.userData.inspectId = 'dna_helix';
+    dnaRoot.add(rB);
   }
-  const polMesh = new THREE.Mesh(new THREE.SphereGeometry(1.12, 32, 24), polMat);
-  polMesh.scale.set(1.25, 0.90, 0.92);
-  polMesh.userData.inspectId = 'rna_pol';
-  molGroup.add(polMesh);
+  // Continuous helical sugar-phosphate backbone ribbons
+  const ribbonA = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ptsA), 112, 0.072, 10, false), strandAMat);
+  ribbonA.userData.inspectId = 'dna_helix';
+  const ribbonB = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ptsB), 112, 0.072, 10, false), strandBMat);
+  ribbonB.userData.inspectId = 'dna_helix';
+  dnaRoot.add(ribbonA, ribbonB);
+
+  // Multi-subunit cryo-EM RNA Polymerase II complex (clamp, jaw, wall, funnel, stalk lobes)
+  const polGroup = new THREE.Group();
+  const polLobes = [
+    [0.0, 0.0, 0.0, 0.88, 0.78, 0.82],
+    [-0.68, 0.34, 0.24, 0.62, 0.56, 0.58],
+    [0.64, -0.26, 0.28, 0.66, 0.54, 0.56],
+    [0.18, 0.54, -0.32, 0.58, 0.52, 0.54],
+    [-0.36, -0.48, -0.24, 0.55, 0.48, 0.52],
+  ];
+  const lobeGeo = new THREE.IcosahedronGeometry(1, 3);
+  for (const [lx, ly, lz, sx, sy, sz] of polLobes) {
+    const lobe = new THREE.Mesh(lobeGeo, polMat);
+    lobe.position.set(lx, ly, lz);
+    lobe.scale.set(sx, sy, sz);
+    lobe.userData.inspectId = 'rna_pol';
+    polGroup.add(lobe);
+  }
+  molGroup.add(polGroup);
+
   const mrnaBeads = [];
-  for (let i = 0; i < 12; i++) {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), mrnaMat);
+  const mrnaGeo = new THREE.IcosahedronGeometry(0.115, 2);
+  for (let i = 0; i < 14; i++) {
+    const m = new THREE.Mesh(mrnaGeo, mrnaMat);
     m.userData.inspectId = 'mrna_chain';
     molGroup.add(m);
     mrnaBeads.push(m);
   }
 
-  // ---- 2. ATOMIC: G≡C Base Pair with Triple Hydrogen Bonds + Electron Clouds ----
+  // Ambient aqueous solvent / ion micro-particles for cryo-EM depth
+  const SOLV_N = 220;
+  const solvPos = new Float32Array(SOLV_N * 3);
+  for (let i = 0; i < SOLV_N; i++) {
+    solvPos.set([(rnd() - 0.5) * 14, (rnd() - 0.5) * 8, (rnd() - 0.5) * 8], i * 3);
+  }
+  const solvGeo = new THREE.BufferGeometry();
+  solvGeo.setAttribute('position', new THREE.BufferAttribute(solvPos, 3));
+  const solvMat = new THREE.PointsMaterial({
+    size: 0.14, map: glowMap, color: 0x7dd3fc, transparent: true, opacity: 0.22,
+    depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+  const solvPts = new THREE.Points(solvGeo, solvMat);
+  molGroup.add(solvPts);
+
+  // ---- 2. ATOMIC: G≡C Base Pair with Covalent Rings, Volumetric Orbitals & Pulsing H-Bond Fields ----
   const atomGroup = new THREE.Group();
   ds.add(atomGroup);
-  const atomMats = [];
-  const cMat = mkStd({color: 0x475569, emissive: 0x0f172a, roughness: 0.24}, atomMats);
-  const nMat = mkStd({color: 0x60a5fa, emissive: 0x1d4ed8, roughness: 0.24}, atomMats);
-  const oMat = mkStd({color: 0xf87171, emissive: 0x991b1b, roughness: 0.24}, atomMats);
-  const hMat = mkStd({color: 0xf8fafc, emissive: 0x64748b, roughness: 0.20}, atomMats);
-  const cloudMat = new THREE.MeshBasicMaterial({
-    color: 0x38bdf8, transparent: true, opacity: 0.20, blending: THREE.AdditiveBlending, depthWrite: false,
-  });
-  const hbondMat = new THREE.MeshBasicMaterial({
-    color: 0x67e8f9, transparent: true, opacity: 0.68, blending: THREE.AdditiveBlending, depthWrite: false,
-  });
+  const atomBioMats = [];
+  const mkAtomBio = opts => {
+    const m = makeBioSurfaceMat(THREE, opts);
+    atomBioMats.push(m);
+    return m;
+  };
+  const cMat = mkAtomBio({color: 0x475569, rim: 0x94a3b8, deep: 0x0f172a, bump: 0.025, freq: 5.5, speed: 0.6});
+  const nMat = mkAtomBio({color: 0x3b82f6, rim: 0x93c5fd, deep: 0x172554, bump: 0.025, freq: 5.5, speed: 0.6});
+  const oMat = mkAtomBio({color: 0xef4444, rim: 0xfca5a5, deep: 0x450a0a, bump: 0.025, freq: 5.5, speed: 0.6});
+  const hMat = mkAtomBio({color: 0xe2e8f0, rim: 0xffffff, deep: 0x475569, bump: 0.018, freq: 6.5, speed: 0.9});
+  const covMat = mkAtomBio({color: 0x334155, rim: 0x64748b, deep: 0x0f172a, bump: 0.012, freq: 7.0, speed: 0.4});
+  const cloudMat = makeElectronCloudMat(THREE);
+  const hbondMat = makeHBondMat(THREE);
 
   const leftHalf = new THREE.Group(), rightHalf = new THREE.Group();
   atomGroup.add(leftHalf, rightHalf);
   const atomSpecsLeft = [
-    [-2.4, 0.9, 0, cMat, 0.34, 'carbon_atom'], [-1.3, 1.5, 0, oMat, 0.36, 'oxygen_atom'], [-1.3, 0.1, 0, nMat, 0.34, 'nitrogen_atom'],
-    [-2.4, -0.7, 0, cMat, 0.34, 'carbon_atom'], [-1.3, -1.4, 0, nMat, 0.34, 'nitrogen_atom'], [-3.5, 0.2, 0, nMat, 0.34, 'nitrogen_atom'],
-    [-0.45, 0.1, 0, hMat, 0.20, 'hydrogen_atom'], [-0.45, -1.4, 0, hMat, 0.20, 'hydrogen_atom'],
+    [-2.4, 0.9, 0, cMat, 0.32, 'carbon_atom'],     // 0
+    [-1.3, 1.5, 0, oMat, 0.34, 'oxygen_atom'],     // 1
+    [-1.3, 0.1, 0, nMat, 0.32, 'nitrogen_atom'],   // 2
+    [-2.4, -0.7, 0, cMat, 0.32, 'carbon_atom'],    // 3
+    [-1.3, -1.4, 0, nMat, 0.32, 'nitrogen_atom'],  // 4
+    [-3.5, 0.2, 0, nMat, 0.32, 'nitrogen_atom'],   // 5
+    [-0.45, 0.1, 0, hMat, 0.19, 'hydrogen_atom'],  // 6
+    [-0.45, -1.4, 0, hMat, 0.19, 'hydrogen_atom'], // 7
   ];
+  const covLinksLeft = [[0, 1], [0, 2], [0, 5], [2, 3], [3, 4], [3, 5], [2, 6], [4, 7]];
   const atomSpecsRight = [
-    [2.4, 0.8, 0, cMat, 0.34, 'carbon_atom'], [1.3, 1.5, 0, nMat, 0.34, 'nitrogen_atom'], [1.3, 0.1, 0, nMat, 0.34, 'nitrogen_atom'],
-    [2.4, -0.8, 0, cMat, 0.34, 'carbon_atom'], [1.3, -1.4, 0, oMat, 0.36, 'oxygen_atom'], [3.5, 0.0, 0, cMat, 0.34, 'carbon_atom'],
-    [0.45, 1.5, 0, hMat, 0.20, 'hydrogen_atom'],
+    [2.4, 0.8, 0, cMat, 0.32, 'carbon_atom'],      // 0
+    [1.3, 1.5, 0, nMat, 0.32, 'nitrogen_atom'],    // 1
+    [1.3, 0.1, 0, nMat, 0.32, 'nitrogen_atom'],    // 2
+    [2.4, -0.8, 0, cMat, 0.32, 'carbon_atom'],     // 3
+    [1.3, -1.4, 0, oMat, 0.34, 'oxygen_atom'],     // 4
+    [3.5, 0.0, 0, cMat, 0.32, 'carbon_atom'],      // 5
+    [0.45, 1.5, 0, hMat, 0.19, 'hydrogen_atom'],   // 6
   ];
+  const covLinksRight = [[0, 1], [0, 2], [0, 5], [2, 3], [3, 4], [3, 5], [1, 6]];
+
   const atomCloudMeshes = [];
-  const addAtoms = (specs, parent) => {
+  const addAtomsAndBonds = (specs, links, parent) => {
     for (const [x, y, z, mat, r, inspectId] of specs) {
-      const a = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), mat);
+      const a = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 3), mat);
       a.position.set(x, y, z);
       a.userData.inspectId = inspectId;
       parent.add(a);
-      const cl = new THREE.Mesh(new THREE.SphereGeometry(r * 2.1, 20, 14), cloudMat);
+      const cl = new THREE.Mesh(new THREE.SphereGeometry(r * 2.45, 22, 16), cloudMat);
       cl.position.set(x, y, z);
       cl.userData.inspectId = inspectId;
       parent.add(cl);
       atomCloudMeshes.push(cl);
     }
+    for (const [i, j] of links) {
+      const p1 = new THREE.Vector3(specs[i][0], specs[i][1], specs[i][2]);
+      const p2 = new THREE.Vector3(specs[j][0], specs[j][1], specs[j][2]);
+      const diff = p2.clone().sub(p1);
+      const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, diff.length(), 10), covMat);
+      strut.position.copy(p1).addScaledVector(diff, 0.5);
+      strut.quaternion.setFromUnitVectors(yAxis, diff.normalize());
+      strut.userData.inspectId = 'carbon_atom';
+      parent.add(strut);
+    }
   };
-  addAtoms(atomSpecsLeft, leftHalf);
-  addAtoms(atomSpecsRight, rightHalf);
+  addAtomsAndBonds(atomSpecsLeft, covLinksLeft, leftHalf);
+  addAtomsAndBonds(atomSpecsRight, covLinksRight, rightHalf);
+
   const hbonds = [];
   for (const hy of [1.5, 0.1, -1.4]) {
-    const hb = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 1.75, 12), hbondMat);
+    const hb = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 1.95, 16, 1, true), hbondMat);
     hb.rotation.z = Math.PI / 2;
     hb.position.set(0, hy, 0);
     hb.userData.inspectId = 'hbond';
@@ -140,18 +396,20 @@ export function initDeepScales({THREE, renderer}) {
     hbonds.push(hb);
   }
 
-  // ---- 3. CARBON-12 NUCLEUS: Exact 6 protons + 6 neutrons in 3×⁴He alpha clusters ----
+  // ---- 3. CARBON-12 NUCLEUS: Textured Quark-Bag Nucleons (6p + 6n in 3×⁴He) + Meson Halo ----
   const nucGroup = new THREE.Group();
   ds.add(nucGroup);
-  const nucMats = [];
-  const pMat = mkStd({color: 0xf97316, emissive: 0x9a3412, roughness: 0.28}, nucMats);
-  const nNucMat = mkStd({color: 0x60a5fa, emissive: 0x1e3a8a, roughness: 0.32}, nucMats);
+  const nucBioMats = [];
+  const pMat = makeBioSurfaceMat(THREE, {color: 0xea580c, rim: 0xfdba74, deep: 0x431407, bump: 0.085, freq: 4.8, speed: 1.4});
+  const nNucMat = makeBioSurfaceMat(THREE, {color: 0x3b82f6, rim: 0x93c5fd, deep: 0x172554, bump: 0.085, freq: 4.8, speed: 1.4});
+  nucBioMats.push(pMat, nNucMat);
+
   const alphaClusters = [];
   const tet = [
     [0.42, 0.42, 0.42, true], [-0.42, -0.42, 0.42, true],
     [-0.42, 0.42, -0.42, false], [0.42, -0.42, -0.42, false],
   ];
-  const nucGeo = new THREE.SphereGeometry(0.46, 22, 16);
+  const nucGeo = new THREE.IcosahedronGeometry(0.47, 3);
   for (let c = 0; c < 3; c++) {
     const cl = new THREE.Group();
     const ang = (c / 3) * Math.PI * 2;
@@ -165,6 +423,25 @@ export function initDeepScales({THREE, renderer}) {
     nucGroup.add(cl);
     alphaClusters.push(cl);
   }
+  // Residual strong-force pion/meson exchange cloud enveloping the 3 alpha clusters
+  const MESON_N = 420;
+  const mesonPos = new Float32Array(MESON_N * 3), mesonCol = new Float32Array(MESON_N * 3);
+  for (let i = 0; i < MESON_N; i++) {
+    const u = rnd() * 2 - 1, t = rnd() * Math.PI * 2, r = 0.55 + Math.pow(rnd(), 0.7) * 2.15;
+    const s = Math.sqrt(1 - u * u);
+    mesonPos.set([r * s * Math.cos(t), r * s * Math.sin(t), r * u], i * 3);
+    const mc = new THREE.Color(i % 2 === 0 ? 0xfb923c : 0x60a5fa).lerp(new THREE.Color(0xe2e8f0), 0.35);
+    mesonCol.set([mc.r, mc.g, mc.b], i * 3);
+  }
+  const mesonGeo = new THREE.BufferGeometry();
+  mesonGeo.setAttribute('position', new THREE.BufferAttribute(mesonPos, 3));
+  mesonGeo.setAttribute('color', new THREE.BufferAttribute(mesonCol, 3));
+  const mesonMat = new THREE.PointsMaterial({
+    size: 0.42, map: glowMap, vertexColors: true, transparent: true, opacity: 0.34,
+    depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+  const mesonPts = new THREE.Points(mesonGeo, mesonMat);
+  nucGroup.add(mesonPts);
 
   // ---- 4. PROTON (Lattice QCD): Volumetric Y gluon flux filaments + glowing R/G/B quarks + turbulent sea ----
   const protGroup = new THREE.Group();
@@ -188,11 +465,8 @@ export function initDeepScales({THREE, renderer}) {
     protGroup.add(sp);
     quarkSprites.push(sp);
   }
-  // Volumetric point-cloud Y-shaped gluon flux tube (no hard yellow cylinder bars)
   const FLUX_N = 540;
   const fluxPos = new Float32Array(FLUX_N * 3), fluxCol = new Float32Array(FLUX_N * 3);
-  let seed = 1337;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   for (let i = 0; i < FLUX_N; i++) {
     const arm = i % 3;
     const t = Math.pow(rnd(), 0.85);
@@ -330,50 +604,76 @@ export function initDeepScales({THREE, renderer}) {
     if (molGroup.visible) {
       const tr = Math.min(1, fx.transcribe);
       const uv = Math.min(1, fx.uv);
-      dnaRoot.rotation.x = sec * (0.45 + tr * 1.4);
-      polMesh.position.x = Math.sin(sec * (0.55 + tr * 1.2)) * 2.1;
-      polMesh.rotation.y = sec * 0.6;
-      polMat.emissive.setHex(uv > 0.1 ? 0xef4444 : tr > 0.1 ? 0x10b981 : 0x78350f);
+      dnaRoot.rotation.x = sec * (0.40 + tr * 1.35);
+      polGroup.position.x = Math.sin(sec * (0.48 + tr * 1.15)) * 2.05;
+      polGroup.rotation.y = sec * 0.45;
+      polGroup.rotation.z = Math.sin(sec * 1.3) * 0.08;
+      polMat.uniforms.uRim.value.setHex(uv > 0.1 ? 0xfb7185 : tr > 0.1 ? 0x34d399 : 0xfde68a);
+      polMat.uniforms.uPulse.value = Math.max(tr, uv);
       for (let i = 0; i < mrnaBeads.length; i++) {
         const u = i / mrnaBeads.length;
         mrnaBeads[i].position.set(
-          polMesh.position.x + u * 2.4,
-          1.05 + u * 1.65 + Math.sin(sec * (3 + tr * 5) + i * 0.7) * 0.16,
-          Math.cos(sec * 2.2 + i * 0.6) * 0.35,
+          polGroup.position.x + 0.18 + u * 2.55,
+          0.95 + u * 1.75 + Math.sin(sec * (3 + tr * 5) + i * 0.65) * 0.16,
+          Math.cos(sec * 2.1 + i * 0.55) * 0.36,
         );
       }
-      for (const m of molMats) { m.opacity = w.molecular; m.depthWrite = w.molecular > 0.92; }
+      solvPts.rotation.y = sec * 0.06;
+      solvMat.opacity = w.molecular * 0.24;
+      for (const m of molBioMats) {
+        m.uniforms.uTime.value = sec;
+        m.uniforms.uOpacity.value = w.molecular;
+        m.depthWrite = w.molecular > 0.92;
+      }
     }
 
     atomGroup.visible = w.atomic > 0.01;
     if (atomGroup.visible) {
       const hb = Math.min(1, fx.hbond);
       const ion = Math.min(1, fx.ionize);
-      const sep = hb * (0.45 + Math.sin(sec * 18) * 0.12);
+      const sep = hb * (0.42 + Math.sin(sec * 18) * 0.11);
       leftHalf.position.x = -sep;
       rightHalf.position.x = sep;
-      atomGroup.rotation.y = Math.sin(sec * 0.35) * 0.25;
-      cloudMat.opacity = w.atomic * (0.20 + ion * 0.36);
-      cloudMat.color.setHex(ion > 0.1 ? 0xfbbf24 : 0x38bdf8);
-      for (const cl of atomCloudMeshes) cl.scale.setScalar(1 + ion * 0.38);
-      hbondMat.opacity = w.atomic * (0.68 + hb * 0.32);
-      hbondMat.color.setHex(hb > 0.1 ? 0xfb7185 : 0x67e8f9);
-      for (const b of hbonds) b.scale.y = 1 + sep * 0.9;
-      for (const m of atomMats) { m.opacity = w.atomic; m.depthWrite = w.atomic > 0.92; }
+      atomGroup.rotation.y = Math.sin(sec * 0.32) * 0.24;
+      cloudMat.uniforms.uTime.value = sec;
+      cloudMat.uniforms.uOpacity.value = w.atomic * (0.34 + ion * 0.34);
+      cloudMat.uniforms.uColor.value.setHex(ion > 0.1 ? 0xfbbf24 : 0x38bdf8);
+      cloudMat.uniforms.uIon.value = ion;
+      for (const cl of atomCloudMeshes) cl.scale.setScalar(1 + ion * 0.32);
+      hbondMat.uniforms.uTime.value = sec;
+      hbondMat.uniforms.uOpacity.value = w.atomic * (0.82 + hb * 0.18);
+      hbondMat.uniforms.uColor.value.setHex(hb > 0.1 ? 0xfb7185 : 0x67e8f9);
+      hbondMat.uniforms.uExcite.value = hb;
+      for (const b of hbonds) b.scale.y = 1 + sep * 0.85;
+      for (const m of atomBioMats) {
+        m.uniforms.uTime.value = sec;
+        m.uniforms.uOpacity.value = w.atomic;
+        m.uniforms.uPulse.value = ion * 0.7;
+        m.depthWrite = w.atomic > 0.92;
+      }
     }
 
     nucGroup.visible = w.nucleus > 0.01;
     if (nucGroup.visible) {
       const hoy = Math.min(1, fx.hoyle);
       const neu = Math.min(1, fx.neutron);
-      nucGroup.rotation.y = sec * (0.42 + neu * 1.8);
-      nucGroup.rotation.x = sec * 0.24;
-      const spread = 1.05 + hoy * (0.68 + Math.sin(sec * 9) * 0.16) + neu * 0.26;
-      for (const cl of alphaClusters) {
-        cl.position.copy(cl.userData.baseDir).multiplyScalar(spread);
-        cl.rotation.z = sec * 0.6;
+      nucGroup.rotation.y = sec * (0.38 + neu * 1.7);
+      nucGroup.rotation.x = sec * 0.22;
+      const spread = 1.02 + hoy * (0.65 + Math.sin(sec * 9) * 0.15) + neu * 0.24;
+      for (let c = 0; c < alphaClusters.length; c++) {
+        const cl = alphaClusters[c];
+        const jitter = Math.sin(sec * 7.5 + c * 2.1) * 0.04;
+        cl.position.copy(cl.userData.baseDir).multiplyScalar(spread + jitter);
+        cl.rotation.z = sec * 0.55 + c;
       }
-      for (const m of nucMats) { m.opacity = w.nucleus; m.depthWrite = w.nucleus > 0.92; }
+      mesonPts.rotation.y = -sec * (0.35 + hoy * 1.1);
+      mesonMat.opacity = w.nucleus * (0.34 + Math.max(hoy, neu) * 0.36);
+      for (const m of nucBioMats) {
+        m.uniforms.uTime.value = sec;
+        m.uniforms.uOpacity.value = w.nucleus;
+        m.uniforms.uPulse.value = Math.max(hoy, neu);
+        m.depthWrite = w.nucleus > 0.92;
+      }
     }
 
     protGroup.visible = w.proton > 0.01;
