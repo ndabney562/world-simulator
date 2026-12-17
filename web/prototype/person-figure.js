@@ -260,10 +260,10 @@ export function initPersonFigure({C, viewer, streets}) {
         const kneeR = gaitK * (0.78 * Math.pow(Math.max(0, cosP), 1.35) + 0.14 * Math.max(0, -sinP));
         const footL = gaitK * (0.24 * Math.max(0, cosP) - 0.28 * Math.max(0, -sinP));
         const footR = gaitK * (0.24 * Math.max(0, -cosP) - 0.28 * Math.max(0, sinP));
-        const armSwingL = gaitK * (-0.38 * sinP);
-        const armSwingR = gaitK * (0.38 * sinP);
-        const elbowL = dead ? 0.08 : 0.18 + gaitK * (0.22 + 0.18 * Math.max(0, -sinP));
-        const elbowR = dead ? 0.08 : 0.18 + gaitK * (0.22 + 0.18 * Math.max(0, sinP));
+        const armSwingL = gaitK * (-0.30 * sinP);
+        const armSwingR = gaitK * (0.30 * sinP);
+        const elbowL = dead ? 0.05 : 0.08 + gaitK * (0.10 + 0.08 * Math.max(0, -sinP));
+        const elbowR = dead ? 0.05 : 0.08 + gaitK * (0.10 + 0.08 * Math.max(0, sinP));
         const hipTwist = gaitK * 0.09 * sinP;
 
         setBoneX(b.pelvis, hipTwist);
