@@ -70,6 +70,90 @@ const median = v => { const s = [...v].sort((a, b) => a - b), m = s.length >> 1;
 // `tol` metres from the median of its `k` nearest good neighbours is replaced by that local
 // median. Missing samples (undefined, NaN) stay missing. Returns null when nothing usable was sampled.
 export const GROUND_MIN = -500, GROUND_MAX = 6000;
+export const CORRIDOR_MAX_OFFSET_M = 2.2;
+export const CORRIDOR_NODE_MAX_M = 1.2;
+export const ELEVATION_MAX_ABOVE_M = 0.9;
+export const ELEVATION_MAX_BELOW_M = 1.5;
+
+const quantile = (v, q) => {
+  const s = [...v].sort((a, b) => a - b);
+  return s[Math.floor((s.length - 1) * q)];
+};
+
+export function corridorOffsetCap(edgeLenM, maxOffsetM = CORRIDOR_MAX_OFFSET_M) {
+  return Math.min(maxOffsetM, Math.max(0.55, edgeLenM * 0.12));
+}
+
+export function constrainToCorridor(east, north, ax, ay, bx, by, maxOffsetM = CORRIDOR_MAX_OFFSET_M) {
+  const vx = bx - ax;
+  const vy = by - ay;
+  const len = Math.hypot(vx, vy);
+  if (len < 1e-3) {
+    const cap = Math.min(CORRIDOR_NODE_MAX_M, maxOffsetM);
+    const dx = east - ax;
+    const dy = north - ay;
+    const d = Math.hypot(dx, dy);
+    if (d <= cap || d === 0) return [east, north];
+    return [ax + (dx / d) * cap, ay + (dy / d) * cap];
+  }
+  const u = Math.max(0, Math.min(1, ((east - ax) * vx + (north - ay) * vy) / (len * len)));
+  const nx = -vy / len;
+  const ny = vx / len;
+  const perp = (east - ax) * nx + (north - ay) * ny;
+  const taper = len > 6 ? Math.min(1, Math.min(u, 1 - u) / 0.08) : 0.65;
+  const cap = corridorOffsetCap(len, maxOffsetM) * taper;
+  const clampedPerp = Math.max(-cap, Math.min(cap, perp));
+  return [ax + vx * u + nx * clampedPerp, ay + vy * u + ny * clampedPerp];
+}
+
+export function cleanCorridorHeights(points, heights, {k = 12, upTol = 1.8, downTol = 3.5, wide = 25} = {}) {
+  const ok = heights.map(h => typeof h === 'number' && Number.isFinite(h) && h > GROUND_MIN && h < GROUND_MAX);
+  const valid = heights.filter((h, i) => ok[i]);
+  if (!valid.length) return null;
+  const q25 = quantile(valid, 0.25);
+  const h = heights.map((v, i) => (ok[i] && v <= q25 + wide && v >= q25 - wide ? v : NaN));
+  const out = h.slice();
+  for (let i = 0; i < points.length; i++) {
+    if (!ok[i]) continue;
+    const nearAll = [];
+    for (let j = 0; j < points.length; j++) {
+      if (j === i || !Number.isFinite(h[j])) continue;
+      nearAll.push([Math.hypot(points[i][0] - points[j][0], points[i][1] - points[j][1]), h[j]]);
+    }
+    if (nearAll.length < 3) continue;
+    const within160 = nearAll.filter(n => n[0] <= 160);
+    const pool = within160.length >= 3 ? within160 : nearAll;
+    pool.sort((a, b) => a[0] - b[0]);
+    const ref = quantile(pool.slice(0, k).map(n => n[1]), 0.25);
+    if (!Number.isFinite(h[i]) || h[i] > ref + upTol || h[i] < ref - downTol) out[i] = ref;
+  }
+  return out.some(Number.isFinite) ? out : null;
+}
+
+export function clampEdgeGrades(nodesDm, edges, heights, {maxGrade = 0.22, slack = 0.8, passes = 6} = {}) {
+  const out = Float64Array.from(heights);
+  for (let pass = 0; pass < passes; pass++) {
+    for (let i = 0; i < edges.length; i += 3) {
+      const a = edges[i];
+      const b = edges[i + 1];
+      const len = Math.hypot((nodesDm[2 * b] - nodesDm[2 * a]) / 10, (nodesDm[2 * b + 1] - nodesDm[2 * a + 1]) / 10);
+      const maxDiff = len * maxGrade + slack;
+      if (out[a] > out[b] + maxDiff) out[a] = out[b] + maxDiff;
+      else if (out[b] > out[a] + maxDiff) out[b] = out[a] + maxDiff;
+    }
+  }
+  return out;
+}
+
+export function clampStreetElevation(sampleH, corridorH, {maxAboveM = ELEVATION_MAX_ABOVE_M, maxBelowM = ELEVATION_MAX_BELOW_M} = {}) {
+  if (typeof sampleH !== 'number' || !Number.isFinite(sampleH)) return corridorH;
+  if (sampleH > corridorH + maxAboveM || sampleH < corridorH - maxBelowM) return corridorH;
+  return sampleH;
+}
+
+export function shouldShowResidents({wantsTiles = false, hasGround = false} = {}) {
+  return !wantsTiles || Boolean(hasGround);
+}
 export function cleanHeights(points, heights, {k = 8, tol = 2.5, wide = 35} = {}) {
   // Street level lies between the Dead Sea shore and the highest town, above the ellipsoid.
   const ok = heights.map(h => typeof h === 'number' && isFinite(h) && h > GROUND_MIN && h < GROUND_MAX);

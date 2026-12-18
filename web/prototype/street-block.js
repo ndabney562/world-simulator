@@ -4,19 +4,23 @@
 
 import {
   authoredGroundOffset,
+  blockEnuBasis,
   blockForArea,
   blockPolygonDegrees,
+  blockRoadSamplePointsLocal,
+  resolveStreetBlockEnabled,
   shouldLoadBlock,
+  validateBlockRoadHeights,
 } from './street-block-rules.js';
 import {toLatLon} from './streets-rules.js';
 
-export function initStreetBlock({C, viewer, tileset = () => null, streets, phone = false}) {
+export function initStreetBlock({C, viewer, tileset = () => null, streets, phone = false, defaultEnabled = true}) {
   const scene = viewer.scene;
 
-  let enabled = true;
+  let enabled = Boolean(defaultEnabled);
   try {
     const q = new URLSearchParams(globalThis.location?.search || '').get('streetBlock');
-    if (q === '0' || q === 'false') enabled = false;
+    enabled = resolveStreetBlockEnabled({defaultEnabled, queryValue: q});
   } catch {}
 
   let status = 'idle'; // 'idle' | 'loading' | 'ready' | 'failed'
@@ -85,26 +89,37 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
     const [lat, lon] = toLatLon(block.originLat, block.originLon, cx, cy);
     const pos = C.Cartesian3.fromDegrees(lon, lat, baseH);
     const enu = C.Transforms.eastNorthUpToFixedFrame(pos);
-    // Cesium Model.fromGltfAsync maps glTF +X to ENU North (+90 deg) before modelMatrix.
-    const rot = C.Matrix3.fromRotationZ(C.Math.toRadians(block.headingDeg - 90));
+    const {xAxis, yAxis, zAxis, cesiumRotZDeg} = blockEnuBasis(block.headingDeg);
+    const rot = C.Matrix3.fromColumnMajorArray
+      ? C.Matrix3.fromColumnMajorArray([...xAxis, ...yAxis, ...zAxis])
+      : C.Matrix3.fromRotationZ(C.Math.toRadians(cesiumRotZDeg));
     return C.Matrix4.multiplyByMatrix3(enu, rot, new C.Matrix4());
   };
 
-  const sampleBlockHeight = async (block, allowFallback = true, atLocal = block.centerLocal) => {
-    const [cx, cy] = atLocal;
-    const [lat, lon] = toLatLon(block.originLat, block.originLon, cx, cy);
+  const sampleBlockHeight = async (block, allowFallback = true, atLocal = null) => {
     const ts = tileset();
     if (ts && scene.sampleHeightSupported && scene.sampleHeightMostDetailed) {
+      const pts = atLocal ? [atLocal] : blockRoadSamplePointsLocal(block);
+      const cartos = pts.map(([x, y]) => {
+        const [lat, lon] = toLatLon(block.originLat, block.originLon, x, y);
+        return C.Cartographic.fromDegrees(lon, lat);
+      });
       try {
-        const res = await scene.sampleHeightMostDetailed(
-          [C.Cartographic.fromDegrees(lon, lat)],
-          model ? [model] : [],
-        );
-        const h = res?.[0]?.height;
-        if (typeof h === 'number' && isFinite(h)) return h;
+        const res = await scene.sampleHeightMostDetailed(cartos, model ? [model] : []);
+        const heights = (Array.isArray(res) ? res : []).map(r => r?.height);
+        if (atLocal) {
+          const h = heights[0];
+          if (typeof h === 'number' && isFinite(h)) return h;
+        } else {
+          const check = validateBlockRoadHeights(heights);
+          if (check.ok) return check.baseH;
+          return null;
+        }
       } catch {}
+      if (!atLocal) return null;
     }
     if (!allowFallback) return null;
+    const [cx, cy] = atLocal || block.centerLocal;
     return streets?.groundHeightAt?.(cx, cy) ?? 0;
   };
 
@@ -123,17 +138,19 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
 
   const refineHeightFromEdge = async (myGen, block, m) => {
     if (myGen !== gen || model !== m || activeBlock !== block || status !== 'ready') return;
-    // Sample unclipped road edge just outside the clip boundary so tiles stay clipped.
+    // Sample unclipped road edges at both ends just outside the clip boundary.
     const rad = block.headingDeg * Math.PI / 180;
-    const edge = [
-      block.centerLocal[0] + (block.lengthM * 0.5 + 1.5) * Math.cos(rad),
-      block.centerLocal[1] + (block.lengthM * 0.5 + 1.5) * Math.sin(rad),
-    ];
-    const refinedH = await sampleBlockHeight(block, false, edge);
+    const d = block.lengthM * 0.5 + 1.5;
+    const edges = [-1, 1].map(sgn => [
+      block.centerLocal[0] + sgn * d * Math.cos(rad),
+      block.centerLocal[1] + sgn * d * Math.sin(rad),
+    ]);
+    const sampled = await Promise.all(edges.map(pt => sampleBlockHeight(block, false, pt)));
     if (myGen !== gen || model !== m || activeBlock !== block || status !== 'ready') return;
-    if (refinedH != null && Math.abs(refinedH - activeBaseH) > 0.15) {
-      activeBaseH = refinedH;
-      m.modelMatrix = buildModelMatrix(block, refinedH);
+    const check = validateBlockRoadHeights(sampled);
+    if (check.ok && Math.abs(check.baseH - activeBaseH) > 0.15) {
+      activeBaseH = check.baseH;
+      m.modelMatrix = buildModelMatrix(block, check.baseH);
     }
   };
 
@@ -168,6 +185,10 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
 
       const baseH = await sampleBlockHeight(block, true);
       if (myGen !== gen) return;
+      if (baseH == null) {
+        failFallback(myGen, block, 'alignment-unverified');
+        return;
+      }
       const modelMatrix = buildModelMatrix(block, baseH);
 
       objUrl = URL.createObjectURL(blob);

@@ -7,6 +7,7 @@ import {loadSim} from './sim.js';
 import {initPlague, spaceLayer} from './plague.js';
 import {initStreets} from './streets.js';
 import {initStreetBlock} from './street-block.js';
+import {streetCameraProfile, computeStreetWheelStep, clampStreetCameraHeight} from './street-camera-rules.js';
 import {initMicro} from './micro.js';
 import {initPersonFigure} from './person-figure.js';
 import {initFx} from './fx.js';
@@ -121,7 +122,7 @@ const ctl = scene.screenSpaceCameraController;
 ctl.minimumZoomDistance = 1.5;
 ctl.maximumZoomDistance = SWITCH_M * 0.96;
 ctl.enableCollisionDetection = true;
-let tileset = null;
+let tileset = null, tilesFailed = false;
 (async () => {
   if (!ionToken) {
     try { scene.imageryLayers.addImageryProvider(new C.OpenStreetMapImageryProvider({url: 'https://tile.openstreetmap.org/'})); } catch (e) {}
@@ -152,7 +153,7 @@ let tileset = null;
     gradeTiles(C, tileset); // lit by the sim's sun, night side included (globe-look.js)
     scene.primitives.add(tileset);
     tileset.initialTilesLoaded.addEventListener(() => { tileset.__worldSimReady = true; }); // globe-look.js hides the lit globe under them
-  } catch (e) { toast('3D tiles failed to load.', 6000); console.error(e); }
+  } catch (e) { tilesFailed = true; toast('3D tiles failed to load.', 6000); console.error(e); }
 })();
 // Camera collision with the photoreal tiles, throttled (view-math.js collisionQueryDue): Cesium
 // asks for the ground under the camera on every moving frame, and each ask reads tile geometry
@@ -172,6 +173,73 @@ function throttleCollision(ts) {
     return collision.h;
   };
 }
+function streetElevationContext() {
+  const c = ccam.positionCartographic;
+  const lat = c ? C.Math.toDegrees(c.latitude) : 0;
+  const lon = c ? C.Math.toDegrees(c.longitude) : 0;
+  const groundH = streets?.corridorGroundAtLatLon?.(lat, lon) ?? 0;
+  const surfaceH = (typeof collision.h === 'number' && Number.isFinite(collision.h)) ? collision.h : null;
+  return {c, groundH, surfaceH};
+}
+function syncStreetCamera() {
+  const {c, groundH, surfaceH} = streetElevationContext();
+  const following = !!micro?.following;
+  const profile = streetCameraProfile({
+    heightM: c?.height ?? Infinity,
+    groundH,
+    surfaceH,
+    streetActive: !!streets?.active,
+    following,
+  });
+  ctl.zoomFactor = profile.zoomFactor;
+  ctl.inertiaZoom = profile.inertiaZoom;
+  if (!following) {
+    ctl.minimumZoomDistance = profile.minimumZoomDistance;
+    if (profile.dampWheel && c) {
+      const safeH = clampStreetCameraHeight({heightM: c.height, groundH, surfaceH});
+      if (c.height < safeH - 0.05) {
+        ccam.setView({
+          destination: C.Cartesian3.fromRadians(c.longitude, c.latitude, safeH),
+          orientation: {heading: ccam.heading, pitch: ccam.pitch, roll: ccam.roll},
+        });
+      }
+    }
+  }
+}
+scene.canvas.addEventListener('wheel', e => {
+  if (space.active || micro?.active || micro?.following) return;
+  const {c, groundH, surfaceH} = streetElevationContext();
+  if (!c) return;
+  const profile = streetCameraProfile({
+    heightM: c.height,
+    groundH,
+    surfaceH,
+    streetActive: !!streets?.active,
+    following: false,
+  });
+  if (!profile.dampWheel) return;
+  e.preventDefault();
+  e.stopPropagation();
+  ccam.cancelFlight();
+  const step = computeStreetWheelStep({
+    heightM: c.height,
+    groundH,
+    surfaceH,
+    pitchRad: ccam.pitch,
+    deltaY: e.deltaY,
+    deltaMode: e.deltaMode,
+  });
+  if (step.moveForwardM > 0) ccam.moveForward(step.moveForwardM);
+  else if (step.moveForwardM < 0) ccam.moveBackward(-step.moveForwardM);
+  else if (Math.abs(step.deltaH) > 1e-4) ccam.moveUp(step.deltaH);
+  const post = ccam.positionCartographic;
+  if (post && post.height < step.minHeightM) {
+    ccam.setView({
+      destination: C.Cartesian3.fromRadians(post.longitude, post.latitude, step.minHeightM),
+      orientation: {heading: ccam.heading, pitch: ccam.pitch, roll: ccam.roll},
+    });
+  }
+}, {capture: true, passive: false});
 ccam.setView({destination: C.Cartesian3.fromDegrees(-22, 42, 11.5e6),
   orientation: {heading: 0, pitch: C.Math.toRadians(-90), roll: 0}});
 
@@ -888,6 +956,7 @@ function frame(t) {
     updateReadout(L ?? EARTH_MIN_L);
   } else {
     if (streets) streets.update(); // first, so the camera follows where the person is this frame
+    syncStreetCamera();
     streetBlock?.update(streets?.areaId || 0, ccam.positionCartographic?.height ?? Infinity);
     const personL = micro ? micro.personFrame(rawDt) : null;
     figure?.frame(micro ? micro.person : -1, true, rawDt);
@@ -905,8 +974,8 @@ loadSim(undefined, 20261213).then(sim => {
   plague = initPlague({C, viewer, sim, toast, onCast, onCollapse});
   while (pendingPlague.length) pendingPlague.shift()(plague);
   // Living streets (#221): residents of the city under the camera, on the tiles' ground.
-  streets = initStreets({C, viewer, sim, plague, toast, tileset: () => tileset, wantsTiles: () => !!ionToken, blockHeight: (x, y) => streetBlock?.groundHeightAt(x, y) ?? null});
-  streetBlock = initStreetBlock({C, viewer, tileset: () => tileset, streets, phone: PHONE});
+  streets = initStreets({C, viewer, sim, plague, toast, tileset: () => tileset, wantsTiles: () => !!ionToken && !tilesFailed, blockHeight: (x, y) => streetBlock?.groundHeightAt(x, y) ?? null});
+  streetBlock = initStreetBlock({C, viewer, tileset: () => tileset, streets, phone: PHONE, defaultEnabled: false});
   // Micro scales (#227, ADR 0046): follow one resident, then dive into their cells.
   micro = initMicro({THREE, renderer, C, viewer, sim, streets, plague, toast, cityName: id => sim.placeName(id) || `Place ${id}`, groundDist: () => centreDist});
   // The deepest ruler stop is named for what lives there (ADR 0048): Virus, Bacterium, Fungus or Prion.
