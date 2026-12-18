@@ -1,4 +1,4 @@
-// Pure rules for the georeferenced PBR Bay Ridge 72nd St block (zero DOM/Cesium/Three imports).
+// Pure rules for georeferenced PBR street blocks (zero DOM/Cesium/Three imports).
 import {toLatLon} from './streets-rules.js';
 
 export const BAY_RIDGE_BLOCK = {
@@ -17,6 +17,29 @@ export const BAY_RIDGE_BLOCK = {
   timeoutMs: 10000,
   url: './assets/streets/bay-ridge-72nd.glb',
 };
+
+export const SHIBUYA_BLOCK = {
+  id: 'shibuya-dogenzaka',
+  areaId: 2,
+  originLat: 35.6595,
+  originLon: 139.7004,
+  centerLocal: [-26.0, 4.5],
+  headingDeg: 172.0,
+  lengthM: 40,
+  widthM: 24,
+  roadHalfWidthM: 4.0,
+  sidewalkOuterM: 7.4,
+  curbHeightM: 0.14,
+  maxBytes: 5 * 1024 * 1024,
+  timeoutMs: 10000,
+  url: './assets/streets/shibuya-dogenzaka.glb',
+};
+
+export const STREET_BLOCKS = [BAY_RIDGE_BLOCK, SHIBUYA_BLOCK];
+
+export function blockForArea(areaId) {
+  return STREET_BLOCKS.find(b => b.areaId === areaId) || null;
+}
 
 export function toBlockLocal(block, localX, localY) {
   const dx = localX - block.centerLocal[0];
@@ -67,5 +90,5 @@ export function blockPolygonDegrees(block) {
 }
 
 export function shouldLoadBlock({areaId, cameraHeightM, enabled}) {
-  return Boolean(enabled && areaId === BAY_RIDGE_BLOCK.areaId && Number.isFinite(cameraHeightM) && cameraHeightM < 450);
+  return Boolean(enabled && blockForArea(areaId) && Number.isFinite(cameraHeightM) && cameraHeightM < 450);
 }
