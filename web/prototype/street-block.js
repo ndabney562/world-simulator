@@ -228,7 +228,7 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
       unmount(true);
     }
     if (failedAreaId && failedAreaId !== targetBlock.areaId) {
-      failedAreaId = 0;
+      unmount(true);
     }
     if (status === 'idle' && failedAreaId !== targetBlock.areaId) {
       startLoad(targetBlock);

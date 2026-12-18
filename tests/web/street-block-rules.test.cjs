@@ -71,3 +71,32 @@ test('SHIBUYA_BLOCK maps Dogenzaka local center, sidewalk curb height, and Tokyo
     assert.ok(lat > 35.65 && lat < 35.67);
   }
 });
+
+test('initStreetBlock resets failed status when switching directly to another supported area', async () => {
+  const {initStreetBlock} = await import('../../web/prototype/street-block.js');
+  const fetched = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async url => {
+    fetched.push(String(url));
+    return {ok: false, status: 500, headers: new Headers()};
+  };
+  try {
+    const sb = initStreetBlock({
+      C: {},
+      viewer: {scene: {primitives: {add: m => m, remove: () => {}}}},
+    });
+    sb.update(1, 120);
+    await new Promise(r => setTimeout(r, 20));
+    assert.equal(sb.status, 'failed');
+    assert.equal(fetched.length, 1);
+    assert.match(fetched[0], /bay-ridge-72nd\.glb$/);
+
+    // Switching directly to Shibuya (area 2) must reset failed status and attempt Shibuya fetch
+    sb.update(2, 120);
+    await new Promise(r => setTimeout(r, 20));
+    assert.equal(fetched.length, 2);
+    assert.match(fetched[1], /shibuya-dogenzaka\.glb$/);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
