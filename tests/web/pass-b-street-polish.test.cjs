@@ -1,0 +1,256 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+test('Pass B (1): blockEnuBasis aligns glTF/Cesium model axes with street heading and corners', async () => {
+  const {
+    BAY_RIDGE_BLOCK,
+    SHIBUYA_BLOCK,
+    blockEnuBasis,
+    blockCornersLocal,
+    blockRoadSamplePointsLocal,
+    toBlockLocal,
+  } = await import('../../web/prototype/street-block-rules.js');
+
+  for (const block of [BAY_RIDGE_BLOCK, SHIBUYA_BLOCK]) {
+    const {xAxis, yAxis, zAxis, cesiumRotZDeg} = blockEnuBasis(block.headingDeg);
+    // Columns must be unit orthogonal right-handed basis (x cross y = z).
+    const lenX = Math.hypot(...xAxis);
+    const lenY = Math.hypot(...yAxis);
+    const dotXY = xAxis[0] * yAxis[0] + xAxis[1] * yAxis[1] + xAxis[2] * yAxis[2];
+    const crossZ = xAxis[0] * yAxis[1] - xAxis[1] * yAxis[0];
+    assert.ok(Math.abs(lenX - 1) < 1e-12);
+    assert.ok(Math.abs(lenY - 1) < 1e-12);
+    assert.ok(Math.abs(dotXY) < 1e-12);
+    assert.ok(Math.abs(crossZ - 1) < 1e-12);
+    assert.deepEqual(zAxis, [0, 0, 1]);
+    assert.ok(Math.abs(cesiumRotZDeg - (90 - block.headingDeg)) < 1e-12);
+
+    // Blender (u, v, z) -> glTF (u, z, -v) -> Cesium model-local (-v, u, z).
+    const mapBlenderToEnu = (u, v, z = 0) => {
+      const mx = -v;
+      const my = u;
+      const mz = z;
+      return [
+        block.centerLocal[0] + xAxis[0] * mx + yAxis[0] * my + zAxis[0] * mz,
+        block.centerLocal[1] + xAxis[1] * mx + yAxis[1] * my + zAxis[1] * mz,
+        xAxis[2] * mx + yAxis[2] * my + zAxis[2] * mz,
+      ];
+    };
+
+    const corners = blockCornersLocal(block);
+    const hl = block.lengthM * 0.5;
+    const hw = block.widthM * 0.5;
+    const blenderCorners = [
+      [-hl, -hw],
+      [hl, -hw],
+      [hl, hw],
+      [-hl, hw],
+    ];
+    for (let i = 0; i < 4; i++) {
+      const [bu, bv] = blenderCorners[i];
+      const [ex, ey, ez] = mapBlenderToEnu(bu, bv, 0);
+      assert.ok(Math.abs(ex - corners[i][0]) < 1e-9, `${block.id} corner ${i} east`);
+      assert.ok(Math.abs(ey - corners[i][1]) < 1e-9, `${block.id} corner ${i} north`);
+      assert.equal(ez, 0);
+    }
+
+    const samplePts = blockRoadSamplePointsLocal(block);
+    assert.equal(samplePts.length, 3);
+    for (const [sx, sy] of samplePts) {
+      const {v} = toBlockLocal(block, sx, sy);
+      assert.ok(Math.abs(v) < 1e-9, 'road sample points lie on centerline');
+    }
+  }
+});
+
+test('Pass B (1): validateBlockRoadHeights rejects roof spikes/steep slopes and accepts flat street', async () => {
+  const {validateBlockRoadHeights, resolveStreetBlockEnabled} = await import('../../web/prototype/street-block-rules.js');
+
+  const ok = validateBlockRoadHeights([-12.1, -11.9, -12.3]);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.reason, 'ok');
+  assert.ok(Math.abs(ok.baseH - -12.1) < 1e-9);
+  assert.ok(ok.spreadM < 0.5);
+
+  const sloped = validateBlockRoadHeights([-12.0, -11.5, -9.2]);
+  assert.equal(sloped.ok, false);
+  assert.equal(sloped.reason, 'slope-exceeds-limit');
+  assert.equal(sloped.baseH, null);
+
+  const missing = validateBlockRoadHeights([-12.0, NaN, null]);
+  assert.equal(missing.ok, false);
+  assert.equal(missing.reason, 'insufficient-samples');
+
+  assert.equal(resolveStreetBlockEnabled({defaultEnabled: false, queryValue: null}), false);
+  assert.equal(resolveStreetBlockEnabled({defaultEnabled: false, queryValue: '1'}), true);
+  assert.equal(resolveStreetBlockEnabled({defaultEnabled: false, queryValue: 'true'}), true);
+  assert.equal(resolveStreetBlockEnabled({defaultEnabled: true, queryValue: '0'}), false);
+  assert.equal(resolveStreetBlockEnabled({defaultEnabled: true, queryValue: 'false'}), false);
+});
+
+test('Pass B (1): initStreetBlock cleanly disables auto-mount when defaultEnabled is false and app.js sets it', async () => {
+  const {initStreetBlock} = await import('../../web/prototype/street-block.js');
+  let fetchCount = 0;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    fetchCount++;
+    return {ok: false, status: 500, headers: new Headers()};
+  };
+  try {
+    const sb = initStreetBlock({
+      C: {},
+      viewer: {scene: {primitives: {add: m => m, remove: () => {}}}},
+      defaultEnabled: false,
+    });
+    assert.equal(sb.enabled, false);
+    sb.update(1, 120);
+    await new Promise(r => setTimeout(r, 20));
+    assert.equal(fetchCount, 0);
+    assert.equal(sb.status, 'idle');
+    assert.equal(sb.groundHeightAt(-9.1, -33.4), null);
+
+    sb.setEnabled(true);
+    await new Promise(r => setTimeout(r, 20));
+    assert.equal(fetchCount, 1);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+
+  const appSrc = fs.readFileSync(path.join(__dirname, '../../web/prototype/app.js'), 'utf8');
+  assert.match(appSrc, /initStreetBlock\(\{[^}]*defaultEnabled:\s*false/);
+});
+
+test('Pass B (2): constrainToCorridor keeps residents and panic nudges inside street/sidewalk bounds', async () => {
+  const {
+    CORRIDOR_MAX_OFFSET_M,
+    CORRIDOR_NODE_MAX_M,
+    constrainToCorridor,
+  } = await import('../../web/prototype/streets-rules.js');
+
+  // 60 m east-west corridor: a 15 m perpendicular rooftop excursion clamps to <= CORRIDOR_MAX_OFFSET_M
+  const [ce, cn] = constrainToCorridor(30, 15, 0, 0, 60, 0);
+  assert.ok(Math.abs(ce - 30) < 1e-9);
+  assert.ok(cn > 0 && cn <= CORRIDOR_MAX_OFFSET_M + 1e-9);
+
+  // Near intersections (u = 0 or u = 1), lateral offset tapers to 0 so corners stay in the street
+  const [ie, ino] = constrainToCorridor(0, 8, 0, 0, 60, 0);
+  assert.ok(Math.abs(ie) < 1e-9);
+  assert.ok(Math.abs(ino) < 1e-9);
+
+  // Overshooting past edge end clamps longitudinally too
+  const [oe, ono] = constrainToCorridor(95, 10, 0, 0, 60, 0);
+  assert.ok(Math.abs(oe - 60) < 1e-9);
+  assert.ok(Math.abs(ono) < 1e-9);
+
+  // Stationary / zero-length edge clamps radially within CORRIDOR_NODE_MAX_M
+  const [se, sn] = constrainToCorridor(10, 10, 0, 0, 0, 0);
+  assert.ok(Math.hypot(se, sn) <= CORRIDOR_NODE_MAX_M + 1e-9);
+});
+
+test('Pass B (2): cleanCorridorHeights & clampEdgeGrades reject rooftop bias when >50% of tile samples hit roofs', async () => {
+  const {
+    cleanCorridorHeights,
+    clampEdgeGrades,
+    fillHeights,
+    samplePlan,
+    clampStreetElevation,
+    shouldShowResidents,
+  } = await import('../../web/prototype/streets-rules.js');
+
+  // 20-node linear street at true street ellipsoid height -12 m, with 60% of samples hitting +12 m..+20 m rooftops
+  const pts = [];
+  const nodesDm = [];
+  const edges = [];
+  const rawHeights = [];
+  for (let i = 0; i < 20; i++) {
+    const x = i * 15;
+    pts.push([x, 0]);
+    nodesDm.push(x * 10, 0);
+    if (i > 0) edges.push(i - 1, i, 0);
+    rawHeights.push(i % 5 < 2 ? -12.0 + (i % 2) * 0.2 : 14.0 + (i % 4) * 2.0);
+  }
+
+  const clean = cleanCorridorHeights(pts, rawHeights);
+  assert.ok(clean, 'cleanCorridorHeights recovers street ground despite 60% roof contamination');
+  const filled = fillHeights(nodesDm, samplePlan(20), clean);
+  const graded = clampEdgeGrades(nodesDm, edges, filled);
+  for (let i = 0; i < graded.length; i++) {
+    assert.ok(graded[i] < -9.0 && graded[i] > -14.0, `node ${i} stayed at street level (${graded[i]})`);
+  }
+
+  // Followed-resident elevation clamp rejects +8 m awning/roof hits and keeps curb offsets
+  assert.equal(clampStreetElevation(-4.0, -12.0), -12.0);
+  assert.equal(clampStreetElevation(-11.84, -12.0), -11.84);
+  assert.equal(clampStreetElevation(NaN, -12.0), -12.0);
+
+  // Residents stay hidden while waiting for live tiles, and show once ground is sampled
+  assert.equal(shouldShowResidents({wantsTiles: true, hasGround: false}), false);
+  assert.equal(shouldShowResidents({wantsTiles: true, hasGround: true}), true);
+  assert.equal(shouldShowResidents({wantsTiles: false, hasGround: false}), true);
+});
+
+test('Pass B (3): street camera wheel zoom is damped and clamps safely above rooftops', async () => {
+  const {
+    STREET_CAM,
+    streetFloorHeight,
+    streetCameraProfile,
+    normalizeWheelDelta,
+    computeStreetWheelStep,
+    clampStreetCameraHeight,
+  } = await import('../../web/prototype/street-camera-rules.js');
+
+  // Bay Ridge street at -12 m ellipsoid height, nearby roof surface at 0 m
+  const floor = streetFloorHeight({groundH: -12, surfaceH: 0});
+  assert.equal(floor, Math.max(-12 + STREET_CAM.minClearanceM, 0 + STREET_CAM.minSurfaceClearanceM));
+  assert.equal(floor, 16);
+
+  // High-altitude globe keeps full Cesium zoom sensitivity; street altitude damps cleanly
+  const globe = streetCameraProfile({heightM: 12000, groundH: 0, streetActive: false, following: false});
+  assert.equal(globe.dampWheel, false);
+  assert.equal(globe.zoomFactor, STREET_CAM.globeZoomFactor);
+
+  const street = streetCameraProfile({heightM: 220, groundH: -12, surfaceH: 0, streetActive: true, following: false});
+  assert.equal(street.dampWheel, true);
+  assert.ok(street.zoomFactor < 1.5);
+  assert.equal(street.minimumZoomDistance, STREET_CAM.minZoomDistM);
+  assert.equal(street.minHeightM, 16);
+
+  // Person follow retains 0.5 m minimumZoomDistance and disables street floor clamping
+  const follow = streetCameraProfile({heightM: 5, groundH: -12, streetActive: true, following: true});
+  assert.equal(follow.dampWheel, false);
+  assert.equal(follow.minimumZoomDistance, 0.5);
+
+  // 4 wheel ticks inward from 220 m must descend smoothly and stay well above rooftops (> 120 m)
+  let h = 220;
+  for (let i = 0; i < 4; i++) {
+    const step = computeStreetWheelStep({heightM: h, groundH: -12, surfaceH: 0, pitchRad: -0.66, deltaY: -120});
+    assert.equal(step.clamped, false);
+    assert.ok(step.moveForwardM > 0);
+    h = step.nextHeightM;
+  }
+  assert.ok(h > 120 && h < 160, `4 wheel ticks from 220 m landed smoothly at ${h.toFixed(1)} m`);
+
+  // 40 aggressive wheel ticks inward must clamp cleanly at floor (16 m) and never plunge into rooftops
+  for (let i = 0; i < 40; i++) {
+    const step = computeStreetWheelStep({heightM: h, groundH: -12, surfaceH: 0, pitchRad: -0.66, deltaY: -600});
+    h = step.nextHeightM;
+  }
+  assert.equal(h, 16);
+  assert.equal(clampStreetCameraHeight({heightM: 4.5, groundH: -12, surfaceH: 0}), 16);
+  assert.equal(clampStreetCameraHeight({heightM: 80, groundH: -12, surfaceH: 0}), 80);
+
+  // 4 wheel ticks outward climb smoothly back up
+  for (let i = 0; i < 4; i++) {
+    const step = computeStreetWheelStep({heightM: h, groundH: -12, surfaceH: 0, pitchRad: -0.66, deltaY: 120});
+    assert.ok(step.moveForwardM < 0);
+    h = step.nextHeightM;
+  }
+  assert.ok(h > 25 && h < 60, `4 outward ticks climbed smoothly to ${h.toFixed(1)} m`);
+
+  // Wheel delta normalization handles pixel, line, and page units and caps spikes
+  assert.equal(normalizeWheelDelta(-500, 0), -STREET_CAM.maxTickDeltaPx);
+  assert.equal(normalizeWheelDelta(3, 1), 48);
+  assert.equal(normalizeWheelDelta(2, 2), STREET_CAM.maxTickDeltaPx);
+});
