@@ -19,6 +19,7 @@ import {bioSystemById, bioPortalSpecFor} from './bio-systems-rules.js';
 import {initMatterWorlds} from './matter-worlds.js';
 import {matterById} from './matter-rules.js';
 import {createTwilightEnv, createHeroHumanManager} from './hero-human.js';
+import {buildClosedTubeBuffers, pseudopodiaRadiusProfile, beanMitoRadiusProfile} from './asset-quality-rules.js';
 
 const PERSON_TOP_L = 0.3;   // the Person stop's log10 width when no street resident is followed (a 3D figure in the micro scene)
 const MAX_V = 36 + 24, MAX_AB = 24;
@@ -111,7 +112,21 @@ function virionGeometry(THREE) { // radius 1 including spikes
   }
   return merge(THREE, parts);
 }
-function tube(THREE, pts, r, seg = 24, radial = 6) { return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), seg, r, radial, false); }
+function closedTubeGeometry(THREE, curveOrPts, segs, radiusOrFn, radialSegs = 12, capRings = 3) {
+  const pts = typeof curveOrPts?.getPoints === 'function'
+    ? curveOrPts.getPoints(segs).map(p => [p.x, p.y, p.z])
+    : curveOrPts.map(p => (Array.isArray(p) ? p : [p.x, p.y, p.z]));
+  const buf = buildClosedTubeBuffers(pts, radiusOrFn, radialSegs, capRings);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(buf.positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(buf.normals, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(buf.uvs, 2));
+  geo.setIndex(new THREE.BufferAttribute(buf.indices, 1));
+  return geo;
+}
+function tube(THREE, pts, r, seg = 24, radial = 6) {
+  return closedTubeGeometry(THREE, new THREE.CatmullRomCurve3(pts), seg, r, Math.max(5, radial), 2);
+}
 const ID = THREE => new THREE.Matrix4();
 function bacteriumGeometry(THREE) {
   const parts = [[new THREE.CapsuleGeometry(0.34, 1.3, 4, 12), new THREE.Matrix4().makeRotationZ(Math.PI / 2)]];
@@ -153,26 +168,15 @@ function antibodyGeometry(THREE) { // a Y about 1 unit tall
   const arm = (x, z, ang) => [new THREE.CylinderGeometry(0.09, 0.09, 0.55, 6), new THREE.Matrix4().compose(new THREE.Vector3(x, z, 0), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), ang), new THREE.Vector3(1, 1, 1))];
   return merge(THREE, [arm(0, -0.25, 0), arm(-0.2, 0.2, 0.75), arm(0.2, 0.2, -0.75)]);
 }
-// Organic curved bean-shaped mitochondrion geometry (replaces plastic CapsuleGeometry hot dogs).
+// Organic curved bean-shaped mitochondrion geometry (watertight closed-end tube, replaces open-ended tubes).
 function beanMitoGeometry(THREE) {
   const curve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.95, 0.16, 0),
-    new THREE.Vector3(-0.35, -0.14, 0.08),
-    new THREE.Vector3(0.35, -0.14, -0.06),
-    new THREE.Vector3(0.95, 0.18, 0),
+    new THREE.Vector3(-0.72, 0.14, 0),
+    new THREE.Vector3(-0.26, -0.12, 0.06),
+    new THREE.Vector3(0.26, -0.12, -0.05),
+    new THREE.Vector3(0.72, 0.15, 0),
   ]);
-  const g = new THREE.TubeGeometry(curve, 18, 0.34, 12, false);
-  const pos = g.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const t = Math.min(1, Math.abs(x) / 0.98);
-    const taper = Math.sqrt(Math.max(0.06, 1 - t * t * 0.85));
-    const cy = 0.16 * t * t - 0.14 * (1 - t * t);
-    pos.setY(i, cy + (pos.getY(i) - cy) * taper);
-    pos.setZ(i, pos.getZ(i) * taper);
-  }
-  g.computeVertexNormals();
-  return g;
+  return closedTubeGeometry(THREE, curve, 18, u => beanMitoRadiusProfile(u, 0.34), 12, 4);
 }
 
 export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toast, cityName = id => `City ${id}`, groundDist}) {
@@ -376,29 +380,13 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       const reach = i % 3 === 0 ? 17.8 : 13.8 + (i % 4) * 1.15;
       const bend = (i % 2 === 0 ? 1 : -1) * (1.8 + (i % 3) * 0.75);
       const pts = [
-        dir.clone().multiplyScalar(CELL_R_UM * 0.72),
+        dir.clone().multiplyScalar(CELL_R_UM * 0.66),
         dir.clone().multiplyScalar(CELL_R_UM * 1.02).addScaledVector(perp, bend * 0.45),
         dir.clone().multiplyScalar((CELL_R_UM + reach) * 0.54).addScaledVector(perp, bend),
         dir.clone().multiplyScalar(reach).addScaledVector(perp, bend * 0.55),
       ];
       const curve = new THREE.CatmullRomCurve3(pts);
-      const segs = 18, radSegs = 12;
-      const armGeo = new THREE.TubeGeometry(curve, segs, 1.32, radSegs, false);
-      const apos = armGeo.attributes.position;
-      for (let sIdx = 0; sIdx <= segs; sIdx++) {
-        const u = sIdx / segs;
-        const center = curve.getPointAt(u);
-        // Smooth organic taper closing cleanly to a rounded biological tip (zero seam ring).
-        const tipClose = u > 0.86 ? Math.sqrt(Math.max(0.01, 1.0 - Math.pow((u - 0.86) / 0.14, 2))) : 1.0;
-        const taper = (1.0 - 0.58 * u + 0.12 * Math.sin(u * Math.PI)) * tipClose;
-        for (let rIdx = 0; rIdx <= radSegs; rIdx++) {
-          const k = sIdx * (radSegs + 1) + rIdx;
-          const v = new THREE.Vector3(apos.getX(k), apos.getY(k), apos.getZ(k));
-          v.sub(center).multiplyScalar(taper).add(center);
-          apos.setXYZ(k, v.x, v.y, v.z);
-        }
-      }
-      armGeo.computeVertexNormals();
+      const armGeo = closedTubeGeometry(THREE, curve, 18, u => pseudopodiaRadiusProfile(u, 1.32), 12, 3);
       const armMesh = new THREE.Mesh(armGeo, membraneMat);
       armMesh.renderOrder = 2;
       focus.add(armMesh);
@@ -480,7 +468,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     }
     const rTube = 0.045 + (i % 3) * 0.022;
     nuclearInteriorGroup.add(new THREE.Mesh(
-      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 76, rTube, 14, false),
+      closedTubeGeometry(THREE, new THREE.CatmullRomCurve3(pts), 76, rTube, 14, 2),
       i % 2 === 0 ? mesoChromMatA : mesoChromMatB,
     ));
   }
@@ -526,8 +514,8 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       linkerB.push(new THREE.Vector3(x, -Math.sin(a) * r, -Math.cos(a) * r));
     }
     chromatinGroup.add(
-      new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(linkerA), 140, 0.0032, 14, false), chromatinMat),
-      new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(linkerB), 140, 0.0032, 14, false), chromatinStrandBMat),
+      new THREE.Mesh(closedTubeGeometry(THREE, new THREE.CatmullRomCurve3(linkerA), 140, 0.0032, 14, 2), chromatinMat),
+      new THREE.Mesh(closedTubeGeometry(THREE, new THREE.CatmullRomCurve3(linkerB), 140, 0.0032, 14, 2), chromatinStrandBMat),
     );
   }
   for (let sIdx = 0; sIdx < 8; sIdx++) {
@@ -545,7 +533,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       ));
     }
     chromatinGroup.add(new THREE.Mesh(
-      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 64, 0.0036, 12, false),
+      closedTubeGeometry(THREE, new THREE.CatmullRomCurve3(pts), 64, 0.0036, 12, 2),
       sIdx % 2 === 0 ? chromatinMat : chromatinStrandBMat,
     ));
   }

@@ -8,6 +8,7 @@
 // Zero alpha-dissolve between unrelated layers: zooming in naturally expands each solid parent
 // past all 4 edges of the viewport while the child structure already inside it resolves to full detail.
 import {deepLayerWeights, deepBandForL, inspectEntryFor} from './deep-scales-rules.js';
+import {computeDnaRungSpec} from './asset-quality-rules.js';
 
 function smooth(a, b, x) {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -307,6 +308,7 @@ export function initDeepScales({THREE, renderer}) {
   const strandBMat = mkMolBio({color: 0x818cf8, rim: 0xc7d2fe, deep: 0x1e1b4b, bump: 0.032, freq: 6.2, speed: 0.5});
   const rungAMat = mkMolBio({color: 0x64748b, rim: 0x93c5fd, deep: 0x1e293b, bump: 0.02, freq: 8.0, speed: 0.4});
   const rungBMat = mkMolBio({color: 0x475569, rim: 0xa5b4fc, deep: 0x0f172a, bump: 0.02, freq: 8.0, speed: 0.4});
+  const rungCouplerMat = mkMolBio({color: 0x67b8e8, rim: 0xe0f2fe, deep: 0x16324f, bump: 0.012, freq: 10.0, speed: 0.55});
   const polMat = mkMolBio({color: 0x9e5c38, rim: 0xd9a77e, deep: 0x26120a, bump: 0.22, freq: 14.0, speed: 0.65});
   const mrnaMat = mkMolBio({color: 0x34d399, rim: 0xa7f3d0, deep: 0x064e3b, bump: 0.035, freq: 7.0, speed: 0.9});
 
@@ -315,7 +317,10 @@ export function initDeepScales({THREE, renderer}) {
   const yAxis = new THREE.Vector3(0, 1, 0);
   const ptsA = [], ptsB = [], nearRungs = [];
   const beadGeo = new THREE.SphereGeometry(0.155, 16, 12);
-  const halfRungGeo = new THREE.CylinderGeometry(0.048, 0.062, 0.84, 10);
+  const rungSpec = computeDnaRungSpec(0.96);
+  const halfRungAGeo = new THREE.CylinderGeometry(rungSpec.rungA.radiusTop, rungSpec.rungA.radiusBottom, rungSpec.rungA.length, 10);
+  const halfRungBGeo = new THREE.CylinderGeometry(rungSpec.rungB.radiusTop, rungSpec.rungB.radiusBottom, rungSpec.rungB.length, 10);
+  const rungCouplerGeo = new THREE.CylinderGeometry(rungSpec.coupler.radius, rungSpec.coupler.radius, rungSpec.coupler.length, 10);
 
   // Offset phase by +PI/2 so at i=0 Strand A sits at (0, +0.96, 0) and Strand B at (0, -0.96, 0),
   // presenting the central G≡C base-pair rung dead-on to the camera!
@@ -341,18 +346,24 @@ export function initDeepScales({THREE, renderer}) {
     if (i === 0) continue;
 
     const dirVec = new THREE.Vector3(0, y1, z1).normalize();
-    const rA = new THREE.Mesh(halfRungGeo, rungAMat);
-    rA.position.set(x, y1 * 0.48, z1 * 0.48);
+    const rA = new THREE.Mesh(halfRungAGeo, rungAMat);
+    rA.position.set(x, dirVec.y * rungSpec.rungA.center, dirVec.z * rungSpec.rungA.center);
     rA.quaternion.setFromUnitVectors(yAxis, dirVec);
     rA.userData.inspectId = 'dna_helix';
     dnaRoot.add(rA);
 
-    const rB = new THREE.Mesh(halfRungGeo, rungBMat);
-    rB.position.set(x, -y1 * 0.48, -z1 * 0.48);
+    const rB = new THREE.Mesh(halfRungBGeo, rungBMat);
+    rB.position.set(x, dirVec.y * rungSpec.rungB.center, dirVec.z * rungSpec.rungB.center);
     rB.quaternion.setFromUnitVectors(yAxis, dirVec.clone().negate());
     rB.userData.inspectId = 'dna_helix';
     dnaRoot.add(rB);
-    if (Math.abs(i) === 1) nearRungs.push(rA, rB);
+
+    const rC = new THREE.Mesh(rungCouplerGeo, rungCouplerMat);
+    rC.position.set(x, 0, 0);
+    rC.quaternion.setFromUnitVectors(yAxis, dirVec);
+    rC.userData.inspectId = 'dna_helix';
+    dnaRoot.add(rC);
+    if (Math.abs(i) === 1) nearRungs.push(rA, rB, rC);
   }
   const ribbonA = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ptsA), 112, 0.072, 10, false), strandAMat);
   ribbonA.userData.inspectId = 'dna_helix';
@@ -516,7 +527,7 @@ export function initDeepScales({THREE, renderer}) {
 
   const hbonds = [];
   for (const hy of [1.5, 0.1, -1.4]) {
-    const hb = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 1.95, 16, 1, true), hbondMat);
+    const hb = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, rungSpec.hbondSpan, 16, 1, true), hbondMat);
     hb.rotation.z = Math.PI / 2;
     hb.position.set(0, hy, 0);
     hb.userData.inspectId = 'hbond';
