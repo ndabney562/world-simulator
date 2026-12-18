@@ -1243,7 +1243,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     }
 
     // 3) 96 Smooth Evans-Fung Biconcave Red Blood Cells flowing inside the capillary lumen
-    const rbcAlpha = 1 - smooth(-3.45, -4.15, M.L);
+    const rbcAlpha = smooth(-2.18, -2.58, M.L) * (1 - smooth(-3.45, -4.15, M.L));
     rbcs.visible = capCorridor.visible && rbcAlpha > 0.02;
     if (rbcs.visible) {
       rbcMat.uniforms.uOpacity.value = rbcAlpha * 0.96;

@@ -212,7 +212,7 @@ function createOrganLumenMaterial(THREE) {
         float ndv = clamp(abs(dot(normalize(vNormal), normalize(vViewDir))), 0.0, 1.0);
         float rim = pow(1.0 - ndv, 1.8);
         vec3 base = mix(uColA, uColB, seam);
-        vec3 col = base + uRimCol * (rim * 0.42 + glow);
+        vec3 col = base * 0.45 + base * 0.72 * clamp(abs(dot(normalize(vNormal), vec3(0.2, 0.5, 0.85))), 0.0, 1.0) + uRimCol * (rim * 0.42 + glow);
         // Smooth atmospheric depth fade matching uDeepCol so the far end never forms a harsh black circle
         float depthFade = smoothstep(0.12, 0.92, vUv.y);
         col = mix(col, uDeepCol, depthFade * 0.92);
@@ -839,10 +839,10 @@ export function initBioSystems({THREE, renderer}) {
   maskScene.add(ostiumMaskMesh);
 
   const lumenScene = new THREE.Scene();
-  lumenScene.fog = new THREE.FogExp2(0x26060b, 0.22);
-  const lumenKey = new THREE.DirectionalLight(0xfff4f4, 1.35);
+  lumenScene.fog = new THREE.FogExp2(0x26060b, 0.11);
+  const lumenKey = new THREE.DirectionalLight(0xfff4f4, 1.85);
   lumenKey.position.set(6, 12, 16);
-  const lumenHemi = new THREE.HemisphereLight(0xfff1f2, 0x381218, 1.35);
+  const lumenHemi = new THREE.HemisphereLight(0xfff1f2, 0x381218, 1.45);
   lumenScene.add(lumenKey, lumenHemi);
 
   const arteryPortal = new THREE.Group();
@@ -861,7 +861,7 @@ export function initBioSystems({THREE, renderer}) {
   arteryPortal.add(lumenCap);
 
   // Interior illumination inside the hollow lumen
-  const lumenLight = new THREE.PointLight(0xffe4e6, 5.2, 12.0, 1.1);
+  const lumenLight = new THREE.PointLight(0xffe4e6, 6.0, 14.0, 1.0);
   lumenLight.position.set(0, 0.10, -0.9);
   arteryPortal.add(lumenLight);
   const lumenLightDeep = new THREE.PointLight(0xbae6fd, 3.0, 10.0, 1.2);

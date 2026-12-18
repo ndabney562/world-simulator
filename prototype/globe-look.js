@@ -53,11 +53,21 @@ export function initGlobeLook({C, viewer, tileset, simDay}) {
   }));
 
   const state = {tiles: false, ready: false, clouds, day, night, cloudAlpha: 0};
+  const spaceBg = C.Color.BLACK.clone(), streetTwilight = C.Color.fromCssColorString('#162235'), streetDay = C.Color.fromCssColorString('#6fa8dc'), tmpCamNorm = new C.Cartesian3();
   let lastT = performance.now();
   scene.preRender.addEventListener(() => {
     const t = performance.now(), dt = Math.min(0.5, (t - lastT) / 1000); lastT = t;
     setClock(simDay());
     const height = viewer.camera.positionCartographic.height;
+    if (scene.skyBox) scene.skyBox.show = height > 5000;
+    if (height < 5000) {
+      const camPos = viewer.camera.positionWC;
+      const sunDir = scene.light?.direction;
+      const isDay = sunDir ? C.Cartesian3.dot(C.Cartesian3.normalize(camPos, tmpCamNorm), sunDir) < 0 : false;
+      scene.backgroundColor = isDay ? streetDay : streetTwilight;
+    } else if (!C.Color.equals(scene.backgroundColor, spaceBg)) {
+      scene.backgroundColor = spaceBg;
+    }
     const ts = tileset();
     state.ready = !!ts?.__worldSimReady;
     state.tiles = !!ts && tilesShown(height, state.tiles);
@@ -114,7 +124,7 @@ export function gradeTiles(C, tileset) {
         vec3 lights = lampTint * mix(midWeight, farWeight, far) * (1.0 - streetClose);
         vec3 night = c * vec3(0.022, 0.03, 0.06) + vec3(0.0008, 0.0012, 0.003) + lights * 0.72; // moonlit navy + crisp urban lights
         vec3 graded = mix(night, c * mix(0.78, 1.0, smoothstep(0.0, 0.35, sun)), day);
-        vec3 streetLit = c * mix(vec3(0.78, 0.82, 0.90), vec3(1.0), day);
+        vec3 streetLit = c * mix(vec3(0.68, 0.74, 0.86), vec3(1.0), day);
         material.diffuse = mix(graded, streetLit, streetClose);
       }`,
   });
