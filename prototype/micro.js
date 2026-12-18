@@ -418,13 +418,14 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
 
   // Mesoscale 3D Nuclear Interior & Chromatin Territory Loops (0.35 um - 3.4 um)
   // Bridges the 2.8 um -> 282 nm gap (L = -4.8 -> -6.9) so entering the nucleus never drops into a black void.
-  function makeChromatinBioMat(THREE, {color, rim, deep, depthWrite = false}) {
+  function makeChromatinBioMat(THREE, {color, rim, deep, depthWrite = false, freq = 140.0}) {
     return new THREE.ShaderMaterial({
       transparent: true,
       depthWrite,
       uniforms: {
         uTime: {value: 0},
         uOpacity: {value: 0},
+        uFreq: {value: freq},
         uColor: {value: new THREE.Color(color)},
         uRim: {value: new THREE.Color(rim)},
         uDeep: {value: new THREE.Color(deep)},
@@ -441,12 +442,12 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       `,
       fragmentShader: `
         varying vec3 vN, vV, vLocal;
-        uniform float uTime, uOpacity;
+        uniform float uTime, uOpacity, uFreq;
         uniform vec3 uColor, uRim, uDeep;
         void main() {
           vec3 N = normalize(vN), V = normalize(vV);
           float ndv = clamp(dot(N, V), 0.0, 1.0);
-          float grain = 0.5 + 0.5 * sin(vLocal.x * 160.0 + uTime * 0.35) * cos(vLocal.y * 160.0 - vLocal.z * 120.0);
+          float grain = 0.5 + 0.5 * sin(vLocal.x * uFreq + uTime * 0.35) * cos(vLocal.y * uFreq - vLocal.z * uFreq * 0.78);
           float core = pow(ndv, 1.25);
           float fres = pow(1.0 - ndv, 2.15);
           vec3 col = mix(uDeep, uColor, 0.24 + 0.62 * core + 0.14 * grain) + uRim * (fres * 0.92 + 0.08 * grain);
@@ -464,8 +465,8 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   });
   const laminaShell = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM * 0.34, 32, 24), laminaMat);
   nuclearInteriorGroup.add(laminaShell);
-  const mesoChromMatA = makeChromatinBioMat(THREE, {color: 0x38bdf8, rim: 0xbae6fd, deep: 0x082742, depthWrite: false});
-  const mesoChromMatB = makeChromatinBioMat(THREE, {color: 0x818cf8, rim: 0xc7d2fe, deep: 0x1e1b4b, depthWrite: false});
+  const mesoChromMatA = makeChromatinBioMat(THREE, {color: 0x38bdf8, rim: 0xbae6fd, deep: 0x082742, depthWrite: false, freq: 14.0});
+  const mesoChromMatB = makeChromatinBioMat(THREE, {color: 0x818cf8, rim: 0xc7d2fe, deep: 0x1e1b4b, depthWrite: false, freq: 14.0});
   for (let i = 0; i < 14; i++) {
     const a0 = (i / 14) * Math.PI * 2 + 0.25;
     const rad = 0.78 + (i % 4) * 0.46; // route territories around central viewing corridor so central chromatin stays clear
@@ -479,7 +480,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     }
     const rTube = 0.045 + (i % 3) * 0.022;
     nuclearInteriorGroup.add(new THREE.Mesh(
-      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 32, rTube, 14, false),
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 76, rTube, 14, false),
       i % 2 === 0 ? mesoChromMatA : mesoChromMatB,
     ));
   }
@@ -490,9 +491,9 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   // Scaled to true nanometer dimensions (0.012 um = 12 nm nucleosome) so at L = -6.75 (178 nm across)
   // the coiled solenoid fills the center of the viewport smoothly and resolves straight into DNA!
   const chromatinGroup = new THREE.Group();
-  const chromatinMat = makeChromatinBioMat(THREE, {color: 0x38bdf8, rim: 0xbae6fd, deep: 0x0c2d4d, depthWrite: true});
-  const chromatinStrandBMat = makeChromatinBioMat(THREE, {color: 0x818cf8, rim: 0xc7d2fe, deep: 0x1e1b4b, depthWrite: true});
-  const histoneMat = makeChromatinBioMat(THREE, {color: 0x7c5cff, rim: 0xddd6fe, deep: 0x241654, depthWrite: true});
+  const chromatinMat = makeChromatinBioMat(THREE, {color: 0x38bdf8, rim: 0xbae6fd, deep: 0x0c2d4d, depthWrite: true, freq: 180.0});
+  const chromatinStrandBMat = makeChromatinBioMat(THREE, {color: 0x818cf8, rim: 0xc7d2fe, deep: 0x1e1b4b, depthWrite: true, freq: 180.0});
+  const histoneMat = makeChromatinBioMat(THREE, {color: 0x7c5cff, rim: 0xddd6fe, deep: 0x241654, depthWrite: true, freq: 180.0});
   {
     const linkerA = [], linkerB = [];
     const N_SPOOL = 18;
@@ -559,7 +560,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
 
   // Sinuous closed-loop Endoplasmic Reticulum (ER) cisternal ribbons wrapping the nucleus.
   const erMat = new THREE.MeshPhysicalMaterial({
-    color: 0x38bdf8, emissive: 0x0c4a6e, roughness: 0.42, clearcoat: 0.28, transparent: true, opacity: 0.36, depthWrite: false,
+    color: 0x56c2eb, emissive: 0x0c4a6e, roughness: 0.42, clearcoat: 0.28, transparent: true, opacity: 0.28, depthWrite: false,
   });
   for (let k = 0; k < 4; k++) {
     const pts = [];
@@ -585,7 +586,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   }
 
   // Delicate icy-cyan cytoskeletal actin filaments radiating to the amoeboid membrane.
-  const cytoMat = new THREE.MeshBasicMaterial({color: 0xbae6fd, transparent: true, opacity: 0.16, depthWrite: false});
+  const cytoMat = new THREE.MeshBasicMaterial({color: 0xbae6fd, transparent: true, opacity: 0.12, depthWrite: false});
   for (let i = 0; i < 10; i++) {
     const a = (i / 10) * Math.PI * 2 + 0.2, z0 = ((i % 3) - 1) * 1.6;
     const pts = [
@@ -1409,7 +1410,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     const vascularBgHex = dead ? 0x1a1518 : bioPortalSpecFor(bioSystems.activeSysId || M.bioSystem).lumenBgHex;
     const fluidBgHex = dead ? 0x0a0d12 : feverK > 0.1 ? 0x1c0b09 : sick ? 0x081620 : 0x071822;
     const nuclearBgHex = 0x03060d;
-    const fluidMix = smooth(-2.35, -3.25, M.L);
+    const fluidMix = smooth(-3.15, -3.95, M.L);
     const nucMix = smooth(-5.65, -7.10, M.L);
     bg.setHex(vascularBgHex)
       .lerp(tmpC.setHex(fluidBgHex), fluidMix)
