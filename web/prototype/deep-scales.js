@@ -307,13 +307,13 @@ export function initDeepScales({THREE, renderer}) {
   const strandBMat = mkMolBio({color: 0x818cf8, rim: 0xc7d2fe, deep: 0x1e1b4b, bump: 0.032, freq: 6.2, speed: 0.5});
   const rungAMat = mkMolBio({color: 0x64748b, rim: 0x93c5fd, deep: 0x1e293b, bump: 0.02, freq: 8.0, speed: 0.4});
   const rungBMat = mkMolBio({color: 0x475569, rim: 0xa5b4fc, deep: 0x0f172a, bump: 0.02, freq: 8.0, speed: 0.4});
-  const polMat = mkMolBio({color: 0xc26d24, rim: 0xfbd38d, deep: 0x3b1806, bump: 0.16, freq: 7.5, speed: 0.65});
+  const polMat = mkMolBio({color: 0x9e5c38, rim: 0xd9a77e, deep: 0x26120a, bump: 0.22, freq: 14.0, speed: 0.65});
   const mrnaMat = mkMolBio({color: 0x34d399, rim: 0xa7f3d0, deep: 0x064e3b, bump: 0.035, freq: 7.0, speed: 0.9});
 
   const dnaRoot = new THREE.Group();
   molGroup.add(dnaRoot);
   const yAxis = new THREE.Vector3(0, 1, 0);
-  const ptsA = [], ptsB = [];
+  const ptsA = [], ptsB = [], nearRungs = [];
   const beadGeo = new THREE.SphereGeometry(0.155, 16, 12);
   const halfRungGeo = new THREE.CylinderGeometry(0.048, 0.062, 0.84, 10);
 
@@ -352,6 +352,7 @@ export function initDeepScales({THREE, renderer}) {
     rB.quaternion.setFromUnitVectors(yAxis, dirVec.clone().negate());
     rB.userData.inspectId = 'dna_helix';
     dnaRoot.add(rB);
+    if (Math.abs(i) === 1) nearRungs.push(rA, rB);
   }
   const ribbonA = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ptsA), 112, 0.072, 10, false), strandAMat);
   ribbonA.userData.inspectId = 'dna_helix';
@@ -391,6 +392,11 @@ export function initDeepScales({THREE, renderer}) {
     molGroup.add(m);
     mrnaBeads.push(m);
   }
+  const mrnaLinePos = new Float32Array(14 * 3);
+  const mrnaLineGeo = new THREE.BufferGeometry();
+  mrnaLineGeo.setAttribute('position', new THREE.BufferAttribute(mrnaLinePos, 3));
+  const mrnaLine = new THREE.Line(mrnaLineGeo, new THREE.LineBasicMaterial({color: 0x34d399, transparent: true, opacity: 0.85}));
+  molGroup.add(mrnaLine);
 
   // Ambient aqueous solvent micro-particles for cryo-EM depth
   const SOLV_N = 220;
@@ -548,6 +554,9 @@ export function initDeepScales({THREE, renderer}) {
     [0.44, 0.44, 0.44, true], [-0.44, -0.44, 0.44, true],
     [-0.44, 0.44, -0.44, false], [0.44, -0.44, -0.44, false],
   ];
+  const pionMat = new THREE.LineBasicMaterial({
+    color: 0xfdba74, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false,
+  });
   for (let c = 0; c < 3; c++) {
     const cl = new THREE.Group();
     const ang = (c / 3) * Math.PI * 2 + 0.35;
@@ -560,6 +569,15 @@ export function initDeepScales({THREE, renderer}) {
       m.userData.inspectId = isP ? 'proton_nuc' : 'neutron_nuc';
       cl.add(m);
     }
+    const pionPts = [];
+    for (let a = 0; a < tet.length; a++) {
+      for (let b = a + 1; b < tet.length; b++) {
+        pionPts.push(tet[a][0], tet[a][1], tet[a][2], tet[b][0], tet[b][1], tet[b][2]);
+      }
+    }
+    const pionGeo = new THREE.BufferGeometry();
+    pionGeo.setAttribute('position', new THREE.Float32BufferAttribute(pionPts, 3));
+    cl.add(new THREE.LineSegments(pionGeo, pionMat));
     nucGroup.add(cl);
     alphaClusters.push(cl);
   }
@@ -591,8 +609,46 @@ export function initDeepScales({THREE, renderer}) {
     new THREE.Vector3(0.84, 0.48, -0.26).normalize(),
     new THREE.Vector3(0.04, -0.94, 0.22).normalize(),
   ];
-  const fluxTubeMat = new THREE.MeshBasicMaterial({
-    color: 0xc4b5fd, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false,
+  const fluxTubeMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: {value: 0},
+      uOpacity: {value: 0.45},
+      uColor: {value: new THREE.Color(0xc4b5fd)},
+      uSurge: {value: 0},
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      void main() {
+        vUv = uv;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vNormal = normalize(normalMatrix * normal);
+        vViewDir = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      varying vec2 vUv;
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      uniform float uTime;
+      uniform float uOpacity;
+      uniform vec3 uColor;
+      uniform float uSurge;
+      void main() {
+        float ndv = abs(dot(normalize(vNormal), normalize(vViewDir)));
+        float radial = pow(ndv, 2.35);
+        float ends = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x);
+        float waves = 0.62 + 0.38 * sin(vUv.x * 26.0 - uTime * (4.5 + uSurge * 8.0));
+        float alpha = radial * ends * waves * uOpacity;
+        gl_FragColor = vec4(uColor * (1.1 + uSurge * 0.55), alpha);
+      }
+    `,
   });
   const fluxTubes = [];
   const quarkSprites = [];
@@ -719,8 +775,8 @@ export function initDeepScales({THREE, renderer}) {
         vec3 cyan = mix(vec3(0.22, 0.84, 1.0), vec3(1.0, 0.72, 0.30), uSpike);
         vec3 gold = vec3(0.98, 0.80, 0.42);
         vec3 col = mix(deep, violet, smoothstep(0.22, 0.78, n1))
-                 + cyan * ridges * (1.05 + uSpike * 0.75)
-                 + gold * bubbles * 0.42;
+                 + cyan * ridges * (0.78 + uSpike * 0.65)
+                 + gold * bubbles * 0.32;
         gl_FragColor = vec4(col, uOpacity * mask);
       }
     `,
@@ -853,7 +909,7 @@ export function initDeepScales({THREE, renderer}) {
       polGroup.position.set(-3.15 + Math.sin(sec * (0.48 + tr * 1.15)) * 0.42, 0.15, 0.05);
       polGroup.rotation.y = sec * 0.45;
       polGroup.rotation.z = Math.sin(sec * 1.3) * 0.08;
-      polMat.uniforms.uRim.value.setHex(uv > 0.1 ? 0xfb7185 : tr > 0.1 ? 0x34d399 : 0xfde68a);
+      polMat.uniforms.uRim.value.setHex(uv > 0.1 ? 0xfb7185 : tr > 0.1 ? 0x34d399 : 0xd9a77e);
       polMat.uniforms.uPulse.value = Math.max(tr, uv);
       for (let i = 0; i < mrnaBeads.length; i++) {
         const u = i / mrnaBeads.length;
@@ -862,15 +918,20 @@ export function initDeepScales({THREE, renderer}) {
           0.95 + u * 1.75 + Math.sin(sec * (3 + tr * 5) + i * 0.65) * 0.16,
           Math.cos(sec * 2.1 + i * 0.55) * 0.36,
         );
+        mrnaLinePos[i * 3] = mrnaBeads[i].position.x;
+        mrnaLinePos[i * 3 + 1] = mrnaBeads[i].position.y;
+        mrnaLinePos[i * 3 + 2] = mrnaBeads[i].position.z;
       }
+      mrnaLineGeo.attributes.position.needsUpdate = true;
       solvPts.rotation.y = sec * 0.06;
       solvMat.opacity = 0.22 * (1 - smooth(-9.2, -10.5, L));
 
       // Keep ALL DNA & Atomic materials 100% OPAQUE (zero ghosting!)
       // Once deep inside the single Carbon-12 atom (L < -10.8), hide outer DNA strands (already past viewport edges)
       const showOuterDna = L > -10.8;
-      ribbonA.visible = ribbonB.visible = polGroup.visible = showOuterDna;
+      ribbonA.visible = ribbonB.visible = polGroup.visible = mrnaLine.visible = showOuterDna;
       for (const ch of dnaRoot.children) { if (ch !== atomGroup) ch.visible = showOuterDna; }
+      if (L < -8.95) for (const r of nearRungs) r.visible = false;
       for (const m of molBioMats) {
         m.uniforms.uTime.value = sec;
         m.uniforms.uOpacity.value = 1.0;
@@ -977,7 +1038,9 @@ export function initDeepScales({THREE, renderer}) {
       seaMat.opacity = (0.50 + qcd * 0.34) * protOut;
       fluxPtsMat.opacity = (0.52 + qcd * 0.25) * protOut;
       fluxPtsMat.size = 0.44 + qcd * 0.24;
-      fluxTubeMat.opacity = (0.20 + qcd * 0.22) * protOut;
+      fluxTubeMat.uniforms.uTime.value = sec;
+      fluxTubeMat.uniforms.uOpacity.value = (0.36 + qcd * 0.30) * protOut;
+      fluxTubeMat.uniforms.uSurge.value = qcd;
       for (let i = 0; i < 3; i++) {
         const stretch = 2.15 + (i === 0 ? pull * 1.25 : 0) + Math.sin(sec * (4 + qcd * 8) + i * 2) * 0.10;
         quarkSprites[i].position.copy(quarkDirs[i]).multiplyScalar(stretch);
