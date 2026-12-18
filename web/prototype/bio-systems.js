@@ -10,6 +10,7 @@
 
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {bioSystemById, bioPortalSpecFor} from './bio-systems-rules.js';
+import {computeSkullSpec, computeRibcageSpec, skeletalSilhouetteOpacity, buildClosedTubeBuffers} from './asset-quality-rules.js';
 
 function smooth(a, b, x) {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -281,6 +282,141 @@ function createSkinEnvelopeMaterial(THREE) {
       }
     `,
   });
+}
+
+function createSkeletalSilhouetteMaterial(THREE, {opacity = 0.34, fillFloor = 0.16} = {}) {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.FrontSide,
+    uniforms: {
+      uColor: {value: new THREE.Color(0xe2dac8)},
+      uRimColor: {value: new THREE.Color(0xfbf7ee)},
+      uDeepColor: {value: new THREE.Color(0x8e836f)},
+      uOpacity: {value: opacity},
+      uFillFloor: {value: fillFloor},
+    },
+    vertexShader: `
+      varying vec3 vNormalW;
+      varying vec3 vViewDir;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vNormalW = normalize(mat3(modelMatrix) * normal);
+        vViewDir = normalize(cameraPosition - wp.xyz);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform vec3 uRimColor;
+      uniform vec3 uDeepColor;
+      uniform float uOpacity;
+      uniform float uFillFloor;
+      varying vec3 vNormalW;
+      varying vec3 vViewDir;
+      void main() {
+        vec3 n = normalize(vNormalW);
+        vec3 v = normalize(vViewDir);
+        vec3 keyL = normalize(vec3(0.45, 0.72, 0.56));
+        float ndv = clamp(abs(dot(n, v)), 0.0, 1.0);
+        float wrap = clamp((dot(n, keyL) + 0.45) / 1.45, 0.0, 1.0);
+        float fresnel = pow(1.0 - ndv, 1.9);
+        vec3 col = mix(uDeepColor, uColor, 0.35 + 0.65 * wrap);
+        col = mix(col, uRimColor, fresnel * 0.72);
+        float alpha = (uFillFloor + fresnel * (1.0 - uFillFloor)) * uOpacity;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+}
+
+function makeClosedTubeGeo(THREE, pts, radiusOrFn, radialSegs = 12, capRings = 3) {
+  const segs = Math.max(16, pts.length * 2);
+  const curve = new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(p[0], p[1], p[2])));
+  const sampled = curve.getPoints(segs).map(p => [p.x, p.y, p.z]);
+  const buf = buildClosedTubeBuffers(sampled, radiusOrFn, radialSegs, capRings);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(buf.positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(buf.normals, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(buf.uvs, 2));
+  geo.setIndex(new THREE.BufferAttribute(buf.indices, 1));
+  return geo;
+}
+
+function makeClosedLoopGeo(THREE, loopPts, radius, radialSegs = 10) {
+  const vecs = loopPts.map(p => new THREE.Vector3(p[0], p[1], p[2]));
+  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(vecs, true), 36, radius, radialSegs, true);
+}
+
+function buildSkeletalSilhouette(THREE, organBoxes, vaultMat, contourMat) {
+  const group = new THREE.Group();
+  group.name = 'skeletal__silhouette';
+
+  const skull = computeSkullSpec({
+    brain: organBoxes['nervous__brain'],
+    eyes: organBoxes['nervous__eyes'],
+  });
+  const ribcage = computeRibcageSpec({
+    lungs: organBoxes['respiratory__lungs'],
+    heart: organBoxes['cardiovascular__heart'],
+    vertebrae: organBoxes['skeletal__vertebrae'],
+  });
+
+  const addPart = (geo, mat) => {
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 6;
+    group.add(mesh);
+    return mesh;
+  };
+
+  // Translucent sculpted cranial vault framing the brain without occluding it
+  const cranGeo = new THREE.SphereGeometry(1, 36, 26);
+  const cPos = cranGeo.attributes.position;
+  for (let i = 0; i < cPos.count; i++) {
+    let x = cPos.getX(i), y = cPos.getY(i), z = cPos.getZ(i);
+    if (Math.abs(x) > 0.72) x *= 1.0 - 0.04 * smooth(0.72, 1.0, Math.abs(x));
+    if (z > 0.35 && y > -0.1 && y < 0.45) z *= 1.0 + 0.03 * smooth(0.35, 1.0, z);
+    if (y < -0.55) {
+      const taper = 1.0 - 0.06 * smooth(-0.55, -1.0, y);
+      x *= taper;
+      z *= taper;
+    }
+    cPos.setXYZ(i, x, y, z);
+  }
+  cranGeo.computeVertexNormals();
+  const cranium = addPart(cranGeo, vaultMat);
+  cranium.position.set(...skull.cranium.center);
+  cranium.scale.set(...skull.cranium.radii);
+
+  // Orbital sockets around both eyeballs + facial/jaw contours
+  for (const orb of skull.orbits) {
+    addPart(makeClosedLoopGeo(THREE, orb.points, orb.tubeRadius, 10), contourMat);
+  }
+  addPart(makeClosedTubeGeo(THREE, skull.browArch.points, skull.browArch.radius, 10, 3), contourMat);
+  addPart(makeClosedTubeGeo(THREE, skull.nasalBridge.points, skull.nasalBridge.radius, 10, 3), contourMat);
+  for (const zyg of skull.zygomaticArches) {
+    addPart(makeClosedTubeGeo(THREE, zyg.points, zyg.radius, 10, 3), contourMat);
+  }
+  addPart(makeClosedTubeGeo(THREE, skull.maxillaArch.points, skull.maxillaArch.radius, 10, 3), contourMat);
+  addPart(makeClosedTubeGeo(THREE, skull.mandible.points, skull.mandible.radius, 12, 3), contourMat);
+
+  // Thoracic sternum, clavicles, and 24 anatomical ribs (true, false, and floating)
+  const sternumRadii = ribcage.sternum.radii;
+  addPart(makeClosedTubeGeo(THREE, ribcage.sternum.points, u => {
+    const idx = u * (sternumRadii.length - 1);
+    const i0 = Math.floor(idx), i1 = Math.min(sternumRadii.length - 1, i0 + 1);
+    return sternumRadii[i0] + (sternumRadii[i1] - sternumRadii[i0]) * (idx - i0);
+  }, 12, 3), contourMat);
+
+  for (const clav of ribcage.clavicles) {
+    addPart(makeClosedTubeGeo(THREE, clav.points, clav.radius, 10, 3), contourMat);
+  }
+  for (const rib of ribcage.ribs) {
+    addPart(makeClosedTubeGeo(THREE, rib.points, rib.radius, 10, 2), contourMat);
+  }
+
+  return group;
 }
 
 function createLumenDepthCapMaterial(THREE) {
@@ -978,6 +1114,8 @@ export function initBioSystems({THREE, renderer}) {
   const tissueSets = createTissueTextures(THREE);
   const tissueBump = tissueSets.viscera.bump;
   const skinEnvMat = createSkinEnvelopeMaterial(THREE);
+  const skullVaultMat = createSkeletalSilhouetteMaterial(THREE, {opacity: 0.28, fillFloor: 0.14});
+  const boneContourMat = createSkeletalSilhouetteMaterial(THREE, {opacity: 0.62, fillFloor: 0.34});
   const organLumenMat = createOrganLumenMaterial(THREE);
 
   // ---- Dynamic Per-Organ 3D Stencil Portal (shared across all 11 organ systems) ----
@@ -1083,6 +1221,7 @@ export function initBioSystems({THREE, renderer}) {
     portals: {},
     heartMesh: null,
     lungsMesh: null,
+    silhouetteGroup: null,
     heartCenter: new THREE.Vector3(0.4, 8.2, 1.2),
     activeMouth: new THREE.Vector3(0.4, 8.35, 3.85),
     activeInteriorKind: 'vascular',
@@ -1266,6 +1405,8 @@ export function initBioSystems({THREE, renderer}) {
       }
 
       computePortalAnchors();
+      state.silhouetteGroup = buildSkeletalSilhouette(THREE, state.organBoxes, skullVaultMat, boneContourMat);
+      atlasHolder.add(state.silhouetteGroup);
       atlasHolder.add(model);
       state.loaded = true;
       state.loading = false;
@@ -1373,6 +1514,9 @@ export function initBioSystems({THREE, renderer}) {
 
     const skinDiveFade = 1 - smooth(0.05, 0.42, diveT);
     skinEnvMat.uniforms.uOpacity.value = systemId === 'integumentary' ? 0.94 : (focusAll ? 0.44 * skinDiveFade : 0.20 * skinDiveFade);
+    skullVaultMat.uniforms.uOpacity.value = skeletalSilhouetteOpacity(systemId, diveT, 'vault');
+    boneContourMat.uniforms.uOpacity.value = skeletalSilhouetteOpacity(systemId, diveT, 'contour');
+    if (state.silhouetteGroup) state.silhouetteGroup.visible = boneContourMat.uniforms.uOpacity.value > 0.005;
 
     // All active organs stay 100% OPAQUE (never ghosted!)
     for (const o of state.organs) {
