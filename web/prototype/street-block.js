@@ -23,6 +23,7 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
   let status = 'idle'; // 'idle' | 'loading' | 'ready' | 'failed'
   let model = null;
   let activeBaseH = null;
+  let clippedTs = null;
   let gen = 0;
   let abortCtrl = null;
   let loadTimer = null;
@@ -35,6 +36,7 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
   const clearClip = () => {
     const ts = tileset();
     if (ts && ts.clippingPolygons) ts.clippingPolygons = undefined;
+    clippedTs = null;
   };
 
   const unmount = (resetFail = false) => {
@@ -105,9 +107,8 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
     return streets?.groundHeightAt?.(cx, cy) ?? 0;
   };
 
-  const applyClip = () => {
-    const ts = tileset();
-    if (!ts || !C.ClippingPolygon || !C.ClippingPolygonCollection) return;
+  const applyClip = (ts = tileset()) => {
+    if (!ts || !C.ClippingPolygon || !C.ClippingPolygonCollection) return false;
     // Inset clip by 0.5 m per side so the 44.4 m x 26.4 m GroundSkirt overlaps tiles cleanly.
     const degs = blockPolygonDegrees({...block, lengthM: block.lengthM - 1.0, widthM: block.widthM - 1.0});
     const positions = C.Cartesian3.fromDegreesArray(degs.flat());
@@ -115,6 +116,36 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
       polygons: [new C.ClippingPolygon({positions})],
       inverse: false,
     });
+    clippedTs = ts;
+    return true;
+  };
+
+  const refineHeightFromEdge = async (myGen, m) => {
+    if (myGen !== gen || model !== m || status !== 'ready') return;
+    // Sample unclipped road edge just outside the clip boundary so tiles stay clipped.
+    const rad = block.headingDeg * Math.PI / 180;
+    const edge = [
+      block.centerLocal[0] + (block.lengthM * 0.5 + 1.5) * Math.cos(rad),
+      block.centerLocal[1] + (block.lengthM * 0.5 + 1.5) * Math.sin(rad),
+    ];
+    const refinedH = await sampleBlockCenterHeight(false, edge);
+    if (myGen !== gen || model !== m || status !== 'ready') return;
+    if (refinedH != null && Math.abs(refinedH - activeBaseH) > 0.15) {
+      activeBaseH = refinedH;
+      m.modelMatrix = buildModelMatrix(refinedH);
+    }
+  };
+
+  const bindTileset = (myGen, m) => {
+    const ts = tileset();
+    if (!applyClip(ts)) return;
+    if (unsubTiles) { try { unsubTiles(); } catch {} unsubTiles = null; }
+    if (ts.allTilesLoaded?.addEventListener) {
+      unsubTiles = ts.allTilesLoaded.addEventListener(() => {
+        if (unsubTiles) { try { unsubTiles(); } catch {} unsubTiles = null; }
+        refineHeightFromEdge(myGen, m);
+      });
+    }
   };
 
   async function startLoad() {
@@ -161,26 +192,7 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
         }
         activeBaseH = baseH;
         status = 'ready';
-        applyClip();
-        const ts = tileset();
-        if (ts?.allTilesLoaded?.addEventListener) {
-          unsubTiles = ts.allTilesLoaded.addEventListener(async () => {
-            if (unsubTiles) { try { unsubTiles(); } catch {} unsubTiles = null; }
-            if (myGen !== gen || model !== m || status !== 'ready') return;
-            // Sample unclipped road edge just outside the clip boundary so tiles stay clipped.
-            const rad = block.headingDeg * Math.PI / 180;
-            const edge = [
-              block.centerLocal[0] + (block.lengthM * 0.5 + 1.5) * Math.cos(rad),
-              block.centerLocal[1] + (block.lengthM * 0.5 + 1.5) * Math.sin(rad),
-            ];
-            const refinedH = await sampleBlockCenterHeight(false, edge);
-            if (myGen !== gen || model !== m || status !== 'ready') return;
-            if (refinedH != null && Math.abs(refinedH - activeBaseH) > 0.15) {
-              activeBaseH = refinedH;
-              m.modelMatrix = buildModelMatrix(refinedH);
-            }
-          });
-        }
+        bindTileset(myGen, m);
       };
       if (m.ready) {
         finalizeReady();
@@ -206,6 +218,10 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
       return;
     }
     if (status === 'idle' && !failedInVisit) startLoad();
+    else if (status === 'ready' && model) {
+      const ts = tileset();
+      if (ts && clippedTs !== ts) bindTileset(gen, model);
+    }
   }
 
   function setEnabled(on) {
