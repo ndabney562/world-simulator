@@ -55,3 +55,4 @@ One file per decision: `NNNN-short-title.md`, with Status (Proposed / Accepted /
 | [0049](0049-phase-6-real-game.md) | Phase 6: make it a real game (whole Earth, juice, verbs, goal loop, graphics bar) | Accepted |
 | [0050](0050-whole-earth-places.md) | The whole Earth is the board: 3,000 real places, land and air spread | Accepted |
 | [0051](0051-deep-scales-and-interactive-discovery.md) | Deep sub-cellular/quantum scales, box-free interactive discovery & unified web architecture | Accepted |
+| [0052](0052-depth-locked-environments.md) | Depth-locked environments & explicit-intent navigation | Accepted |

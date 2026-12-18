@@ -108,9 +108,28 @@ export function initHud(world = globalThis.worldSim) {
   }
   document.body.append(scalePop);
 
-  // ---- Floating 3D Navigation Cluster: 1-tap Move/Orbit toggle + Recenter pill ----
+  // ---- Floating Depth & 3D Navigation Cluster: Step Out / Layer Badge / Dive In + Move/Orbit + Recenter ----
   const navControls = Object.assign(document.createElement('div'), {
     id: 'nav-controls', hidden: true,
+  });
+  const depthOutPill = Object.assign(document.createElement('button'), {
+    id: 'depth-out-pill', type: 'button', className: 'glass', hidden: true,
+  });
+  depthOutPill.setAttribute('aria-label', 'Step out one depth layer');
+  depthOutPill.addEventListener('click', () => {
+    const w = globalThis.worldSim || world;
+    w?.stepOut?.();
+  });
+  const depthBadge = Object.assign(document.createElement('span'), {
+    id: 'depth-badge', className: 'glass', hidden: true,
+  });
+  const depthInPill = Object.assign(document.createElement('button'), {
+    id: 'depth-in-pill', type: 'button', className: 'glass', hidden: true,
+  });
+  depthInPill.setAttribute('aria-label', 'Dive deeper into next depth layer');
+  depthInPill.addEventListener('click', () => {
+    const w = globalThis.worldSim || world;
+    w?.diveDeeper?.();
   });
   const navModePill = Object.assign(document.createElement('button'), {
     id: 'nav-mode-pill', type: 'button', className: 'glass', hidden: true,
@@ -133,7 +152,7 @@ export function initHud(world = globalThis.worldSim) {
     const w = globalThis.worldSim || world;
     w?.recenter?.();
   });
-  navControls.append(navModePill, recenterPill);
+  navControls.append(depthOutPill, depthBadge, depthInPill, navModePill, recenterPill);
   document.body.append(navControls);
 
   // ---- Floating Universal Matter & Biological Systems Switcher ----
@@ -491,9 +510,19 @@ export function initHud(world = globalThis.worldSim) {
     const ctxH = `${vis ? Math.ceil(vis.getBoundingClientRect().height) + 6 : 0}px`;
     if (ctxH !== lastCtxH) { lastCtxH = ctxH; document.documentElement.style.setProperty('--ctx-h', ctxH); }
     const ts = w?.traversalState?.();
+    const dn = w?.depthNavState?.();
+    const showOut = !!dn?.canStepOut && !!dn.outLabel;
+    const showIn = !!dn?.canDiveIn && !!dn.inLabel;
+    const showBadge = !!dn?.badge;
+    if (depthOutPill.hidden !== !showOut) depthOutPill.hidden = !showOut;
+    if (showOut && depthOutPill.textContent !== dn.outLabel) depthOutPill.textContent = dn.outLabel;
+    if (depthBadge.hidden !== !showBadge) depthBadge.hidden = !showBadge;
+    if (showBadge && depthBadge.textContent !== dn.badge) depthBadge.textContent = dn.badge;
+    if (depthInPill.hidden !== !showIn) depthInPill.hidden = !showIn;
+    if (showIn && depthInPill.textContent !== dn.inLabel) depthInPill.textContent = dn.inLabel;
     const showMode = !!ts?.in3D;
     const showRecenter = !!ts?.offCenter;
-    const showCluster = showMode || showRecenter;
+    const showCluster = showOut || showBadge || showIn || showMode || showRecenter;
     if (navControls.hidden !== !showCluster) navControls.hidden = !showCluster;
     if (navModePill.hidden !== !showMode) navModePill.hidden = !showMode;
     if (showMode) {
