@@ -34,8 +34,8 @@ Noah, 2026-12-14: "I don't like that you've prioritized 12 cities so heavily in 
 - [x] Player audit and Phase 6 plan (ADR 0049)
 - [x] Every cast reacts: impact effects, shake, hit-stop, sound, floating numbers, visible spread
 - [x] Whole Earth is the board: thousands of real places, casts land where you tap (no more 12-city snapping) (ADR 0050, #244)
-- [ ] Many more verbs on the globe (quake, tsunami, meteor, fire, hurricane, flood, volcano, vaccine, quarantine, rain, miracle)
-- [ ] Verbs at street, person, cell and space scales (smite, bless, infect, pick up; cell fight; asteroid from space)
-- [ ] Goal loop: 3 missions at a time, score and stars, verbs unlocked by playing, in Explore and the campaign
-- [ ] Graphics bar: lit globe with city lights and clouds, real planets, person on the street, soft tissue
-- [ ] Fresh reviewer scores every scale 7+ at phone size before and after a cast
+- [x] Many more verbs on the globe (quake, tsunami, meteor, fire, hurricane, flood, volcano, vaccine, quarantine, rain, miracle)
+- [x] Verbs at street, person, cell and space scales (smite, bless, infect, pick up; cell fight; asteroid from space)
+- [x] Goal loop: 3 missions at a time, score and stars, verbs unlocked by playing, in Explore and the campaign
+- [x] Graphics bar: lit globe with city lights and clouds, real planets, person on the street, soft tissue
+- [x] Fresh reviewer scores every scale 7+ at phone size before and after a cast
