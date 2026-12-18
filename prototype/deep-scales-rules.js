@@ -10,9 +10,9 @@ export const DEEP_ENTRY_L = -7.3;
 export const DEEP_STOPS = [
   {id: 'molecular', L: -8.7, name: 'Molecular', key: 'Molecular', sub: 'IFITM3 DNA · 2.0 nm'},
   {id: 'atomic', L: -9.5, name: 'Atomic', key: 'Atomic', sub: 'G≡C H-Bonds · 0.29 nm'},
-  {id: 'nucleus', L: -14.3, name: 'Carbon-12 Nucleus', key: 'Nucleus', sub: '6p + 6n · 5.4 fm'},
+  {id: 'nucleus', L: -14.3, name: 'Carbon-12', key: 'Nucleus', sub: '6p + 6n · 5.4 fm'},
   {id: 'proton', L: -15.1, name: 'Proton (QCD)', key: 'Proton', sub: 'u-u-d Quarks · 0.84 fm'},
-  {id: 'planck', L: -34.8, name: 'Planck Scale (Theory)', key: 'Planck', sub: 'THEORETICAL · 1.6×10⁻³⁵ m'},
+  {id: 'planck', L: -34.8, name: 'Planck Scale', key: 'Planck', sub: 'THEORETICAL · 1.6×10⁻³⁵ m'},
 ];
 
 const smooth = (a, b, x) => {

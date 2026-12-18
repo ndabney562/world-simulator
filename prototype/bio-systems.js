@@ -18,54 +18,217 @@ function smooth(a, b, x) {
 
 // Per-organ photorealistic wet-tissue PBR specifications (calibrated for ACES / sRGB studio lighting)
 const ORGAN_SPECS = {
-  'integumentary__skin':        {sys: 'integumentary', label: 'Integumentary Skin Envelope', skinEnvelope: true, color: 0xd9b8a6, roughness: 0.45, clearcoat: 0.25},
-  'nervous__brain':             {sys: 'nervous',       label: 'Cerebral Cortex & Brain',     color: 0xc49588, emissive: 0x210e0a, roughness: 0.36, clearcoat: 0.62, sheen: 0.24},
-  'nervous__spinal_cord':       {sys: 'nervous',       label: 'Spinal Cord',                 color: 0xd9cfba, emissive: 0x19150e, roughness: 0.40, clearcoat: 0.48},
-  'nervous__eyes':              {sys: 'nervous',       label: 'Optic Globes & Nerves',       color: 0xd2dce6, emissive: 0x0f172a, roughness: 0.18, clearcoat: 0.92},
-  'cardiovascular__heart':      {sys: 'cardiovascular',label: 'Heart & Myocardium',          color: 0x7d141d, emissive: 0x260408, roughness: 0.28, clearcoat: 0.88, sheen: 0.30},
-  'cardiovascular__vasculature':{sys: 'cardiovascular',label: 'Arterial & Venous Tree',      color: 0x8c1824, emissive: 0x240509, roughness: 0.30, clearcoat: 0.80},
-  'respiratory__lungs':         {sys: 'respiratory',   label: 'Pulmonary Lobes',             color: 0xb0636e, emissive: 0x240b10, roughness: 0.44, clearcoat: 0.45, sheen: 0.26},
-  'respiratory__trachea':       {sys: 'respiratory',   label: 'Tracheobronchial Tree',       color: 0xc7aea4, emissive: 0x19110f, roughness: 0.46, clearcoat: 0.38},
-  'digestive__liver':           {sys: 'digestive',     label: 'Liver & Biliary Tree',        color: 0x5c1917, emissive: 0x1d0605, roughness: 0.24, clearcoat: 0.92, sheen: 0.20},
-  'digestive__small_intestine': {sys: 'digestive',     label: 'Small Intestine',             color: 0xb57567, emissive: 0x220e0a, roughness: 0.36, clearcoat: 0.65},
-  'digestive__colon':           {sys: 'digestive',     label: 'Large Intestine (Colon)',     color: 0xa1665b, emissive: 0x1d0d0a, roughness: 0.40, clearcoat: 0.56},
-  'endocrine__pancreas':        {sys: 'endocrine',     label: 'Pancreas (Endocrine Islets)', color: 0xc49458, emissive: 0x221608, roughness: 0.48, clearcoat: 0.34},
-  'urinary__kidneys':           {sys: 'urinary',       label: 'Kidneys & Ureters',           color: 0x6e2321, emissive: 0x1d0707, roughness: 0.30, clearcoat: 0.82},
-  'urinary__bladder':           {sys: 'urinary',       label: 'Urinary Bladder',             color: 0xb37560, emissive: 0x1d0d09, roughness: 0.42, clearcoat: 0.50},
-  'lymphatic__spleen':          {sys: 'lymphatic',     label: 'Spleen',                      color: 0x52172d, emissive: 0x1a060e, roughness: 0.28, clearcoat: 0.84},
-  'lymphatic__thymus':          {sys: 'lymphatic',     label: 'Thymus Gland',                color: 0xc7ab85, emissive: 0x1e170d, roughness: 0.46, clearcoat: 0.36},
-  'lymphatic__nodes':           {sys: 'lymphatic',     label: 'Lymph Nodes & Ducts',         color: 0xbaa37c, emissive: 0x1a140a, roughness: 0.44, clearcoat: 0.40},
-  'lymphatic__tonsils':         {sys: 'lymphatic',     label: 'Palatine Tonsils',            color: 0xb87775, emissive: 0x1e0d0d, roughness: 0.42, clearcoat: 0.46},
-  'skeletal__vertebrae':        {sys: 'skeletal',      label: 'Vertebral Column',            color: 0xd2c8b4, emissive: 0x181612, roughness: 0.60, clearcoat: 0.12},
-  'skeletal__pelvis':           {sys: 'skeletal',      label: 'Pelvic Girdle',               color: 0xcfc5b1, emissive: 0x171511, roughness: 0.60, clearcoat: 0.12},
-  'skeletal__lower_limb':       {sys: 'skeletal',      label: 'Femur & Lower Limb Skeleton', color: 0xcdc3ae, emissive: 0x161410, roughness: 0.62, clearcoat: 0.10},
-  'muscular__muscles':          {sys: 'muscular',      label: 'Striated Skeletal Muscles',   color: 0x7d2521, emissive: 0x200807, roughness: 0.46, clearcoat: 0.34},
-  'reproductive__gonads':       {sys: 'reproductive',  label: 'Reproductive Tract & Prostate',color: 0xad6b65, emissive: 0x1d0d0c, roughness: 0.40, clearcoat: 0.52},
+  'integumentary__skin':        {sys: 'integumentary', tissue: 'mucosa',  label: 'Integumentary Skin Envelope', skinEnvelope: true, color: 0xd9b8a6, roughness: 0.45, clearcoat: 0.25},
+  'nervous__brain':             {sys: 'nervous',       tissue: 'cortex',  label: 'Cerebral Cortex & Brain',     color: 0xc49588, emissive: 0x210e0a, roughness: 0.38, clearcoat: 0.52, sheen: 0.24},
+  'nervous__spinal_cord':       {sys: 'nervous',       tissue: 'cortex',  label: 'Spinal Cord',                 color: 0xd9cfba, emissive: 0x19150e, roughness: 0.42, clearcoat: 0.42},
+  'nervous__eyes':              {sys: 'nervous',       tissue: 'cortex',  label: 'Optic Globes & Nerves',       color: 0xd2dce6, emissive: 0x0f172a, roughness: 0.20, clearcoat: 0.85},
+  'cardiovascular__heart':      {sys: 'cardiovascular',tissue: 'viscera', label: 'Heart & Myocardium',          color: 0x871822, emissive: 0x260408, roughness: 0.32, clearcoat: 0.72, sheen: 0.30},
+  'cardiovascular__vasculature':{sys: 'cardiovascular',tissue: 'viscera', label: 'Arterial & Venous Tree',      color: 0x941b28, emissive: 0x240509, roughness: 0.34, clearcoat: 0.68},
+  'respiratory__lungs':         {sys: 'respiratory',   tissue: 'lung',    label: 'Pulmonary Lobes',             color: 0xb56974, emissive: 0x240b10, roughness: 0.48, clearcoat: 0.36, sheen: 0.28},
+  'respiratory__trachea':       {sys: 'respiratory',   tissue: 'lung',    label: 'Tracheobronchial Tree',       color: 0xc7aea4, emissive: 0x19110f, roughness: 0.48, clearcoat: 0.34},
+  'digestive__liver':           {sys: 'digestive',     tissue: 'viscera', label: 'Liver & Biliary Tree',        color: 0x691e1a, emissive: 0x1d0605, roughness: 0.28, clearcoat: 0.76, sheen: 0.22},
+  'digestive__small_intestine': {sys: 'digestive',     tissue: 'mucosa',  label: 'Small Intestine',             color: 0xbc7a6c, emissive: 0x220e0a, roughness: 0.40, clearcoat: 0.52},
+  'digestive__colon':           {sys: 'digestive',     tissue: 'mucosa',  label: 'Large Intestine (Colon)',     color: 0xa86b60, emissive: 0x1d0d0a, roughness: 0.44, clearcoat: 0.46},
+  'endocrine__pancreas':        {sys: 'endocrine',     tissue: 'mucosa',  label: 'Pancreas (Endocrine Islets)', color: 0xc7975c, emissive: 0x221608, roughness: 0.50, clearcoat: 0.30},
+  'urinary__kidneys':           {sys: 'urinary',       tissue: 'viscera', label: 'Kidneys & Ureters',           color: 0x762624, emissive: 0x1d0707, roughness: 0.32, clearcoat: 0.70},
+  'urinary__bladder':           {sys: 'urinary',       tissue: 'mucosa',  label: 'Urinary Bladder',             color: 0xb57864, emissive: 0x1d0d09, roughness: 0.44, clearcoat: 0.42},
+  'lymphatic__spleen':          {sys: 'lymphatic',     tissue: 'viscera', label: 'Spleen',                      color: 0x5c1a32, emissive: 0x1a060e, roughness: 0.30, clearcoat: 0.72},
+  'lymphatic__thymus':          {sys: 'lymphatic',     tissue: 'mucosa',  label: 'Thymus Gland',                color: 0xc7ab85, emissive: 0x1e170d, roughness: 0.48, clearcoat: 0.32},
+  'lymphatic__nodes':           {sys: 'lymphatic',     tissue: 'mucosa',  label: 'Lymph Nodes & Ducts',         color: 0xbaa37c, emissive: 0x1a140a, roughness: 0.46, clearcoat: 0.36},
+  'lymphatic__tonsils':         {sys: 'lymphatic',     tissue: 'mucosa',  label: 'Palatine Tonsils',            color: 0xb87775, emissive: 0x1e0d0d, roughness: 0.44, clearcoat: 0.42},
+  'skeletal__vertebrae':        {sys: 'skeletal',      tissue: 'bone',    label: 'Vertebral Column',            color: 0xd4cab5, emissive: 0x181612, roughness: 0.64, clearcoat: 0.08},
+  'skeletal__pelvis':           {sys: 'skeletal',      tissue: 'bone',    label: 'Pelvic Girdle',               color: 0xd1c7b2, emissive: 0x171511, roughness: 0.64, clearcoat: 0.08},
+  'skeletal__lower_limb':       {sys: 'skeletal',      tissue: 'bone',    label: 'Femur & Lower Limb Skeleton', color: 0xcfc5b0, emissive: 0x161410, roughness: 0.66, clearcoat: 0.08},
+  'muscular__muscles':          {sys: 'muscular',      tissue: 'muscle',  label: 'Striated Skeletal Muscles',   color: 0x822723, emissive: 0x200807, roughness: 0.48, clearcoat: 0.28},
+  'reproductive__gonads':       {sys: 'reproductive',  tissue: 'mucosa',  label: 'Reproductive Tract & Prostate',color: 0xad6b65, emissive: 0x1d0d0c, roughness: 0.42, clearcoat: 0.46},
 };
 
-function createTissueBumpTexture(THREE) {
-  const c = document.createElement('canvas');
-  c.width = c.height = 256;
-  const g = c.getContext('2d');
-  const img = g.createImageData(256, 256);
-  let s = 1337;
-  const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-  for (let y = 0; y < 256; y++) {
-    for (let x = 0; x < 256; x++) {
-      const n = Math.sin(x * 0.14) * Math.cos(y * 0.14) * 28
-              + Math.sin((x + y) * 0.29) * 18
-              + (r() - 0.5) * 32;
-      const v = Math.max(0, Math.min(255, Math.round(128 + n)));
-      const i = (y * 256 + x) * 4;
-      img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
-      img.data[i + 3] = 255;
+// Six seamless 512x512 procedural PBR tissue texture sets (albedo + height/bump)
+function createTissueTextures(THREE) {
+  const N = 512;
+  const sets = {};
+
+  function makeCanvasPair(drawFn) {
+    const ca = document.createElement('canvas');
+    const cb = document.createElement('canvas');
+    ca.width = ca.height = cb.width = cb.height = N;
+    const ga = ca.getContext('2d');
+    const gb = cb.getContext('2d');
+    drawFn(ga, gb, N);
+
+    const albedo = new THREE.CanvasTexture(ca);
+    albedo.colorSpace = THREE.SRGBColorSpace;
+    albedo.wrapS = albedo.wrapT = THREE.RepeatWrapping;
+    albedo.anisotropy = 4;
+
+    const bump = new THREE.CanvasTexture(cb);
+    bump.wrapS = bump.wrapT = THREE.RepeatWrapping;
+    bump.anisotropy = 4;
+    return {albedo, bump};
+  }
+
+  function makeRng(seed) {
+    let s = seed;
+    return () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  }
+
+  function drawTiledArc(g, x0, y0, ang, len, bend, width, color) {
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    g.lineCap = 'round';
+    for (const ox of [-N, 0, N]) {
+      for (const oy of [-N, 0, N]) {
+        const sx = x0 + ox, sy = y0 + oy;
+        const mx = sx + Math.cos(ang + bend) * len * 0.5;
+        const my = sy + Math.sin(ang + bend) * len * 0.5;
+        const ex = sx + Math.cos(ang) * len;
+        const ey = sy + Math.sin(ang) * len;
+        g.beginPath();
+        g.moveTo(sx, sy);
+        g.quadraticCurveTo(mx, my, ex, ey);
+        g.stroke();
+      }
     }
   }
-  g.putImageData(img, 0, 0);
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(8, 8);
-  return tex;
+
+  function drawTiledDot(g, x, y, rx, ry, rot, color) {
+    g.fillStyle = color;
+    for (const ox of [-N, 0, N]) {
+      for (const oy of [-N, 0, N]) {
+        g.beginPath();
+        g.ellipse(x + ox, y + oy, rx, ry, rot, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+  }
+
+  // 1. Viscera (Heart, Liver, Kidneys, Spleen, Vasculature): lobular mottling + fine branching capillaries
+  sets.viscera = makeCanvasPair((ga, gb) => {
+    const r = makeRng(104729);
+    ga.fillStyle = '#c8b8b6';
+    ga.fillRect(0, 0, N, N);
+    gb.fillStyle = '#808080';
+    gb.fillRect(0, 0, N, N);
+    for (let i = 0; i < 240; i++) {
+      const x = r() * N, y = r() * N, rad = 10 + r() * 26;
+      const shade = Math.round(170 + (r() - 0.5) * 48);
+      drawTiledDot(ga, x, y, rad, rad * (0.7 + r() * 0.5), r() * 3.14, `rgba(${shade}, ${shade - 12}, ${shade - 14}, 0.28)`);
+      const b = Math.round(115 + r() * 45);
+      drawTiledDot(gb, x, y, rad * 0.9, rad * 0.85, r() * 3.14, `rgba(${b},${b},${b},0.35)`);
+    }
+    for (let i = 0; i < 110; i++) {
+      const x = r() * N, y = r() * N, a = r() * 6.28, len = 28 + r() * 72;
+      drawTiledArc(ga, x, y, a, len, (r() - 0.5) * 0.9, 1.1 + r() * 1.4, 'rgba(92, 24, 34, 0.34)');
+      drawTiledArc(gb, x, y, a, len, 0.25, 1.4, 'rgba(205, 205, 205, 0.25)');
+    }
+  });
+
+  // 2. Lung (Pulmonary Lobes & Trachea): polygonal secondary lobules + interlobular septa
+  sets.lung = makeCanvasPair((ga, gb) => {
+    const r = makeRng(224737);
+    ga.fillStyle = '#cbbdc0';
+    ga.fillRect(0, 0, N, N);
+    gb.fillStyle = '#787878';
+    gb.fillRect(0, 0, N, N);
+    const step = N / 10;
+    for (let gy = 0; gy < 10; gy++) {
+      for (let gx = 0; gx < 10; gx++) {
+        const cx = (gx + 0.5 + (r() - 0.5) * 0.28) * step;
+        const cy = (gy + 0.5 + (r() - 0.5) * 0.28) * step;
+        const rx = step * (0.38 + r() * 0.14);
+        const ry = step * (0.36 + r() * 0.14);
+        const v = Math.round(192 + (r() - 0.5) * 34);
+        drawTiledDot(ga, cx, cy, rx, ry, r() * 3.14, `rgba(${v + 10}, ${v - 4}, ${v}, 0.55)`);
+        drawTiledDot(gb, cx, cy, rx * 0.92, ry * 0.92, r() * 3.14, 'rgba(175,175,175,0.45)');
+      }
+    }
+    for (let i = 0; i < 140; i++) {
+      drawTiledArc(ga, r() * N, r() * N, r() * 6.28, 22 + r() * 44, (r() - 0.5) * 0.8, 1.2 + r() * 1.2, 'rgba(72, 46, 56, 0.30)');
+      drawTiledArc(gb, r() * N, r() * N, r() * 6.28, 22 + r() * 44, 0.2, 1.5, 'rgba(75,75,75,0.35)');
+    }
+  });
+
+  // 3. Mucosa (Intestine, Colon, Pancreas, Bladder, Gonads): plicae folds + submucosal vessels
+  sets.mucosa = makeCanvasPair((ga, gb) => {
+    const r = makeRng(350377);
+    ga.fillStyle = '#cfbcb6';
+    ga.fillRect(0, 0, N, N);
+    gb.fillStyle = '#828282';
+    gb.fillRect(0, 0, N, N);
+    for (let y = 0; y < N; y += 8) {
+      const wave = Math.sin((y / N) * Math.PI * 16) * 0.5 + 0.5;
+      const c = Math.round(176 + wave * 48);
+      ga.fillStyle = `rgba(${c + 12}, ${c - 6}, ${c - 10}, 0.36)`;
+      ga.fillRect(0, y, N, 6);
+      const b = Math.round(92 + wave * 82);
+      gb.fillStyle = `rgba(${b},${b},${b},0.48)`;
+      gb.fillRect(0, y, N, 6);
+    }
+    for (let i = 0; i < 180; i++) {
+      const x = r() * N, y = r() * N, rad = 6 + r() * 16;
+      drawTiledDot(ga, x, y, rad, rad * 0.7, r() * 3.14, 'rgba(225, 195, 188, 0.22)');
+      drawTiledDot(gb, x, y, rad, rad * 0.7, r() * 3.14, 'rgba(165, 165, 165, 0.22)');
+    }
+    for (let i = 0; i < 85; i++) {
+      drawTiledArc(ga, r() * N, r() * N, r() * 6.28, 24 + r() * 58, (r() - 0.5) * 0.9, 1.0 + r() * 1.1, 'rgba(116, 36, 40, 0.28)');
+    }
+  });
+
+  // 4. Cortex (Brain, Spinal Cord, Eyes): sulcal folding + pial vascular arborization
+  sets.cortex = makeCanvasPair((ga, gb) => {
+    const r = makeRng(479001);
+    ga.fillStyle = '#cfbeb8';
+    ga.fillRect(0, 0, N, N);
+    gb.fillStyle = '#868686';
+    gb.fillRect(0, 0, N, N);
+    for (let i = 0; i < 95; i++) {
+      const x = r() * N, y = r() * N, a = r() * 6.28, len = 36 + r() * 70;
+      drawTiledArc(ga, x, y, a, len, (r() - 0.5) * 1.5, 5 + r() * 5, 'rgba(130, 94, 88, 0.30)');
+      drawTiledArc(gb, x, y, a, len, (r() - 0.5) * 1.5, 6 + r() * 5, 'rgba(55, 55, 55, 0.42)');
+    }
+    for (let i = 0; i < 120; i++) {
+      drawTiledArc(ga, r() * N, r() * N, r() * 6.28, 18 + r() * 48, (r() - 0.5) * 1.1, 0.9 + r() * 1.0, 'rgba(138, 34, 42, 0.30)');
+    }
+  });
+
+  // 5. Bone (Vertebrae, Pelvis, Lower Limb): mineralized periosteal grain & trabecular pores
+  sets.bone = makeCanvasPair((ga, gb) => {
+    const r = makeRng(611953);
+    ga.fillStyle = '#d4cbb8';
+    ga.fillRect(0, 0, N, N);
+    gb.fillStyle = '#848484';
+    gb.fillRect(0, 0, N, N);
+    for (let i = 0; i < 220; i++) {
+      const x = r() * N, y = r() * N, len = 30 + r() * 90;
+      const tone = Math.round(168 + (r() - 0.5) * 44);
+      drawTiledArc(ga, x, y, Math.PI * 0.5 + (r() - 0.5) * 0.22, len, 0.08, 1.4 + r() * 2.4, `rgba(${tone + 10}, ${tone + 4}, ${tone - 14}, 0.28)`);
+      const b = Math.round(105 + r() * 50);
+      drawTiledArc(gb, x, y, Math.PI * 0.5 + (r() - 0.5) * 0.22, len, 0.08, 1.8, `rgba(${b},${b},${b},0.34)`);
+    }
+    for (let i = 0; i < 260; i++) {
+      const x = r() * N, y = r() * N, rad = 1.6 + r() * 4.2;
+      drawTiledDot(ga, x, y, rad, rad * 1.35, (r() - 0.5) * 0.4, 'rgba(128, 112, 90, 0.32)');
+      drawTiledDot(gb, x, y, rad, rad * 1.35, 0, 'rgba(48, 48, 48, 0.45)');
+    }
+  });
+
+  // 6. Muscle (Striated Skeletal Muscles): fascicle striation bundles + pale perimysium streaks
+  sets.muscle = makeCanvasPair((ga, gb) => {
+    const r = makeRng(746773);
+    ga.fillStyle = '#ba9e9b';
+    ga.fillRect(0, 0, N, N);
+    gb.fillStyle = '#808080';
+    gb.fillRect(0, 0, N, N);
+    for (let i = 0; i < 320; i++) {
+      const x = r() * N, y = r() * N, len = 48 + r() * 120;
+      const pale = r() > 0.82;
+      drawTiledArc(ga, x, y, (r() - 0.5) * 0.14, len, 0.05, pale ? 1.1 : 2.2 + r() * 2.4, pale ? 'rgba(228, 206, 198, 0.38)' : 'rgba(116, 44, 42, 0.30)');
+      const b = pale ? 172 : 108;
+      drawTiledArc(gb, x, y, (r() - 0.5) * 0.14, len, 0.05, 2.0, `rgba(${b},${b},${b},0.34)`);
+    }
+  });
+
+  return sets;
 }
 
 // Organic multi-octave vertex displacement so histological structures look like living wet tissue
@@ -241,10 +404,10 @@ function createOrganLumenMaterial(THREE) {
         float ndv = clamp(abs(dot(normalize(vNormal), normalize(vViewDir))), 0.0, 1.0);
         float rim = pow(1.0 - ndv, 1.8);
         vec3 base = mix(uColA, uColB, seam);
-        vec3 col = base * 0.45 + base * 0.72 * clamp(abs(dot(normalize(vNormal), vec3(0.2, 0.5, 0.85))), 0.0, 1.0) + uRimCol * (rim * 0.42 + glow);
+        vec3 col = base * 0.62 + base * 0.68 * clamp(abs(dot(normalize(vNormal), vec3(0.2, 0.5, 0.85))), 0.0, 1.0) + uRimCol * (rim * 0.45 + glow);
         // Smooth atmospheric depth fade matching uDeepCol away from camera (vUv.y=1 is mouth, 0 is deep end)
-        float depthFade = smoothstep(0.18, 0.96, 1.0 - vUv.y);
-        col = mix(col, uDeepCol, depthFade * 0.85);
+        float depthFade = smoothstep(0.08, 0.94, 1.0 - vUv.y);
+        col = mix(col, uDeepCol * 1.15, depthFade * 0.72);
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -253,7 +416,8 @@ function createOrganLumenMaterial(THREE) {
 
 // Build all 11 organic, wet-tissue 3D organ micro-histology interiors inside the hollow stencil tube.
 // Every geometry is sculpted & vertex-displaced with bumpMap and keeps the central camera corridor clear!
-function buildOrganInteriors(THREE, tissueBump) {
+function buildOrganInteriors(THREE, tissueSets) {
+  const tissueBump = tissueSets.mucosa.bump;
   const interiors = {};
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v3 = new THREE.Vector3(), s3 = new THREE.Vector3(1, 1, 1);
   const eul = new THREE.Euler();
@@ -309,10 +473,10 @@ function buildOrganInteriors(THREE, tissueBump) {
   {
     const g = new THREE.Group();
     const axonMat = new THREE.MeshPhysicalMaterial({
-      color: 0x5ea3d0, emissive: 0x0c3454, emissiveIntensity: 0.40, roughness: 0.58, clearcoat: 0.22, bumpMap: tissueBump, bumpScale: 0.03,
+      color: 0x7cb4d8, map: tissueSets.cortex.albedo, emissive: 0x0c3454, emissiveIntensity: 0.34, roughness: 0.58, clearcoat: 0.22, bumpMap: tissueSets.cortex.bump, bumpScale: 0.03,
     });
     const myelinMat = new THREE.MeshPhysicalMaterial({
-      color: 0xbcd4e6, emissive: 0x162d47, emissiveIntensity: 0.26, roughness: 0.62, clearcoat: 0.18, sheen: 0.35, bumpMap: tissueBump, bumpScale: 0.04,
+      color: 0xd0e2ee, map: tissueSets.cortex.albedo, emissive: 0x162d47, emissiveIntensity: 0.24, roughness: 0.62, clearcoat: 0.18, sheen: 0.35, bumpMap: tissueSets.cortex.bump, bumpScale: 0.04,
     });
     const pulseMat = new THREE.MeshBasicMaterial({color: 0x7dd3fc, transparent: true, opacity: 0.38, depthWrite: false});
 
@@ -378,7 +542,7 @@ function buildOrganInteriors(THREE, tissueBump) {
   {
     const g = new THREE.Group();
     const alvMat = new THREE.MeshPhysicalMaterial({
-      color: 0x9e4758, emissive: 0x2a0c14, emissiveIntensity: 0.28, roughness: 0.72, clearcoat: 0.10, sheen: 0.48, bumpMap: tissueBump, bumpScale: 0.075,
+      color: 0xb86674, map: tissueSets.lung.albedo, emissive: 0x2a0c14, emissiveIntensity: 0.26, roughness: 0.72, clearcoat: 0.12, sheen: 0.48, bumpMap: tissueSets.lung.bump, bumpScale: 0.075,
     });
     const capThreadMat = new THREE.MeshPhysicalMaterial({
       color: 0x881622, emissive: 0x28060b, emissiveIntensity: 0.26, roughness: 0.54, clearcoat: 0.18,
@@ -451,7 +615,7 @@ function buildOrganInteriors(THREE, tissueBump) {
   {
     const g = new THREE.Group();
     const villusMat = new THREE.MeshPhysicalMaterial({
-      color: 0xb56654, emissive: 0x3b1810, emissiveIntensity: 0.42, roughness: 0.76, clearcoat: 0.12, sheen: 0.45, bumpMap: tissueBump, bumpScale: 0.06,
+      color: 0xc97b6d, map: tissueSets.mucosa.albedo, emissive: 0x381510, emissiveIntensity: 0.34, roughness: 0.72, clearcoat: 0.14, sheen: 0.55, sheenColor: new THREE.Color(0xffdfd4), bumpMap: tissueSets.mucosa.bump, bumpScale: 0.065,
     });
     const lipidMat = new THREE.MeshPhysicalMaterial({
       color: 0xd9a014, emissive: 0x5c340e, emissiveIntensity: 0.30, roughness: 0.62, clearcoat: 0.18,
@@ -487,9 +651,9 @@ function buildOrganInteriors(THREE, tissueBump) {
       const ang = (i * 2.39996) % (Math.PI * 2);
       const z = -0.75 - (i / VILLI_N) * 6.4;
       const tubeR = 0.60 - ((-z) / 7.8) * 0.14;
-      const sc = 0.88 + (i % 5) * 0.09;
-      const sy = sc * (0.95 + (i % 3) * 0.14);
-      const pos = new THREE.Vector3(Math.cos(ang) * (tubeR + 0.11), Math.sin(ang) * (tubeR + 0.11), z);
+      const sc = 0.85 + (i % 5) * 0.09;
+      const sy = sc * (0.90 + (i % 3) * 0.12);
+      const pos = new THREE.Vector3(Math.cos(ang) * (tubeR + 0.04), Math.sin(ang) * (tubeR + 0.04), z);
       villi.push({pos, ang, sc, sy, ph: i * 0.37});
       eul.set(0, 0, ang + Math.PI / 2);
       q.setFromEuler(eul);
@@ -530,7 +694,7 @@ function buildOrganInteriors(THREE, tissueBump) {
   {
     const g = new THREE.Group();
     const myofibrilMat = new THREE.MeshPhysicalMaterial({
-      color: 0x8f1d1d, emissive: 0x330707, emissiveIntensity: 0.34, roughness: 0.58, clearcoat: 0.26, sheen: 0.32, bumpMap: tissueBump, bumpScale: 0.05,
+      color: 0x9c2828, map: tissueSets.muscle.albedo, emissive: 0x330707, emissiveIntensity: 0.32, roughness: 0.58, clearcoat: 0.24, sheen: 0.32, bumpMap: tissueSets.muscle.bump, bumpScale: 0.055,
     });
     const endomysiumMat = new THREE.MeshPhysicalMaterial({
       color: 0xd6b8a8, emissive: 0x2e1f18, emissiveIntensity: 0.22, roughness: 0.54, clearcoat: 0.24,
@@ -584,7 +748,7 @@ function buildOrganInteriors(THREE, tissueBump) {
   {
     const g = new THREE.Group();
     const boneMat = new THREE.MeshPhysicalMaterial({
-      color: 0xd9cfb8, emissive: 0x2b251b, emissiveIntensity: 0.30, roughness: 0.64, clearcoat: 0.14, bumpMap: tissueBump, bumpScale: 0.06,
+      color: 0xdfd5be, map: tissueSets.bone.albedo, emissive: 0x2b251b, emissiveIntensity: 0.28, roughness: 0.66, clearcoat: 0.10, bumpMap: tissueSets.bone.bump, bumpScale: 0.065,
     });
     for (let j = 0; j < 9; j++) {
       const ringGeo = displaceOrganic(new THREE.TorusGeometry(0.46, 0.044, 14, 42), 0.16, 12.0, j * 2.1);
@@ -628,8 +792,8 @@ function buildOrganInteriors(THREE, tissueBump) {
   // 7. GLOMERULUS (Urinary): Organic twisted glomerular capillary loops + podocyte ridges + delicate ultrafiltrate
   {
     const g = new THREE.Group();
-    const capMat = new THREE.MeshPhysicalMaterial({color: 0x991b22, emissive: 0x330709, emissiveIntensity: 0.30, roughness: 0.58, clearcoat: 0.22, bumpMap: tissueBump, bumpScale: 0.05});
-    const podoMat = new THREE.MeshPhysicalMaterial({color: 0xc9a86d, emissive: 0x3b280b, emissiveIntensity: 0.26, roughness: 0.68, clearcoat: 0.14, bumpMap: tissueBump, bumpScale: 0.055});
+    const capMat = new THREE.MeshPhysicalMaterial({color: 0xa6262c, map: tissueSets.viscera.albedo, emissive: 0x330709, emissiveIntensity: 0.28, roughness: 0.58, clearcoat: 0.22, bumpMap: tissueSets.viscera.bump, bumpScale: 0.05});
+    const podoMat = new THREE.MeshPhysicalMaterial({color: 0xd1b37d, map: tissueSets.mucosa.albedo, emissive: 0x3b280b, emissiveIntensity: 0.24, roughness: 0.68, clearcoat: 0.14, bumpMap: tissueSets.mucosa.bump, bumpScale: 0.055});
     const filtMat = new THREE.MeshBasicMaterial({color: 0xfbbf24, transparent: true, opacity: 0.36, depthWrite: false});
     for (let k = 0; k < 6; k++) {
       const pts = [];
@@ -662,7 +826,7 @@ function buildOrganInteriors(THREE, tissueBump) {
   // 8. ISLET (Endocrine): Organic lobular pancreatic beta-cell acini + delicate hormone vesicles
   {
     const g = new THREE.Group();
-    const betaMat = new THREE.MeshPhysicalMaterial({color: 0xb88147, emissive: 0x2b1a09, emissiveIntensity: 0.28, roughness: 0.70, clearcoat: 0.12, sheen: 0.35, bumpMap: tissueBump, bumpScale: 0.065});
+    const betaMat = new THREE.MeshPhysicalMaterial({color: 0xc89259, map: tissueSets.mucosa.albedo, emissive: 0x2b1a09, emissiveIntensity: 0.26, roughness: 0.70, clearcoat: 0.12, sheen: 0.35, bumpMap: tissueSets.mucosa.bump, bumpScale: 0.065});
     const hormMat = new THREE.MeshBasicMaterial({color: 0xd8b4fe, transparent: true, opacity: 0.36, depthWrite: false});
     const acGeo = displaceOrganic(new THREE.SphereGeometry(0.13, 20, 16), 0.18, 16, 2.5);
     const acMesh = new THREE.InstancedMesh(acGeo, betaMat, 36);
@@ -699,7 +863,7 @@ function buildOrganInteriors(THREE, tissueBump) {
   // 9. LYMPHOID (Lymphatic & Immune): Reticular trabeculae + organic amoeboid leukocytes
   {
     const g = new THREE.Group();
-    const leukMat = new THREE.MeshPhysicalMaterial({color: 0x38bdf8, emissive: 0x0c4a6e, emissiveIntensity: 0.36, roughness: 0.58, clearcoat: 0.22, bumpMap: tissueBump, bumpScale: 0.055});
+    const leukMat = new THREE.MeshPhysicalMaterial({color: 0x56c8fa, map: tissueSets.mucosa.albedo, emissive: 0x0c4a6e, emissiveIntensity: 0.34, roughness: 0.58, clearcoat: 0.22, bumpMap: tissueSets.mucosa.bump, bumpScale: 0.055});
     const retMat = new THREE.MeshPhysicalMaterial({color: 0x5eead4, emissive: 0x134e4a, emissiveIntensity: 0.28, roughness: 0.64, clearcoat: 0.14});
     for (let k = 0; k < 10; k++) {
       const a1 = k * 0.72, a2 = a1 + 1.8;
@@ -767,8 +931,8 @@ function buildOrganInteriors(THREE, tissueBump) {
   // 11. GAMETE (Reproductive): Organic granulosa follicle wall surrounding luminous zona & gamete
   {
     const g = new THREE.Group();
-    const granMat = new THREE.MeshPhysicalMaterial({color: 0xc26180, emissive: 0x3a1020, emissiveIntensity: 0.30, roughness: 0.66, clearcoat: 0.14, bumpMap: tissueBump, bumpScale: 0.06});
-    const zonaMat = new THREE.MeshPhysicalMaterial({color: 0xf0e1b0, emissive: 0x5c2d0c, emissiveIntensity: 0.32, roughness: 0.52, clearcoat: 0.22, bumpMap: tissueBump, bumpScale: 0.04});
+    const granMat = new THREE.MeshPhysicalMaterial({color: 0xcc728f, map: tissueSets.mucosa.albedo, emissive: 0x3a1020, emissiveIntensity: 0.28, roughness: 0.66, clearcoat: 0.14, bumpMap: tissueSets.mucosa.bump, bumpScale: 0.06});
+    const zonaMat = new THREE.MeshPhysicalMaterial({color: 0xf4e6bc, map: tissueSets.mucosa.albedo, emissive: 0x5c2d0c, emissiveIntensity: 0.30, roughness: 0.52, clearcoat: 0.22, bumpMap: tissueSets.mucosa.bump, bumpScale: 0.04});
     const granGeo = displaceOrganic(new THREE.SphereGeometry(0.095, 18, 14), 0.14, 18, 6.2);
     const granMesh = new THREE.InstancedMesh(granGeo, granMat, 40);
     granMesh.frustumCulled = false;
@@ -811,7 +975,8 @@ export function initBioSystems({THREE, renderer}) {
   const atlasHolder = new THREE.Group();
   bioScene.add(atlasHolder);
 
-  const tissueBump = createTissueBumpTexture(THREE);
+  const tissueSets = createTissueTextures(THREE);
+  const tissueBump = tissueSets.viscera.bump;
   const skinEnvMat = createSkinEnvelopeMaterial(THREE);
   const organLumenMat = createOrganLumenMaterial(THREE);
 
@@ -839,7 +1004,7 @@ export function initBioSystems({THREE, renderer}) {
     colorWrite: false,
     depthWrite: false,
     depthTest: true,
-    side: THREE.DoubleSide,
+    side: THREE.FrontSide,
     stencilWrite: true,
     stencilRef: 1,
     stencilFunc: THREE.AlwaysStencilFunc,
@@ -900,7 +1065,7 @@ export function initBioSystems({THREE, renderer}) {
   arteryPortal.add(lumenLightDeep);
 
   // Mount all 11 organic 3D organ interiors inside arteryPortal
-  const interiors = buildOrganInteriors(THREE, tissueBump);
+  const interiors = buildOrganInteriors(THREE, tissueSets);
   const allLumenMats = new Set([organLumenMat, lumenCapMat]);
   for (const entry of Object.values(interiors)) {
     entry.group.visible = false;
@@ -951,33 +1116,56 @@ export function initBioSystems({THREE, renderer}) {
     uApCenter: {value: new THREE.Vector3()},
     uApRight: {value: new THREE.Vector3(1, 0, 0)},
     uApUp: {value: new THREE.Vector3(0, 1, 0)},
+    uApNormal: {value: new THREE.Vector3(0, 0, 1)},
     uApRadius: {value: 0.0},
     uApFeather: {value: 0.28},
   };
-  function attachOrganAperture(mat) {
+  function attachOrganSurfacePBR(mat, tissueAlbedo, tissueScale = 0.24) {
     mat.onBeforeCompile = shader => {
       shader.uniforms.uApCenter = apUniforms.uApCenter;
       shader.uniforms.uApRight = apUniforms.uApRight;
       shader.uniforms.uApUp = apUniforms.uApUp;
+      shader.uniforms.uApNormal = apUniforms.uApNormal;
       shader.uniforms.uApRadius = apUniforms.uApRadius;
       shader.uniforms.uApFeather = apUniforms.uApFeather;
+      shader.uniforms.uTissueMap = {value: tissueAlbedo};
+      shader.uniforms.uTissueScale = {value: tissueScale};
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vBioWorldPos;')
-        .replace('#include <project_vertex>', '#include <project_vertex>\nvBioWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+        .replace('#include <common>', '#include <common>\nvarying vec3 vBioWorldPos;\nvarying vec3 vBioWorldNormal;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvBioWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvBioWorldNormal = normalize(mat3(modelMatrix) * objectNormal);');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vBioWorldPos;\nuniform vec3 uApCenter;\nuniform vec3 uApRight;\nuniform vec3 uApUp;\nuniform float uApRadius;\nuniform float uApFeather;')
+        .replace('#include <common>', '#include <common>\nvarying vec3 vBioWorldPos;\nvarying vec3 vBioWorldNormal;\nuniform sampler2D uTissueMap;\nuniform float uTissueScale;\nuniform vec3 uApCenter;\nuniform vec3 uApRight;\nuniform vec3 uApUp;\nuniform vec3 uApNormal;\nuniform float uApRadius;\nuniform float uApFeather;')
+        .replace(
+          '#include <map_fragment>',
+          `
+          #include <map_fragment>
+          vec3 triN = abs(normalize(vBioWorldNormal));
+          triN = pow(triN, vec3(4.0));
+          triN /= max(triN.x + triN.y + triN.z, 0.0001);
+          vec3 tX = texture2D(uTissueMap, vBioWorldPos.yz * uTissueScale).rgb;
+          vec3 tY = texture2D(uTissueMap, vBioWorldPos.xz * uTissueScale).rgb;
+          vec3 tZ = texture2D(uTissueMap, vBioWorldPos.xy * uTissueScale).rgb;
+          vec3 triCol = tX * triN.x + tY * triN.y + tZ * triN.z;
+          diffuseColor.rgb *= mix(vec3(0.76), triCol * 1.38, 0.72);
+          `,
+        )
         .replace(
           '#include <dithering_fragment>',
           `
+          float sssRim = pow(1.0 - clamp(abs(dot(normalize(vBioWorldNormal), normalize(cameraPosition - vBioWorldPos))), 0.0, 1.0), 2.6);
+          gl_FragColor.rgb += diffuseColor.rgb * vec3(0.55, 0.16, 0.14) * sssRim * 0.28;
           if (uApRadius > 0.001) {
             vec3 apD = vBioWorldPos - uApCenter;
             vec2 apP = vec2(dot(apD, uApRight), dot(apD, uApUp));
             float apAng = atan(apP.y, apP.x);
             float apWobble = 1.0 + 0.08 * sin(apAng * 5.0 + 0.6) + 0.05 * cos(apAng * 9.0 - 0.4) + 0.025 * sin(apAng * 14.0 + 1.3);
             float apDist = length(apP) / apWobble;
+            float apDepth = dot(apD, uApNormal);
             float apEdge = smoothstep(uApRadius, uApRadius + uApFeather * 2.8, apDist);
-            gl_FragColor.rgb = mix(gl_FragColor.rgb * vec3(0.58, 0.36, 0.38), gl_FragColor.rgb, apEdge);
-            if (apDist < uApRadius) discard;
+            if (apDepth > -1.6) {
+              gl_FragColor.rgb = mix(gl_FragColor.rgb * vec3(0.58, 0.36, 0.38), gl_FragColor.rgb, apEdge);
+              if (apDist < uApRadius) discard;
+            }
           }
           #include <dithering_fragment>
           `,
@@ -1009,23 +1197,25 @@ export function initBioSystems({THREE, renderer}) {
           mat = skinEnvMat;
           obj.renderOrder = 10;
         } else {
+          const tSet = tissueSets[spec.tissue || 'viscera'] || tissueSets.viscera;
+          const tScale = spec.tissue === 'bone' ? 0.32 : spec.tissue === 'muscle' ? 0.28 : 0.24;
           mat = new THREE.MeshPhysicalMaterial({
             color: spec.color,
             emissive: spec.emissive ?? 0x140a0a,
-            emissiveIntensity: 0.26,
+            emissiveIntensity: 0.24,
             roughness: Math.max(0.46, spec.roughness ?? 0.50),
             metalness: 0.0,
-            clearcoat: Math.min(0.26, (spec.clearcoat ?? 0.35) * 0.45),
-            clearcoatRoughness: 0.35,
+            clearcoat: Math.min(0.24, (spec.clearcoat ?? 0.35) * 0.42),
+            clearcoatRoughness: 0.36,
             sheen: spec.sheen ?? 0.28,
             sheenColor: new THREE.Color(0xffd6cc),
-            bumpMap: tissueBump,
-            bumpScale: 0.065,
+            bumpMap: tSet.bump,
+            bumpScale: 0.07,
             envMapIntensity: 0.72,
             transparent: false,
             opacity: 1.0,
           });
-          attachOrganAperture(mat);
+          attachOrganSurfacePBR(mat, tSet.albedo, tScale);
           mat.userData.baseEmissive = mat.emissiveIntensity;
         }
         obj.material = mat;
@@ -1262,7 +1452,14 @@ export function initBioSystems({THREE, renderer}) {
 
     // Clamp aperture radius strictly inside arteryTubeGeo's 0.60 mouth radius so the exterior sidewall never shows!
     const apRadius = diveAnchor.locked ? smooth(-1.28, -2.02, bioRes.L) * 0.56 : 0.0;
+    if (diveAnchor.locked && bioRes.L > -1.62) {
+      tmpRayDir.copy(bioCam.position).sub(mouthPos).normalize();
+      if (tmpRayDir.lengthSq() > 0.01 && tmpRayDir.dot(diveAnchor.normal) < 0.45) {
+        diveAnchor.normal.lerp(tmpRayDir, 0.25).normalize();
+      }
+    }
     apUniforms.uApCenter.value.copy(mouthPos);
+    apUniforms.uApNormal.value.copy(diveAnchor.normal);
     apUniforms.uApRadius.value = apRadius;
     apUniforms.uApRight.value.crossVectors(tmpWorldUp, diveAnchor.normal).normalize();
     if (apUniforms.uApRight.value.lengthSq() < 0.01) apUniforms.uApRight.value.set(1, 0, 0);
@@ -1326,7 +1523,8 @@ export function initBioSystems({THREE, renderer}) {
 
     const toCam = tmpCamFwd.copy(bioCam.position).sub(state.activeMouth);
     const depthAlongNormal = toCam.dot(diveAnchor.normal);
-    const insideLumen = showPortal && (intoLumen > 0.74 || depthAlongNormal <= 0.12);
+    const viewDot = toCam.lengthSq() > 1e-6 ? toCam.clone().normalize().dot(diveAnchor.normal) : 1.0;
+    const insideLumen = showPortal && (intoLumen > 0.74 || (depthAlongNormal <= 0.12 && intoLumen > 0.35));
     const prevAutoClear = renderer.autoClear;
     renderer.autoClear = false;
     const bgHex = bioRes.dead ? 0x0a0d12 : (bioRes.diveT > 0.78 ? portalSpec.lumenBgHex : 0x0b0f17);
@@ -1344,7 +1542,7 @@ export function initBioSystems({THREE, renderer}) {
     } else {
       bioScene.background = bioBgColor;
       renderer.render(bioScene, bioCam);
-      if (showPortal) {
+      if (showPortal && viewDot > 0.12) {
         renderer.render(maskScene, bioCam);
         renderer.clearDepth();
         for (const m of lumenMats) {
