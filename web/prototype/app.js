@@ -220,7 +220,7 @@ document.getElementById('search').addEventListener('keydown', async e => {
 
 // ---------- Space (three.js) ----------
 const canvas = document.getElementById('space');
-const renderer = new THREE.WebGLRenderer({canvas, alpha: true, antialias: !PHONE, powerPreference: 'high-performance', logarithmicDepthBuffer: true});
+const renderer = new THREE.WebGLRenderer({canvas, alpha: true, stencil: true, antialias: !PHONE, powerPreference: 'high-performance', logarithmicDepthBuffer: true});
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, PHONE ? 1.35 : 1.25));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
