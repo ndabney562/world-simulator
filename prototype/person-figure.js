@@ -24,7 +24,7 @@ const ROCKETBOX = {
 // Calibrated against a 1.75 m reference pole in CesiumJS: rescales Bip01's 0.01 cm->m root 3x3
 // while keeping Bip01 pelvis translation (~0.92 m) intact so feet rest on z = 0 at ~1.72-1.78 m.
 const ROOT_SCALE = {female: 21.6, male: 21.9};
-const ARM_DROP_Y = 1.06; // radians to lower Rocketbox A-pose arms naturally to the sides
+const ARM_DROP_Y = 0.66; // radians to lower Rocketbox A-pose arms naturally to the sides
 
 // Mid-distance ring (45m-140m): lightweight shaded 3D primitives (head, torso, two legs).
 const SIMPLE = {
@@ -261,10 +261,10 @@ export function initPersonFigure({C, viewer, streets}) {
         const kneeR = gaitK * (0.78 * Math.pow(Math.max(0, cosP), 1.35) + 0.14 * Math.max(0, -sinP));
         const footL = gaitK * (0.24 * Math.max(0, cosP) - 0.28 * Math.max(0, -sinP));
         const footR = gaitK * (0.24 * Math.max(0, -cosP) - 0.28 * Math.max(0, sinP));
-        const armSwingL = gaitK * (-0.20 * sinP);
-        const armSwingR = gaitK * (-0.20 * sinP);
-        const elbowL = dead ? 0.05 : 0.08 + gaitK * (0.10 + 0.08 * Math.max(0, -sinP));
-        const elbowR = dead ? 0.05 : 0.08 + gaitK * (0.10 + 0.08 * Math.max(0, sinP));
+        const armSwingL = -0.07 + gaitK * (0.34 * sinP);
+        const armSwingR = -0.07 + gaitK * (-0.34 * sinP);
+        const elbowL = dead ? 0.05 : -0.08 + gaitK * (0.04 + 0.18 * Math.max(0, -sinP) - 0.10 * Math.max(0, sinP));
+        const elbowR = dead ? 0.05 : -0.08 + gaitK * (0.04 + 0.18 * Math.max(0, sinP) - 0.10 * Math.max(0, -sinP));
         const spineTwist = gaitK * 0.04 * sinP;
 
         setBoneX(b.pelvis, 0);
