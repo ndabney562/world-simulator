@@ -48,7 +48,7 @@ function damageImage(kind) {
   return c;
 }
 
-export function initStreets({C, viewer, sim, plague, toast, tileset = () => null, wantsTiles = () => false, phone = globalThis.matchMedia?.('(pointer: coarse)').matches}) {
+export function initStreets({C, viewer, sim, plague, toast, tileset = () => null, wantsTiles = () => false, blockHeight = () => null, phone = globalThis.matchMedia?.('(pointer: coarse)').matches}) {
   const scene = viewer.scene, cam = viewer.camera;
   const ui = {
     banner: document.getElementById('streets-banner'),
@@ -333,8 +333,12 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
       if (!look) { if (b.show) b.show = false; continue; }
       drawnNow++;
       const baseH = groundAt(a[o + 7], a[o + 8], a[o + 9]);
+      const bh = blockHeight(a[o + 1], a[o + 2]);
       let useH = baseH;
-      if (followed) {
+      if (bh != null && isFinite(bh)) {
+        useH = bh;
+        if (followed) S.followH = bh;
+      } else if (followed) {
         if (t - S.followSampleAt > 250 && scene.sampleHeightSupported && (wantsTiles() ? tileset() : null)) {
           S.followSampleAt = t;
           const [fLat, fLon] = toLatLon(S.area.lat, S.area.lon, a[o + 1], a[o + 2]);
@@ -393,7 +397,16 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     update, leave,
     setShelter(on) { S.sheltered = !!on; S.lastBanner = ''; },
     get sheltered() { return S.sheltered; },
-    get active() { return !!S.area; }, get area() { return S.area; }, get place() { return S.area ? placeOf(S.area) : 0; }, get pathogen() { return S.pathogen; }, get loading() { return !!S.loading; },
+    get active() { return !!S.area; }, get area() { return S.area; }, get areaId() { return S.area?.id ?? 0; }, get place() { return S.area ? placeOf(S.area) : 0; }, get pathogen() { return S.pathogen; }, get loading() { return !!S.loading; },
+    groundHeightAt(localX, localY) {
+      if (!S.area || !S.graph) return null;
+      const [lat, lon] = toLatLon(S.area.lat, S.area.lon, localX, localY);
+      if (scene.sampleHeightSupported && (wantsTiles() ? tileset() : null)) {
+        const sh = scene.sampleHeight(C.Cartographic.fromDegrees(lon, lat), [people, marks, ...exclude()]);
+        if (typeof sh === 'number' && isFinite(sh)) return sh;
+      }
+      return S.heights?.[0] ?? 0;
+    },
     get selected() { return S.selected; }, get graph() { return S.graph; },
     snapshot: () => S.area ? sim.streets.snapshot() : null,
     // Screen positions (CSS px) of the residents on screen, for tests and debugging.
