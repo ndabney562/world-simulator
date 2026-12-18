@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import {loadSim} from './sim.js';
 import {initPlague, spaceLayer} from './plague.js';
 import {initStreets} from './streets.js';
+import {initStreetBlock} from './street-block.js';
 import {initMicro} from './micro.js';
 import {initPersonFigure} from './person-figure.js';
 import {initFx} from './fx.js';
@@ -850,6 +851,7 @@ function frame(t) {
     updateReadout(L ?? EARTH_MIN_L);
   } else {
     if (streets) streets.update(); // first, so the camera follows where the person is this frame
+    streetBlock?.update(streets?.areaId || 0, ccam.positionCartographic?.height ?? Infinity);
     const personL = micro ? micro.personFrame(rawDt) : null;
     figure?.frame(micro ? micro.person : -1, true, rawDt);
     updateReadout(personL ?? Math.min(MAX_L, Math.max(EARTH_MIN_L, Math.log10(earthVisibleWidth(t)))));
@@ -858,7 +860,7 @@ function frame(t) {
   requestAnimationFrame(frame);
 }
 // ---------- plague layer (Rust planet sim via WebAssembly) ----------
-let plague = null, streets = null, micro = null, figure = null, fx = null;
+let plague = null, streets = null, streetBlock = null, micro = null, figure = null, fx = null;
 const spaceFrameHooks = [];
 const sfx = initSfx({button: muteButton()}); // synthesized sound (ADR 0049): starts on the first tap
 const plagueSpace = spaceLayer(THREE, sscene, C);
@@ -866,7 +868,8 @@ loadSim(undefined, 20261213).then(sim => {
   plague = initPlague({C, viewer, sim, toast, onCast, onCollapse});
   while (pendingPlague.length) pendingPlague.shift()(plague);
   // Living streets (#221): residents of the city under the camera, on the tiles' ground.
-  streets = initStreets({C, viewer, sim, plague, toast, tileset: () => tileset, wantsTiles: () => !!ionToken});
+  streets = initStreets({C, viewer, sim, plague, toast, tileset: () => tileset, wantsTiles: () => !!ionToken, blockHeight: (x, y) => streetBlock?.groundHeightAt(x, y) ?? null});
+  streetBlock = initStreetBlock({C, viewer, tileset: () => tileset, streets, phone: PHONE});
   // Micro scales (#227, ADR 0046): follow one resident, then dive into their cells.
   micro = initMicro({THREE, renderer, C, viewer, sim, streets, plague, toast, cityName: id => sim.placeName(id) || `Place ${id}`, groundDist: () => centreDist});
   // The deepest ruler stop is named for what lives there (ADR 0048): Virus, Bacterium, Fungus or Prion.
@@ -877,7 +880,7 @@ loadSim(undefined, 20261213).then(sim => {
   streets.onClose(() => micro.leavePerson());
   streets.onSelect?.(id => { if (micro.following && !micro.active && id >= 0 && id !== micro.person) micro.enterPerson(id); });
   figure = initPersonFigure({C, viewer, streets});
-  streets.excludeFromGround(() => figure.primitives());
+  streets.excludeFromGround(() => [...figure.primitives(), ...(streetBlock?.primitives() || [])]);
   streets.figureProbe((id, kind) => figure.isDrawn(id, kind));
   document.getElementById('resident-zoom').addEventListener('click', () => {
     const id = streets.selected; if (id < 0) return;
@@ -889,7 +892,7 @@ loadSim(undefined, 20261213).then(sim => {
   // Every cast reacts (ADR 0049 item 2): impact, mark, shake, hit-stop, sound, numbers, spread.
   fx = initFx({C, viewer, sfx, streets, plague, phone: PHONE});
   plague.onReset(() => fx.clear());
-  globalThis.worldSim = {globeLook, spaceLook: look, spacePose, collision, sim, plague, streets, micro, fx, sfx, get figure() { return figure; }, space, flyToL, enterSpace, exitSpace, focusSpaceObject, recenter, traversalState, setNavMode, toggleNavMode, get navMode() { return navMode; }, viewer, scam, THREE, sscene, earth, LANDMARKS, onSpaceFrame: f => spaceFrameHooks.push(f)}; // for tests and debugging
+  globalThis.worldSim = {globeLook, spaceLook: look, spacePose, collision, sim, plague, streets, streetBlock, micro, fx, sfx, get figure() { return figure; }, space, flyToL, enterSpace, exitSpace, focusSpaceObject, recenter, traversalState, setNavMode, toggleNavMode, get navMode() { return navMode; }, viewer, scam, THREE, sscene, earth, LANDMARKS, onSpaceFrame: f => spaceFrameHooks.push(f)}; // for tests and debugging
 }).catch(err => { console.error(err); toast('Simulation failed to load.', 6000); });
 
 requestAnimationFrame(frame);
