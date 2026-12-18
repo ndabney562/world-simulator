@@ -213,9 +213,9 @@ function createOrganLumenMaterial(THREE) {
         float rim = pow(1.0 - ndv, 1.8);
         vec3 base = mix(uColA, uColB, seam);
         vec3 col = base * 0.45 + base * 0.72 * clamp(abs(dot(normalize(vNormal), vec3(0.2, 0.5, 0.85))), 0.0, 1.0) + uRimCol * (rim * 0.42 + glow);
-        // Smooth atmospheric depth fade matching uDeepCol so the far end never forms a harsh black circle
-        float depthFade = smoothstep(0.12, 0.92, vUv.y);
-        col = mix(col, uDeepCol, depthFade * 0.92);
+        // Smooth atmospheric depth fade matching uDeepCol away from camera (vUv.y=1 is mouth, 0 is deep end)
+        float depthFade = smoothstep(0.18, 0.96, 1.0 - vUv.y);
+        col = mix(col, uDeepCol, depthFade * 0.85);
         gl_FragColor = vec4(col, 1.0);
       }
     `,

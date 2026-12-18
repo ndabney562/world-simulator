@@ -211,9 +211,9 @@ export function initPersonFigure({C, viewer, streets}) {
         shadow.show = on;
       }
     }
-    function draw(id, dt) {
+    function draw(id, dt, isFollowed = false) {
       if (!F.ready || !F.model || !streets.footOf(id, F.foot)) { show(false); return false; }
-      if (id !== F.id) { F.id = id; F.last = null; F.fwd = null; F.phase = (id * 1.7) % (Math.PI * 2); F.speed = 0; F.health = -1; }
+      if (id !== F.id) { F.id = id; F.last = null; F.fwd = null; F.phase = (id * 1.7) % (Math.PI * 2); F.speed = 0; F.health = -1; F._boned = false; }
       const health = streets.healthOf(id), fleeing = streets.lookOf?.(id) === 'fleeing', pathogen = streets.pathogen || 'virus';
       if (health !== F.health || fleeing !== F.fleeing || pathogen !== F.pathogen) {
         F.health = health; F.fleeing = fleeing; F.pathogen = pathogen;
@@ -247,9 +247,10 @@ export function initPersonFigure({C, viewer, streets}) {
       }
       C.Matrix4.fromRotationTranslation(m3, O, F.model.modelMatrix);
 
-      // Drive lifelike Bip01 skeletal gait (hip/pelvis counter-twist, natural stride, knee flexion, ankle roll, arm swing, idle breath)
+      // Drive lifelike Bip01 skeletal gait (full 60Hz for followed person, 2-frame staggered for background crowd)
       const b = F.bones;
-      if (b) {
+      if (b && (isFollowed || !F._boned || ((animTick + (id & 1)) & 1) === 0)) {
+        F._boned = true;
         const tSec = performance.now() * 0.001;
         const idleBreath = dead ? 0 : (1 - gaitK) * Math.sin(tSec * 1.9 + F.id) * 0.018;
         const sinP = Math.sin(ph), cosP = Math.cos(ph);
@@ -260,8 +261,8 @@ export function initPersonFigure({C, viewer, streets}) {
         const kneeR = gaitK * (0.78 * Math.pow(Math.max(0, cosP), 1.35) + 0.14 * Math.max(0, -sinP));
         const footL = gaitK * (0.24 * Math.max(0, cosP) - 0.28 * Math.max(0, -sinP));
         const footR = gaitK * (0.24 * Math.max(0, -cosP) - 0.28 * Math.max(0, sinP));
-        const armSwingL = gaitK * (-0.28 * sinP);
-        const armSwingR = gaitK * (-0.28 * sinP);
+        const armSwingL = gaitK * (-0.20 * sinP);
+        const armSwingR = gaitK * (-0.20 * sinP);
         const elbowL = dead ? 0.05 : 0.08 + gaitK * (0.10 + 0.08 * Math.max(0, -sinP));
         const elbowR = dead ? 0.05 : 0.08 + gaitK * (0.10 + 0.08 * Math.max(0, sinP));
         const spineTwist = gaitK * 0.04 * sinP;
@@ -352,6 +353,7 @@ export function initPersonFigure({C, viewer, streets}) {
   // ---- the followed person (variant-matched Rocketbox) and the crowd pools ----
   const sexOf = id => streets.sexOf?.(id) === 'female' ? 'female' : 'male';
   const variantOf = id => Math.abs(id) % 4;
+  let animTick = 0;
   const people = {
     male: [0, 1, 2, 3].map(v => makeRocketboxFigure('male', v)),
     female: [0, 1, 2, 3].map(v => makeRocketboxFigure('female', v)),
@@ -391,13 +393,13 @@ export function initPersonFigure({C, viewer, streets}) {
         }
         fig.F.id = -2; held.set(id, fig);
       }
-      if (fig.draw(id, dt)) stats[kind].push(id);
+      if (fig.draw(id, dt, false)) stats[kind].push(id);
     }
     return stats.full.length + stats.simple.length > 0;
   }
 
   function frame(id, visible, dt) {
-    const t0 = performance.now(); pi = 0;
+    const t0 = performance.now(); pi = 0; animTick++;
     const want = id >= 0 ? people[sexOf(id)][variantOf(id)] : person;
     if (want !== person) { person.show(false); person.F.id = -1; person.F.last = null; person = want; }
     if (!visible) {
@@ -406,7 +408,7 @@ export function initPersonFigure({C, viewer, streets}) {
       stats.full.length = 0; stats.simple.length = 0; light(false); return;
     }
     let anyone = false;
-    if (id >= 0 && person.draw(id, dt)) anyone = true;
+    if (id >= 0 && person.draw(id, dt, true)) anyone = true;
     else { person.show(false); if (id < 0) { person.F.id = -1; person.F.last = null; } }
     if (crowd(dt)) anyone = true;
     light(anyone, person.F.shown ? person.F.foot : viewer.camera.positionWC);
