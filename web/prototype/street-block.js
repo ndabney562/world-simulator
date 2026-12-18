@@ -1,10 +1,10 @@
-// Runtime loader and safe ClippingPolygonCollection manager for the Bay Ridge 72nd St PBR block.
+// Runtime loader and safe ClippingPolygonCollection manager for georeferenced PBR street blocks.
 // Enforces pilot caps: 1 pack in flight, <= 5 MiB transferred, <= 10 s fetch timeout,
 // tile clipping applied ONLY after model.readyEvent, and immediate restore on exit/timeout/error.
 
 import {
-  BAY_RIDGE_BLOCK,
   authoredGroundOffset,
+  blockForArea,
   blockPolygonDegrees,
   shouldLoadBlock,
 } from './street-block-rules.js';
@@ -12,7 +12,6 @@ import {toLatLon} from './streets-rules.js';
 
 export function initStreetBlock({C, viewer, tileset = () => null, streets, phone = false}) {
   const scene = viewer.scene;
-  const block = BAY_RIDGE_BLOCK;
 
   let enabled = true;
   try {
@@ -21,6 +20,7 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
   } catch {}
 
   let status = 'idle'; // 'idle' | 'loading' | 'ready' | 'failed'
+  let activeBlock = null;
   let model = null;
   let activeBaseH = null;
   let clippedTs = null;
@@ -31,7 +31,7 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
   let unsubModelErr = null;
   let lastAreaId = 0;
   let lastCamH = Infinity;
-  let failedInVisit = false;
+  let failedAreaId = 0;
 
   const clearClip = () => {
     const ts = tileset();
@@ -63,15 +63,16 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
       try { if (!model.isDestroyed?.()) model.destroy?.(); } catch {}
       model = null;
     }
+    activeBlock = null;
     activeBaseH = null;
     status = 'idle';
-    if (resetFail) failedInVisit = false;
+    if (resetFail) failedAreaId = 0;
   };
 
-  const failFallback = (myGen, reason) => {
+  const failFallback = (myGen, block, reason) => {
     if (myGen !== gen) return;
-    console.warn('street-block fallback to baseline:', reason?.message || reason);
-    failedInVisit = true;
+    console.warn(`street-block (${block?.id || 'unknown'}) fallback to baseline:`, reason?.message || reason);
+    failedAreaId = block?.areaId || lastAreaId || 0;
     unmount(false);
     status = 'failed';
   };
@@ -79,7 +80,7 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
   // Restore cleanly if WebGL context is lost
   scene.canvas?.addEventListener?.('webglcontextlost', () => { unmount(false); });
 
-  const buildModelMatrix = baseH => {
+  const buildModelMatrix = (block, baseH) => {
     const [cx, cy] = block.centerLocal;
     const [lat, lon] = toLatLon(block.originLat, block.originLon, cx, cy);
     const pos = C.Cartesian3.fromDegrees(lon, lat, baseH);
@@ -89,7 +90,7 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
     return C.Matrix4.multiplyByMatrix3(enu, rot, new C.Matrix4());
   };
 
-  const sampleBlockCenterHeight = async (allowFallback = true, atLocal = block.centerLocal) => {
+  const sampleBlockHeight = async (block, allowFallback = true, atLocal = block.centerLocal) => {
     const [cx, cy] = atLocal;
     const [lat, lon] = toLatLon(block.originLat, block.originLon, cx, cy);
     const ts = tileset();
@@ -107,9 +108,9 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
     return streets?.groundHeightAt?.(cx, cy) ?? 0;
   };
 
-  const applyClip = (ts = tileset()) => {
-    if (!ts || !C.ClippingPolygon || !C.ClippingPolygonCollection) return false;
-    // Inset clip by 0.5 m per side so the 44.4 m x 26.4 m GroundSkirt overlaps tiles cleanly.
+  const applyClip = (block, ts = tileset()) => {
+    if (!block || !ts || !C.ClippingPolygon || !C.ClippingPolygonCollection) return false;
+    // Inset clip by 0.5 m per side so the oversized GroundSkirt overlaps tiles cleanly.
     const degs = blockPolygonDegrees({...block, lengthM: block.lengthM - 1.0, widthM: block.widthM - 1.0});
     const positions = C.Cartesian3.fromDegreesArray(degs.flat());
     ts.clippingPolygons = new C.ClippingPolygonCollection({
@@ -120,40 +121,41 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
     return true;
   };
 
-  const refineHeightFromEdge = async (myGen, m) => {
-    if (myGen !== gen || model !== m || status !== 'ready') return;
+  const refineHeightFromEdge = async (myGen, block, m) => {
+    if (myGen !== gen || model !== m || activeBlock !== block || status !== 'ready') return;
     // Sample unclipped road edge just outside the clip boundary so tiles stay clipped.
     const rad = block.headingDeg * Math.PI / 180;
     const edge = [
       block.centerLocal[0] + (block.lengthM * 0.5 + 1.5) * Math.cos(rad),
       block.centerLocal[1] + (block.lengthM * 0.5 + 1.5) * Math.sin(rad),
     ];
-    const refinedH = await sampleBlockCenterHeight(false, edge);
-    if (myGen !== gen || model !== m || status !== 'ready') return;
+    const refinedH = await sampleBlockHeight(block, false, edge);
+    if (myGen !== gen || model !== m || activeBlock !== block || status !== 'ready') return;
     if (refinedH != null && Math.abs(refinedH - activeBaseH) > 0.15) {
       activeBaseH = refinedH;
-      m.modelMatrix = buildModelMatrix(refinedH);
+      m.modelMatrix = buildModelMatrix(block, refinedH);
     }
   };
 
-  const bindTileset = (myGen, m) => {
+  const bindTileset = (myGen, block, m) => {
     const ts = tileset();
-    if (!applyClip(ts)) return;
+    if (!applyClip(block, ts)) return;
     if (unsubTiles) { try { unsubTiles(); } catch {} unsubTiles = null; }
     if (ts.allTilesLoaded?.addEventListener) {
       unsubTiles = ts.allTilesLoaded.addEventListener(() => {
         if (unsubTiles) { try { unsubTiles(); } catch {} unsubTiles = null; }
-        refineHeightFromEdge(myGen, m);
+        refineHeightFromEdge(myGen, block, m);
       });
     }
   };
 
-  async function startLoad() {
-    if (status === 'loading' || status === 'ready' || failedInVisit) return;
+  async function startLoad(block) {
+    if (!block || status === 'loading' || status === 'ready' || failedAreaId === block.areaId) return;
     const myGen = ++gen;
+    activeBlock = block;
     status = 'loading';
     abortCtrl = new AbortController();
-    loadTimer = setTimeout(() => failFallback(myGen, 'timeout'), block.timeoutMs);
+    loadTimer = setTimeout(() => failFallback(myGen, block, 'timeout'), block.timeoutMs);
     let objUrl = null;
     try {
       const resp = await fetch(new URL(block.url, import.meta.url).href, {signal: abortCtrl.signal});
@@ -164,9 +166,9 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
       if (blob.size > block.maxBytes) throw new Error(`Pack exceeds maxBytes (${blob.size})`);
       if (myGen !== gen) return;
 
-      const baseH = await sampleBlockCenterHeight(true);
+      const baseH = await sampleBlockHeight(block, true);
       if (myGen !== gen) return;
-      const modelMatrix = buildModelMatrix(baseH);
+      const modelMatrix = buildModelMatrix(block, baseH);
 
       objUrl = URL.createObjectURL(blob);
       const m = await C.Model.fromGltfAsync({
@@ -177,13 +179,17 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
         incrementallyLoadTextures: false,
       });
 
-      if (myGen !== gen || !shouldLoadBlock({areaId: lastAreaId, cameraHeightM: lastCamH, enabled})) {
+      if (
+        myGen !== gen
+        || lastAreaId !== block.areaId
+        || !shouldLoadBlock({areaId: lastAreaId, cameraHeightM: lastCamH, enabled})
+      ) {
         try { m.destroy?.(); } catch {}
         return;
       }
 
       model = scene.primitives.add(m);
-      unsubModelErr = m.errorEvent?.addEventListener?.(err => failFallback(myGen, err)) || null;
+      unsubModelErr = m.errorEvent?.addEventListener?.(err => failFallback(myGen, block, err)) || null;
       const finalizeReady = () => {
         if (myGen !== gen || model !== m) return;
         if (loadTimer) {
@@ -192,7 +198,7 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
         }
         activeBaseH = baseH;
         status = 'ready';
-        bindTileset(myGen, m);
+        bindTileset(myGen, block, m);
       };
       if (m.ready) {
         finalizeReady();
@@ -202,7 +208,7 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
         finalizeReady();
       }
     } catch (err) {
-      failFallback(myGen, err);
+      failFallback(myGen, block, err);
     } finally {
       if (abortCtrl && myGen === gen) abortCtrl = null;
       if (objUrl) setTimeout(() => URL.revokeObjectURL(objUrl), 4000);
@@ -212,15 +218,23 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
   function update(areaId, cameraHeightM) {
     lastAreaId = areaId || 0;
     lastCamH = Number.isFinite(cameraHeightM) ? cameraHeightM : Infinity;
-    const want = shouldLoadBlock({areaId: lastAreaId, cameraHeightM: lastCamH, enabled});
+    const targetBlock = blockForArea(lastAreaId);
+    const want = Boolean(targetBlock && shouldLoadBlock({areaId: lastAreaId, cameraHeightM: lastCamH, enabled}));
     if (!want) {
-      if (status !== 'idle' || failedInVisit) unmount(true);
+      if (status !== 'idle' || failedAreaId) unmount(true);
       return;
     }
-    if (status === 'idle' && !failedInVisit) startLoad();
-    else if (status === 'ready' && model) {
+    if (activeBlock && activeBlock.id !== targetBlock.id) {
+      unmount(true);
+    }
+    if (failedAreaId && failedAreaId !== targetBlock.areaId) {
+      failedAreaId = 0;
+    }
+    if (status === 'idle' && failedAreaId !== targetBlock.areaId) {
+      startLoad(targetBlock);
+    } else if (status === 'ready' && model && activeBlock) {
       const ts = tileset();
-      if (ts && clippedTs !== ts) bindTileset(gen, model);
+      if (ts && clippedTs !== ts) bindTileset(gen, activeBlock, model);
     }
   }
 
@@ -234,8 +248,8 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
   }
 
   function groundHeightAt(localX, localY) {
-    if (status !== 'ready' || activeBaseH == null) return null;
-    const off = authoredGroundOffset(block, localX, localY);
+    if (status !== 'ready' || activeBaseH == null || !activeBlock) return null;
+    const off = authoredGroundOffset(activeBlock, localX, localY);
     return off == null ? null : activeBaseH + off;
   }
 
@@ -247,6 +261,6 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
     get enabled() { return enabled; },
     get status() { return status; },
     get ready() { return status === 'ready'; },
-    get block() { return block; },
+    get block() { return activeBlock; },
   };
 }
