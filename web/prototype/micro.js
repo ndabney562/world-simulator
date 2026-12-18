@@ -830,7 +830,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   const deepScales = initDeepScales({THREE, renderer});
   const bioSystems = initBioSystems({THREE, renderer});
   const matterWorlds = initMatterWorlds({THREE, renderer});
-  const M = {active: false, virtual: false, matter: 'human', bioSystem: 'atlas', minL: MICRO_MIN_L, pathogen: 'virus', L: 0, targetL: -0.45, top: 0.5, dir: new THREE.Vector3(0, 0.12, -1).normalize(), up: new THREE.Vector3(0, 1, 0),
+  const M = {active: false, virtual: false, matter: 'human', bioSystem: 'atlas', minL: MICRO_MIN_L, layerMinL: DEEP_MIN_L, layerMaxL: -0.15, pathogen: 'virus', L: 0, targetL: -0.45, top: 0.5, dir: new THREE.Vector3(0, 0.12, -1).normalize(), up: new THREE.Vector3(0, 1, 0),
     pan: new THREE.Vector3(), focusPos: new THREE.Vector3(), atlasFocus: new THREE.Vector3(), atlasDist: 58, focusTarget: null, focusLabel: '',
     snap: null, shown: [], focusIdx: -1, lastCond: '', lastSend: 0, lastInfo: 0, health: 0};
   function setMatter(id) {
@@ -923,7 +923,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     ctl.enableCollisionDetection = false;
     body.classList.add('person');
     const zb = document.getElementById('resident-zoom');
-    if (zb) zb.textContent = 'Dive into cells';
+    if (zb) zb.textContent = 'Explore Body';
   }
   let descentTimer = null;
   function cancelDescent() { if (descentTimer) { clearTimeout(descentTimer); descentTimer = null; } }
@@ -958,10 +958,6 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     C.Cartesian3.add(target, C.Cartesian3.multiplyByScalar(C.Ellipsoid.WGS84.geodeticSurfaceNormal(target, aimUp), lift, aimUp), target);
     ccam.lookAt(target, new C.HeadingPitchRange(h, p, r));
     const L = LForRange(r, hfovE());
-    if (!P.ease && P.dive === null && r <= PERSON_RANGE.enter + 0.25 && performance.now() - lastExitAt > 1200) {
-      enter(L);
-      return M.L;
-    }
     if (P.dive !== null && !P.ease) { const want = P.dive; P.dive = null; enter(L); M.targetL = want; }
     return L;
   }
@@ -1109,7 +1105,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     M.virtual = true;
     open();
     M.active = true; M.top = -0.15;
-    M.targetL = Math.max(DEEP_MIN_L, Math.min(L, M.top));
+    M.targetL = Math.max(M.layerMinL, Math.min(M.layerMaxL, Math.min(L, M.top)));
     M.L = instant ? M.targetL : Math.min(M.top, M.targetL + 0.25);
     M.dir.set(0, -0.05, -1).normalize(); M.up.set(0, 1, 0);
     M.pan.set(0, 0, 0); M.focusPos.set(0, 0, 0); M.focusTarget = null; M.focusLabel = ''; deepScales.resetView();
@@ -1123,8 +1119,16 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     enterVirtual(L, false, true, {resident: residentId, health, female: (residentId & 1) === 1, city});
   }
   const hostEl = {card: document.getElementById('host-card'), name: document.getElementById('host-name'), meta: document.getElementById('host-meta'), note: document.getElementById('host-note'), dive: document.getElementById('host-dive'), close: document.getElementById('host-close')};
-  hostEl.close?.addEventListener('click', () => exit(true));
-  hostEl.dive?.addEventListener('click', () => { if (!M.active) return; if (M.L > -1.0) M.targetL = -4.2; else exit(true); });
+  hostEl.close?.addEventListener('click', () => {
+    if (globalThis.worldSim?.enterLayer) globalThis.worldSim.enterLayer('earth');
+    else exit(true);
+  });
+  hostEl.dive?.addEventListener('click', () => {
+    if (!M.active) return;
+    const w = globalThis.worldSim;
+    if (w?.diveDeeper && w.depthLayer?.() !== 'quantum') w.diveDeeper();
+    else exit(true);
+  });
   function hostCard(note = '') {
     if (!hostEl.card) return;
     hostEl.card.hidden = !M.virtual || M.matter !== 'human';
@@ -1158,7 +1162,8 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   function enter(fromL) {
     if (P.id < 0 || M.active) return;
     open();
-    M.active = true; M.top = fromL; M.L = fromL; M.targetL = Math.min(fromL - 0.9, -0.3);
+    M.active = true; M.top = fromL; M.L = fromL;
+    M.targetL = Math.max(M.layerMinL, Math.min(M.layerMaxL, Math.min(fromL - 0.9, -0.3)));
     M.dir.set(0, 0.42, -1).normalize(); M.up.set(0, 1, 0);
     M.pan.set(0, 0, 0); M.focusPos.set(0, 0, 0); M.focusTarget = null; M.focusLabel = ''; deepScales.resetView();
     body.classList.add('micro');
@@ -1199,16 +1204,19 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   const look = new THREE.Vector3(0, 0, 1);
   const rbcEul = new THREE.Euler();
   let lastDof = -1, wasInAtlas = false;
+  function setLayerBounds(minL = DEEP_MIN_L, maxL = -0.15) {
+    M.layerMinL = minL;
+    M.layerMaxL = maxL;
+    if (M.active) M.targetL = Math.max(minL, Math.min(maxL, M.targetL));
+  }
   function microFrame(dt, t, simDt = dt) {
-    M.targetL = Math.max(M.targetL, DEEP_MIN_L);
+    M.targetL = Math.max(M.layerMinL, Math.min(M.layerMaxL, Math.max(M.targetL, DEEP_MIN_L)));
     M.L += (M.targetL - M.L) * (1 - Math.exp(-dt * 6));
     if (hostEl.card && M.virtual) hostEl.card.hidden = M.L < -7.5 || M.matter !== 'human';
     if (M.L < -7.35) {
-      if (M.targetL > M.top && M.L > M.top - 0.03) { exit(true); return null; }
       deepScales.render(M.L, M.dir, M.up, dt, t);
       return M.L;
     }
-    if (M.targetL > M.top && M.L > M.top - 0.03) { exit(true); return null; }
     if (!M.virtual && (P.id < 0 || !streets.active)) { exit(false); leavePerson(); return null; }
 
     const c = hostConditions(), key = `${c.health}|${c.ppm}|${c.city}`;
@@ -1476,7 +1484,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
 
   return {
     personFrame, microFrame, goDown, leavePerson, enterPerson, enterVirtualForResident, zoomIn, exit, applyAction,
-    panBy, pickMicro, resetView, setBioSystem, setMatter,
+    panBy, pickMicro, resetView, setBioSystem, setMatter, setLayerBounds,
     get bioSystem() { return M.bioSystem; },
     get matter() { return M.matter; },
     pickDeep: (x, y) => (M.active && M.L < -7.25 ? deepScales.pick(x, y, M.L) : null),
