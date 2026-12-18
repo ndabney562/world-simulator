@@ -38,7 +38,8 @@ const SIMPLE = {
     ['legL', 'cyl', [BODY.thigh + BODY.shin, 0.065, 0.05], 'skin'], ['legR', 'cyl', [BODY.thigh + BODY.shin, 0.065, 0.05], 'skin'],
   ],
 };
-const SHADOW = [0.34, 0.34, 0.01];
+const SHADOW_IN = [0.22, 0.18, 0.008];
+const SHADOW_OUT = [0.36, 0.30, 0.006];
 
 export function initPersonFigure({C, viewer, streets}) {
   const scene = viewer.scene;
@@ -104,11 +105,13 @@ export function initPersonFigure({C, viewer, streets}) {
   function makeRocketboxFigure(sex, variantIdx = 0) {
     const urls = ROCKETBOX[sex];
     const url = urls[Math.abs(variantIdx) % urls.length];
-    const shadow = addPart('shadow', geometry('ell', SHADOW, false, true), shade, C.Color.fromBytes(10, 15, 34, 105));
-    shadow._name = 'shadow'; shadow._coloured = true;
+    const shadowOut = addPart('shadowOut', geometry('ell', SHADOW_OUT, false, true), shade, C.Color.fromBytes(10, 14, 24, 24));
+    const shadowIn = addPart('shadowIn', geometry('ell', SHADOW_IN, false, true), shade, C.Color.fromBytes(10, 14, 24, 58));
+    shadowOut._name = 'shadowOut'; shadowIn._name = 'shadowIn';
+    shadowOut._coloured = shadowIn._coloured = true;
     const F = {kind: 'full', sex, variant: Math.abs(variantIdx) % urls.length, id: -1, health: -1, fleeing: false, pathogen: 'virus',
       foot: new C.Cartesian3(), last: null, fwd: null, phase: 0, speed: 0, shown: false, ready: false, model: null, bones: null};
-    const prims = [shadow];
+    const prims = [shadowOut, shadowIn];
 
     if (C.Model?.fromGltfAsync) {
       C.Model.fromGltfAsync({url, modelMatrix: C.Matrix4.IDENTITY.clone(), scale: 1.0, show: false, enableShowOutline: false})
@@ -182,7 +185,8 @@ export function initPersonFigure({C, viewer, streets}) {
       if (C.Cartesian3.magnitudeSquared(xA) < 1e-8) C.Cartesian3.clone(Fw, xA);
       C.Cartesian3.normalize(xA, xA); C.Cartesian3.cross(zAxis, xA, yA);
       C.Matrix3.setColumn(m3, 0, xA, m3); C.Matrix3.setColumn(m3, 1, yA, m3); C.Matrix3.setColumn(m3, 2, zAxis, m3);
-      C.Matrix4.fromRotationTranslation(m3, centre, shadow.modelMatrix);
+      C.Matrix4.fromRotationTranslation(m3, centre, shadowOut.modelMatrix);
+      C.Matrix4.fromRotationTranslation(m3, centre, shadowIn.modelMatrix);
     }
     function applyStatusTint(health, fleeing, pathogen) {
       if (!F.model) return;
@@ -208,7 +212,7 @@ export function initPersonFigure({C, viewer, streets}) {
       if (F.shown !== on) {
         F.shown = on;
         if (F.model) F.model.show = on;
-        shadow.show = on;
+        shadowIn.show = shadowOut.show = on;
       }
     }
     function draw(id, dt, isFollowed = false) {

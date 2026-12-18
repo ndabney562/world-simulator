@@ -120,6 +120,35 @@ function createSkinEnvelopeMaterial(THREE) {
   });
 }
 
+function createLumenDepthCapMaterial(THREE) {
+  return new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    depthWrite: true,
+    uniforms: {
+      uDeepCol: {value: new THREE.Color(0x26060b)},
+      uRimCol: {value: new THREE.Color(0x731f29)},
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      varying vec2 vUv;
+      uniform vec3 uDeepCol;
+      uniform vec3 uRimCol;
+      void main() {
+        float r = clamp(length(vUv - vec2(0.5)) * 2.0, 0.0, 1.0);
+        float core = pow(1.0 - r, 1.85);
+        vec3 col = mix(uDeepCol * 0.92, mix(uDeepCol * 1.45, uRimCol * 0.58, 0.45), core);
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+}
+
 // Multi-pattern histological lumen shader with smooth depth atmospheric blending (zero black cutout hole).
 function createOrganLumenMaterial(THREE) {
   return new THREE.ShaderMaterial({
@@ -280,12 +309,12 @@ function buildOrganInteriors(THREE, tissueBump) {
   {
     const g = new THREE.Group();
     const axonMat = new THREE.MeshPhysicalMaterial({
-      color: 0x5ea3d0, emissive: 0x0c3454, emissiveIntensity: 0.50, roughness: 0.32, clearcoat: 0.65, bumpMap: tissueBump, bumpScale: 0.015,
+      color: 0x5ea3d0, emissive: 0x0c3454, emissiveIntensity: 0.40, roughness: 0.58, clearcoat: 0.22, bumpMap: tissueBump, bumpScale: 0.03,
     });
     const myelinMat = new THREE.MeshPhysicalMaterial({
-      color: 0xbcd4e6, emissive: 0x162d47, emissiveIntensity: 0.32, roughness: 0.34, clearcoat: 0.70, sheen: 0.25, bumpMap: tissueBump, bumpScale: 0.025,
+      color: 0xbcd4e6, emissive: 0x162d47, emissiveIntensity: 0.26, roughness: 0.62, clearcoat: 0.18, sheen: 0.35, bumpMap: tissueBump, bumpScale: 0.04,
     });
-    const pulseMat = new THREE.MeshBasicMaterial({color: 0x7dd3fc, transparent: true, opacity: 0.85});
+    const pulseMat = new THREE.MeshBasicMaterial({color: 0x7dd3fc, transparent: true, opacity: 0.38, depthWrite: false});
 
     // Organic sculpted myelin internode sleeve (tapered paranodal ends — zero flat cut pipe caps!)
     const mylPts = [];
@@ -324,7 +353,7 @@ function buildOrganInteriors(THREE, tissueBump) {
       axons.push({curve, phase: k * 0.13});
     }
     const PULSE_N = 16;
-    const pulses = new THREE.InstancedMesh(new THREE.SphereGeometry(0.022, 12, 10), pulseMat, PULSE_N);
+    const pulses = new THREE.InstancedMesh(new THREE.SphereGeometry(0.011, 10, 8), pulseMat, PULSE_N);
     pulses.frustumCulled = false;
     g.add(pulses);
     interiors.neural = {
@@ -349,15 +378,15 @@ function buildOrganInteriors(THREE, tissueBump) {
   {
     const g = new THREE.Group();
     const alvMat = new THREE.MeshPhysicalMaterial({
-      color: 0xc26e7e, emissive: 0x3b121c, emissiveIntensity: 0.34, roughness: 0.48, clearcoat: 0.42, sheen: 0.30, bumpMap: tissueBump, bumpScale: 0.045,
+      color: 0x9e4758, emissive: 0x2a0c14, emissiveIntensity: 0.28, roughness: 0.72, clearcoat: 0.10, sheen: 0.48, bumpMap: tissueBump, bumpScale: 0.075,
     });
     const capThreadMat = new THREE.MeshPhysicalMaterial({
-      color: 0x991b27, emissive: 0x2e060b, emissiveIntensity: 0.35, roughness: 0.32, clearcoat: 0.72,
+      color: 0x881622, emissive: 0x28060b, emissiveIntensity: 0.26, roughness: 0.54, clearcoat: 0.18,
     });
-    const o2Mat = new THREE.MeshBasicMaterial({color: 0xff6b81});
-    const co2Mat = new THREE.MeshBasicMaterial({color: 0x7dd3fc});
+    const o2Mat = new THREE.MeshBasicMaterial({color: 0xff6b81, transparent: true, opacity: 0.34, depthWrite: false});
+    const co2Mat = new THREE.MeshBasicMaterial({color: 0x7dd3fc, transparent: true, opacity: 0.34, depthWrite: false});
 
-    const sacGeoA = displaceOrganic(new THREE.SphereGeometry(0.145, 22, 18), 0.14, 16.0, 1.3);
+    const sacGeoA = displaceOrganic(new THREE.SphereGeometry(0.145, 22, 18), 0.22, 14.0, 1.3);
     const SAC_N = 48;
     const sacMesh = new THREE.InstancedMesh(sacGeoA, alvMat, SAC_N);
     sacMesh.frustumCulled = false;
@@ -375,18 +404,20 @@ function buildOrganInteriors(THREE, tissueBump) {
       sacMesh.setMatrixAt(i, m4);
     }
     g.add(sacMesh);
-    // Fine pulmonary capillary threads lacing over the alveolar wall
+    // Fine organic meandering pulmonary capillary threads embedded over the alveolar wall
     for (let k = 0; k < 4; k++) {
       const pts = [];
-      for (let j = 0; j <= 20; j++) {
-        const u = j / 20, a = u * Math.PI * 2.5 + k * 1.57;
-        pts.push(new THREE.Vector3(Math.cos(a) * 0.44, Math.sin(a) * 0.44, -0.8 - u * 6.0));
+      for (let j = 0; j <= 28; j++) {
+        const u = j / 28;
+        const a = u * Math.PI * 2.5 + k * 1.57 + Math.sin(u * 9.0 + k * 1.3) * 0.14;
+        const r = 0.465 + Math.sin(u * 13.0 + k * 2.1) * 0.016;
+        pts.push(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, -0.8 - u * 6.0));
       }
-      g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, 0.011, 8, false), capThreadMat));
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 64, 0.011, 12, false), capThreadMat));
     }
     const GAS_N = 28;
-    const o2 = new THREE.InstancedMesh(new THREE.SphereGeometry(0.010, 8, 6), o2Mat, GAS_N);
-    const co2 = new THREE.InstancedMesh(new THREE.SphereGeometry(0.009, 8, 6), co2Mat, GAS_N);
+    const o2 = new THREE.InstancedMesh(new THREE.SphereGeometry(0.0055, 8, 6), o2Mat, GAS_N);
+    const co2 = new THREE.InstancedMesh(new THREE.SphereGeometry(0.0050, 8, 6), co2Mat, GAS_N);
     o2.frustumCulled = co2.frustumCulled = false;
     g.add(o2, co2);
     interiors.alveolar = {
@@ -423,7 +454,7 @@ function buildOrganInteriors(THREE, tissueBump) {
       color: 0xb56654, emissive: 0x3b1810, emissiveIntensity: 0.42, roughness: 0.76, clearcoat: 0.12, sheen: 0.45, bumpMap: tissueBump, bumpScale: 0.06,
     });
     const lipidMat = new THREE.MeshPhysicalMaterial({
-      color: 0xeab308, emissive: 0x713f12, emissiveIntensity: 0.45, roughness: 0.30, clearcoat: 0.72,
+      color: 0xd9a014, emissive: 0x5c340e, emissiveIntensity: 0.30, roughness: 0.62, clearcoat: 0.18,
     });
 
     // Plump, rounded SEM-accurate intestinal villus (smooth rounded leaf/finger — zero trumpet flare or flat base!)
@@ -504,7 +535,7 @@ function buildOrganInteriors(THREE, tissueBump) {
     const endomysiumMat = new THREE.MeshPhysicalMaterial({
       color: 0xd6b8a8, emissive: 0x2e1f18, emissiveIntensity: 0.22, roughness: 0.54, clearcoat: 0.24,
     });
-    const caMat = new THREE.MeshBasicMaterial({color: 0xfde68a});
+    const caMat = new THREE.MeshBasicMaterial({color: 0xfde68a, transparent: true, opacity: 0.38, depthWrite: false});
 
     for (let k = 0; k < 14; k++) {
       const ang = (k / 14) * Math.PI * 2;
@@ -597,9 +628,9 @@ function buildOrganInteriors(THREE, tissueBump) {
   // 7. GLOMERULUS (Urinary): Organic twisted glomerular capillary loops + podocyte ridges + delicate ultrafiltrate
   {
     const g = new THREE.Group();
-    const capMat = new THREE.MeshPhysicalMaterial({color: 0x991b22, emissive: 0x330709, emissiveIntensity: 0.38, roughness: 0.30, clearcoat: 0.78, bumpMap: tissueBump, bumpScale: 0.03});
-    const podoMat = new THREE.MeshPhysicalMaterial({color: 0xd9b87a, emissive: 0x3b280b, emissiveIntensity: 0.32, roughness: 0.44, clearcoat: 0.40, bumpMap: tissueBump, bumpScale: 0.04});
-    const filtMat = new THREE.MeshBasicMaterial({color: 0xfbbf24});
+    const capMat = new THREE.MeshPhysicalMaterial({color: 0x991b22, emissive: 0x330709, emissiveIntensity: 0.30, roughness: 0.58, clearcoat: 0.22, bumpMap: tissueBump, bumpScale: 0.05});
+    const podoMat = new THREE.MeshPhysicalMaterial({color: 0xc9a86d, emissive: 0x3b280b, emissiveIntensity: 0.26, roughness: 0.68, clearcoat: 0.14, bumpMap: tissueBump, bumpScale: 0.055});
+    const filtMat = new THREE.MeshBasicMaterial({color: 0xfbbf24, transparent: true, opacity: 0.36, depthWrite: false});
     for (let k = 0; k < 6; k++) {
       const pts = [];
       for (let j = 0; j <= 18; j++) {
@@ -609,7 +640,7 @@ function buildOrganInteriors(THREE, tissueBump) {
       g.add(new THREE.Mesh(displaceOrganic(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, 0.038, 10, false), 0.10, 20, k), k % 2 === 0 ? capMat : podoMat));
     }
     const N = 24;
-    const filt = new THREE.InstancedMesh(new THREE.SphereGeometry(0.011, 8, 6), filtMat, N);
+    const filt = new THREE.InstancedMesh(new THREE.SphereGeometry(0.006, 8, 6), filtMat, N);
     filt.frustumCulled = false;
     g.add(filt);
     interiors.glomerulus = {
@@ -631,9 +662,9 @@ function buildOrganInteriors(THREE, tissueBump) {
   // 8. ISLET (Endocrine): Organic lobular pancreatic beta-cell acini + delicate hormone vesicles
   {
     const g = new THREE.Group();
-    const betaMat = new THREE.MeshPhysicalMaterial({color: 0xc48f52, emissive: 0x331f0a, emissiveIntensity: 0.34, roughness: 0.46, clearcoat: 0.45, bumpMap: tissueBump, bumpScale: 0.045});
-    const hormMat = new THREE.MeshBasicMaterial({color: 0xd8b4fe});
-    const acGeo = displaceOrganic(new THREE.SphereGeometry(0.13, 20, 16), 0.15, 16, 2.5);
+    const betaMat = new THREE.MeshPhysicalMaterial({color: 0xb88147, emissive: 0x2b1a09, emissiveIntensity: 0.28, roughness: 0.70, clearcoat: 0.12, sheen: 0.35, bumpMap: tissueBump, bumpScale: 0.065});
+    const hormMat = new THREE.MeshBasicMaterial({color: 0xd8b4fe, transparent: true, opacity: 0.36, depthWrite: false});
+    const acGeo = displaceOrganic(new THREE.SphereGeometry(0.13, 20, 16), 0.18, 16, 2.5);
     const acMesh = new THREE.InstancedMesh(acGeo, betaMat, 36);
     acMesh.frustumCulled = false;
     for (let i = 0; i < 36; i++) {
@@ -646,7 +677,7 @@ function buildOrganInteriors(THREE, tissueBump) {
     }
     g.add(acMesh);
     const N = 28;
-    const vesicles = new THREE.InstancedMesh(new THREE.SphereGeometry(0.012, 8, 6), hormMat, N);
+    const vesicles = new THREE.InstancedMesh(new THREE.SphereGeometry(0.006, 8, 6), hormMat, N);
     vesicles.frustumCulled = false;
     g.add(vesicles);
     interiors.islet = {
@@ -668,8 +699,8 @@ function buildOrganInteriors(THREE, tissueBump) {
   // 9. LYMPHOID (Lymphatic & Immune): Reticular trabeculae + organic amoeboid leukocytes
   {
     const g = new THREE.Group();
-    const leukMat = new THREE.MeshPhysicalMaterial({color: 0x38bdf8, emissive: 0x0c4a6e, emissiveIntensity: 0.48, roughness: 0.30, clearcoat: 0.76, bumpMap: tissueBump, bumpScale: 0.04});
-    const retMat = new THREE.MeshPhysicalMaterial({color: 0x5eead4, emissive: 0x134e4a, emissiveIntensity: 0.35, roughness: 0.44});
+    const leukMat = new THREE.MeshPhysicalMaterial({color: 0x38bdf8, emissive: 0x0c4a6e, emissiveIntensity: 0.36, roughness: 0.58, clearcoat: 0.22, bumpMap: tissueBump, bumpScale: 0.055});
+    const retMat = new THREE.MeshPhysicalMaterial({color: 0x5eead4, emissive: 0x134e4a, emissiveIntensity: 0.28, roughness: 0.64, clearcoat: 0.14});
     for (let k = 0; k < 10; k++) {
       const a1 = k * 0.72, a2 = a1 + 1.8;
       const z = -0.95 - k * 0.62;
@@ -706,7 +737,7 @@ function buildOrganInteriors(THREE, tissueBump) {
   // 10. FOLLICLE (Integumentary): Organic hair shaft + dermal collagen fibers + thermoregulatory RBCs
   {
     const g = new THREE.Group();
-    const hairMat = new THREE.MeshPhysicalMaterial({color: 0x452c1e, emissive: 0x1a0e08, emissiveIntensity: 0.28, roughness: 0.44, clearcoat: 0.52, bumpMap: tissueBump, bumpScale: 0.03});
+    const hairMat = new THREE.MeshPhysicalMaterial({color: 0x452c1e, emissive: 0x1a0e08, emissiveIntensity: 0.24, roughness: 0.66, clearcoat: 0.16, bumpMap: tissueBump, bumpScale: 0.045});
     const shaftGeo = displaceOrganic(new THREE.CylinderGeometry(0.075, 0.058, 6.8, 20, 18), 0.06, 16, 2.2);
     shaftGeo.rotateX(Math.PI / 2);
     const shaft = new THREE.Mesh(shaftGeo, hairMat);
@@ -736,8 +767,8 @@ function buildOrganInteriors(THREE, tissueBump) {
   // 11. GAMETE (Reproductive): Organic granulosa follicle wall surrounding luminous zona & gamete
   {
     const g = new THREE.Group();
-    const granMat = new THREE.MeshPhysicalMaterial({color: 0xd97595, emissive: 0x421324, emissiveIntensity: 0.36, roughness: 0.42, clearcoat: 0.58, bumpMap: tissueBump, bumpScale: 0.04});
-    const zonaMat = new THREE.MeshPhysicalMaterial({color: 0xfef3c7, emissive: 0x78350f, emissiveIntensity: 0.44, roughness: 0.26, clearcoat: 0.84, bumpMap: tissueBump, bumpScale: 0.02});
+    const granMat = new THREE.MeshPhysicalMaterial({color: 0xc26180, emissive: 0x3a1020, emissiveIntensity: 0.30, roughness: 0.66, clearcoat: 0.14, bumpMap: tissueBump, bumpScale: 0.06});
+    const zonaMat = new THREE.MeshPhysicalMaterial({color: 0xf0e1b0, emissive: 0x5c2d0c, emissiveIntensity: 0.32, roughness: 0.52, clearcoat: 0.22, bumpMap: tissueBump, bumpScale: 0.04});
     const granGeo = displaceOrganic(new THREE.SphereGeometry(0.095, 18, 14), 0.14, 18, 6.2);
     const granMesh = new THREE.InstancedMesh(granGeo, granMat, 40);
     granMesh.frustumCulled = false;
@@ -827,7 +858,7 @@ export function initBioSystems({THREE, renderer}) {
       void main() {
         vec2 dp = vApUv - vec2(0.5);
         float ang = atan(dp.y, dp.x);
-        float wobble = 1.0 + 0.08 * sin(ang * 5.0 + 0.6) + 0.05 * cos(ang * 9.0 - 0.4);
+        float wobble = 1.0 + 0.08 * sin(ang * 5.0 + 0.6) + 0.05 * cos(ang * 9.0 - 0.4) + 0.025 * sin(ang * 14.0 + 1.3);
         float distC = length(dp) * 2.0 / wobble;
         if (distC > 1.0) discard;
         gl_FragColor = vec4(1.0);
@@ -840,9 +871,9 @@ export function initBioSystems({THREE, renderer}) {
 
   const lumenScene = new THREE.Scene();
   lumenScene.fog = new THREE.FogExp2(0x26060b, 0.11);
-  const lumenKey = new THREE.DirectionalLight(0xfff4f4, 1.85);
+  const lumenKey = new THREE.DirectionalLight(0xfff4f4, 1.20);
   lumenKey.position.set(6, 12, 16);
-  const lumenHemi = new THREE.HemisphereLight(0xfff1f2, 0x381218, 1.45);
+  const lumenHemi = new THREE.HemisphereLight(0xfff1f2, 0x381218, 1.15);
   lumenScene.add(lumenKey, lumenHemi);
 
   const arteryPortal = new THREE.Group();
@@ -854,17 +885,17 @@ export function initBioSystems({THREE, renderer}) {
   arteryTubeGeo.translate(0, 0, -3.9);
   arteryPortal.add(new THREE.Mesh(arteryTubeGeo, organLumenMat));
 
-  // Soft depth-matched end-cap (blends seamlessly with FogExp2 — zero harsh black circle!)
-  const lumenCapMat = new THREE.MeshBasicMaterial({color: 0x26060b, side: THREE.DoubleSide});
+  // Soft warm translucent scattering core at the deep end (eliminates pitch-black cutout hole)
+  const lumenCapMat = createLumenDepthCapMaterial(THREE);
   const lumenCap = new THREE.Mesh(new THREE.CircleGeometry(0.50, 32), lumenCapMat);
   lumenCap.position.set(0, 0, -7.75);
   arteryPortal.add(lumenCap);
 
-  // Interior illumination inside the hollow lumen
-  const lumenLight = new THREE.PointLight(0xffe4e6, 6.0, 14.0, 1.0);
+  // Soft physiological illumination inside the hollow lumen (zero plastic specular blowout)
+  const lumenLight = new THREE.PointLight(0xffe4e6, 2.8, 14.0, 1.2);
   lumenLight.position.set(0, 0.10, -0.9);
   arteryPortal.add(lumenLight);
-  const lumenLightDeep = new THREE.PointLight(0xbae6fd, 3.0, 10.0, 1.2);
+  const lumenLightDeep = new THREE.PointLight(0xbae6fd, 1.8, 10.0, 1.2);
   lumenLightDeep.position.set(0, -0.05, -4.2);
   arteryPortal.add(lumenLightDeep);
 
@@ -942,10 +973,10 @@ export function initBioSystems({THREE, renderer}) {
             vec3 apD = vBioWorldPos - uApCenter;
             vec2 apP = vec2(dot(apD, uApRight), dot(apD, uApUp));
             float apAng = atan(apP.y, apP.x);
-            float apWobble = 1.0 + 0.08 * sin(apAng * 5.0 + 0.6) + 0.05 * cos(apAng * 9.0 - 0.4);
+            float apWobble = 1.0 + 0.08 * sin(apAng * 5.0 + 0.6) + 0.05 * cos(apAng * 9.0 - 0.4) + 0.025 * sin(apAng * 14.0 + 1.3);
             float apDist = length(apP) / apWobble;
-            float apEdge = smoothstep(uApRadius, uApRadius + uApFeather * 2.4, apDist);
-            gl_FragColor.rgb *= mix(0.75, 1.0, apEdge);
+            float apEdge = smoothstep(uApRadius, uApRadius + uApFeather * 2.8, apDist);
+            gl_FragColor.rgb = mix(gl_FragColor.rgb * vec3(0.58, 0.36, 0.38), gl_FragColor.rgb, apEdge);
             if (apDist < uApRadius) discard;
           }
           #include <dithering_fragment>
@@ -981,16 +1012,16 @@ export function initBioSystems({THREE, renderer}) {
           mat = new THREE.MeshPhysicalMaterial({
             color: spec.color,
             emissive: spec.emissive ?? 0x140a0a,
-            emissiveIntensity: 0.30,
-            roughness: spec.roughness ?? 0.38,
+            emissiveIntensity: 0.26,
+            roughness: Math.max(0.46, spec.roughness ?? 0.50),
             metalness: 0.0,
-            clearcoat: spec.clearcoat ?? 0.60,
-            clearcoatRoughness: 0.20,
-            sheen: spec.sheen ?? 0.20,
+            clearcoat: Math.min(0.26, (spec.clearcoat ?? 0.35) * 0.45),
+            clearcoatRoughness: 0.35,
+            sheen: spec.sheen ?? 0.28,
             sheenColor: new THREE.Color(0xffd6cc),
             bumpMap: tissueBump,
-            bumpScale: 0.04,
-            envMapIntensity: 0.90,
+            bumpScale: 0.065,
+            envMapIntensity: 0.72,
             transparent: false,
             opacity: 1.0,
           });
@@ -1251,7 +1282,8 @@ export function initBioSystems({THREE, renderer}) {
     organLumenMat.uniforms.uRimCol.value.setHex(portalSpec.wallRim);
     organLumenMat.uniforms.uDeepCol.value.setHex(portalSpec.lumenBgHex);
     organLumenMat.uniforms.uPattern.value = portalSpec.pattern;
-    lumenCapMat.color.setHex(portalSpec.lumenBgHex);
+    lumenCapMat.uniforms.uDeepCol.value.setHex(portalSpec.lumenBgHex);
+    lumenCapMat.uniforms.uRimCol.value.setHex(portalSpec.wallRim);
     lumenScene.fog.color.setHex(portalSpec.lumenBgHex);
     lumenLight.color.setHex(portalSpec.wallRim);
 

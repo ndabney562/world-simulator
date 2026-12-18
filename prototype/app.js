@@ -98,11 +98,9 @@ const viewer = new C.Viewer('earth', {
 });
 const scene = viewer.scene, ccam = viewer.camera;
 viewer.useBrowserRecommendedResolution = false;
-viewer.resolutionScale = PHONE ? 1.25 : 1.0;
-if (PHONE) {
-  scene.msaaSamples = 1;
-  if (scene.postProcessStages?.fxaa) scene.postProcessStages.fxaa.enabled = true;
-}
+viewer.resolutionScale = PHONE ? 1.25 : Math.min(1.0, 1.15 / Math.max(1, devicePixelRatio || 1));
+scene.msaaSamples = 1;
+if (scene.postProcessStages?.fxaa) scene.postProcessStages.fxaa.enabled = true;
 // Offline fallback Earth (Natural Earth II, bundled with Cesium) until photoreal tiles load, and
 // for good when there is no key or they fail; hidden once the Google tiles are on screen.
 C.TileMapServiceImageryProvider.fromUrl(C.buildModuleUrl('Assets/Textures/NaturalEarthII'))
@@ -110,6 +108,7 @@ C.TileMapServiceImageryProvider.fromUrl(C.buildModuleUrl('Assets/Textures/Natura
 scene.globe.baseColor = C.Color.fromCssColorString('#0b1a2e');
 scene.globe.depthTestAgainstTerrain = false;
 scene.fog.enabled = true;
+scene.fog.screenSpaceErrorFactor = 4.0;
 scene.highDynamicRange = false;
 viewer.clock.currentTime = C.JulianDate.now();
 viewer.clock.shouldAnimate = false;
@@ -128,17 +127,23 @@ let tileset = null;
   }
   try {
     tileset = await C.createGooglePhotorealistic3DTileset({onlyUsingWithGoogleGeocoder: true});
-    tileset.maximumScreenSpaceError = PHONE ? 12 : 8;
+    tileset.maximumScreenSpaceError = PHONE ? 12 : 9;
     tileset.skipLevelOfDetail = true;
     tileset.baseScreenSpaceError = 1024;
     tileset.skipScreenSpaceErrorFactor = 16;
     tileset.skipLevels = 1;
+    tileset.dynamicScreenSpaceError = true;
+    tileset.dynamicScreenSpaceErrorDensity = 0.00278;
+    tileset.dynamicScreenSpaceErrorFactor = 2.5;
+    tileset.dynamicScreenSpaceErrorHeightFalloff = 0.25;
+    tileset.loadSiblings = false;
+    tileset.cullWithChildrenBounds = true;
+    tileset.cullRequestsWhileMoving = true;
+    tileset.cullRequestsWhileMovingMultiplier = 25.0;
     if (PHONE) { // keep iPhone memory bounded while rendering crisp 3D architecture
       tileset.cacheBytes = 256 * 2 ** 20; tileset.maximumCacheOverflowBytes = 96 * 2 ** 20;
-      tileset.dynamicScreenSpaceError = true;
-      tileset.dynamicScreenSpaceErrorDensity = 0.00278;
-      tileset.dynamicScreenSpaceErrorFactor = 2.0;
-      tileset.loadSiblings = false;
+    } else {
+      tileset.cacheBytes = 384 * 2 ** 20; tileset.maximumCacheOverflowBytes = 128 * 2 ** 20;
     }
     throttleCollision(tileset);
     gradeTiles(C, tileset); // lit by the sim's sun, night side included (globe-look.js)
@@ -216,7 +221,7 @@ document.getElementById('search').addEventListener('keydown', async e => {
 // ---------- Space (three.js) ----------
 const canvas = document.getElementById('space');
 const renderer = new THREE.WebGLRenderer({canvas, alpha: true, antialias: !PHONE, powerPreference: 'high-performance', logarithmicDepthBuffer: true});
-renderer.setPixelRatio(Math.min(devicePixelRatio, PHONE ? 1.35 : 1.5));
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, PHONE ? 1.35 : 1.25));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.18;
@@ -280,7 +285,7 @@ for (const [name, a, r, L0, rate, color] of PLANETS) {
   sscene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), m));
 }
 // Point clouds (positions relative to their own origin to keep float32 precision).
-const P_SCALE = PHONE ? 0.35 : 1; // keep mobile memory & vertex cost lean while preserving visual density
+const P_SCALE = PHONE ? 0.35 : 0.65; // keep memory & additive overdraw lean while preserving visual density
 const pCount = n => Math.max(60, Math.round(n * P_SCALE));
 function cloud(n, origin, gen, color, size, opacity = 0.9) {
   const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), c = new THREE.Color();
@@ -769,11 +774,11 @@ function frame(t) {
     const wantTier = ultraClose ? 2 : low ? 1 : 0;
     if (wantTier !== streetSharp) {
       streetSharp = wantTier;
-      tileset.dynamicScreenSpaceError = !low;
+      tileset.dynamicScreenSpaceError = true;
       tileset.skipLevelOfDetail = !low;
       tileset.preferLeaves = low;
-      tileset.cullRequestsWhileMoving = !ultraClose;
-      tileset.maximumScreenSpaceError = ultraClose ? (PHONE ? 1.4 : 1.0) : low ? (PHONE ? 4.0 : 3.5) : (PHONE ? 12 : 9);
+      tileset.cullRequestsWhileMoving = true;
+      tileset.maximumScreenSpaceError = ultraClose ? (PHONE ? 2.0 : 1.8) : low ? (PHONE ? 4.5 : 4.0) : (PHONE ? 12 : 9);
     }
   }
   if (keysHeld.size && (space.active || micro?.active)) {
@@ -870,6 +875,7 @@ loadSim(undefined, 20261213).then(sim => {
     m.el.dataset.name = i.label; m.el.title = `Zoom to ${i.label}`; m.el.style.top = yOf(m.L); rulerThumb(currentL);
   });
   streets.onClose(() => micro.leavePerson());
+  streets.onSelect?.(id => { if (micro.following && !micro.active && id >= 0 && id !== micro.person) micro.enterPerson(id); });
   figure = initPersonFigure({C, viewer, streets});
   streets.excludeFromGround(() => figure.primitives());
   streets.figureProbe((id, kind) => figure.isDrawn(id, kind));

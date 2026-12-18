@@ -307,7 +307,7 @@ export function initDeepScales({THREE, renderer}) {
   const strandBMat = mkMolBio({color: 0x818cf8, rim: 0xc7d2fe, deep: 0x1e1b4b, bump: 0.032, freq: 6.2, speed: 0.5});
   const rungAMat = mkMolBio({color: 0x64748b, rim: 0x93c5fd, deep: 0x1e293b, bump: 0.02, freq: 8.0, speed: 0.4});
   const rungBMat = mkMolBio({color: 0x475569, rim: 0xa5b4fc, deep: 0x0f172a, bump: 0.02, freq: 8.0, speed: 0.4});
-  const polMat = mkMolBio({color: 0xe08e36, rim: 0xfde68a, deep: 0x451a03, bump: 0.14, freq: 2.8, speed: 0.85});
+  const polMat = mkMolBio({color: 0xc26d24, rim: 0xfbd38d, deep: 0x3b1806, bump: 0.16, freq: 7.5, speed: 0.65});
   const mrnaMat = mkMolBio({color: 0x34d399, rim: 0xa7f3d0, deep: 0x064e3b, bump: 0.035, freq: 7.0, speed: 0.9});
 
   const dnaRoot = new THREE.Group();
@@ -363,11 +363,15 @@ export function initDeepScales({THREE, renderer}) {
   // so it actively transcribes IFITM3 without ever blocking the central G≡C zoom target at x = 0!
   const polGroup = new THREE.Group();
   const polLobes = [
-    [0.0, 0.0, 0.0, 0.88, 0.78, 0.82],
-    [-0.68, 0.34, 0.24, 0.62, 0.56, 0.58],
-    [0.64, -0.26, 0.28, 0.66, 0.54, 0.56],
-    [0.18, 0.54, -0.32, 0.58, 0.52, 0.54],
-    [-0.36, -0.48, -0.24, 0.55, 0.48, 0.52],
+    [0.0, 0.0, 0.0, 0.82, 0.72, 0.78],
+    [-0.68, 0.34, 0.24, 0.58, 0.52, 0.54],
+    [0.64, -0.26, 0.28, 0.62, 0.50, 0.52],
+    [0.18, 0.54, -0.32, 0.54, 0.48, 0.50],
+    [-0.36, -0.48, -0.24, 0.52, 0.45, 0.48],
+    [0.42, 0.42, 0.36, 0.42, 0.38, 0.40],
+    [-0.58, -0.18, 0.52, 0.38, 0.36, 0.38],
+    [-0.12, 0.28, -0.62, 0.44, 0.40, 0.42],
+    [0.24, -0.52, 0.14, 0.38, 0.34, 0.36],
   ];
   const lobeGeo = new THREE.IcosahedronGeometry(1, 3);
   for (const [lx, ly, lz, sx, sy, sz] of polLobes) {
@@ -798,11 +802,13 @@ export function initDeepScales({THREE, renderer}) {
 
   function panBy(rightDelta, upDelta, dir, up) {
     panRight.crossVectors(dir, up).normalize();
-    const step = lastCamDist * 1.05;
-    panVec.addScaledVector(panRight, -rightDelta * step).addScaledVector(up, upDelta * step);
-    panVec.x = Math.max(-10.5, Math.min(10.5, panVec.x));
-    panVec.y = Math.max(-7.0, Math.min(7.0, panVec.y));
-    panVec.z = Math.max(-7.0, Math.min(7.0, panVec.z));
+    const fovRad = THREE.MathUtils.degToRad(46);
+    const stepY = 2 * lastCamDist * Math.tan(fovRad / 2);
+    const stepX = stepY * dcam.aspect;
+    panVec.addScaledVector(panRight, -rightDelta * stepX).addScaledVector(up, upDelta * stepY);
+    panVec.x = Math.max(-24.0, Math.min(24.0, panVec.x));
+    panVec.y = Math.max(-16.0, Math.min(16.0, panVec.y));
+    panVec.z = Math.max(-16.0, Math.min(16.0, panVec.z));
   }
 
   function focusAt(point, label = '') {
