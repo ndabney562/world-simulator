@@ -1065,6 +1065,7 @@ export function initBioSystems({THREE, renderer}) {
     sysId: 'cardiovascular',
     label: '',
     startTarget: new THREE.Vector3(0, 5.2, 0),
+    panAtLock: new THREE.Vector3(),
   };
   const ndcZero = new THREE.Vector2(0, 0);
   const tmpLook = new THREE.Vector3();
@@ -1076,12 +1077,14 @@ export function initBioSystems({THREE, renderer}) {
   const tmpLockedTarget = new THREE.Vector3();
   const tmpPortalTarget = new THREE.Vector3();
   const tmpOrganCenter = new THREE.Vector3();
+  const tmpPanDelta = new THREE.Vector3();
+  const tmpRayDir = new THREE.Vector3();
   const bioBgColor = new THREE.Color(0x0b0f17);
   let distCur = 58;
   let lastActive = false;
 
-  function lockAimOrgan(systemId) {
-    bioCam.updateMatrixWorld();
+  function lockAimOrgan(systemId, pan, freeTarget) {
+    bioCam.updateMatrixWorld(true);
     ray.setFromCamera(ndcZero, bioCam);
     const pickTargets = state.organs.filter(o => !o.skinEnvelope).map(o => o.mesh);
     const hits = ray.intersectObjects(pickTargets, false);
@@ -1092,7 +1095,7 @@ export function initBioSystems({THREE, renderer}) {
       diveAnchor.sysId = found ? found.sys : (systemId === 'atlas' ? 'cardiovascular' : systemId);
       diveAnchor.label = found ? found.label : '';
     } else {
-      // Fallback to nearest organ center to screen-center ray so we never dive into empty void
+      // Fallback: find closest organ center to screen-center ray, then raycast onto that organ's front surface
       let best = null, bestD = Infinity;
       for (const o of state.organs) {
         if (o.skinEnvelope) continue;
@@ -1100,7 +1103,10 @@ export function initBioSystems({THREE, renderer}) {
         if (d < bestD) { bestD = d; best = o; }
       }
       if (best) {
-        diveAnchor.point.copy(best.center);
+        tmpRayDir.copy(best.center).sub(bioCam.position).normalize();
+        ray.set(bioCam.position, tmpRayDir);
+        const surfHits = ray.intersectObject(best.mesh, false);
+        diveAnchor.point.copy(surfHits.length ? surfHits[0].point : best.center);
         diveAnchor.sysId = best.sys;
         diveAnchor.label = best.label;
       } else {
@@ -1109,9 +1115,11 @@ export function initBioSystems({THREE, renderer}) {
         diveAnchor.sysId = fbSys;
       }
     }
-    // ALWAYS face the portal mouth straight back at the camera along the viewing ray (never sideways along a grazing triangle!)
-    diveAnchor.normal.copy(ray.ray.direction).negate().normalize();
-    diveAnchor.startTarget.copy(lastCamTarget);
+    // Always orient the aperture mouth toward the camera along the viewing ray (never grazing)
+    diveAnchor.normal.copy(bioCam.position).sub(diveAnchor.point).normalize();
+    if (diveAnchor.normal.lengthSq() < 0.01) diveAnchor.normal.set(0, 0, 1);
+    diveAnchor.startTarget.copy(freeTarget);
+    diveAnchor.panAtLock.copy(pan);
     diveAnchor.locked = true;
   }
 
@@ -1132,8 +1140,10 @@ export function initBioSystems({THREE, renderer}) {
       if (state.lungsMesh) state.lungsMesh.scale.set(breath, 1.0 + 0.008 * Math.sin(sec * 1.35), breath);
     }
 
-    if (L > -1.20) diveAnchor.locked = false;
-    else if (L <= -1.28 && !diveAnchor.locked && state.loaded) lockAimOrgan(systemId);
+    if (L > -1.20) {
+      diveAnchor.locked = false;
+      diveAnchor.panAtLock.set(0, 0, 0);
+    }
 
     const activeSys = diveAnchor.locked ? diveAnchor.sysId : (systemId === 'atlas' ? 'cardiovascular' : systemId);
     const focusAll = systemId === 'atlas' && !diveAnchor.locked;
@@ -1159,13 +1169,68 @@ export function initBioSystems({THREE, renderer}) {
       o.mat.emissiveIntensity = selected ? (o.mat.userData.baseEmissive ?? 0.30) * (systemId === 'atlas' ? 1.0 : 1.25) : 0.07;
     }
 
-    // Position & style the organic tissue aperture + histological interior at the exact aimed organ point
+    const sys = bioSystemById(activeSys);
+    const b = (!focusAll && state.sysBounds[activeSys]) ? state.sysBounds[activeSys] : null;
+    const organBox = state.organBoxes[portalSpec.organKey];
+    const organCenter = organBox ? organBox.getCenter(tmpOrganCenter) : (b ? b.center : fullCenter);
+    const focusPos = systemId === 'atlas' ? fullCenter : organCenter;
+
+    const isPortrait = typeof innerWidth !== 'undefined' && typeof innerHeight !== 'undefined' && innerWidth < innerHeight;
+    const aspectBoost = isPortrait ? (1.0 + 0.32 * (1 - smooth(0.55, 0.85, diveT))) : 1.0;
+
+    const organBaseDist = systemId === 'atlas'
+      ? 58
+      : (b ? Math.max(24, Math.min(46, b.radius * 2.15)) : 34);
+    const baseDist = organBaseDist * aspectBoost;
+    const zoomMult = Math.pow(0.036, Math.pow(diveT, 1.05));
+    const idealDist = Math.max(1.95, baseDist * zoomMult);
+
+    return {
+      systemId,
+      sec,
+      dead,
+      bgHex: dead ? 0x0a0d12 : (diveT > 0.78 ? portalSpec.lumenBgHex : 0x0b0f17),
+      system: sys,
+      portalSpec,
+      mode: 'atlas',
+      focusPos,
+      L,
+      idealDist,
+      alpha: 1.0,
+      diveT,
+    };
+  }
+
+  function render(bioRes, dir, up, pan, dt) {
+    if (!bioRes) return;
+    const kCam = 1 - Math.exp(-Math.min(0.1, dt || 0.016) * 7.5);
+    focusCur.lerp(bioRes.focusPos, kCam);
+    distCur += (bioRes.idealDist - distCur) * kCam;
+
+    bioCam.aspect = innerWidth / innerHeight;
+    tmpFreeTarget.copy(focusCur).add(pan);
+    tmpPanDelta.copy(pan).sub(diveAnchor.panAtLock);
+
+    // Sync lock / re-aim in outer aperture zone against up-to-date panned camera before computing aperture & lumen
+    if (bioRes.L <= -1.28 && state.loaded && (!diveAnchor.locked || (bioRes.L > -1.62 && tmpPanDelta.lengthSq() > 0.36))) {
+      bioCam.position.copy(tmpFreeTarget).addScaledVector(dir, -distCur);
+      bioCam.up.copy(up);
+      bioCam.lookAt(tmpFreeTarget);
+      bioCam.near = Math.max(0.02, distCur * 0.015);
+      bioCam.far = 1200;
+      bioCam.updateProjectionMatrix();
+      lockAimOrgan(bioRes.systemId, pan, tmpFreeTarget);
+      tmpPanDelta.set(0, 0, 0);
+    }
+
+    const activeSys = diveAnchor.locked ? diveAnchor.sysId : (bioRes.systemId === 'atlas' ? 'cardiovascular' : bioRes.systemId);
+    const portalSpec = bioPortalSpecFor(activeSys);
     const mouthPos = diveAnchor.locked ? diveAnchor.point : (state.portals[activeSys] || state.activeMouth);
     state.activeMouth.copy(mouthPos);
     ostiumRimGroup.visible = false; // never mount a floating heart pipe
 
     // Clamp aperture radius strictly inside arteryTubeGeo's 0.60 mouth radius so the exterior sidewall never shows!
-    const apRadius = diveAnchor.locked ? smooth(-1.28, -2.02, L) * 0.56 : 0.0;
+    const apRadius = diveAnchor.locked ? smooth(-1.28, -2.02, bioRes.L) * 0.56 : 0.0;
     apUniforms.uApCenter.value.copy(mouthPos);
     apUniforms.uApRadius.value = apRadius;
     apUniforms.uApRight.value.crossVectors(tmpWorldUp, diveAnchor.normal).normalize();
@@ -1175,7 +1240,8 @@ export function initBioSystems({THREE, renderer}) {
     ostiumMaskMesh.position.copy(mouthPos).addScaledVector(diveAnchor.normal, 0.03);
     tmpLook.copy(mouthPos).add(diveAnchor.normal);
     ostiumMaskMesh.lookAt(tmpLook);
-    ostiumMaskMesh.scale.setScalar(Math.max(0.01, apRadius * 0.98));
+    // 3% overlap seals any hairline gap between organ fragment discard (1.00 * apRadius) and stencil mask
+    ostiumMaskMesh.scale.setScalar(Math.max(0.01, apRadius * 1.03));
 
     arteryPortal.position.copy(mouthPos);
     arteryPortal.lookAt(tmpLook);
@@ -1191,74 +1257,32 @@ export function initBioSystems({THREE, renderer}) {
 
     const showPortal = state.loaded && diveAnchor.locked && apRadius > 0.02;
     arteryPortal.visible = showPortal;
-    // As camera approaches the -2.22 capillary handoff, expand the lumen interior outward past the viewport
-    // so villi/alveoli/etc. fly past the edges rather than hard-cutting at -2.22.
-    const lumenFlyPast = 1.0 + smooth(-2.02, -2.22, L) * 1.45;
+    const lumenFlyPast = 1.0 + smooth(-2.02, -2.22, bioRes.L) * 1.45;
     arteryPortal.scale.set(lumenFlyPast, lumenFlyPast, 1.0);
     state.activeInteriorKind = portalSpec.interiorKind;
     for (const [kind, entry] of Object.entries(interiors)) {
       const on = showPortal && kind === portalSpec.interiorKind;
       entry.group.visible = on;
-      if (on) entry.update(sec);
+      if (on) entry.update(bioRes.sec);
     }
-    if (showPortal) organLumenMat.uniforms.uTime.value = sec;
+    if (showPortal) organLumenMat.uniforms.uTime.value = bioRes.sec;
 
-    const sys = bioSystemById(activeSys);
-    const b = (!focusAll && state.sysBounds[activeSys]) ? state.sysBounds[activeSys] : null;
-    const intoLumen = smooth(-1.62, -2.18, L);
+    const intoLumen = smooth(-1.62, -2.18, bioRes.L);
     tmpPortalTarget.copy(mouthPos).addScaledVector(diveAnchor.normal, -4.4 * intoLumen);
-    const organBox = state.organBoxes[portalSpec.organKey];
-    const organCenter = organBox ? organBox.getCenter(tmpOrganCenter) : (b ? b.center : tmpPortalTarget);
-    const focusPos = systemId === 'atlas'
-      ? fullCenter
-      : organCenter;
 
-    const isPortrait = typeof innerWidth !== 'undefined' && typeof innerHeight !== 'undefined' && innerWidth < innerHeight;
-    const aspectBoost = isPortrait ? (1.0 + 0.32 * (1 - smooth(0.55, 0.85, diveT))) : 1.0;
-
-    const organBaseDist = systemId === 'atlas'
-      ? 58
-      : (b ? Math.max(24, Math.min(46, b.radius * 2.15)) : 34);
-    const baseDist = organBaseDist * aspectBoost;
-    const zoomMult = Math.pow(0.036, Math.pow(diveT, 1.05));
-    const idealDist = Math.max(1.95, baseDist * zoomMult);
-
-    return {
-      bgHex: dead ? 0x0a0d12 : (diveT > 0.78 ? portalSpec.lumenBgHex : 0x0b0f17),
-      system: sys,
-      portalSpec,
-      mode: 'atlas',
-      focusPos,
-      portalTarget: tmpPortalTarget,
-      L,
-      diveLocked: diveAnchor.locked,
-      idealDist,
-      alpha: 1.0,
-      diveT,
-      intoLumen,
-      showPortal,
-    };
-  }
-
-  function render(bioRes, dir, up, pan, dt) {
-    if (!bioRes) return;
-    const kCam = 1 - Math.exp(-Math.min(0.1, dt || 0.016) * 7.5);
-    focusCur.lerp(bioRes.focusPos, kCam);
-    distCur += (bioRes.idealDist - distCur) * kCam;
-
-    bioCam.aspect = innerWidth / innerHeight;
-    tmpFreeTarget.copy(focusCur);
     let target = tmpFreeTarget;
     effDir.copy(dir);
-    if (bioRes.diveLocked) {
+    if (diveAnchor.locked) {
       const lockEase = smooth(-1.28, -1.68, bioRes.L);
-      tmpLockedTarget.copy(diveAnchor.startTarget).lerp(bioRes.portalTarget, lockEase);
-      target = tmpFreeTarget.lerp(tmpLockedTarget, lockEase);
+      tmpLockedTarget.copy(diveAnchor.startTarget).lerp(tmpPortalTarget, lockEase);
+      // Only apply incremental pan added after locking (panAtLock is already baked into startTarget & diveAnchor.point)
+      const maxPanDelta = 0.36 + (1 - lockEase) * 12.0;
+      if (tmpPanDelta.length() > maxPanDelta) tmpPanDelta.setLength(maxPanDelta);
+      target = tmpLockedTarget.add(tmpPanDelta);
       // Gently guide camera toward lumen axis without locking out user orbit
       tmpNegNormal.copy(diveAnchor.normal).negate();
       effDir.lerp(tmpNegNormal, smooth(-1.45, -2.05, bioRes.L) * 0.45).normalize();
     }
-    target.add(pan);
     lastCamTarget.copy(target);
 
     bioCam.position.copy(target).addScaledVector(effDir, -distCur);
@@ -1270,10 +1294,11 @@ export function initBioSystems({THREE, renderer}) {
 
     const toCam = tmpCamFwd.copy(bioCam.position).sub(state.activeMouth);
     const depthAlongNormal = toCam.dot(diveAnchor.normal);
-    const insideLumen = bioRes.showPortal && (bioRes.intoLumen > 0.74 || depthAlongNormal <= 0.12);
+    const insideLumen = showPortal && (intoLumen > 0.74 || depthAlongNormal <= 0.12);
     const prevAutoClear = renderer.autoClear;
     renderer.autoClear = false;
-    bioBgColor.setHex(bioRes.bgHex);
+    const bgHex = bioRes.dead ? 0x0a0d12 : (bioRes.diveT > 0.78 ? portalSpec.lumenBgHex : 0x0b0f17);
+    bioBgColor.setHex(bgHex);
     renderer.setClearColor(bioBgColor, 1);
     renderer.clear(true, true, true);
 
@@ -1287,7 +1312,7 @@ export function initBioSystems({THREE, renderer}) {
     } else {
       bioScene.background = bioBgColor;
       renderer.render(bioScene, bioCam);
-      if (bioRes.showPortal) {
+      if (showPortal) {
         renderer.render(maskScene, bioCam);
         renderer.clearDepth();
         for (const m of lumenMats) {

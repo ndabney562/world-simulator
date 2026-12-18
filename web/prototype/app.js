@@ -770,10 +770,10 @@ function frame(t) {
     if (wantTier !== streetSharp) {
       streetSharp = wantTier;
       tileset.dynamicScreenSpaceError = !low;
-      tileset.skipLevelOfDetail = true;
+      tileset.skipLevelOfDetail = !low;
       tileset.preferLeaves = low;
-      tileset.cullRequestsWhileMoving = true;
-      tileset.maximumScreenSpaceError = ultraClose ? (PHONE ? 3.0 : 2.5) : low ? (PHONE ? 4.0 : 4.5) : (PHONE ? 12 : 9);
+      tileset.cullRequestsWhileMoving = !ultraClose;
+      tileset.maximumScreenSpaceError = ultraClose ? (PHONE ? 1.4 : 1.0) : low ? (PHONE ? 4.0 : 3.5) : (PHONE ? 12 : 9);
     }
   }
   if (keysHeld.size && (space.active || micro?.active)) {

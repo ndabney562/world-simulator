@@ -826,9 +826,11 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     const inAtlas = M.L > -2.35;
     const dist = inAtlas ? bioSystems.dist : distForL(M.L);
     mRight.crossVectors(M.dir, M.up).normalize();
-    const step = dist * 1.15;
-    M.pan.addScaledVector(mRight, -rightNorm * step).addScaledVector(M.up, upNorm * step);
-    const maxPan = Math.max(250, dist * 8.0);
+    const fovRad = THREE.MathUtils.degToRad(inAtlas ? 55 : mcam.fov);
+    const stepY = 2 * dist * Math.tan(fovRad / 2);
+    const stepX = stepY * mcam.aspect;
+    M.pan.addScaledVector(mRight, -rightNorm * stepX).addScaledVector(M.up, upNorm * stepY);
+    const maxPan = inAtlas ? 42 : Math.max(250, dist * 8.0);
     if (M.pan.length() > maxPan) M.pan.setLength(maxPan);
   }
   function pickMicro(clientX, clientY) {
@@ -880,7 +882,8 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     if (P.id !== id) { P.locked = false; }
     P.id = id; streets.follow(id); streets.select(id);
     P.range = personStopRange(range); P.ease = true; P.dive = null;
-    ctl.minimumZoomDistance = PERSON_RANGE.enter - 0.3;
+    ctl.minimumZoomDistance = 0.5;
+    ctl.enableCollisionDetection = false;
     body.classList.add('person');
     const zb = document.getElementById('resident-zoom');
     if (zb) zb.textContent = 'Dive into cells';
@@ -895,6 +898,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     streets.follow(-1);
     ccam.lookAtTransform(C.Matrix4.IDENTITY);
     ctl.minimumZoomDistance = 2;
+    ctl.enableCollisionDetection = true;
     body.classList.remove('person');
     const zb = document.getElementById('resident-zoom');
     if (zb) zb.textContent = 'Follow';
@@ -959,7 +963,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   function zoomIn() {
     if (M.active || P.ease || descentTimer) return false;
     if (P.id >= 0) {
-      if (C.Cartesian3.magnitude(ccam.position) > PERSON_RANGE.enter + 0.35) return false;
+      if (C.Cartesian3.magnitude(ccam.position) > PERSON_RANGE.enter + 0.55) return false;
       enter(-0.22);
       return true;
     }

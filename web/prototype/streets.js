@@ -182,10 +182,21 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     // Re-sample as high-resolution street 3D tiles stream in so shoes sit flush on real sidewalks.
     setTimeout(() => { if (S.area === area) refineGroundHeights(area, graph, true); }, 1800);
     setTimeout(() => { if (S.area === area) refineGroundHeights(area, graph, true); }, 4200);
+    let refinedOnLoad = false;
+    const set = wantsTiles() ? tileset() : null;
+    if (set?.allTilesLoaded?.addEventListener) {
+      S.unsubTiles = set.allTilesLoaded.addEventListener(() => {
+        if (refinedOnLoad || S.area !== area) return;
+        refinedOnLoad = true;
+        if (S.unsubTiles) { S.unsubTiles(); S.unsubTiles = null; }
+        refineGroundHeights(area, graph, true);
+      });
+    }
   }
 
   function leave() {
     S.loading = null;
+    if (S.unsubTiles) { S.unsubTiles(); S.unsubTiles = null; }
     if (!S.area) return;
     closeCard();
     people.removeAll(); marks.removeAll(); S.bbs = []; S.selRing = null; tiers = new Map(); shirts = new Map();
@@ -327,10 +338,10 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
           S.followSampleAt = t;
           const [fLat, fLon] = toLatLon(S.area.lat, S.area.lon, a[o + 1], a[o + 2]);
           const sh = scene.sampleHeight(C.Cartographic.fromDegrees(fLon, fLat), [people, marks, ...exclude()]);
-          const targetH = (typeof sh === 'number' && isFinite(sh) && sh > baseH - 1.0 && sh < baseH + 4.5) ? sh : baseH;
+          const targetH = (typeof sh === 'number' && isFinite(sh) && sh > baseH - 6.0 && sh < baseH + 8.0) ? sh : baseH;
           S.followH = S.followH == null ? targetH : S.followH + (targetH - S.followH) * 0.55;
         }
-        if (S.followH != null) useH = Math.max(baseH, S.followH);
+        if (S.followH != null) useH = S.followH;
       }
       const p = place(a[o + 1], a[o + 2], useH + 0.05, scratch);
       if (S.nudge && look !== 'dead') S.nudge(i, p); // fx.js: residents run from an impact (presentation only)
