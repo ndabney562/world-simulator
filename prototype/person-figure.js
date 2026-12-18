@@ -110,13 +110,14 @@ export function initPersonFigure({C, viewer, streets}) {
     shadowOut._name = 'shadowOut'; shadowIn._name = 'shadowIn';
     shadowOut._coloured = shadowIn._coloured = true;
     const F = {kind: 'full', sex, variant: Math.abs(variantIdx) % urls.length, id: -1, health: -1, fleeing: false, pathogen: 'virus',
-      foot: new C.Cartesian3(), last: null, fwd: null, phase: 0, speed: 0, shown: false, ready: false, model: null, bones: null};
+      foot: new C.Cartesian3(), last: null, fwd: null, phase: 0, speed: 0, shown: false, hideShadow: false, ready: false, model: null, bones: null};
     const prims = [shadowOut, shadowIn];
 
     if (C.Model?.fromGltfAsync) {
       C.Model.fromGltfAsync({url, modelMatrix: C.Matrix4.IDENTITY.clone(), scale: 1.0, show: false, enableShowOutline: false})
         .then(m => {
           F.model = m;
+          if (C.ImageBasedLighting) m.imageBasedLighting = new C.ImageBasedLighting({imageBasedLightingFactor: new C.Cartesian2(0.85, 0.55)});
           scene.primitives.add(m);
           prims.push(m);
           const onReady = () => {
@@ -208,12 +209,13 @@ export function initPersonFigure({C, viewer, streets}) {
         F.model.colorBlendAmount = 0.0;
       }
     }
+    function syncShadow() { shadowIn.show = shadowOut.show = F.shown && !F.hideShadow; }
     function show(on) {
       if (F.shown !== on) {
         F.shown = on;
         if (F.model) F.model.show = on;
-        shadowIn.show = shadowOut.show = on;
       }
+      syncShadow();
     }
     function draw(id, dt, isFollowed = false) {
       if (!F.ready || !F.model || !streets.footOf(id, F.foot)) { show(false); return false; }
@@ -290,7 +292,7 @@ export function initPersonFigure({C, viewer, streets}) {
       show(true);
       return true;
     }
-    return {F, draw, show, prims, uncoloured: () => 0};
+    return {F, draw, show, syncShadow, prims, uncoloured: () => 0};
   }
 
   // ---- Lightweight Mid-Distance 3D Primitive Figure ('simple' tier, 45m-140m) ----
@@ -367,14 +369,115 @@ export function initPersonFigure({C, viewer, streets}) {
   const held = new Map();
   const stats = {full: [], simple: [], ms: 0};
 
-  // Warm key light over the viewer's shoulder so PBR Rocketbox humans look crisp at any time of day.
+  // World-locked PBR concrete sidewalk stage beneath the followed human (zero foot sliding, soft Gaussian contact shadow)
+  const stageMat = new C.Material({
+    fabric: {
+      type: 'WorldSimStreetPavement',
+      uniforms: {
+        albedo: './assets/matter/concrete_macro.webp',
+        offset: new C.Cartesian2(0, 0),
+        fwd: new C.Cartesian2(1, 0),
+        stride: 0.0,
+        opacity: 0.0,
+      },
+      source: `czm_material czm_getMaterial(czm_materialInput materialInput) {
+        czm_material m = czm_getDefaultMaterial(materialInput);
+        vec2 pLocal = (materialInput.st - vec2(0.5)) * 8.0;
+        vec2 worldM = pLocal + offset;
+        vec3 texA = texture(albedo, fract(worldM / 2.2)).rgb;
+        vec3 texB = texture(albedo, fract(worldM / 5.7 + vec2(0.37, 0.19))).rgb;
+        vec3 rawConc = mix(texA, texB, 0.32);
+        vec3 conc = mix(vec3(0.34, 0.37, 0.42), rawConc * vec3(0.46, 0.48, 0.53), 0.80);
+        vec2 g = abs(fract(worldM / 1.25) - 0.5);
+        float joint = smoothstep(0.0, 0.022, min(g.x, g.y));
+        conc *= mix(0.84, 1.0, joint);
+        float bodyAo = exp(-dot(pLocal / vec2(0.36, 0.36), pLocal / vec2(0.36, 0.36)) * 2.4) * 0.46;
+        vec2 side = vec2(-fwd.y, fwd.x);
+        vec2 footL = pLocal - fwd * (0.22 * stride) + side * 0.10;
+        vec2 footR = pLocal + fwd * (0.22 * stride) - side * 0.10;
+        float shoeAo = (exp(-dot(footL, footL) * 28.0) + exp(-dot(footR, footR) * 28.0)) * 0.32;
+        float shadow = clamp(bodyAo + shoeAo, 0.0, 0.62);
+        float edge = smoothstep(3.8, 0.75, length(pLocal));
+        m.diffuse = vec3(0.0);
+        m.specular = 0.0;
+        m.emission = conc * (1.0 - shadow);
+        m.alpha = edge * opacity;
+        return m;
+      }`,
+    },
+    translucent: true,
+  });
+  const streetStage = scene.primitives.add(new C.Primitive({
+    geometryInstances: new C.GeometryInstance({
+      geometry: C.PlaneGeometry.createGeometry(new C.PlaneGeometry({vertexFormat: C.MaterialAppearance.MaterialSupport.TEXTURED.vertexFormat})),
+    }),
+    appearance: new C.MaterialAppearance({
+      material: stageMat,
+      translucent: true,
+      closed: false,
+      faceForward: false,
+      materialSupport: C.MaterialAppearance.MaterialSupport.TEXTURED,
+    }),
+    asynchronous: false,
+    show: false,
+    modelMatrix: C.Matrix4.IDENTITY.clone(),
+  }));
+  const stageAnchor = new C.Cartesian3(), eE = new C.Cartesian3(), eN = new C.Cartesian3(), stagePos = new C.Cartesian3();
+  let stageHasAnchor = false;
+  function updateStreetStage(activePerson) {
+    if (!activePerson || !activePerson.F.shown) {
+      streetStage.show = false;
+      stageHasAnchor = false;
+      return;
+    }
+    const f = activePerson.F;
+    const camDist = C.Cartesian3.distance(viewer.camera.positionWC, f.foot);
+    const op = Math.max(0, Math.min(1, (26 - camDist) / 14)) * 0.88;
+    if (op <= 0.01) {
+      streetStage.show = false;
+      f.hideShadow = false;
+      activePerson.syncShadow();
+      return;
+    }
+    if (!stageHasAnchor || C.Cartesian3.distanceSquared(f.foot, stageAnchor) > 40000) {
+      C.Cartesian3.clone(f.foot, stageAnchor);
+      stageHasAnchor = true;
+    }
+    C.Ellipsoid.WGS84.geodeticSurfaceNormal(f.foot, U);
+    C.Cartesian3.cross(C.Cartesian3.UNIT_Z, U, eE);
+    if (C.Cartesian3.magnitudeSquared(eE) < 1e-8) C.Cartesian3.clone(C.Cartesian3.UNIT_X, eE);
+    C.Cartesian3.normalize(eE, eE);
+    C.Cartesian3.cross(U, eE, eN);
+    C.Cartesian3.subtract(f.foot, stageAnchor, t1);
+    stageMat.uniforms.offset.x = C.Cartesian3.dot(t1, eE);
+    stageMat.uniforms.offset.y = C.Cartesian3.dot(t1, eN);
+    if (f.fwd) {
+      stageMat.uniforms.fwd.x = C.Cartesian3.dot(f.fwd, eE);
+      stageMat.uniforms.fwd.y = C.Cartesian3.dot(f.fwd, eN);
+    }
+    const gaitK = f.health === 2 ? 0 : Math.min(1, f.speed / 1.15);
+    stageMat.uniforms.stride = Math.sin(f.phase) * gaitK;
+    stageMat.uniforms.opacity = op;
+    C.Cartesian3.multiplyByScalar(eE, 8, xA);
+    C.Cartesian3.multiplyByScalar(eN, 8, yA);
+    C.Matrix3.setColumn(m3, 0, xA, m3);
+    C.Matrix3.setColumn(m3, 1, yA, m3);
+    C.Matrix3.setColumn(m3, 2, U, m3);
+    C.Cartesian3.add(f.foot, C.Cartesian3.multiplyByScalar(U, -0.002, t1), stagePos);
+    C.Matrix4.fromRotationTranslation(m3, stagePos, streetStage.modelMatrix);
+    streetStage.show = true;
+    f.hideShadow = true;
+    activePerson.syncShadow();
+  }
+
+  // Warm natural key light over the viewer's shoulder so PBR Rocketbox humans look sculptural at any time of day.
   let saved = null;
   function light(on, foot) {
-    if (on && !saved) { saved = {light: scene.light}; scene.light = new C.DirectionalLight({direction: new C.Cartesian3(0, 0, -1), intensity: 2.3}); }
+    if (on && !saved) { saved = {light: scene.light}; scene.light = new C.DirectionalLight({direction: new C.Cartesian3(0, 0, -1), color: C.Color.fromCssColorString('#fff5e4'), intensity: 2.15}); }
     else if (!on && saved) { scene.light = saved.light; saved = null; }
     if (on && scene.light instanceof C.DirectionalLight) {
-      const cam = viewer.camera, d = C.Cartesian3.add(C.Cartesian3.multiplyByScalar(cam.directionWC, 0.6, next()), C.Cartesian3.multiplyByScalar(C.Ellipsoid.WGS84.geodeticSurfaceNormal(foot, t2), -0.8, t1), next());
-      C.Cartesian3.add(d, C.Cartesian3.multiplyByScalar(cam.rightWC, 0.3, t1), d);
+      const cam = viewer.camera, d = C.Cartesian3.add(C.Cartesian3.multiplyByScalar(cam.directionWC, 0.55, next()), C.Cartesian3.multiplyByScalar(C.Ellipsoid.WGS84.geodeticSurfaceNormal(foot, t2), -0.85, t1), next());
+      C.Cartesian3.add(d, C.Cartesian3.multiplyByScalar(cam.rightWC, 0.42, t1), d);
       scene.light.direction = C.Cartesian3.normalize(d, scene.light.direction);
     }
   }
@@ -409,12 +512,13 @@ export function initPersonFigure({C, viewer, streets}) {
     if (!visible) {
       person.show(false); if (id < 0) { person.F.id = -1; person.F.last = null; }
       for (const [k, fig] of held) { fig.show(false); fig.F.id = -1; held.delete(k); }
-      stats.full.length = 0; stats.simple.length = 0; light(false); return;
+      stats.full.length = 0; stats.simple.length = 0; updateStreetStage(null); light(false); return;
     }
     let anyone = false;
     if (id >= 0 && person.draw(id, dt, true)) anyone = true;
     else { person.show(false); if (id < 0) { person.F.id = -1; person.F.last = null; } }
     if (crowd(dt)) anyone = true;
+    updateStreetStage(id >= 0 && person.F.shown ? person : null);
     light(anyone, person.F.shown ? person.F.foot : viewer.camera.positionWC);
     stats.ms = performance.now() - t0;
   }
@@ -425,6 +529,6 @@ export function initPersonFigure({C, viewer, streets}) {
     get crowd() { return {full: [...stats.full], simple: [...stats.simple], ms: stats.ms,
       pooled: {full: pools.full.male.length + pools.full.female.length, simple: pools.simple.male.length + pools.simple.female.length},
       uncoloured: [person, ...held.values()].filter(f => f.F.shown).reduce((n, f) => n + f.uncoloured(), 0)}; },
-    primitives: () => [...people.male, ...people.female, ...Object.values(pools.full).flat(), ...Object.values(pools.simple).flat()].flatMap(f => f.prims),
+    primitives: () => [...people.male, ...people.female, ...Object.values(pools.full).flat(), ...Object.values(pools.simple).flat()].flatMap(f => f.prims).concat([streetStage]),
   };
 }
