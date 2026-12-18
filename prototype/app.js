@@ -16,6 +16,8 @@ import {initSpaceLook} from './space-look.js';
 import {declutter, showcaseBand, SHOWCASE, discPose, easeDir, NAMED_STARS, equatorialUnit} from './look-rules.js';
 import {fmtWidth, MICRO_MIN_L, PERSON_MAX_L} from './micro-rules.js';
 import {DEEP_MIN_L, DEEP_STOPS, rulerFracForL, LForRulerFrac, fmtWidthDeep, deepZoomStepScale} from './deep-scales-rules.js';
+import {DEPTH_LAYERS, layerForState, clampLForLayer, parentLayerOf, childLayerOf, depthNavState} from './depth-lock-rules.js';
+import {BIO_SYSTEMS} from './bio-systems-rules.js';
 import {PATHOGEN_INFO, stopLFor} from './pathogen-rules.js';
 import {nearestStop, RAIL_DRAG_PX} from './hud-rules.js';
 import {horizontalFov, heightForWidth, collisionQueryDue} from './view-math.js';
@@ -116,8 +118,8 @@ viewer.clock.shouldAnimate = false;
 // Far away: the lit globe with night lights, clouds and atmosphere (globe-look.js); close in: the photoreal tiles.
 const globeLook = initGlobeLook({C, viewer, tileset: () => tileset, simDay: () => plague?.snapshot?.day ?? 0});
 const ctl = scene.screenSpaceCameraController;
-ctl.minimumZoomDistance = 2;
-ctl.maximumZoomDistance = SWITCH_M * 1.2;
+ctl.minimumZoomDistance = 1.5;
+ctl.maximumZoomDistance = SWITCH_M * 0.96;
 ctl.enableCollisionDetection = true;
 let tileset = null;
 (async () => {
@@ -480,9 +482,11 @@ function traversalState() {
   return {offCenter: false, label: '', in3D: false, navMode};
 }
 
+let activeDepthLayer = 'earth';
 let spacePauseTimer = null;
 function enterSpace() {
   clearTimeout(spacePauseTimer);
+  activeDepthLayer = 'space';
   const p = ccam.positionWC, d = ccam.directionWC, u = ccam.upWC;
   // Start from Cesium's exact pose (position, direction, up) so the first space frame matches
   // the last Earth frame; space.aim then eases the zoom centre onto Earth's centre (no snap).
@@ -503,7 +507,7 @@ function exitSpace() {
   const d = distForL(space.L) * 0.98, pos = space.aim.clone().addScaledVector(space.dir, -d);
   ccam.setView({destination: new C.Cartesian3(pos.x, pos.y, pos.z), orientation: {direction: new C.Cartesian3(space.dir.x, space.dir.y, space.dir.z), up: new C.Cartesian3(space.up.x, space.up.y, space.up.z)}});
   space.focus = null; space.pan.set(0, 0, 0);
-  space.active = false; document.body.classList.remove('space');
+  space.active = false; activeDepthLayer = 'earth'; document.body.classList.remove('space');
 }
 
 // ---------- input in space & micro ----------
@@ -511,10 +515,14 @@ function exitSpace() {
 let drag = null; const pinch = new Map();
 const keysHeld = new Set();
 function zoomBy(dL) {
-  if (micro?.active) micro.state.targetL = Math.max(FLOOR_L, micro.state.targetL + dL * deepZoomStepScale(micro.state.L));
-  else {
-    const minSpaceL = space.focus && space.focus.name !== 'Earth' ? Math.max(6.4, Math.log10(Math.max(1e6, (space.focus.r || 1e6) * 2.4))) : -Infinity;
-    space.targetL = Math.max(minSpaceL, Math.min(MAX_L, space.targetL + dL));
+  if (micro?.active) {
+    micro.state.targetL = clampLForLayer(activeDepthLayer, micro.state.targetL + dL * deepZoomStepScale(micro.state.L));
+  } else {
+    const minSpaceL = Math.max(
+      DEPTH_LAYERS.space.minL,
+      space.focus && space.focus.name !== 'Earth' ? Math.max(6.4, Math.log10(Math.max(1e6, (space.focus.r || 1e6) * 2.4))) : -Infinity,
+    );
+    space.targetL = Math.max(minSpaceL, Math.min(DEPTH_LAYERS.space.maxL, space.targetL + dL));
   }
 }
 canvas.addEventListener('contextmenu', e => e.preventDefault());
@@ -585,6 +593,11 @@ canvas.addEventListener('dblclick', e => {
 });
 addEventListener('keydown', e => {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable)) return;
+  if (e.key === 'Escape') {
+    const modalOpen = !!document.querySelector('.sheet:not([hidden])') || !document.getElementById('scale-popover')?.hidden;
+    if (!modalOpen && activeDepthLayer !== 'space') stepOut();
+    return;
+  }
   const k = e.key.toLowerCase();
   if (k === 'r' && (space.active || micro?.active)) { recenter(); return; }
   if (['w', 'a', 's', 'd', 'q', 'e', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) keysHeld.add(k);
@@ -597,43 +610,61 @@ canvas.addEventListener('pointermove', e => { if (e.buttons) moved += Math.abs(e
 const endPtr = e => { pinch.delete(e.pointerId); if (!pinch.size) drag = null; };
 canvas.addEventListener('pointerup', endPtr); canvas.addEventListener('pointercancel', endPtr);
 
-// Zooming out past Cesium's limit hands over to space (wheel and pinch).
-const earthEl = document.getElementById('earth');
-let earthPinch = new Map();
-const nearLimit = () => C.Cartesian3.magnitude(ccam.positionWC) > SWITCH_M;
-earthEl.addEventListener('wheel', e => {
-  let handled = false;
-  if (e.deltaY > 0 && nearLimit()) { micro?.leavePerson(); enterSpace(); handled = true; }
-  else if (e.deltaY < 0) handled = !!micro?.zoomIn(); // closest to the person: dive into the micro view
-  if (handled) { e.preventDefault(); e.stopPropagation(); }
-}, {capture: true, passive: false});
-earthEl.addEventListener('touchmove', e => {
-  if (e.touches.length !== 2) return;
-  if (earthPinch.get('handoff') || space.active || micro?.active) return;
-  const [a, b] = e.touches;
-  const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
-  const startDist = earthPinch.get('start') ?? d;
-  if (!earthPinch.has('start')) earthPinch.set('start', d);
-  const prev = earthPinch.get('d'); earthPinch.set('d', d);
-  if (!prev) return;
-  if ((d < startDist * 0.78 || d < prev - 6) && (earthPinch.get('far') || nearLimit())) {
-    earthPinch.set('handoff', true);
+// Depth-locked navigation (ADR 0052): casual wheel/pinch inside Earth stays inside Earth.
+function enterLayer(layerId, opts = {}) {
+  const layer = DEPTH_LAYERS[layerId];
+  if (!layer) return false;
+  if (layerId === 'space') {
     micro?.leavePerson();
-    enterSpace();
-  } else if (startDist > 0 && d / startDist > (micro?.following ? 1.22 : 1.32) && (centreDist <= 28 || !!micro?.following)) {
-    if (micro?.zoomIn()) earthPinch.set('handoff', true);
+    activeDepthLayer = 'space';
+    if (!space.active) enterSpace();
+    const targetL = clampLForLayer('space', opts.L ?? layer.entryL);
+    space.focus = null; space.pan.set(0, 0, 0);
+    space.targetL = targetL;
+    if (opts.instant) space.L = targetL;
+    showcase.dragAt = -1e9; showcase.band = null;
+    if (opts.instant) showcaseFrame(0, true);
+    return true;
   }
-}, {capture: true, passive: true});
-// Decide at the start of the gesture: Cesium can move the camera on the first pinch frame, before touchmove sees it.
-earthEl.addEventListener('touchstart', e => {
-  if (!earthPinch.has('far')) earthPinch.set('far', nearLimit());
-  if (e.touches.length === 2) {
-    const [a, b] = e.touches;
-    const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
-    earthPinch.set('start', d); earthPinch.set('d', d);
+  if (layerId === 'earth') {
+    activeDepthLayer = 'earth';
+    if (micro?.active) micro.exit(true);
+    if (space.active) {
+      const targetL = clampLForLayer('earth', opts.L ?? layer.entryL);
+      space.focus = null; space.pan.set(0, 0, 0);
+      space.targetL = Math.max(targetL, EARTH_MIN_L);
+      flight = {L: targetL};
+      return true;
+    }
+    if (Number.isFinite(opts.L)) flyToL(clampLForLayer('earth', opts.L), !!opts.instant);
+    return true;
   }
-}, {capture: true, passive: true});
-earthEl.addEventListener('touchend', e => { if (e.touches.length < 2) earthPinch.clear(); }, {capture: true});
+  if (!micro) { toast('The street simulation is still loading.'); return false; }
+  if (space.active) exitSpace();
+  activeDepthLayer = layerId;
+  micro.setLayerBounds(layer.minL, layer.maxL);
+  micro.goDown(clampLForLayer(layerId, opts.L ?? layer.entryL), !!opts.instant);
+  return true;
+}
+function syncDepthLayer() {
+  if (space.active) activeDepthLayer = 'space';
+  else if (!micro?.active && (activeDepthLayer === 'body' || activeDepthLayer === 'cellular' || activeDepthLayer === 'quantum')) activeDepthLayer = 'earth';
+  return activeDepthLayer;
+}
+function diveDeeper() {
+  const cur = syncDepthLayer();
+  const next = childLayerOf(cur);
+  if (!next) return false;
+  if (cur === 'earth' && !streets?.active && !micro?.following && !(streets?.selected >= 0)) return false;
+  return enterLayer(next);
+}
+function stepOut() {
+  const cur = syncDepthLayer();
+  const prev = parentLayerOf(cur);
+  if (!prev) return false;
+  if (cur === 'earth' && prev === 'space') return enterLayer('space', {L: Math.max(9.2, LforDist(SWITCH_M) + 0.15)});
+  return enterLayer(prev);
+}
 
 // ---------- showcase framing (graphics bar) ----------
 // Each band of space scales has a view that shows it best (look-rules.js showcaseBand, discPose): the planets from
@@ -684,8 +715,14 @@ function railShift() {
 let flight = null;
 function flyToL(L, instant = false) {
   L = Math.min(MAX_L, Math.max(FLOOR_L, L));
+  const willSpace = L > LforDist(SWITCH_M);
+  const nextLayer = willSpace ? 'space' : (L < -0.15 && !space.active ? layerForState({spaceActive: false, microActive: true, L}) : 'earth');
+  activeDepthLayer = nextLayer;
   if (L < PERSON_MAX_L && !space.active) { // Person, Cell, Virus: follow a resident, then dive (micro.js)
-    if (micro) micro.goDown(L, instant); else toast('The street simulation is still loading.');
+    if (micro) {
+      if (L < -0.15) micro.setLayerBounds(DEPTH_LAYERS[nextLayer].minL, DEPTH_LAYERS[nextLayer].maxL);
+      micro.goDown(L, instant);
+    } else toast('The street simulation is still loading.');
     return;
   }
   micro?.leavePerson();
@@ -795,7 +832,7 @@ function frame(t) {
     space.L += (space.targetL - space.L) * (1 - Math.exp(-dt * 7.5));
     if (flight && Math.abs(space.L - flight.L) < 0.05) flight = null;
     const canHandBack = (!space.focus || space.focus.name === 'Earth') && space.pan.lengthSq() < (SWITCH_M * 0.5) ** 2;
-    if (canHandBack && space.targetL < LforDist(SWITCH_M) && space.L < LforDist(SWITCH_M) + 0.02) {
+    if (flight && canHandBack && space.targetL < LforDist(SWITCH_M) && space.L < LforDist(SWITCH_M) + 0.02) {
       const want = flight ? flight.L : null; exitSpace(); flight = null;
       if (want !== null) flyToL(want); else updateReadout(LforDist(SWITCH_M));
       requestAnimationFrame(frame); return;
@@ -885,14 +922,28 @@ loadSim(undefined, 20261213).then(sim => {
   document.getElementById('resident-zoom').addEventListener('click', () => {
     const id = streets.selected; if (id < 0) return;
     if (!micro.active && micro.person !== id) micro.enterPerson(id);
-    else if (!micro.active) micro.goDown(-1.5);
-    else flyToL(currentL - 1);
+    else if (!micro.active) enterLayer('body');
+    else diveDeeper();
   });
   const spacePose = () => { const dist = distForL(space.L), c = zoomCentre(space.L).add(space.aim).add(space.pan); return {p: c.clone().addScaledVector(space.dir, -dist).toArray(), d: space.dir.toArray()}; };
   // Every cast reacts (ADR 0049 item 2): impact, mark, shake, hit-stop, sound, numbers, spread.
   fx = initFx({C, viewer, sfx, streets, plague, phone: PHONE});
   plague.onReset(() => fx.clear());
-  globalThis.worldSim = {globeLook, spaceLook: look, spacePose, collision, sim, plague, streets, streetBlock, micro, fx, sfx, get figure() { return figure; }, space, flyToL, enterSpace, exitSpace, focusSpaceObject, recenter, traversalState, setNavMode, toggleNavMode, get navMode() { return navMode; }, viewer, scam, THREE, sscene, earth, LANDMARKS, onSpaceFrame: f => spaceFrameHooks.push(f)}; // for tests and debugging
+  globalThis.worldSim = {
+    globeLook, spaceLook: look, spacePose, collision, sim, plague, streets, streetBlock, micro, fx, sfx,
+    get figure() { return figure; }, space, flyToL, enterSpace, exitSpace, focusSpaceObject, recenter,
+    traversalState, setNavMode, toggleNavMode, get navMode() { return navMode; },
+    depthLayer: () => syncDepthLayer(),
+    enterLayer, diveDeeper, stepOut,
+    depthNavState: () => depthNavState({
+      layerId: syncDepthLayer(),
+      hasResident: !!(micro?.following || (streets?.selected ?? -1) >= 0),
+      streetActive: !!streets?.active,
+      matterId: micro?.matter || 'human',
+      bioSystemLabel: BIO_SYSTEMS[micro?.bioSystem]?.shortLabel || '',
+    }),
+    viewer, scam, THREE, sscene, earth, LANDMARKS, onSpaceFrame: f => spaceFrameHooks.push(f),
+  }; // for tests and debugging
 }).catch(err => { console.error(err); toast('Simulation failed to load.', 6000); });
 
 requestAnimationFrame(frame);
