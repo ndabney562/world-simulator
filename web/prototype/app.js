@@ -646,16 +646,23 @@ function enterLayer(layerId, opts = {}) {
   micro.goDown(clampLForLayer(layerId, opts.L ?? layer.entryL), !!opts.instant);
   return true;
 }
+function syncDepthLayer() {
+  if (space.active) activeDepthLayer = 'space';
+  else if (!micro?.active && (activeDepthLayer === 'body' || activeDepthLayer === 'cellular' || activeDepthLayer === 'quantum')) activeDepthLayer = 'earth';
+  return activeDepthLayer;
+}
 function diveDeeper() {
-  const next = childLayerOf(activeDepthLayer);
+  const cur = syncDepthLayer();
+  const next = childLayerOf(cur);
   if (!next) return false;
-  if (activeDepthLayer === 'earth' && !streets?.active && !micro?.following && !(streets?.selected >= 0)) return false;
+  if (cur === 'earth' && !streets?.active && !micro?.following && !(streets?.selected >= 0)) return false;
   return enterLayer(next);
 }
 function stepOut() {
-  const prev = parentLayerOf(activeDepthLayer);
+  const cur = syncDepthLayer();
+  const prev = parentLayerOf(cur);
   if (!prev) return false;
-  if (activeDepthLayer === 'earth' && prev === 'space') return enterLayer('space', {L: 9.2});
+  if (cur === 'earth' && prev === 'space') return enterLayer('space', {L: Math.max(9.2, LforDist(SWITCH_M) + 0.15)});
   return enterLayer(prev);
 }
 
@@ -708,7 +715,8 @@ function railShift() {
 let flight = null;
 function flyToL(L, instant = false) {
   L = Math.min(MAX_L, Math.max(FLOOR_L, L));
-  const nextLayer = layerForState({spaceActive: L > LforDist(SWITCH_M), microActive: L < -0.15, L});
+  const willSpace = L > LforDist(SWITCH_M);
+  const nextLayer = willSpace ? 'space' : (L < -0.15 && !space.active ? layerForState({spaceActive: false, microActive: true, L}) : 'earth');
   activeDepthLayer = nextLayer;
   if (L < PERSON_MAX_L && !space.active) { // Person, Cell, Virus: follow a resident, then dive (micro.js)
     if (micro) {
@@ -925,10 +933,10 @@ loadSim(undefined, 20261213).then(sim => {
     globeLook, spaceLook: look, spacePose, collision, sim, plague, streets, streetBlock, micro, fx, sfx,
     get figure() { return figure; }, space, flyToL, enterSpace, exitSpace, focusSpaceObject, recenter,
     traversalState, setNavMode, toggleNavMode, get navMode() { return navMode; },
-    depthLayer: () => activeDepthLayer,
+    depthLayer: () => syncDepthLayer(),
     enterLayer, diveDeeper, stepOut,
     depthNavState: () => depthNavState({
-      layerId: activeDepthLayer,
+      layerId: syncDepthLayer(),
       hasResident: !!(micro?.following || (streets?.selected ?? -1) >= 0),
       streetActive: !!streets?.active,
       matterId: micro?.matter || 'human',

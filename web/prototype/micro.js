@@ -1119,7 +1119,10 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     enterVirtual(L, false, true, {resident: residentId, health, female: (residentId & 1) === 1, city});
   }
   const hostEl = {card: document.getElementById('host-card'), name: document.getElementById('host-name'), meta: document.getElementById('host-meta'), note: document.getElementById('host-note'), dive: document.getElementById('host-dive'), close: document.getElementById('host-close')};
-  hostEl.close?.addEventListener('click', () => exit(true));
+  hostEl.close?.addEventListener('click', () => {
+    if (globalThis.worldSim?.enterLayer) globalThis.worldSim.enterLayer('earth');
+    else exit(true);
+  });
   hostEl.dive?.addEventListener('click', () => {
     if (!M.active) return;
     const w = globalThis.worldSim;
