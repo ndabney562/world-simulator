@@ -1572,8 +1572,13 @@ export function initBioSystems({THREE, renderer}) {
     return found ? {label: found.label, sysId: found.sys, point: hits[0].point} : null;
   }
 
+  function resetAnchor() {
+    diveAnchor.locked = false;
+    diveAnchor.panAtLock.set(0, 0, 0);
+  }
+
   return {
-    update, render, pick,
+    update, render, pick, resetAnchor,
     get loaded() { return state.loaded; },
     get dist() { return distCur; },
     get activeSysId() { return diveAnchor.locked ? diveAnchor.sysId : null; },

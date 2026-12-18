@@ -844,9 +844,10 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     const next = bioSystemById(id).id;
     M.matter = 'human';
     M.bioSystem = next;
+    bioSystems.resetAnchor?.();
     M.pan.set(0, 0, 0); M.focusTarget = null; M.focusLabel = '';
-    if (M.active && M.L < -2.2) {
-      M.targetL = -0.65;
+    if (M.active && M.L < -1.20) {
+      M.targetL = -0.85;
     }
     hostCard();
     return next;
@@ -857,19 +858,21 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   function panBy(rightNorm, upNorm) {
     if (!M.active) return;
     if (M.L < -7.6) { deepScales.panBy(rightNorm, upNorm, M.dir, M.up); return; }
-    const inAtlas = M.L > -2.35;
-    const dist = inAtlas ? bioSystems.dist : distForL(M.L);
+    const inMatter = M.matter !== 'human';
+    const inAtlas = !inMatter && M.L > -2.35;
+    const dist = inMatter ? matterWorlds.dist : (inAtlas ? bioSystems.dist : distForL(M.L));
     mRight.crossVectors(M.dir, M.up).normalize();
-    const fovRad = THREE.MathUtils.degToRad(inAtlas ? 55 : mcam.fov);
+    const fovRad = THREE.MathUtils.degToRad(inMatter ? 50 : (inAtlas ? 55 : mcam.fov));
     const stepY = 2 * dist * Math.tan(fovRad / 2);
     const stepX = stepY * mcam.aspect;
     M.pan.addScaledVector(mRight, -rightNorm * stepX).addScaledVector(M.up, upNorm * stepY);
-    const maxPan = inAtlas ? 42 : Math.max(250, dist * 8.0);
+    const maxPan = inMatter ? Math.max(6, dist * 2.2) : (inAtlas ? 42 : Math.max(250, dist * 8.0));
     if (M.pan.length() > maxPan) M.pan.setLength(maxPan);
   }
   function pickMicro(clientX, clientY) {
     if (!M.active) return null;
     if (M.L < -7.25) return deepScales.pick(clientX, clientY, M.L);
+    if (M.matter !== 'human') return null;
     const useBioPick = M.L > -2.35;
     if (useBioPick) {
       const hit = bioSystems.pick(M.bioSystem, M.L, clientX, clientY);
