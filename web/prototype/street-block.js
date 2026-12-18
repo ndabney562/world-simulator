@@ -25,7 +25,9 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
   let activeBaseH = null;
   let gen = 0;
   let abortCtrl = null;
+  let loadTimer = null;
   let unsubTiles = null;
+  let unsubModelErr = null;
   let lastAreaId = 0;
   let lastCamH = Infinity;
   let failedInVisit = false;
@@ -37,9 +39,17 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
 
   const unmount = (resetFail = false) => {
     gen++;
+    if (loadTimer) {
+      clearTimeout(loadTimer);
+      loadTimer = null;
+    }
     if (unsubTiles) {
       try { unsubTiles(); } catch {}
       unsubTiles = null;
+    }
+    if (unsubModelErr) {
+      try { unsubModelErr(); } catch {}
+      unsubModelErr = null;
     }
     if (abortCtrl) {
       abortCtrl.abort();
@@ -56,6 +66,14 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
     if (resetFail) failedInVisit = false;
   };
 
+  const failFallback = (myGen, reason) => {
+    if (myGen !== gen) return;
+    console.warn('street-block fallback to baseline:', reason?.message || reason);
+    failedInVisit = true;
+    unmount(false);
+    status = 'failed';
+  };
+
   // Restore cleanly if WebGL context is lost
   scene.canvas?.addEventListener?.('webglcontextlost', () => { unmount(false); });
 
@@ -69,7 +87,7 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
     return C.Matrix4.multiplyByMatrix3(enu, rot, new C.Matrix4());
   };
 
-  const sampleBlockCenterHeight = async () => {
+  const sampleBlockCenterHeight = async (allowFallback = true) => {
     const [cx, cy] = block.centerLocal;
     const [lat, lon] = toLatLon(block.originLat, block.originLon, cx, cy);
     const ts = tileset();
@@ -83,6 +101,7 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
         if (typeof h === 'number' && isFinite(h)) return h;
       } catch {}
     }
+    if (!allowFallback) return null;
     return streets?.groundHeightAt?.(cx, cy) ?? 0;
   };
 
@@ -103,7 +122,7 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
     const myGen = ++gen;
     status = 'loading';
     abortCtrl = new AbortController();
-    const timer = setTimeout(() => abortCtrl?.abort(), block.timeoutMs);
+    loadTimer = setTimeout(() => failFallback(myGen, 'timeout'), block.timeoutMs);
     let objUrl = null;
     try {
       const resp = await fetch(new URL(block.url, import.meta.url).href, {signal: abortCtrl.signal});
@@ -114,7 +133,7 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
       if (blob.size > block.maxBytes) throw new Error(`Pack exceeds maxBytes (${blob.size})`);
       if (myGen !== gen) return;
 
-      const baseH = await sampleBlockCenterHeight();
+      const baseH = await sampleBlockCenterHeight(true);
       if (myGen !== gen) return;
       const modelMatrix = buildModelMatrix(baseH);
 
@@ -133,8 +152,13 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
       }
 
       model = scene.primitives.add(m);
+      unsubModelErr = m.errorEvent?.addEventListener?.(err => failFallback(myGen, err)) || null;
       const finalizeReady = () => {
         if (myGen !== gen || model !== m) return;
+        if (loadTimer) {
+          clearTimeout(loadTimer);
+          loadTimer = null;
+        }
         activeBaseH = baseH;
         status = 'ready';
         applyClip();
@@ -143,9 +167,12 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
           unsubTiles = ts.allTilesLoaded.addEventListener(async () => {
             if (unsubTiles) { try { unsubTiles(); } catch {} unsubTiles = null; }
             if (myGen !== gen || model !== m || status !== 'ready') return;
-            const refinedH = await sampleBlockCenterHeight();
+            // Temporarily unclip source tiles so sampleHeightMostDetailed reads true ground.
+            clearClip();
+            const refinedH = await sampleBlockCenterHeight(false);
             if (myGen !== gen || model !== m || status !== 'ready') return;
-            if (Math.abs(refinedH - activeBaseH) > 0.15) {
+            applyClip();
+            if (refinedH != null && Math.abs(refinedH - activeBaseH) > 0.15) {
               activeBaseH = refinedH;
               m.modelMatrix = buildModelMatrix(refinedH);
             }
@@ -160,14 +187,8 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
         finalizeReady();
       }
     } catch (err) {
-      if (myGen === gen) {
-        console.warn('street-block fallback to baseline:', err?.message || err);
-        failedInVisit = true;
-        unmount(false);
-        status = 'failed';
-      }
+      failFallback(myGen, err);
     } finally {
-      clearTimeout(timer);
       if (abortCtrl && myGen === gen) abortCtrl = null;
       if (objUrl) setTimeout(() => URL.revokeObjectURL(objUrl), 4000);
     }
