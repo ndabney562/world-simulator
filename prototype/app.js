@@ -164,7 +164,7 @@ function throttleCollision(ts) {
     return collision.h;
   };
 }
-ccam.setView({destination: C.Cartesian3.fromDegrees(10, 26, 11.5e6),
+ccam.setView({destination: C.Cartesian3.fromDegrees(-22, 42, 11.5e6),
   orientation: {heading: 0, pitch: C.Math.toRadians(-90), roll: 0}});
 
 // Visible width at the screen centre: distance to what the centre ray hits, else the height.
