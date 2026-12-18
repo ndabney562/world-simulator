@@ -53,7 +53,7 @@ export function initGlobeLook({C, viewer, tileset, simDay}) {
   }));
 
   const state = {tiles: false, ready: false, clouds, day, night, cloudAlpha: 0};
-  const spaceBg = C.Color.BLACK.clone(), streetTwilight = C.Color.fromCssColorString('#162235'), streetDay = C.Color.fromCssColorString('#6fa8dc'), tmpCamNorm = new C.Cartesian3();
+  const spaceBg = C.Color.BLACK.clone(), streetTwilight = C.Color.fromCssColorString('#20324c'), streetDay = C.Color.fromCssColorString('#6fa8dc'), tmpCamNorm = new C.Cartesian3();
   let lastT = performance.now();
   scene.preRender.addEventListener(() => {
     const t = performance.now(), dt = Math.min(0.5, (t - lastT) / 1000); lastT = t;
@@ -124,7 +124,9 @@ export function gradeTiles(C, tileset) {
         vec3 lights = lampTint * mix(midWeight, farWeight, far) * (1.0 - streetClose);
         vec3 night = c * vec3(0.022, 0.03, 0.06) + vec3(0.0008, 0.0012, 0.003) + lights * 0.72; // moonlit navy + crisp urban lights
         vec3 graded = mix(night, c * mix(0.78, 1.0, smoothstep(0.0, 0.35, sun)), day);
-        vec3 streetLit = c * mix(vec3(0.68, 0.74, 0.86), vec3(1.0), day);
+        vec3 streetLit = c * mix(vec3(0.88, 0.90, 0.95), vec3(1.04, 1.02, 0.99), day);
+        vec3 streetHaze = mix(vec3(0.14, 0.21, 0.32), vec3(0.54, 0.70, 0.86), day);
+        streetLit = mix(streetLit, streetHaze, smoothstep(45.0, 260.0, distEC) * 0.28);
         material.diffuse = mix(graded, streetLit, streetClose);
       }`,
   });

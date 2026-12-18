@@ -55,13 +55,23 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
   // Dots draw over the photoreal tiles (no depth test), so hide the ones behind the planet. Quiet dots
   // also hide close to the ground, where the streets take over.
   const visible = new Uint8Array(T.count);
-  let lastCam = null, close = false;
-  function occlude() {
+  let lastCam = null, close = false, lastOccAt = 0, hasAlertDots = false;
+  function occlude(force = false) {
     const cam = viewer.camera.positionWC;
-    if (lastCam && C.Cartesian3.distanceSquared(cam, lastCam) < 1) return;
+    const height = viewer.camera.positionCartographic.height;
+    const minSq = Math.max(25, (height * 0.005) ** 2);
+    const now = performance.now();
+    if (!force && lastCam && (now - lastOccAt < 110 || C.Cartesian3.distanceSquared(cam, lastCam) < minSq)) return;
+    lastOccAt = now;
     lastCam = C.Cartesian3.clone(cam, lastCam);
+    close = height < 1.5e5;
+    if (close && !hasAlertDots) {
+      if (dots.show) dots.show = false;
+      declutter();
+      return;
+    }
+    if (!dots.show) dots.show = true;
     const occ = new C.EllipsoidalOccluder(C.Ellipsoid.WGS84, cam);
-    close = viewer.camera.positionCartographic.height < 1.5e5;
     for (let i = 0; i < T.count; i++) visible[i] = occ.isPointVisible(pos[i]) ? 1 : 0;
     applyShow();
     declutter();
@@ -81,7 +91,12 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
       shown.push({x: at.x, y: at.y, w}); l.show = true;
     }
   }
-  function applyShow() { for (let i = 0; i < T.count; i++) dot[i].show = visible[i] === 1 && !(close && styleKey[i] < 1000); }
+  function applyShow() {
+    for (let i = 0; i < T.count; i++) {
+      const want = visible[i] === 1 && !(close && styleKey[i] < 1000);
+      if (dot[i].show !== want) dot[i].show = want;
+    }
+  }
 
   // ---- labels: the worst-hit places only (dark glass pill badges, crisp on iOS/Metal) ----
   const LABEL_BG = C.Color.fromCssColorString('rgba(10,14,24,0.88)');
@@ -226,16 +241,21 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
   function refresh() {
     const s = state.snap = sim.snapshot();
     const hot = [];
+    let anyAlert = false;
     for (let i = 0; i < T.count; i++) {
       const o = i * 6, flags = s.data[o + 4];
       const p = {population: s.data[o], infected: s.data[o + 1], dead: s.data[o + 2], disasterDays: s.data[o + 3], immune: (flags & 8) !== 0};
       const [kind, size] = dotStyle(p, T.metro[i]), key = kind * 1000 + Math.round(size * 10);
+      if (kind > 0) anyAlert = true;
       if (key !== styleKey[i]) {
         styleKey[i] = key; dot[i].color = KIND_COLOR[kind]; dot[i].pixelSize = size;
-        dot[i].show = visible[i] === 1 && !(close && kind === 0);
+        const want = visible[i] === 1 && !(close && kind === 0);
+        if (dot[i].show !== want) dot[i].show = want;
       }
       if (p.infected > 0 || p.disasterDays > 0) hot.push(i);
     }
+    hasAlertDots = anyAlert;
+    if (hasAlertDots && !dots.show) { dots.show = true; occlude(true); }
     // Disasters first, then the most people sick.
     hot.sort((a, b) => (s.data[b * 6 + 3] > 0) - (s.data[a * 6 + 3] > 0) || s.data[b * 6 + 1] - s.data[a * 6 + 1] || a - b);
     labels.forEach((l, k) => {
@@ -325,7 +345,7 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
   const start = (keepRate = false) => { state.started = true; if (!keepRate && state.rate === 0) setRate(1); refresh(); };
   return {tick, castAt, arm, reset, resume, onReset, onCast: addCastHook, start, setRate, refresh, nameOf,
     get armed() { return state.armed; }, get reached() { return state.snap.placesReached; }, get snapshot() { return state.snap; },
-    get casts() { return state.casts.map(({power, lat, lon, placeId}) => ({power, lat, lon, placeId})); }, get flightArcs() { return arcs.size; }, get dotsShown() { return dot.reduce((n, d) => n + (d.show ? 1 : 0), 0); }, get hotDots() { return styleKey.reduce((n, k) => n + (k >= 1000 ? 1 : 0), 0); }, get lastCast() { const c = state.casts.at(-1); return c && {power: c.power, lat: c.lat, lon: c.lon, place: c.placeId}; }, get labelled() { return labels.filter(l => l.show).map(l => shortName(l.id)); }, STATUS};
+    get casts() { return state.casts.map(({power, lat, lon, placeId}) => ({power, lat, lon, placeId})); }, get flightArcs() { return arcs.size; }, get dotsShown() { return dots.show ? dot.reduce((n, d) => n + (d.show ? 1 : 0), 0) : 0; }, get hotDots() { return styleKey.reduce((n, k) => n + (k >= 1000 ? 1 : 0), 0); }, get lastCast() { const c = state.casts.at(-1); return c && {power: c.power, lat: c.lat, lon: c.lon, place: c.placeId}; }, get labelled() { return labels.filter(l => l.show).map(l => shortName(l.id)); }, STATUS};
 }
 
 export function greatCircleKm(lat1, lon1, lat2, lon2) {

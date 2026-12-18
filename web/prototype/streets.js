@@ -74,7 +74,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
   const places = new Map(), placeOf = a => { if (a.placeId) return a.placeId; if (!places.has(a.id)) places.set(a.id, sim.nearestPlace(a.lat, a.lon)); return places.get(a.id); };
   const S = {area: null, loading: null, graph: null, heights: null, bbs: [], selected: -1, selRing: null,
     cond: null, pathogen: 'virus', damageKey: '', damageEnts: [], origin: null, east: null, north: null, up: null, lastCard: 0, credited: false,
-    follow: -1, followH: null, followSampleAt: 0, closeHooks: [], hFrom: null, hTo: null, hT: 0, figureDrawn: () => true, sheltered: false, visibleCap: 240, lastBanner: ''};
+    follow: -1, followH: null, followSampleAt: 0, closeHooks: [], selectHooks: [], hFrom: null, hTo: null, hT: 0, figureDrawn: () => true, sheltered: false, visibleCap: 240, lastBanner: ''};
   const candPool = [], cands = [], distOf = new Float32Array(1024), drawnPool = [];
   const EYE = new C.Cartesian3(0, 0, -1.5), NO_EYE = new C.Cartesian3(0, 0, 0);
   const scratch = new C.Cartesian3(), tmp = new C.Cartesian3();
@@ -254,6 +254,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     S.selected = id; S.lastCard = 0;
     ui.card.hidden = false; document.body.classList.add('resident-open');
     paintCard(true);
+    for (const f of S.selectHooks) f(id);
   }
   function closeCard() {
     if (S.selected >= 0) for (const f of S.closeHooks) f();
@@ -434,5 +435,6 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     // A line of micro-scale counts under the card.
     setNote(text) { if (ui.note.textContent !== text) { ui.note.textContent = text; ui.note.hidden = !text; } },
     onClose(f) { S.closeHooks.push(f); },
+    onSelect(f) { S.selectHooks.push(f); },
   };
 }

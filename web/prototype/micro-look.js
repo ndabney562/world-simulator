@@ -478,8 +478,8 @@ export function rbcMaterial(THREE) {
 
         vec3 base = mix(uCore * 0.72, uCore * 1.18, smoothstep(0.15, 0.85, radial));
         vec3 col = base * (0.28 + 0.78 * wrap);
-        col += uSss * (fres * 0.58 + dimpleThin * (0.22 + 0.24 * backScatter));
-        col += vec3(1.0, 0.84, 0.86) * (spec * 0.46 + specBroad * 0.12);
+        col += uSss * (fres * 0.66 + dimpleThin * (0.24 + 0.26 * backScatter));
+        col += vec3(1.0, 0.84, 0.86) * (spec * 0.22 + specBroad * 0.06);
 
         float fog = smoothstep(uFogNear, uFogFar, vDepth);
         col = mix(col, uFogColor, fog * 0.82);

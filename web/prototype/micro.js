@@ -179,7 +179,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   const ccam = viewer.camera, ctl = viewer.scene.screenSpaceCameraController;
   const getGroundDist = groundDist || (() => ccam.positionCartographic?.height ?? Infinity);
   const body = document.body;
-  const P = {id: -1, range: PERSON_RANGE.start, ease: false, locked: false, dive: null, pitch: -0.18};
+  const P = {id: -1, range: PERSON_RANGE.start, ease: false, locked: false, dive: null, pitch: -0.30};
   const pathHooks = [];
 
   // ---------- the three.js micro scene (units: micrometres) ----------
@@ -418,6 +418,45 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
 
   // Mesoscale 3D Nuclear Interior & Chromatin Territory Loops (0.35 um - 3.4 um)
   // Bridges the 2.8 um -> 282 nm gap (L = -4.8 -> -6.9) so entering the nucleus never drops into a black void.
+  function makeChromatinBioMat(THREE, {color, rim, deep, depthWrite = false}) {
+    return new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite,
+      uniforms: {
+        uTime: {value: 0},
+        uOpacity: {value: 0},
+        uColor: {value: new THREE.Color(color)},
+        uRim: {value: new THREE.Color(rim)},
+        uDeep: {value: new THREE.Color(deep)},
+      },
+      vertexShader: `
+        varying vec3 vN, vV, vLocal;
+        void main() {
+          vLocal = position;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vN = normalize(normalMatrix * normal);
+          vV = normalize(-mv.xyz);
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vN, vV, vLocal;
+        uniform float uTime, uOpacity;
+        uniform vec3 uColor, uRim, uDeep;
+        void main() {
+          vec3 N = normalize(vN), V = normalize(vV);
+          float ndv = clamp(dot(N, V), 0.0, 1.0);
+          float grain = 0.5 + 0.5 * sin(vLocal.x * 160.0 + uTime * 0.35) * cos(vLocal.y * 160.0 - vLocal.z * 120.0);
+          float core = pow(ndv, 1.25);
+          float fres = pow(1.0 - ndv, 2.15);
+          vec3 col = mix(uDeep, uColor, 0.24 + 0.62 * core + 0.14 * grain) + uRim * (fres * 0.92 + 0.08 * grain);
+          gl_FragColor = vec4(col, uOpacity);
+          #include <colorspace_fragment>
+        }
+      `,
+    });
+  }
+
   const nuclearInteriorGroup = new THREE.Group();
   const laminaMat = new THREE.MeshPhysicalMaterial({
     color: 0x0a2540, emissive: 0x072642, emissiveIntensity: 0.55,
@@ -425,17 +464,11 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   });
   const laminaShell = new THREE.Mesh(new THREE.SphereGeometry(CELL_R_UM * 0.34, 32, 24), laminaMat);
   nuclearInteriorGroup.add(laminaShell);
-  const mesoChromMatA = new THREE.MeshPhysicalMaterial({
-    color: 0x38bdf8, emissive: 0x0c345c, emissiveIntensity: 0.55,
-    roughness: 0.32, clearcoat: 0.50, transparent: true, opacity: 0, depthWrite: false,
-  });
-  const mesoChromMatB = new THREE.MeshPhysicalMaterial({
-    color: 0x818cf8, emissive: 0x1e1b5e, emissiveIntensity: 0.48,
-    roughness: 0.34, clearcoat: 0.45, transparent: true, opacity: 0, depthWrite: false,
-  });
+  const mesoChromMatA = makeChromatinBioMat(THREE, {color: 0x38bdf8, rim: 0xbae6fd, deep: 0x082742, depthWrite: false});
+  const mesoChromMatB = makeChromatinBioMat(THREE, {color: 0x818cf8, rim: 0xc7d2fe, deep: 0x1e1b4b, depthWrite: false});
   for (let i = 0; i < 14; i++) {
     const a0 = (i / 14) * Math.PI * 2 + 0.25;
-    const rad = 0.42 + (i % 4) * 0.48;
+    const rad = 0.78 + (i % 4) * 0.46; // route territories around central viewing corridor so central chromatin stays clear
     const zSpan = 0.35 + (i % 3) * 0.52;
     const pts = [];
     for (let k = 0; k <= 16; k++) {
@@ -446,33 +479,33 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     }
     const rTube = 0.045 + (i % 3) * 0.022;
     nuclearInteriorGroup.add(new THREE.Mesh(
-      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 28, rTube, 8, false),
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 32, rTube, 14, false),
       i % 2 === 0 ? mesoChromMatA : mesoChromMatB,
     ));
   }
   nuclearInteriorGroup.visible = false;
   focus.add(nuclearInteriorGroup);
 
-  // High-resolution 30 nm chromatin fiber & 11 nm nucleosome spools physically inside the central cell nucleus
+  // High-resolution 30 nm chromatin fiber & 11 nm nucleosome octamers physically inside the central cell nucleus
   // Scaled to true nanometer dimensions (0.012 um = 12 nm nucleosome) so at L = -6.75 (178 nm across)
   // the coiled solenoid fills the center of the viewport smoothly and resolves straight into DNA!
   const chromatinGroup = new THREE.Group();
-  const chromatinMat = new THREE.MeshPhysicalMaterial({
-    color: 0x38bdf8, emissive: 0x0c345c, emissiveIntensity: 0.68,
-    roughness: 0.26, clearcoat: 0.62, transparent: true, opacity: 0, depthWrite: true,
-  });
-  const chromatinStrandBMat = new THREE.MeshPhysicalMaterial({
-    color: 0x818cf8, emissive: 0x1e1b5e, emissiveIntensity: 0.58,
-    roughness: 0.28, clearcoat: 0.56, transparent: true, opacity: 0, depthWrite: true,
-  });
-  const histoneMat = new THREE.MeshPhysicalMaterial({
-    color: 0x6366f1, emissive: 0x241d63, emissiveIntensity: 0.52,
-    roughness: 0.32, clearcoat: 0.50, transparent: true, opacity: 0, depthWrite: true,
-  });
+  const chromatinMat = makeChromatinBioMat(THREE, {color: 0x38bdf8, rim: 0xbae6fd, deep: 0x0c2d4d, depthWrite: true});
+  const chromatinStrandBMat = makeChromatinBioMat(THREE, {color: 0x818cf8, rim: 0xc7d2fe, deep: 0x1e1b4b, depthWrite: true});
+  const histoneMat = makeChromatinBioMat(THREE, {color: 0x7c5cff, rim: 0xddd6fe, deep: 0x241654, depthWrite: true});
   {
     const linkerA = [], linkerB = [];
     const N_SPOOL = 18;
-    const spoolGeo = new THREE.CylinderGeometry(0.0115, 0.0115, 0.0085, 24);
+    const spoolGeo = new THREE.SphereGeometry(0.0115, 22, 16);
+    {
+      const p = spoolGeo.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), y = p.getY(i) * 0.72, z = p.getZ(i);
+        const lobe = 1.0 + 0.11 * Math.cos(Math.atan2(z, x) * 4.0) * Math.cos(y * 180.0);
+        p.setXYZ(i, x * lobe, y * lobe, z * lobe);
+      }
+      spoolGeo.computeVertexNormals();
+    }
     for (let i = 0; i < N_SPOOL; i++) {
       const u = (i / (N_SPOOL - 1)) * 2 - 1;
       const x = u * 0.24;
@@ -1314,7 +1347,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     // 4) Macrophage -> Cell Nucleus -> Coiled 3D Chromatin Fibers (L = -2.30 -> -7.35)
     // Extracellular virions stay outside the nucleus (hidden once camera enters nuclear envelope at L < -6.35)
     const inNucleus = smooth(-5.85, -6.65, M.L);
-    const cellAlpha = smooth(-2.30, -2.90, M.L);
+    const cellAlpha = smooth(-2.85, -3.55, M.L);
     virions.visible = glows.visible = antibodies.visible = M.L < -3.05 && M.L > -6.35;
     tissue.material.opacity = smooth(-3.6, -4.4, M.L) * (1 - lay.cells) * 0.16 * (1 - inNucleus);
     tissue.visible = tissue.material.opacity > 0.01;
@@ -1352,8 +1385,10 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     nuclearInteriorGroup.visible = mesoNucAlpha > 0.01;
     if (nuclearInteriorGroup.visible) {
       laminaMat.opacity = mesoNucAlpha * 0.52;
-      mesoChromMatA.opacity = mesoNucAlpha * 0.85;
-      mesoChromMatB.opacity = mesoNucAlpha * 0.82;
+      mesoChromMatA.uniforms.uOpacity.value = mesoNucAlpha * 0.85;
+      mesoChromMatB.uniforms.uOpacity.value = mesoNucAlpha * 0.82;
+      mesoChromMatA.uniforms.uTime.value = sec;
+      mesoChromMatB.uniforms.uTime.value = sec;
       nuclearInteriorGroup.rotation.z = Math.sin(sec * 0.18) * 0.04;
     }
 
@@ -1361,9 +1396,12 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     const chromAlpha = smooth(-4.95, -5.85, M.L);
     chromatinGroup.visible = chromAlpha > 0.01;
     if (chromatinGroup.visible) {
-      chromatinMat.opacity = chromAlpha;
-      chromatinStrandBMat.opacity = chromAlpha;
-      histoneMat.opacity = chromAlpha;
+      chromatinMat.uniforms.uOpacity.value = chromAlpha;
+      chromatinStrandBMat.uniforms.uOpacity.value = chromAlpha;
+      histoneMat.uniforms.uOpacity.value = chromAlpha;
+      chromatinMat.uniforms.uTime.value = sec;
+      chromatinStrandBMat.uniforms.uTime.value = sec;
+      histoneMat.uniforms.uTime.value = sec;
       chromatinGroup.rotation.z = Math.sin(sec * 0.25) * 0.03;
     }
 
