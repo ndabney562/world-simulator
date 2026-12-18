@@ -81,7 +81,7 @@ function rulerThumb(L) { if (L === thumbL) return; thumbL = L; thumb.style.top =
     if (!press.drag && Math.abs(e.clientY - press.y) < RAIL_DRAG_PX) return;
     press.drag = true; flyToL(Lat(e.clientY), true);
   });
-  ruler.addEventListener('pointerup', e => { if (press && !press.drag) flyToL(nearestStop(Lat(e.clientY), LANDMARKS.filter(m => m.key && !m.off).map(m => m.L))); press = null; });
+  ruler.addEventListener('pointerup', e => { if (!PHONE && press && !press.drag) flyToL(nearestStop(Lat(e.clientY), LANDMARKS.filter(m => m.key && !m.off).map(m => m.L))); press = null; });
   ruler.addEventListener('pointercancel', () => { press = null; });
 })();
 
@@ -97,12 +97,10 @@ const viewer = new C.Viewer('earth', {
   contextOptions: {webgl: {alpha: false}},
 });
 const scene = viewer.scene, ccam = viewer.camera;
-viewer.useBrowserRecommendedResolution = true;
-if (PHONE) {
-  viewer.resolutionScale = 1.0;
-  scene.msaaSamples = 1;
-  if (scene.postProcessStages?.fxaa) scene.postProcessStages.fxaa.enabled = false;
-}
+viewer.useBrowserRecommendedResolution = false;
+viewer.resolutionScale = PHONE ? 1.25 : Math.min(1.0, 1.15 / Math.max(1, devicePixelRatio || 1));
+scene.msaaSamples = 1;
+if (scene.postProcessStages?.fxaa) scene.postProcessStages.fxaa.enabled = true;
 // Offline fallback Earth (Natural Earth II, bundled with Cesium) until photoreal tiles load, and
 // for good when there is no key or they fail; hidden once the Google tiles are on screen.
 C.TileMapServiceImageryProvider.fromUrl(C.buildModuleUrl('Assets/Textures/NaturalEarthII'))
@@ -110,6 +108,7 @@ C.TileMapServiceImageryProvider.fromUrl(C.buildModuleUrl('Assets/Textures/Natura
 scene.globe.baseColor = C.Color.fromCssColorString('#0b1a2e');
 scene.globe.depthTestAgainstTerrain = false;
 scene.fog.enabled = true;
+scene.fog.screenSpaceErrorFactor = 4.0;
 scene.highDynamicRange = false;
 viewer.clock.currentTime = C.JulianDate.now();
 viewer.clock.shouldAnimate = false;
@@ -121,20 +120,30 @@ ctl.maximumZoomDistance = SWITCH_M * 1.2;
 ctl.enableCollisionDetection = true;
 let tileset = null;
 (async () => {
-  if (!ionToken) { toast('No 3D tiles key: Earth needs the Cesium ion key.', 6000); return; }
+  if (!ionToken) {
+    try { scene.imageryLayers.addImageryProvider(new C.OpenStreetMapImageryProvider({url: 'https://tile.openstreetmap.org/'})); } catch (e) {}
+    toast('No 3D tiles key: showing OpenStreetMap streets.', 5000);
+    return;
+  }
   try {
     tileset = await C.createGooglePhotorealistic3DTileset({onlyUsingWithGoogleGeocoder: true});
-    tileset.maximumScreenSpaceError = PHONE ? 12 : 8;
+    tileset.maximumScreenSpaceError = PHONE ? 12 : 9;
     tileset.skipLevelOfDetail = true;
     tileset.baseScreenSpaceError = 1024;
     tileset.skipScreenSpaceErrorFactor = 16;
     tileset.skipLevels = 1;
+    tileset.dynamicScreenSpaceError = true;
+    tileset.dynamicScreenSpaceErrorDensity = 0.00278;
+    tileset.dynamicScreenSpaceErrorFactor = 2.5;
+    tileset.dynamicScreenSpaceErrorHeightFalloff = 0.25;
+    tileset.loadSiblings = false;
+    tileset.cullWithChildrenBounds = true;
+    tileset.cullRequestsWhileMoving = true;
+    tileset.cullRequestsWhileMovingMultiplier = 25.0;
     if (PHONE) { // keep iPhone memory bounded while rendering crisp 3D architecture
-      tileset.cacheBytes = 192 * 2 ** 20; tileset.maximumCacheOverflowBytes = 64 * 2 ** 20;
-      tileset.dynamicScreenSpaceError = true;
-      tileset.dynamicScreenSpaceErrorDensity = 0.00278;
-      tileset.dynamicScreenSpaceErrorFactor = 2.0;
-      tileset.loadSiblings = false;
+      tileset.cacheBytes = 256 * 2 ** 20; tileset.maximumCacheOverflowBytes = 96 * 2 ** 20;
+    } else {
+      tileset.cacheBytes = 384 * 2 ** 20; tileset.maximumCacheOverflowBytes = 128 * 2 ** 20;
     }
     throttleCollision(tileset);
     gradeTiles(C, tileset); // lit by the sim's sun, night side included (globe-look.js)
@@ -160,7 +169,7 @@ function throttleCollision(ts) {
     return collision.h;
   };
 }
-ccam.setView({destination: C.Cartesian3.fromDegrees(10, 26, 11.5e6),
+ccam.setView({destination: C.Cartesian3.fromDegrees(-22, 42, 11.5e6),
   orientation: {heading: 0, pitch: C.Math.toRadians(-90), roll: 0}});
 
 // Visible width at the screen centre: distance to what the centre ray hits, else the height.
@@ -173,9 +182,9 @@ function earthVisibleWidth(now) {
     // Skip synchronous GPU depth-buffer readback (scene.pickPosition) on mobile GPUs to avoid frame stalls.
     centreDist = h < 2e6 ? h / Math.max(0.2, Math.sin(-ccam.pitch)) : centreFromEarth - R_EARTH;
   } else {
-    // pickPosition reads the depth buffer back: 5 times a second while the camera moves, once a second while still.
+    // pickPosition reads the depth buffer back: throttle to avoid GPU pipeline stalls on laptops.
     const moving = !C.Cartesian3.equalsEpsilon(ccam.positionWC, pickedAt, 0, 1e-3) || !C.Cartesian3.equalsEpsilon(ccam.directionWC, pickedDir, 1e-6, 0);
-    if (now - lastPick > (moving ? 200 : 1000)) {
+    if (now - lastPick > (moving ? 600 : 1500)) {
       lastPick = now; C.Cartesian3.clone(ccam.positionWC, pickedAt); C.Cartesian3.clone(ccam.directionWC, pickedDir);
       let d = null;
       if (h < 2e6 && scene.pickPositionSupported) {
@@ -211,8 +220,11 @@ document.getElementById('search').addEventListener('keydown', async e => {
 
 // ---------- Space (three.js) ----------
 const canvas = document.getElementById('space');
-const renderer = new THREE.WebGLRenderer({canvas, alpha: true, antialias: !PHONE, powerPreference: 'high-performance', logarithmicDepthBuffer: true});
-renderer.setPixelRatio(PHONE ? Math.min(devicePixelRatio, 1.35) : Math.min(devicePixelRatio, 2));
+const renderer = new THREE.WebGLRenderer({canvas, alpha: true, stencil: true, antialias: !PHONE, powerPreference: 'high-performance', logarithmicDepthBuffer: true});
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, PHONE ? 1.35 : 1.25));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.18;
 const sscene = new THREE.Scene();
 const scam = new THREE.PerspectiveCamera(60, 1, 1, 1e30);
 function resize() { renderer.setSize(innerWidth, innerHeight, false); scam.aspect = innerWidth / innerHeight; scam.updateProjectionMatrix(); }
@@ -237,7 +249,7 @@ sscene.add(new THREE.AmbientLight(0x404858, 0.18));
 // Lit, textured bodies, the Sun's glow and the real sky (space-look.js); textures load on the first trip to space.
 const look = initSpaceLook({THREE, renderer, sscene, sunPos, i2f});
 const earth = look.earth;
-look.planet('Moon', 1737400, 0x9a9a96, moonPos);
+const moonMesh = look.planet('Moon', 1737400, 0x9a9a96, moonPos).mesh;
 
 // Planets: circular orbits at true radii, true sizes, today's mean longitudes (J2000 elements).
 const PLANETS = [
@@ -254,12 +266,15 @@ const objects = [ // things that get a screen label
   {name: 'Sun', pos: sunPos, r: 6.957e8, show: [9.6, 12.6]}, // not at the Solar System stop: Jupiter's and Saturn's labels need the room
   {name: 'Sun', pos: sunPos, r: 6.957e8, show: [14.6, 17.2]},
 ];
+const spaceTargets = [{mesh: earth, obj: objects[0]}, {mesh: moonMesh, obj: objects[1]}];
 const innerOrbits = [], outerOrbits = []; // orbits inside 2 AU fade out at the Solar System stop, where they would ring the Sun
 for (const [name, a, r, L0, rate, color] of PLANETS) {
   const orbitMat = new THREE.LineBasicMaterial({color: new THREE.Color(color).lerp(new THREE.Color(0xbfdcff), 0.45), transparent: true, opacity: 0.42, depthWrite: false}); // each orbit in its planet's colour
   const lon = (L0 + rate * daysJ2000) * Math.PI / 180;
   const p = look.planet(name, r, color, helioToFixed(a * AU * Math.cos(lon), a * AU * Math.sin(lon))).mesh;
-  objects.push({name, pos: p.position, r, show: [Math.log10(a * AU) - 1.8, Math.log10(a * AU) + 2.2]});
+  const obj = {name, pos: p.position, r, show: [Math.log10(a * AU) - 1.8, Math.log10(a * AU) + 2.2]};
+  objects.push(obj);
+  spaceTargets.push({mesh: p, obj});
   const pts = []; for (let i = 0; i <= 256; i++) { const t = i / 256 * Math.PI * 2; pts.push(helioToFixed(a * AU * Math.cos(t), a * AU * Math.sin(t))); }
   const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), orbitMat); sscene.add(line);
   (a < 2 ? innerOrbits : outerOrbits).push(orbitMat);
@@ -270,7 +285,7 @@ for (const [name, a, r, L0, rate, color] of PLANETS) {
   sscene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), m));
 }
 // Point clouds (positions relative to their own origin to keep float32 precision).
-const P_SCALE = PHONE ? 0.35 : 1; // keep mobile memory & vertex cost lean while preserving visual density
+const P_SCALE = PHONE ? 0.35 : 0.65; // keep memory & additive overdraw lean while preserving visual density
 const pCount = n => Math.max(60, Math.round(n * P_SCALE));
 function cloud(n, origin, gen, color, size, opacity = 0.9) {
   const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), c = new THREE.Color();
@@ -314,16 +329,92 @@ const galaxy = look.galaxy(pCount(70000), gcPos, [galX, galY, galNormal], 52000,
 objects.push({name: 'Milky Way', sub: 'our galaxy, ~100,000 ly', pos: gcPos.clone().addScaledVector(galY, 47000 * LY), r: 5e4 * LY, show: [20.2, 23.4]}); // named at the disc's far end, clear of 'You are here'
 objects.push({name: 'You are here', sub: 'the Sun', pos: sunPos, r: 1, show: [17.5, 21.6], left: true}); // left of the Sun, off the galaxy's core
 const andPos = gcPos.clone().add(eclToFixed(0.7, 0.5, 0.2).normalize().multiplyScalar(2.5e6 * LY));
-cloud(pCount(30000), andPos, () => { const [x, y, z, k] = galaxyPoint(70000, 2.2); return [x, z * 1.2 + y * 0.35, y, k]; }, 0xffe7c4, 1.4, 0.5);
-objects.push({name: 'Andromeda', sub: '2.5 million ly away', pos: andPos, r: 7e4 * LY, show: [22.0, 24.8]});
-objects.push({name: 'Local Group', pos: gcPos.clone().lerp(andPos, 0.5), r: 5e6 * LY, show: [23.2, 25.2]});
-// Galaxies of the Local Group and beyond, then the cosmic web out to the observable universe.
-const localGroup = cloud(60, gcPos, () => { const r = (0.1 + rnd() * 4) * 1e6 * LY, u = rnd() * 2 - 1, t = rnd() * Math.PI * 2, s = Math.sqrt(1 - u * u); return [r * s * Math.cos(t), r * s * Math.sin(t), r * u, 0.8]; }, 0xffe9cc, 2.5);
-const web = cloud(pCount(90000), gcPos, () => { // filaments: points jittered around random segments
-  const R = 4.4e26, a = new THREE.Vector3(gauss(), gauss(), gauss()).normalize().multiplyScalar(Math.cbrt(rnd()) * R);
-  const b = a.clone().add(new THREE.Vector3(gauss(), gauss(), gauss()).multiplyScalar(R * 0.06)); const t = rnd();
-  const p = a.lerp(b, t).add(new THREE.Vector3(gauss(), gauss(), gauss()).multiplyScalar(R * 0.004)); return [p.x, p.y, p.z, 0.4 + rnd() * 0.8];
-}, 0xb9a3ff, 1.4, 0.6);
+const andromeda = cloud(pCount(30000), andPos, () => { const [x, y, z, k] = galaxyPoint(70000, 2.2); return [x, z * 1.2 + y * 0.35, y, k]; }, 0xffe7c4, 1.8, 0.58);
+const andCore = look.glowSprite(0xffd7a8, 0.65); andCore.position.copy(andPos); andCore.scale.setScalar(7.5e4 * LY); andCore.visible = false;
+objects.push({name: 'Andromeda', sub: '2.5 million ly away', pos: andPos, r: 7e4 * LY, show: [22.0, 23.8]});
+objects.push({name: 'Local Group', sub: '~10 million ly', pos: gcPos.clone().lerp(andPos, 0.5), r: 5e6 * LY, show: [22.5, 24.0]});
+// Rich Local Group galaxies (~10 Mly) + nested Laniakea Supercluster web (~520 Mly) + Observable Universe Cosmic Web (93 Gly).
+const localGroup = cloud(pCount(240), gcPos, () => { const r = (0.2 + rnd() ** 0.7 * 7.5) * 1e6 * LY, u = rnd() * 2 - 1, t = rnd() * Math.PI * 2, s = Math.sqrt(1 - u * u); return [r * s * Math.cos(t), r * s * Math.sin(t), r * u, 0.55 + rnd() * 0.7]; }, 0xffe4c4, 3.0, 0);
+function buildCosmicWeb(R, nodeCount, galCount, hazeCount, {hazeSize, ptSize, seeds = [], lineHex = 0x7c6aff}) {
+  const nodes = seeds.map(v => v.clone());
+  while (nodes.length < nodeCount) {
+    const u = rnd() * 2 - 1, t = rnd() * Math.PI * 2, s = Math.sqrt(1 - u * u);
+    const rad = (0.08 + Math.cbrt(rnd()) * 0.92) * R;
+    nodes.push(new THREE.Vector3(rad * s * Math.cos(t), rad * s * Math.sin(t), rad * u));
+  }
+  const edges = [], seen = new Set();
+  for (let i = 0; i < nodes.length; i++) {
+    const dists = [];
+    for (let j = 0; j < nodes.length; j++) if (i !== j) dists.push([nodes[i].distanceToSquared(nodes[j]), j]);
+    dists.sort((a, b) => a[0] - b[0]);
+    for (let k = 0; k < Math.min(3, dists.length); k++) {
+      const j = dists[k][1], key = i < j ? `${i}_${j}` : `${j}_${i}`;
+      if (seen.has(key)) continue; seen.add(key);
+      const mid = nodes[i].clone().lerp(nodes[j], 0.5);
+      const span = nodes[i].distanceTo(nodes[j]);
+      mid.add(new THREE.Vector3(gauss(), gauss(), gauss()).multiplyScalar(span * 0.12));
+      edges.push([nodes[i], mid, nodes[j], span]);
+    }
+  }
+  const sampleEdge = (e, u) => {
+    const a = e[0], m = e[1], b = e[2], iu = 1 - u;
+    return new THREE.Vector3(iu * iu * a.x + 2 * iu * u * m.x + u * u * b.x, iu * iu * a.y + 2 * iu * u * m.y + u * u * b.y, iu * iu * a.z + 2 * iu * u * m.z + u * u * b.z);
+  };
+  const mkPts = (count, size, attenuate, gen) => {
+    const pos = new Float32Array(count * 3), col = new Float32Array(count * 3), c = new THREE.Color();
+    for (let i = 0; i < count; i++) { const [x, y, z, hex, k] = gen(i); pos.set([x, y, z], i * 3); c.set(hex).multiplyScalar(k); col.set([c.r, c.g, c.b], i * 3); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const m = new THREE.PointsMaterial({size, sizeAttenuation: attenuate, map: look.starTex, vertexColors: true, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending});
+    const p = new THREE.Points(g, m); p.position.copy(gcPos); p.visible = false; sscene.add(p); return p;
+  };
+  const pts = mkPts(galCount, ptSize, false, i => {
+    if (i < galCount * 0.28) {
+      const n = nodes[Math.floor(rnd() * nodes.length)], spr = R * 0.022 * Math.abs(gauss());
+      const u = rnd() * 2 - 1, t = rnd() * Math.PI * 2, s = Math.sqrt(1 - u * u);
+      const hex = rnd() < 0.55 ? 0xffd599 : rnd() < 0.82 ? 0xffe9cc : 0xc4b5fd;
+      return [n.x + spr * s * Math.cos(t), n.y + spr * s * Math.sin(t), n.z + spr * u, hex, 0.75 + rnd() * 0.65];
+    }
+    const e = edges[Math.floor(rnd() * edges.length)], p = sampleEdge(e, rnd());
+    const jitter = e[3] * (0.025 + rnd() * 0.045);
+    const hex = rnd() < 0.45 ? 0xa78bfa : rnd() < 0.78 ? 0x93c5fd : 0xfde68a;
+    return [p.x + gauss() * jitter, p.y + gauss() * jitter, p.z + gauss() * jitter, hex, 0.5 + rnd() * 0.65];
+  });
+  const haze = mkPts(hazeCount, hazeSize, true, i => {
+    if (i < nodes.length) return [nodes[i].x, nodes[i].y, nodes[i].z, 0xffc880, 0.55];
+    const e = edges[Math.floor(rnd() * edges.length)], p = sampleEdge(e, rnd());
+    return [p.x, p.y, p.z, rnd() < 0.65 ? 0x7c5cff : 0x60a5fa, 0.28];
+  });
+  const linePos = [];
+  for (const e of edges) {
+    let prev = e[0];
+    for (let s = 1; s <= 4; s++) { const next = sampleEdge(e, s / 4); linePos.push(prev.x, prev.y, prev.z, next.x, next.y, next.z); prev = next; }
+  }
+  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(linePos, 3));
+  const lines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({color: lineHex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending}));
+  lines.position.copy(gcPos); lines.visible = false; sscene.add(lines);
+  return {pts, haze, lines, setOpacity(a) {
+    const vis = a > 0.01;
+    pts.visible = haze.visible = lines.visible = vis;
+    if (!vis) return;
+    pts.material.opacity = 0.85 * a; haze.material.opacity = 0.34 * a; lines.material.opacity = 0.22 * a;
+  }};
+}
+const virgoRel = eclToFixed(-0.35, 0.82, 0.44).normalize().multiplyScalar(5.4e7 * LY);
+const greatAttrRel = eclToFixed(0.68, -0.52, -0.51).normalize().multiplyScalar(1.8e8 * LY);
+const perseusRel = eclToFixed(-0.78, -0.42, 0.46).normalize().multiplyScalar(2.4e8 * LY);
+const comaRel = eclToFixed(0.18, 0.88, -0.44).normalize().multiplyScalar(3.2e8 * LY);
+const supercluster = buildCosmicWeb(2.8e24, 44, pCount(28000), pCount(2200), {
+  hazeSize: 1.9e23, ptSize: 2.2, lineHex: 0x8b7aff,
+  seeds: [new THREE.Vector3(0, 0, 0), virgoRel, greatAttrRel, perseusRel, comaRel],
+});
+objects.push({name: 'Virgo Cluster', sub: '~54 million ly', pos: gcPos.clone().add(virgoRel), r: 8e6 * LY, show: [23.3, 25.1]});
+objects.push({name: 'Great Attractor', sub: 'Laniakea core', pos: gcPos.clone().add(greatAttrRel), r: 4e7 * LY, show: [23.7, 25.5]});
+objects.push({name: 'Perseus–Pisces', sub: 'supercluster', pos: gcPos.clone().add(perseusRel), r: 5e7 * LY, show: [23.9, 25.6]});
+objects.push({name: 'Coma Cluster', sub: '~320 million ly', pos: gcPos.clone().add(comaRel), r: 4e7 * LY, show: [24.0, 25.7]});
+const web = buildCosmicWeb(4.4e26, 210, pCount(68000), pCount(3200), {
+  hazeSize: 2.6e25, ptSize: 1.85, lineHex: 0x7c5cff,
+  seeds: [new THREE.Vector3(0, 0, 0)],
+});
 objects.push({name: 'Observable Universe', sub: '93 billion light-years', pos: gcPos, r: 4.4e26, show: [26.0, 28]});
 { // edge of the observable universe
   const g = new THREE.SphereGeometry(4.4e26, 64, 32), m = new THREE.MeshBasicMaterial({color: 0x6b4dd6, transparent: true, opacity: 0.08, side: THREE.BackSide, depthWrite: false});
@@ -332,10 +423,11 @@ objects.push({name: 'Observable Universe', sub: '93 billion light-years', pos: g
 // Background stars that follow the camera (the sky), faded out once the galaxy itself is in view.
 // (The sky itself is the Milky Way panorama in space-look.js.)
 
-// Space camera state: zoom centre moves Earth -> Sun -> galactic centre -> universe as you zoom out.
-const space = {active: false, L: 9.7, targetL: 9.7, dir: new THREE.Vector3(0, 0, -1), up: new THREE.Vector3(0, 0, 1), aim: new THREE.Vector3()};
+// Space camera state: zoom centre moves Earth -> Sun -> galactic centre -> universe as you zoom out, or tracks any focused body + free 3D pan.
+const space = {active: false, L: 9.7, targetL: 9.7, dir: new THREE.Vector3(0, 0, -1), up: new THREE.Vector3(0, 0, 1), aim: new THREE.Vector3(), pan: new THREE.Vector3(), focus: null};
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 function zoomCentre(L) {
+  if (space.focus) return space.focus.pos.clone();
   const c = new THREE.Vector3().lerp(sunPos, smooth(9.9, 11.4, L)); // the Sun is centred by the inner planets stop
   c.lerp(gcPos, smooth(19.4, 21.2, L));
   return c;
@@ -344,12 +436,56 @@ const hfovRad = () => 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(scam.fov) 
 const distForL = L => 10 ** L / (2 * Math.tan(hfovRad() / 2));
 const LforDist = d => Math.log10(2 * d * Math.tan(hfovRad() / 2));
 
+function focusSpaceObject(o) {
+  if (!o) return;
+  if (!space.active) enterSpace();
+  const curCentre = zoomCentre(space.L).add(space.aim).add(space.pan);
+  space.focus = o;
+  space.pan.set(0, 0, 0);
+  space.aim.copy(curCentre).sub(o.pos);
+  showcase.dragAt = performance.now(); showcase.want = null;
+  let idealL = space.L;
+  if (o.name === 'Earth') idealL = Math.max(LforDist(SWITCH_M) + 0.14, Math.min(space.L, 9.8));
+  else if (o.star) idealL = Math.min(space.L, 16.4);
+  else if (o.r > 100) idealL = Math.min(MAX_L, Math.max(7.2, Math.log10(o.r * 5.8)));
+  if (idealL < space.L - 0.15 || o.name === 'Earth') space.targetL = idealL;
+}
+function recenter() {
+  if (space.active) {
+    const curCentre = zoomCentre(space.L).add(space.aim).add(space.pan);
+    space.focus = null;
+    space.pan.set(0, 0, 0);
+    space.aim.copy(curCentre).sub(zoomCentre(space.L));
+    if (space.targetL < LforDist(SWITCH_M) + 0.08) space.targetL = LforDist(SWITCH_M) + 0.12;
+  } else if (micro?.active) {
+    micro.resetView();
+  }
+}
+function panActiveView(dxNorm, dyNorm) {
+  if (micro?.active) { micro.panBy(dxNorm, dyNorm); return; }
+  if (!space.active) return;
+  showcase.dragAt = performance.now(); showcase.want = null;
+  const dist = distForL(space.L);
+  const right = new THREE.Vector3().crossVectors(space.dir, space.up).normalize();
+  const step = dist * 0.95;
+  space.pan.addScaledVector(right, -dxNorm * step).addScaledVector(space.up, dyNorm * step);
+}
+let navMode = 'move';
+function setNavMode(mode) { navMode = mode === 'move' ? 'move' : 'orbit'; }
+function toggleNavMode() { setNavMode(navMode === 'move' ? 'orbit' : 'move'); return navMode; }
+function traversalState() {
+  if (space.active) return {offCenter: !!(space.focus || space.pan.lengthSq() > 1), label: space.focus ? space.focus.name : '', in3D: true, navMode};
+  if (micro?.active) return {offCenter: !!micro.hasOffset, label: micro.focusLabel || '', in3D: true, navMode};
+  return {offCenter: false, label: '', in3D: false, navMode};
+}
+
 let spacePauseTimer = null;
 function enterSpace() {
   clearTimeout(spacePauseTimer);
   const p = ccam.positionWC, d = ccam.directionWC, u = ccam.upWC;
   // Start from Cesium's exact pose (position, direction, up) so the first space frame matches
   // the last Earth frame; space.aim then eases the zoom centre onto Earth's centre (no snap).
+  space.focus = null; space.pan.set(0, 0, 0);
   space.dir.set(d.x, d.y, d.z).normalize(); space.up.set(u.x, u.y, u.z).normalize();
   scam.fov = THREE.MathUtils.radToDeg(ccam.frustum.fovy || ccam.frustum.fov);
   scam.updateProjectionMatrix();
@@ -365,31 +501,51 @@ function exitSpace() {
   viewer.useDefaultRenderLoop = true;
   const d = distForL(space.L) * 0.98, pos = space.aim.clone().addScaledVector(space.dir, -d);
   ccam.setView({destination: new C.Cartesian3(pos.x, pos.y, pos.z), orientation: {direction: new C.Cartesian3(space.dir.x, space.dir.y, space.dir.z), up: new C.Cartesian3(space.up.x, space.up.y, space.up.z)}});
+  space.focus = null; space.pan.set(0, 0, 0);
   space.active = false; document.body.classList.remove('space');
 }
 
-// ---------- input in space ----------
-// The #space canvas also shows the micro view (micro.js); the same gestures zoom and orbit it.
+// ---------- input in space & micro ----------
+// The #space canvas also shows the micro & deep views: orbit (left-drag), pan (right/middle/Shift-drag or 2-finger pan), zoom (wheel/pinch), keyboard WASD/Arrows/Q/E/R.
 let drag = null; const pinch = new Map();
+const keysHeld = new Set();
 function zoomBy(dL) {
   if (micro?.active) micro.state.targetL = Math.max(FLOOR_L, micro.state.targetL + dL * deepZoomStepScale(micro.state.L));
-  else space.targetL = Math.min(MAX_L, space.targetL + dL);
+  else {
+    const minSpaceL = space.focus && space.focus.name !== 'Earth' ? Math.max(6.4, Math.log10(Math.max(1e6, (space.focus.r || 1e6) * 2.4))) : -Infinity;
+    space.targetL = Math.max(minSpaceL, Math.min(MAX_L, space.targetL + dL));
+  }
 }
+canvas.addEventListener('contextmenu', e => e.preventDefault());
 canvas.addEventListener('wheel', e => { e.preventDefault(); zoomBy(e.deltaY * 0.0022); }, {passive: false});
-canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); pinch.set(e.pointerId, {x: e.clientX, y: e.clientY}); if (pinch.size === 1) drag = {x: e.clientX, y: e.clientY}; });
+canvas.addEventListener('pointerdown', e => {
+  canvas.setPointerCapture(e.pointerId);
+  pinch.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  if (pinch.size === 1) {
+    const wantMove = navMode === 'move', alt = (e.button === 2 || e.button === 1 || e.shiftKey);
+    drag = {x: e.clientX, y: e.clientY, mode: (wantMove !== alt) ? 'pan' : 'orbit'};
+  }
+});
 canvas.addEventListener('pointermove', e => {
   if (!pinch.has(e.pointerId)) return;
   const prev = pinch.get(e.pointerId);
   if (pinch.size === 2) {
-    const [a, b] = [...pinch.values()]; const before = Math.hypot(a.x - b.x, a.y - b.y);
+    const [a, b] = [...pinch.values()];
+    const before = Math.hypot(a.x - b.x, a.y - b.y);
+    const midBeforeX = (a.x + b.x) * 0.5, midBeforeY = (a.y + b.y) * 0.5;
     pinch.set(e.pointerId, {x: e.clientX, y: e.clientY});
-    const [c, d] = [...pinch.values()]; const after = Math.hypot(c.x - d.x, c.y - d.y);
+    const [c, d] = [...pinch.values()];
+    const after = Math.hypot(c.x - d.x, c.y - d.y);
+    const midAfterX = (c.x + d.x) * 0.5, midAfterY = (c.y + d.y) * 0.5;
     if (before > 0 && after > 0) zoomBy(Math.log10(before / after) * 1.6);
+    panActiveView((midAfterX - midBeforeX) / innerWidth, (midAfterY - midBeforeY) / innerHeight);
     return;
   }
   pinch.set(e.pointerId, {x: e.clientX, y: e.clientY});
   if (drag && !micro?.active) { showcase.dragAt = performance.now(); showcase.want = null; }
-  if (drag) { // orbit around the zoom centre
+  if (drag?.mode === 'pan') {
+    panActiveView((e.clientX - prev.x) / innerWidth, (e.clientY - prev.y) / innerHeight);
+  } else if (drag) { // orbit around the zoom centre
     const dx = (e.clientX - prev.x) * 0.005, dy = (e.clientY - prev.y) * 0.005;
     const st = micro?.active ? micro.state : space;
     const right = new THREE.Vector3().crossVectors(st.dir, st.up).normalize();
@@ -398,14 +554,42 @@ canvas.addEventListener('pointermove', e => {
   }
 });
 const ray = new THREE.Raycaster();
+function pickSpaceTarget(clientX, clientY) {
+  ray.setFromCamera(new THREE.Vector2(clientX / innerWidth * 2 - 1, -(clientY / innerHeight) * 2 + 1), scam);
+  const hits = ray.intersectObjects(spaceTargets.map(t => t.mesh), false);
+  if (!hits.length) return null;
+  return spaceTargets.find(t => t.mesh === hits[0].object)?.obj || null;
+}
 canvas.addEventListener('click', e => {
-  if (!plague || !plague.armed || moved > 6 || micro?.active) return;
-  ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), scam);
-  const hit = ray.intersectObject(earth)[0];
-  if (!hit) { toast('Tap on the Earth itself, or zoom in.'); return; }
-  const g = C.Cartographic.fromCartesian(new C.Cartesian3(hit.point.x, hit.point.y, hit.point.z));
-  plague.castAt(C.Math.toDegrees(g.latitude), C.Math.toDegrees(g.longitude));
+  if (moved > 6 || micro?.active) return;
+  if (plague && plague.armed) {
+    ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), scam);
+    const hit = ray.intersectObject(earth)[0];
+    if (!hit) { toast('Tap on the Earth itself, or zoom in.'); return; }
+    const g = C.Cartographic.fromCartesian(new C.Cartesian3(hit.point.x, hit.point.y, hit.point.z));
+    plague.castAt(C.Math.toDegrees(g.latitude), C.Math.toDegrees(g.longitude));
+    return;
+  }
+  const hitObj = pickSpaceTarget(e.clientX, e.clientY);
+  if (hitObj) focusSpaceObject(hitObj);
 });
+canvas.addEventListener('dblclick', e => {
+  if (micro?.active) {
+    const hit = micro.pickMicro(e.clientX, e.clientY);
+    if (hit?.label) toast(`Focused: ${hit.label}`, 1800);
+  } else if (space.active) {
+    const hitObj = pickSpaceTarget(e.clientX, e.clientY);
+    if (hitObj) focusSpaceObject(hitObj);
+  }
+});
+addEventListener('keydown', e => {
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable)) return;
+  const k = e.key.toLowerCase();
+  if (k === 'r' && (space.active || micro?.active)) { recenter(); return; }
+  if (['w', 'a', 's', 'd', 'q', 'e', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) keysHeld.add(k);
+});
+addEventListener('keyup', e => { keysHeld.delete(e.key.toLowerCase()); });
+addEventListener('blur', () => keysHeld.clear());
 let moved = 0;
 canvas.addEventListener('pointerdown', () => { moved = 0; }, true);
 canvas.addEventListener('pointermove', e => { if (e.buttons) moved += Math.abs(e.movementX) + Math.abs(e.movementY); }, true);
@@ -423,16 +607,32 @@ earthEl.addEventListener('wheel', e => {
   if (handled) { e.preventDefault(); e.stopPropagation(); }
 }, {capture: true, passive: false});
 earthEl.addEventListener('touchmove', e => {
-  if (e.touches.length !== 2) return; const [a, b] = e.touches; const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  if (e.touches.length !== 2) return;
+  if (earthPinch.get('handoff') || space.active || micro?.active) return;
+  const [a, b] = e.touches;
+  const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  const startDist = earthPinch.get('start') ?? d;
+  if (!earthPinch.has('start')) earthPinch.set('start', d);
   const prev = earthPinch.get('d'); earthPinch.set('d', d);
   if (!prev) return;
-  if (space.active || micro?.active) zoomBy(Math.log10(prev / d) * 1.6); // the same gesture carries on in space or the micro view
-  else if (d < prev - 2 && (earthPinch.get('far') || nearLimit())) { micro?.leavePerson(); enterSpace(); }
-  else if (d > prev + 2) micro?.zoomIn();
+  if ((d < startDist * 0.78 || d < prev - 6) && (earthPinch.get('far') || nearLimit())) {
+    earthPinch.set('handoff', true);
+    micro?.leavePerson();
+    enterSpace();
+  } else if (startDist > 0 && d / startDist > (micro?.following ? 1.22 : 1.32) && (centreDist <= 28 || !!micro?.following)) {
+    if (micro?.zoomIn()) earthPinch.set('handoff', true);
+  }
 }, {capture: true, passive: true});
 // Decide at the start of the gesture: Cesium can move the camera on the first pinch frame, before touchmove sees it.
-earthEl.addEventListener('touchstart', () => { if (!earthPinch.has('far')) earthPinch.set('far', nearLimit()); }, {capture: true, passive: true});
-earthEl.addEventListener('touchend', () => earthPinch.clear(), {capture: true});
+earthEl.addEventListener('touchstart', e => {
+  if (!earthPinch.has('far')) earthPinch.set('far', nearLimit());
+  if (e.touches.length === 2) {
+    const [a, b] = e.touches;
+    const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    earthPinch.set('start', d); earthPinch.set('d', d);
+  }
+}, {capture: true, passive: true});
+earthEl.addEventListener('touchend', e => { if (e.touches.length < 2) earthPinch.clear(); }, {capture: true});
 
 // ---------- showcase framing (graphics bar) ----------
 // Each band of space scales has a view that shows it best (look-rules.js showcaseBand, discPose): the planets from
@@ -490,12 +690,13 @@ function flyToL(L, instant = false) {
   micro?.leavePerson();
   if (L > LforDist(SWITCH_M)) {
     if (!space.active) enterSpace();
+    space.focus = null; space.pan.set(0, 0, 0);
     space.targetL = L; if (instant) space.L = L;
     showcase.dragAt = -1e9; showcase.band = null; // a ruler tap always shows the stop at its best
     if (instant) { showcaseFrame(0, true); }
     return;
   }
-  if (space.active) { space.targetL = Math.max(L, EARTH_MIN_L); flight = {L}; return; } // zoom in, then hand back to Earth
+  if (space.active) { space.focus = null; space.pan.set(0, 0, 0); space.targetL = Math.max(L, EARTH_MIN_L); flight = {L}; return; } // zoom in, then hand back to Earth
   const c = ccam.positionCartographic, width = 10 ** L;
   // When zooming to Street scale from orbit or non-street coordinates, glide cleanly to the nearest modelled street
   if (!instant && L >= 1.4 && L <= 3.0 && !streets?.active && AREAS.length) {
@@ -520,7 +721,13 @@ function flyToL(L, instant = false) {
 
 // ---------- labels ----------
 const labelsEl = document.getElementById('labels');
-for (const o of objects) { o.el = document.createElement('div'); o.el.className = 'lbl'; o.el.innerHTML = o.name + (o.sub ? `<small>${o.sub}</small>` : ''); labelsEl.appendChild(o.el); }
+for (const o of objects) {
+  o.el = document.createElement('div'); o.el.className = 'lbl';
+  o.el.innerHTML = o.name + (o.sub ? `<small>${o.sub}</small>` : '');
+  o.el.title = `Focus on ${o.name}`;
+  o.el.addEventListener('click', e => { e.stopPropagation(); if (space.active && o.vis) focusSpaceObject(o); });
+  labelsEl.appendChild(o.el);
+}
 const tmp = new THREE.Vector3();
 const LABEL_PRIO = {Sun: 0, Earth: 1, Jupiter: 2, Saturn: 3, Venus: 4, Mars: 4, Mercury: 4, Uranus: 4, Neptune: 4, Moon: 5, Pluto: 5}; // close labels: the most important one shows
 const labelCands = [];
@@ -550,54 +757,85 @@ function drawLabels(L, camPos) {
     const vis = o.want;
     if (vis) { o.w ||= o.el.offsetWidth; const flip = (o.left && o.sx - 14 - o.w > 4) || o.sx + 14 + o.w > railLeft - (Math.abs(o.sy - thumbY) < 30 ? 130 : 0); if (flip !== o.flip) { o.flip = flip; o.el.classList.toggle('left', flip); } } // clear of the zoom rail
     if (vis) { if (o.sx !== o.x) { o.x = o.sx; o.el.style.left = `${o.sx}px`; } if (o.sy !== o.y) { o.y = o.sy; o.el.style.top = `${o.sy}px`; } }
-    if (o.vis !== vis) { o.vis = vis; o.el.style.opacity = vis ? 1 : 0; } // only on a change: no DOM writes while hidden
+    if (o.vis !== vis) { o.vis = vis; o.el.style.opacity = vis ? 1 : 0; o.el.classList.toggle('vis', vis); } // only on a change: no DOM writes while hidden
   }
 }
 
 // ---------- frame loop ----------
-let lastT = performance.now(), streetSharp = false;
+let lastT = performance.now(), streetSharp = -1, lastMicroStreetAt = 0;
 function frame(t) {
   const rawDt = Math.min(0.5, (t - lastT) / 1000), dt = Math.min(0.05, rawDt); lastT = t;
   if (plague) plague.tick(fx?.hold()); // a hit-stop holds the sim clock for a beat
   fx?.frame(rawDt, space.active ? 'space' : micro?.active ? 'micro' : 'earth');
   if (tileset && !space.active && !micro?.active) {
-    const low = (ccam.positionCartographic?.height ?? 1e7) < 2000;
-    if (low !== streetSharp) {
-      streetSharp = low;
-      tileset.dynamicScreenSpaceError = !low && PHONE;
-      tileset.maximumScreenSpaceError = low ? (PHONE ? 8 : 6) : (PHONE ? 12 : 8);
+    const hNow = Math.min(centreDist, ccam.positionCartographic?.height ?? 1e7);
+    const ultraClose = hNow < 140 || !!micro?.following;
+    const low = ultraClose || hNow < 650;
+    const wantTier = ultraClose ? 2 : low ? 1 : 0;
+    if (wantTier !== streetSharp) {
+      streetSharp = wantTier;
+      tileset.dynamicScreenSpaceError = true;
+      tileset.skipLevelOfDetail = !low;
+      tileset.preferLeaves = low;
+      tileset.cullRequestsWhileMoving = true;
+      tileset.maximumScreenSpaceError = ultraClose ? (PHONE ? 2.0 : 1.8) : low ? (PHONE ? 4.5 : 4.0) : (PHONE ? 12 : 9);
     }
+  }
+  if (keysHeld.size && (space.active || micro?.active)) {
+    const pStep = rawDt * 0.55;
+    const dx = (keysHeld.has('a') || keysHeld.has('arrowleft') ? 1 : 0) - (keysHeld.has('d') || keysHeld.has('arrowright') ? 1 : 0);
+    const dy = (keysHeld.has('w') || keysHeld.has('arrowup') ? 1 : 0) - (keysHeld.has('s') || keysHeld.has('arrowdown') ? 1 : 0);
+    if (dx || dy) panActiveView(dx * pStep, dy * pStep);
+    if (keysHeld.has('e')) zoomBy(-rawDt * 1.4);
+    if (keysHeld.has('q')) zoomBy(rawDt * 1.4);
   }
   if (space.active) {
     renderer.setClearColor(0x000000, 1);
     space.L += (space.targetL - space.L) * (1 - Math.exp(-dt * 7.5));
     if (flight && Math.abs(space.L - flight.L) < 0.05) flight = null;
-    if (space.targetL < LforDist(SWITCH_M) && space.L < LforDist(SWITCH_M) + 0.02) {
+    const canHandBack = (!space.focus || space.focus.name === 'Earth') && space.pan.lengthSq() < (SWITCH_M * 0.5) ** 2;
+    if (canHandBack && space.targetL < LforDist(SWITCH_M) && space.L < LforDist(SWITCH_M) + 0.02) {
       const want = flight ? flight.L : null; exitSpace(); flight = null;
       if (want !== null) flyToL(want); else updateReadout(LforDist(SWITCH_M));
       requestAnimationFrame(frame); return;
     }
-    space.aim.multiplyScalar(Math.exp(-rawDt * 2.2));
+    space.aim.multiplyScalar(Math.exp(-rawDt * (space.focus ? 9.2 : 3.2)));
+    const dist = distForL(space.L);
+    if (space.aim.lengthSq() < (dist * 1e-4) ** 2) space.aim.set(0, 0, 0);
     showcaseFrame(rawDt);
-    const dist = distForL(space.L), centre = zoomCentre(space.L).add(space.aim);
+    const centre = zoomCentre(space.L).add(space.aim).add(space.pan);
     const camPos = centre.clone().addScaledVector(space.dir, -dist);
     scam.position.copy(camPos); scam.up.copy(space.up); scam.lookAt(centre);
     scam.near = Math.max(1, dist * 1e-6); scam.far = dist * 1e5;
     const off = railShift(); if (off) scam.setViewOffset(innerWidth, innerHeight, off, 0, innerWidth, innerHeight); else scam.clearViewOffset(); // centre the scene in the space left of the zoom rail
     scam.updateProjectionMatrix();
     look.frame(camPos, dist, space.L, THREE.MathUtils.degToRad(scam.fov));
-    kuiper.material.opacity = 0.5 * smooth(12.6, 13.2, space.L) * (1 - smooth(16, 17, space.L));
-    oort.material.opacity = 0.6 * smooth(14.3, 15, space.L) * (1 - 0.75 * smooth(15.6, 16.4, space.L)) * (1 - smooth(17.5, 18.5, space.L));
+    const kuiperOp = 0.5 * smooth(12.6, 13.2, space.L) * (1 - smooth(16, 17, space.L));
+    kuiper.visible = kuiperOp > 0.005; kuiper.material.opacity = kuiperOp;
+    const oortOp = 0.6 * smooth(14.3, 15, space.L) * (1 - 0.75 * smooth(15.6, 16.4, space.L)) * (1 - smooth(17.5, 18.5, space.L));
+    oort.visible = oortOp > 0.005; oort.material.opacity = oortOp;
     for (const m of innerOrbits) m.opacity = (m.userData.base ?? 0.42) * (1 - smooth(12.3, 12.9, space.L));
     for (const m of outerOrbits) m.opacity = 0.42 * (1 - smooth(14.6, 15.4, space.L)); // past the planets they shrink into a ring on the Sun
-    belt.material.opacity = 0.7 * smooth(10.9, 11.4, space.L) * (1 - smooth(12.4, 12.9, space.L)); // gone by the Solar System stop, where it rings the Sun
-    namedStars.material.opacity = smooth(15.7, 16.2, space.L) * (1 - smooth(18.2, 19.0, space.L));
-    galaxy.haze.material.opacity = 0.5 * smooth(18.6, 19.8, space.L);
-    neighbours.material.opacity = smooth(16.0, 16.8, space.L) * (1 - smooth(19.2, 19.9, space.L)); // gone before they shrink into a knot on the Sun
-    gal.material.opacity = 0.6 * smooth(18.6, 19.8, space.L);
-    galaxy.lanes.material.opacity = 0.35 * smooth(18.6, 19.8, space.L); galaxy.core.material.opacity = 0.8 * smooth(18.8, 20.2, space.L);
-    localGroup.material.opacity = smooth(22, 22.8, space.L);
-    web.material.opacity = 0.6 * smooth(23.8, 25, space.L);
+    const beltOp = 0.7 * smooth(10.9, 11.4, space.L) * (1 - smooth(12.4, 12.9, space.L));
+    belt.visible = beltOp > 0.005; belt.material.opacity = beltOp; // gone by the Solar System stop, where it rings the Sun
+    const namedOp = smooth(15.7, 16.2, space.L) * (1 - smooth(18.2, 19.0, space.L));
+    namedStars.visible = namedOp > 0.005; namedStars.material.opacity = namedOp;
+    const galFade = smooth(18.6, 19.8, space.L) * (1 - smooth(23.6, 24.4, space.L));
+    const galVis = galFade > 0.005;
+    galaxy.haze.visible = galVis; galaxy.haze.material.opacity = 0.5 * galFade;
+    const neighOp = smooth(16.0, 16.8, space.L) * (1 - smooth(19.2, 19.9, space.L));
+    neighbours.visible = neighOp > 0.005; neighbours.material.opacity = neighOp; // gone before they shrink into a knot on the Sun
+    gal.visible = galVis; gal.material.opacity = 0.6 * galFade;
+    galaxy.lanes.visible = galVis; galaxy.lanes.material.opacity = 0.35 * galFade;
+    const galCoreOp = 0.8 * smooth(18.8, 20.2, space.L) * (1 - smooth(23.6, 24.4, space.L));
+    galaxy.core.visible = galCoreOp > 0.005; galaxy.core.material.opacity = galCoreOp;
+    const andFade = smooth(21.4, 22.4, space.L) * (1 - smooth(23.8, 24.6, space.L));
+    andromeda.visible = andFade > 0.005; andromeda.material.opacity = 0.58 * andFade;
+    andCore.visible = andFade > 0.01; andCore.material.opacity = 0.65 * andFade;
+    const lgOp = smooth(22.0, 22.8, space.L) * (1 - smooth(24.0, 24.8, space.L));
+    localGroup.visible = lgOp > 0.005; localGroup.material.opacity = lgOp;
+    supercluster.setOpacity(smooth(22.4, 23.5, space.L) * (1 - smooth(25.3, 26.2, space.L)));
+    web.setOpacity(smooth(24.5, 25.8, space.L));
     if (plague) plagueSpace(plague.snapshot, dist, space.L);
     for (const hook of spaceFrameHooks) hook(rawDt, dist, space.L);
     if (streets?.active) streets.leave();
@@ -606,7 +844,7 @@ function frame(t) {
     drawLabels(space.L, camPos);
     updateReadout(space.L);
   } else if (micro?.active) { // the micro view (Cesium idles underneath)
-    if (streets) streets.update();
+    if (streets && t - lastMicroStreetAt > 500) { lastMicroStreetAt = t; streets.update(); }
     figure?.frame(-1, false, rawDt);
     const L = micro.microFrame(rawDt, t, rawDt); // eases by the real frame time, so a slow device is not slowed further
     updateReadout(L ?? EARTH_MIN_L);
@@ -630,26 +868,28 @@ loadSim(undefined, 20261213).then(sim => {
   // Living streets (#221): residents of the city under the camera, on the tiles' ground.
   streets = initStreets({C, viewer, sim, plague, toast, tileset: () => tileset, wantsTiles: () => !!ionToken});
   // Micro scales (#227, ADR 0046): follow one resident, then dive into their cells.
-  micro = initMicro({THREE, renderer, C, viewer, sim, streets, plague, toast, cityName: id => sim.placeName(id) || `Place ${id}`});
+  micro = initMicro({THREE, renderer, C, viewer, sim, streets, plague, toast, cityName: id => sim.placeName(id) || `Place ${id}`, groundDist: () => centreDist});
   // The deepest ruler stop is named for what lives there (ADR 0048): Virus, Bacterium, Fungus or Prion.
   micro.onPathogen(name => {
     const m = LANDMARKS[VIRUS_LANDMARK_IDX], i = PATHOGEN_INFO[name]; m.name = m.key = i.label; m.L = stopLFor(name);
     m.el.dataset.name = i.label; m.el.title = `Zoom to ${i.label}`; m.el.style.top = yOf(m.L); rulerThumb(currentL);
   });
   streets.onClose(() => micro.leavePerson());
+  streets.onSelect?.(id => { if (micro.following && !micro.active && id >= 0 && id !== micro.person) micro.enterPerson(id); });
   figure = initPersonFigure({C, viewer, streets});
   streets.excludeFromGround(() => figure.primitives());
   streets.figureProbe((id, kind) => figure.isDrawn(id, kind));
   document.getElementById('resident-zoom').addEventListener('click', () => {
     const id = streets.selected; if (id < 0) return;
-    if (micro.person !== id) { micro.leavePerson(); micro.enterPerson(id); micro.goDown(EARTH_MIN_L); }
-    else flyToL(micro.active ? currentL - 1 : -4.2);
+    if (!micro.active && micro.person !== id) micro.enterPerson(id);
+    else if (!micro.active) micro.goDown(-1.5);
+    else flyToL(currentL - 1);
   });
-  const spacePose = () => { const dist = distForL(space.L), c = zoomCentre(space.L).add(space.aim); return {p: c.clone().addScaledVector(space.dir, -dist).toArray(), d: space.dir.toArray()}; };
+  const spacePose = () => { const dist = distForL(space.L), c = zoomCentre(space.L).add(space.aim).add(space.pan); return {p: c.clone().addScaledVector(space.dir, -dist).toArray(), d: space.dir.toArray()}; };
   // Every cast reacts (ADR 0049 item 2): impact, mark, shake, hit-stop, sound, numbers, spread.
   fx = initFx({C, viewer, sfx, streets, plague, phone: PHONE});
   plague.onReset(() => fx.clear());
-  globalThis.worldSim = {globeLook, spaceLook: look, spacePose, collision, sim, plague, streets, micro, fx, sfx, get figure() { return figure; }, space, flyToL, enterSpace, exitSpace, viewer, scam, THREE, sscene, earth, LANDMARKS, onSpaceFrame: f => spaceFrameHooks.push(f)}; // for tests and debugging
+  globalThis.worldSim = {globeLook, spaceLook: look, spacePose, collision, sim, plague, streets, micro, fx, sfx, get figure() { return figure; }, space, flyToL, enterSpace, exitSpace, focusSpaceObject, recenter, traversalState, setNavMode, toggleNavMode, get navMode() { return navMode; }, viewer, scam, THREE, sscene, earth, LANDMARKS, onSpaceFrame: f => spaceFrameHooks.push(f)}; // for tests and debugging
 }).catch(err => { console.error(err); toast('Simulation failed to load.', 6000); });
 
 requestAnimationFrame(frame);

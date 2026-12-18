@@ -22,7 +22,11 @@ body.sv-open #discover-whisper {
 }
 
 body.host-open #discover-whisper {
-  bottom: calc(156px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(178px + env(safe-area-inset-bottom, 0px));
+}
+
+body.host-open.sv-open #discover-whisper {
+  bottom: calc(184px + env(safe-area-inset-bottom, 0px));
 }
 
 #discover-whisper .dw-head {

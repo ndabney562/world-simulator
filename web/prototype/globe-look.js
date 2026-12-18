@@ -53,11 +53,21 @@ export function initGlobeLook({C, viewer, tileset, simDay}) {
   }));
 
   const state = {tiles: false, ready: false, clouds, day, night, cloudAlpha: 0};
+  const spaceBg = C.Color.BLACK.clone(), streetTwilight = C.Color.fromCssColorString('#2b4162'), streetDay = C.Color.fromCssColorString('#7eb4e6'), tmpCamNorm = new C.Cartesian3();
   let lastT = performance.now();
   scene.preRender.addEventListener(() => {
     const t = performance.now(), dt = Math.min(0.5, (t - lastT) / 1000); lastT = t;
     setClock(simDay());
     const height = viewer.camera.positionCartographic.height;
+    if (scene.skyBox) scene.skyBox.show = height > 5000;
+    if (height < 5000) {
+      const camPos = viewer.camera.positionWC;
+      const sunDir = scene.light?.direction;
+      const isDay = sunDir ? C.Cartesian3.dot(C.Cartesian3.normalize(camPos, tmpCamNorm), sunDir) < 0 : false;
+      scene.backgroundColor = isDay ? streetDay : streetTwilight;
+    } else if (!C.Color.equals(scene.backgroundColor, spaceBg)) {
+      scene.backgroundColor = spaceBg;
+    }
     const ts = tileset();
     state.ready = !!ts?.__worldSimReady;
     state.tiles = !!ts && tilesShown(height, state.tiles);
@@ -107,12 +117,20 @@ export function gradeTiles(C, tileset) {
         float hB = fract(sin(dot(cellB, vec3(39.346, 11.135, 83.155))) * 24634.6345);
         float sparkle = smoothstep(0.45, 0.96, hA) * 0.75 + smoothstep(0.35, 0.9, hB) * 0.45;
         vec3 lampTint = mix(vec3(1.0, 0.74, 0.42), vec3(0.92, 0.95, 1.0), smoothstep(0.75, 0.98, hA));
+        float streetClose = 1.0 - smoothstep(450.0, 2600.0, distEC);
         float far = smoothstep(1.2e5, 6.0e5, distEC);
         float midWeight = cityMask * built * (0.18 + 1.15 * sparkle);
         float farWeight = pow(lightLum, 1.8) * (0.45 + 1.1 * built);
-        vec3 lights = lampTint * mix(midWeight, farWeight, far);
+        vec3 lights = lampTint * mix(midWeight, farWeight, far) * (1.0 - streetClose);
         vec3 night = c * vec3(0.022, 0.03, 0.06) + vec3(0.0008, 0.0012, 0.003) + lights * 0.72; // moonlit navy + crisp urban lights
-        material.diffuse = mix(night, c * mix(0.78, 1.0, smoothstep(0.0, 0.35, sun)), day);
+        vec3 graded = mix(night, c * mix(0.78, 1.0, smoothstep(0.0, 0.35, sun)), day);
+        vec3 lifted = mix(c, pow(max(c, vec3(0.03)), vec3(0.88)), 0.55);
+        vec3 streetLit = lifted * mix(vec3(0.92, 0.93, 0.96), vec3(1.04, 1.01, 0.97), day);
+        vec3 streetHaze = mix(vec3(0.19, 0.27, 0.40), vec3(0.56, 0.72, 0.88), day);
+        float midFog = smoothstep(12.0, 95.0, distEC) * 0.42;
+        float farFog = smoothstep(95.0, 320.0, distEC) * 0.22;
+        streetLit = mix(streetLit, streetHaze, clamp(midFog + farFog, 0.0, 0.58));
+        material.diffuse = mix(graded, streetLit, streetClose);
       }`,
   });
 }

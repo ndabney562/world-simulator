@@ -5,6 +5,8 @@
 import {powerState, hud as goalsHud} from './goals-rules.js';
 import {nextStep} from './hud-rules.js';
 import {iconHtml} from './icons.js';
+import {BIO_SYSTEM_ORDER, BIO_SYSTEMS} from './bio-systems-rules.js';
+import {NON_HUMAN_MATTER_IDS, MATTER_TYPES} from './matter-rules.js';
 
 const narrow = () => matchMedia('(max-width:600px)').matches;
 
@@ -17,16 +19,32 @@ const QUICK_CITIES = [
   {name: 'Sydney', lat: -33.8861, lon: 151.2111, h: 1400},
 ];
 
-const SCALE_STOPS = [
-  {L: 26.9, label: 'Universe', sub: '93B ly'},
-  {L: 21.0, label: 'Galaxy', sub: '100k ly'},
-  {L: 13.1, label: 'Solar System', sub: '10B km'},
-  {L: 7.1, label: 'Planet', sub: '12,700 km'},
-  {L: 4.6, label: 'City', sub: '40 km'},
-  {L: 2.4, label: 'Street', sub: '250 m'},
-  {L: 0.3, label: 'Human', sub: '2 m'},
-  {L: -4.2, label: 'Cell', sub: '60 µm'},
-  {L: -6.6, label: 'Pathogen', sub: '250 nm'},
+const SCALE_GROUPS = [
+  {title: 'Cosmic', stops: [
+    {L: 26.9, label: 'Universe', sub: '93B ly'},
+    {L: 24.3, label: 'Supercluster', sub: '520M ly'},
+    {L: 21.0, label: 'Galaxy', sub: '100k ly'},
+    {L: 17.2, label: 'Interstellar', sub: '15 ly'},
+    {L: 13.1, label: 'Solar System', sub: '10B km'},
+  ]},
+  {title: 'Earth', stops: [
+    {L: 7.1, label: 'Planet', sub: '12,700 km'},
+    {L: 4.6, label: 'City', sub: '40 km'},
+    {L: 2.4, label: 'Street', sub: '250 m'},
+  ]},
+  {title: 'Body & Cell', stops: [
+    {L: 0.3, label: 'Human', sub: '2 m'},
+    {L: -2.0, label: 'Capillary', sub: '1 cm'},
+    {L: -4.2, label: 'Cell', sub: '60 µm'},
+    {L: -6.6, label: 'Pathogen', sub: '250 nm'},
+  ]},
+  {title: 'Quantum', stops: [
+    {L: -8.7, label: 'Molecular', sub: '2 nm'},
+    {L: -10.2, label: 'Atomic', sub: '60 pm'},
+    {L: -14.2, label: 'Nucleus', sub: '6 fm'},
+    {L: -15.1, label: 'Proton', sub: '0.8 fm'},
+    {L: -34.8, label: 'Planck', sub: '10⁻³⁵ m'},
+  ]},
 ];
 
 function toast(msg, ms = 2600) {
@@ -59,30 +77,117 @@ export function initHud(world = globalThis.worldSim) {
     if (ico) ico.innerHTML = iconHtml(k);
   }
 
-  // ---- Interactive Scale Switcher Popover (1-tap jump to any scale) ----
+  // ---- Interactive Scale Switcher Popover (1-tap jump to all 17 physical scales) ----
   const scalePop = Object.assign(document.createElement('div'), {
     id: 'scale-popover', className: 'glass', hidden: true,
   });
   scalePop.setAttribute('role', 'menu');
   scalePop.setAttribute('aria-label', 'Jump to scale');
-  scalePop.innerHTML = `<div class="sp-head"><span>SCALE</span><span class="sp-hint">Tap to jump</span></div><div class="sp-grid"></div>`;
-  const spGrid = scalePop.querySelector('.sp-grid');
+  scalePop.innerHTML = `<div class="sp-head"><span>SCALE LAYERS</span><span class="sp-hint">Tap to jump</span></div><div class="sp-scroll"></div>`;
+  const spScroll = scalePop.querySelector('.sp-scroll');
   const spButtons = [];
-  for (const stop of SCALE_STOPS) {
-    const b = Object.assign(document.createElement('button'), {
-      type: 'button', className: 'sp-stop',
-    });
-    b.dataset.l = String(stop.L);
-    b.innerHTML = `<b>${stop.label}</b><small>${stop.sub}</small>`;
-    b.addEventListener('click', () => {
-      const w = globalThis.worldSim || world;
-      closeScalePop();
-      if (w?.flyToL) w.flyToL(stop.L);
-    });
-    spGrid.append(b);
-    spButtons.push({stop, b});
+  for (const group of SCALE_GROUPS) {
+    const sec = Object.assign(document.createElement('div'), {className: 'sp-group'});
+    sec.innerHTML = `<div class="sp-group-title">${group.title}</div><div class="sp-grid"></div>`;
+    const grid = sec.querySelector('.sp-grid');
+    for (const stop of group.stops) {
+      const b = Object.assign(document.createElement('button'), {
+        type: 'button', className: 'sp-stop',
+      });
+      b.dataset.l = String(stop.L);
+      b.innerHTML = `<b>${stop.label}</b><small>${stop.sub}</small>`;
+      b.addEventListener('click', () => {
+        const w = globalThis.worldSim || world;
+        closeScalePop();
+        if (w?.flyToL) w.flyToL(stop.L);
+      });
+      grid.append(b);
+      spButtons.push({stop, b});
+    }
+    spScroll.append(sec);
   }
   document.body.append(scalePop);
+
+  // ---- Floating 3D Navigation Cluster: 1-tap Move/Orbit toggle + Recenter pill ----
+  const navControls = Object.assign(document.createElement('div'), {
+    id: 'nav-controls', hidden: true,
+  });
+  const navModePill = Object.assign(document.createElement('button'), {
+    id: 'nav-mode-pill', type: 'button', className: 'glass', hidden: true,
+  });
+  navModePill.setAttribute('aria-label', 'Toggle 1-finger Move or Orbit');
+  navModePill.addEventListener('click', () => {
+    const w = globalThis.worldSim || world;
+    const nextMode = w?.toggleNavMode?.();
+    if (nextMode) {
+      navModePill.dataset.mode = nextMode;
+      navModePill.textContent = nextMode === 'move' ? 'Move' : 'Orbit';
+      toast(nextMode === 'move' ? '1-finger drag moves freely' : '1-finger drag orbits', 1600);
+    }
+  });
+  const recenterPill = Object.assign(document.createElement('button'), {
+    id: 'recenter-pill', type: 'button', className: 'glass', hidden: true,
+  });
+  recenterPill.setAttribute('aria-label', 'Recenter view');
+  recenterPill.addEventListener('click', () => {
+    const w = globalThis.worldSim || world;
+    w?.recenter?.();
+  });
+  navControls.append(navModePill, recenterPill);
+  document.body.append(navControls);
+
+  // ---- Floating Universal Matter & Biological Systems Switcher ----
+  const bioBar = Object.assign(document.createElement('div'), {
+    id: 'bio-system-bar', className: 'glass', hidden: true,
+  });
+  bioBar.setAttribute('role', 'tablist');
+  bioBar.setAttribute('aria-label', 'Matter & human biological systems');
+  const matterBtns = [];
+  for (const id of NON_HUMAN_MATTER_IDS) {
+    const m = MATTER_TYPES[id];
+    const b = Object.assign(document.createElement('button'), {
+      type: 'button', className: 'bio-pill matter-pill', textContent: m.shortLabel,
+    });
+    b.dataset.matter = id;
+    b.style.setProperty('--sys-accent', m.accent);
+    b.setAttribute('role', 'tab');
+    b.setAttribute('aria-selected', 'false');
+    b.addEventListener('click', () => {
+      const w = globalThis.worldSim || world;
+      if (!w?.micro?.setMatter) return;
+      w.micro.setMatter(id);
+      w.discover?.clearInspect?.();
+      w.discover?.sync?.();
+      update();
+    });
+    bioBar.append(b);
+    matterBtns.push({id, b});
+  }
+  const bioSep = Object.assign(document.createElement('span'), {className: 'bio-sep'});
+  bioSep.setAttribute('aria-hidden', 'true');
+  bioBar.append(bioSep);
+  const bioBtns = [];
+  for (const id of BIO_SYSTEM_ORDER) {
+    const sys = BIO_SYSTEMS[id];
+    const b = Object.assign(document.createElement('button'), {
+      type: 'button', className: 'bio-pill', textContent: sys.shortLabel,
+    });
+    b.dataset.system = id;
+    b.style.setProperty('--sys-accent', sys.accent);
+    b.setAttribute('role', 'tab');
+    b.setAttribute('aria-selected', id === 'atlas' ? 'true' : 'false');
+    b.addEventListener('click', () => {
+      const w = globalThis.worldSim || world;
+      if (!w?.micro?.setBioSystem) return;
+      w.micro.setBioSystem(id);
+      w.discover?.clearInspect?.();
+      w.discover?.sync?.();
+      update();
+    });
+    bioBar.append(b);
+    bioBtns.push({id, b});
+  }
+  document.body.append(bioBar);
 
   const openScalePop = () => {
     const curL = parseFloat(readout.dataset.l || '7.1');
@@ -196,8 +301,8 @@ export function initHud(world = globalThis.worldSim) {
         <button id="menu-sound" type="button" class="secondary menu-row-btn"><span class="ico" id="menu-sound-ico"></span><span id="menu-sound-lbl">Sound: On</span></button>
       </div>
       <div class="menu-tips">
-        <span><b>Tap the scale pill</b> in the bottom-left to jump anywhere from Virus to Universe</span>
-        <span><b>Tap any resident</b> on a street to inspect their body &amp; cells</span>
+        <span><b>Tap the scale pill</b> in the bottom-left to jump across all 17 scales (Planck to Universe)</span>
+        <span><b>Free 3D roam:</b> drag to orbit · right-drag / 2-finger pan / WASD to fly · tap labels or double-tap to focus · press R to recenter</span>
       </div>
     </div>`;
   document.body.append(menu);
@@ -345,7 +450,7 @@ export function initHud(world = globalThis.worldSim) {
   const thumb = $('ruler-thumb'), scaleRef = $('scale-ref');
   const infEl = $('st-infected'), deadEl = $('st-dead');
   const siInf = stInline.querySelector('.si-inf'), siDead = stInline.querySelector('.si-dead');
-  let last = null, lastCtxH = '', lastStBot = '', lastScaleName = '';
+  let last = null, lastCtxH = '', lastStBot = '', lastScaleName = '', lastBioSys = '';
   function update() {
     if (thumb.dataset.name !== scaleRef.textContent) {
       thumb.dataset.name = scaleRef.textContent;
@@ -385,6 +490,45 @@ export function initHud(world = globalThis.worldSim) {
     const vis = [...slot, next].find(el => shown(el) && !aside(el));
     const ctxH = `${vis ? Math.ceil(vis.getBoundingClientRect().height) + 6 : 0}px`;
     if (ctxH !== lastCtxH) { lastCtxH = ctxH; document.documentElement.style.setProperty('--ctx-h', ctxH); }
+    const ts = w?.traversalState?.();
+    const showMode = !!ts?.in3D;
+    const showRecenter = !!ts?.offCenter;
+    const showCluster = showMode || showRecenter;
+    if (navControls.hidden !== !showCluster) navControls.hidden = !showCluster;
+    if (navModePill.hidden !== !showMode) navModePill.hidden = !showMode;
+    if (showMode) {
+      const mode = ts.navMode === 'move' ? 'move' : 'orbit';
+      if (navModePill.dataset.mode !== mode) navModePill.dataset.mode = mode;
+      const mTxt = mode === 'move' ? 'Move' : 'Orbit';
+      if (navModePill.textContent !== mTxt) navModePill.textContent = mTxt;
+    }
+    if (recenterPill.hidden !== !showRecenter) recenterPill.hidden = !showRecenter;
+    if (showRecenter) {
+      const txt = ts.label ? `Focused: ${ts.label} · Recenter` : 'Recenter';
+      if (recenterPill.textContent !== txt) recenterPill.textContent = txt;
+    }
+    const curL = parseFloat(readout.dataset.l || '0');
+    const activeMatter = w?.micro?.matter || 'human';
+    const showBio = state.where === 'micro' && Number.isFinite(curL) && (activeMatter !== 'human' ? curL >= -7.5 : curL >= -2.25);
+    if (bioBar.hidden !== !showBio) bioBar.hidden = !showBio;
+    if (showBio) {
+      const activeSys = w?.micro?.bioSystem || 'atlas';
+      const activeKey = activeMatter === 'human' ? `human:${activeSys}` : `matter:${activeMatter}`;
+      const changed = activeKey !== lastBioSys;
+      lastBioSys = activeKey;
+      for (const item of matterBtns) {
+        const on = activeMatter === item.id;
+        item.b.classList.toggle('active', on);
+        item.b.setAttribute('aria-selected', String(on));
+        if (on && changed) item.b.scrollIntoView?.({inline: 'center', block: 'nearest'});
+      }
+      for (const item of bioBtns) {
+        const on = activeMatter === 'human' && item.id === activeSys;
+        item.b.classList.toggle('active', on);
+        item.b.setAttribute('aria-selected', String(on));
+        if (on && changed) item.b.scrollIntoView?.({inline: 'center', block: 'nearest'});
+      }
+    }
     syncSubjectVitals();
     syncScrollFade();
   }

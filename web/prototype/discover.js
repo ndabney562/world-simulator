@@ -2,6 +2,8 @@
 // Displays a single borderless cinematic whisper caption above the bottom dock as you explore
 // or directly tap 3D subjects across all 14 scales, with zero boxy popup cards over the 3D view.
 import {discoverForL, deepBandForL} from './deep-scales-rules.js';
+import {bioDiscoveryFor} from './bio-systems-rules.js';
+import {matterDiscoveryFor} from './matter-rules.js';
 
 export function initDiscover(w) {
   const root = document.createElement('aside');
@@ -92,7 +94,11 @@ export function initDiscover(w) {
       lastKey = '';
     }
 
-    const entry = discoverForL(L);
+    const matterId = w.micro?.active && L >= -7.5 ? (w.micro.matter || 'human') : 'human';
+    const matterEntry = matterId !== 'human' ? matterDiscoveryFor(matterId, L) : null;
+    const bioSys = !matterEntry && w.micro?.active && L >= -7.5 ? w.micro.bioSystem : null;
+    const useBioDiscovery = bioSys && !(bioSys === 'atlas' && L < -1.85) && !((bioSys === 'cardiovascular' || bioSys === 'lymphatic') && L < -5.2);
+    const entry = matterEntry || (useBioDiscovery ? bioDiscoveryFor(bioSys, L) : discoverForL(L));
     const key = entry.id;
     root.hidden = false;
     if (key === lastKey) return;

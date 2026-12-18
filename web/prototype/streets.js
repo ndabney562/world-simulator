@@ -74,7 +74,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
   const places = new Map(), placeOf = a => { if (a.placeId) return a.placeId; if (!places.has(a.id)) places.set(a.id, sim.nearestPlace(a.lat, a.lon)); return places.get(a.id); };
   const S = {area: null, loading: null, graph: null, heights: null, bbs: [], selected: -1, selRing: null,
     cond: null, pathogen: 'virus', damageKey: '', damageEnts: [], origin: null, east: null, north: null, up: null, lastCard: 0, credited: false,
-    follow: -1, closeHooks: [], hFrom: null, hTo: null, hT: 0, figureDrawn: () => true, sheltered: false, visibleCap: 240, lastBanner: ''};
+    follow: -1, followH: null, followSampleAt: 0, closeHooks: [], selectHooks: [], hFrom: null, hTo: null, hT: 0, figureDrawn: () => true, sheltered: false, visibleCap: 240, lastBanner: ''};
   const candPool = [], cands = [], distOf = new Float32Array(1024), drawnPool = [];
   const EYE = new C.Cartesian3(0, 0, -1.5), NO_EYE = new C.Cartesian3(0, 0, 0);
   const scratch = new C.Cartesian3(), tmp = new C.Cartesian3();
@@ -125,8 +125,8 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     return (clean && fillHeights(nodes, idx.map(k => plan[k]), clean)) || none;
   }
 
-  async function refineGroundHeights(area, graph) {
-    if (grounds.has(area.id)) return;
+  async function refineGroundHeights(area, graph, force = false) {
+    if (grounds.has(area.id) && !force) return;
     let set = wantsTiles() ? tileset() : null;
     for (let waited = 0; wantsTiles() && !set && waited < 15000; waited += 500) {
       await new Promise(r => setTimeout(r, 500));
@@ -162,6 +162,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     S.up = C.Matrix4.getColumn(frame, 2, new C.Cartesian4());
     const heights = fastGroundHeights(area, graph);
     S.loading = null; S.area = area; S.graph = graph; S.heights = heights; S.hFrom = S.hTo = null; S.cond = null;
+    S.followH = null; S.followSampleAt = 0;
     S.visibleCap = initialPop; S.lastBanner = '';
     const n = sim.streets.snapshot().residents;
     S.bbs = [];
@@ -177,11 +178,25 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     ui.banner.textContent = alivePop > 0 ? liveBannerText(area.name, n, alivePop, S.sheltered) : bannerText(area, n);
     ui.banner.hidden = false;
     document.body.classList.add('streets-on');
-    refineGroundHeights(area, graph);
+    refineGroundHeights(area, graph, false);
+    // Re-sample as high-resolution street 3D tiles stream in so shoes sit flush on real sidewalks.
+    setTimeout(() => { if (S.area === area) refineGroundHeights(area, graph, true); }, 1800);
+    setTimeout(() => { if (S.area === area) refineGroundHeights(area, graph, true); }, 4200);
+    let refinedOnLoad = false;
+    const set = wantsTiles() ? tileset() : null;
+    if (set?.allTilesLoaded?.addEventListener) {
+      S.unsubTiles = set.allTilesLoaded.addEventListener(() => {
+        if (refinedOnLoad || S.area !== area) return;
+        refinedOnLoad = true;
+        if (S.unsubTiles) { S.unsubTiles(); S.unsubTiles = null; }
+        refineGroundHeights(area, graph, true);
+      });
+    }
   }
 
   function leave() {
     S.loading = null;
+    if (S.unsubTiles) { S.unsubTiles(); S.unsubTiles = null; }
     if (!S.area) return;
     closeCard();
     people.removeAll(); marks.removeAll(); S.bbs = []; S.selRing = null; tiers = new Map(); shirts = new Map();
@@ -239,6 +254,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     S.selected = id; S.lastCard = 0;
     ui.card.hidden = false; document.body.classList.add('resident-open');
     paintCard(true);
+    for (const f of S.selectHooks) f(id);
   }
   function closeCard() {
     if (S.selected >= 0) for (const f of S.closeHooks) f();
@@ -316,7 +332,19 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
       const look = lookOf(a[o + 5], a[o + 6]) || (followed ? ['well', 'sick', 'dead'][a[o + 5]] : null);
       if (!look) { if (b.show) b.show = false; continue; }
       drawnNow++;
-      const p = place(a[o + 1], a[o + 2], groundAt(a[o + 7], a[o + 8], a[o + 9]) + 0.05, scratch);
+      const baseH = groundAt(a[o + 7], a[o + 8], a[o + 9]);
+      let useH = baseH;
+      if (followed) {
+        if (t - S.followSampleAt > 250 && scene.sampleHeightSupported && (wantsTiles() ? tileset() : null)) {
+          S.followSampleAt = t;
+          const [fLat, fLon] = toLatLon(S.area.lat, S.area.lon, a[o + 1], a[o + 2]);
+          const sh = scene.sampleHeight(C.Cartographic.fromDegrees(fLon, fLat), [people, marks, ...exclude()]);
+          const targetH = (typeof sh === 'number' && isFinite(sh) && sh > baseH - 6.0 && sh < baseH + 8.0) ? sh : baseH;
+          S.followH = S.followH == null ? targetH : S.followH + (targetH - S.followH) * 0.55;
+        }
+        if (S.followH != null) useH = S.followH;
+      }
+      const p = place(a[o + 1], a[o + 2], useH + 0.05, scratch);
       if (S.nudge && look !== 'dead') S.nudge(i, p); // fx.js: residents run from an impact (presentation only)
       b.position = p;
       const dist = C.Cartesian3.distance(eye, p); dists[i] = dist;
@@ -380,7 +408,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     },
     select: openCard, close: closeCard,
     // Micro scales (ADR 0046): the resident the camera follows (-1 for none).
-    follow(id) { S.follow = id; },
+    follow(id) { if (S.follow !== id) { S.follow = id; S.followH = null; S.followSampleAt = 0; } },
     // Middle of resident `id`'s figure (Earth-fixed) into `out`; false when not drawn.
     positionOf(id, out) {
       const b = S.bbs[id]; if (!b || !b.show) return false;
@@ -407,5 +435,6 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     // A line of micro-scale counts under the card.
     setNote(text) { if (ui.note.textContent !== text) { ui.note.textContent = text; ui.note.hidden = !text; } },
     onClose(f) { S.closeHooks.push(f); },
+    onSelect(f) { S.selectHooks.push(f); },
   };
 }
