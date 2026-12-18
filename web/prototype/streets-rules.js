@@ -197,3 +197,8 @@ export function cardOf(info, streets) {
     rows: [['Health', cap(info.health)], ['Now', cap(info.activity)], ['Lives on', street(info.homeStreet)]],
   };
 }
+
+export function streetStepMs(dtMs, simRate = 1) {
+  if (!Number.isFinite(dtMs) || dtMs <= 0 || !Number.isFinite(simRate) || simRate <= 0) return 0;
+  return dtMs;
+}

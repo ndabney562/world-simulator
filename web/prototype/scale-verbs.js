@@ -242,7 +242,8 @@ export function initScaleVerbs(w) {
 
   // ---- Cell & Virus Interactive Fight ----
   function handleCellTap(x, y) {
-    if (!micro?.active || micro.state.L >= -1.0) return;
+    const layerId = w.depthLayer?.() || null;
+    if (!micro?.active || (layerId ? layerId !== 'cellular' : micro.state.L >= -1.0)) return;
     stats.cellShots += 1;
     const isAb = cellFight.mode === 'antibodies';
     const virions = micro.virionsOnScreen?.() || [];
@@ -279,7 +280,8 @@ export function initScaleVerbs(w) {
   spaceCanvas?.addEventListener('pointerdown', e => { downX = e.clientX; downY = e.clientY; }, true);
   spaceCanvas?.addEventListener('click', e => {
     if (Math.hypot(e.clientX - downX, e.clientY - downY) > 10) return;
-    if (micro?.active && micro.state.L < -7.25) {
+    const layerId = w.depthLayer?.() || null;
+    if (layerId === 'quantum' || (!layerId && micro?.active && micro.state.L < -7.25)) {
       const hit = micro.pickDeep?.(e.clientX, e.clientY);
       if (hit?.entry) {
         sfx?.play?.('click');
@@ -289,7 +291,7 @@ export function initScaleVerbs(w) {
       }
       return;
     }
-    if (micro?.active && micro.state.L < -1.0) {
+    if (layerId === 'cellular' || (!layerId && micro?.active && micro.state.L < -1.0)) {
       handleCellTap(e.clientX, e.clientY);
     }
   });
@@ -361,6 +363,34 @@ export function initScaleVerbs(w) {
       paintPressed();
       return;
     }
+    if (mode === 'body') {
+      const loc = currentStreetCoords();
+      if (verb.id === 'bless') {
+        screenFlash('rgba(120,245,200,0.26)');
+        sfx?.play?.('bless');
+        micro?.applyAction?.('bless');
+        sim?.aid?.(loc.lat, loc.lon);
+        toast('Host healed — cellular immunity restored', 2200);
+      } else if (verb.id === 'infect') {
+        screenFlash('rgba(244,63,94,0.28)');
+        sfx?.play?.('outbreak');
+        micro?.applyAction?.('infect');
+        sim?.castOutbreak?.(loc.lat, loc.lon);
+        toast('Pathogen introduced to host', 2200);
+      } else if (verb.id === 'fever') {
+        screenFlash('rgba(245,158,11,0.24)');
+        sfx?.play?.('quake');
+        micro?.applyAction?.('fever');
+        toast('Thermal fever response — immune speed boosted', 2200);
+      } else if (verb.id === 'antiviral') {
+        screenFlash('rgba(52,211,153,0.28)');
+        sfx?.play?.('aid');
+        micro?.applyAction?.('antiviral');
+        sim?.aid?.(loc.lat, loc.lon);
+        toast('Systemic antiviral treatment administered', 2200);
+      }
+      return;
+    }
     if (mode === 'micro') {
       if (verb.id === 'fever') {
         screenFlash('rgba(245,158,11,0.24)');
@@ -423,7 +453,7 @@ export function initScaleVerbs(w) {
   }
 
   const MODE_LABEL = {
-    globe: 'Earth', street: 'Street', micro: 'Cell Fight', space: 'Space',
+    globe: 'Earth', street: 'Street', body: 'Body', micro: 'Cell Fight', space: 'Space',
     galaxy: 'Milky Way', cosmic: 'Cosmic Web',
     molecular: 'Molecular', atomic: 'Atomic', nucleus: 'Nucleus', proton: 'Proton QCD', planck: 'Planck (Theory)',
   };
@@ -463,7 +493,9 @@ export function initScaleVerbs(w) {
   }, {passive: true});
 
   function syncBar() {
+    const matterId = micro?.matter || 'human';
     const nextMode = scaleModeFor({
+      depthLayer: w.depthLayer?.() || null,
       spaceActive: !!space?.active,
       spaceL: space?.L ?? 12,
       microActive: !!micro?.active,
@@ -472,9 +504,9 @@ export function initScaleVerbs(w) {
       personFollowing: !!micro?.following,
     });
     const inCampaign = !!w.goals?.side;
-    const verbs = verbsForScale(nextMode, {inCampaign});
+    const verbs = verbsForScale(nextMode, {inCampaign, matterId});
     const isGlobe = nextMode === 'globe';
-    const key = `${nextMode}|${inCampaign ? 1 : 0}|${verbs.map(v => v.id).join(',')}`;
+    const key = `${nextMode}|${matterId}|${inCampaign ? 1 : 0}|${verbs.map(v => v.id).join(',')}`;
     if (key === lastBarKey) return;
     lastBarKey = key;
     mode = nextMode;
