@@ -87,8 +87,8 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
     return C.Matrix4.multiplyByMatrix3(enu, rot, new C.Matrix4());
   };
 
-  const sampleBlockCenterHeight = async (allowFallback = true) => {
-    const [cx, cy] = block.centerLocal;
+  const sampleBlockCenterHeight = async (allowFallback = true, atLocal = block.centerLocal) => {
+    const [cx, cy] = atLocal;
     const [lat, lon] = toLatLon(block.originLat, block.originLon, cx, cy);
     const ts = tileset();
     if (ts && scene.sampleHeightSupported && scene.sampleHeightMostDetailed) {
@@ -167,11 +167,14 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
           unsubTiles = ts.allTilesLoaded.addEventListener(async () => {
             if (unsubTiles) { try { unsubTiles(); } catch {} unsubTiles = null; }
             if (myGen !== gen || model !== m || status !== 'ready') return;
-            // Temporarily unclip source tiles so sampleHeightMostDetailed reads true ground.
-            clearClip();
-            const refinedH = await sampleBlockCenterHeight(false);
+            // Sample unclipped road edge just outside the clip boundary so tiles stay clipped.
+            const rad = block.headingDeg * Math.PI / 180;
+            const edge = [
+              block.centerLocal[0] + (block.lengthM * 0.5 + 1.5) * Math.cos(rad),
+              block.centerLocal[1] + (block.lengthM * 0.5 + 1.5) * Math.sin(rad),
+            ];
+            const refinedH = await sampleBlockCenterHeight(false, edge);
             if (myGen !== gen || model !== m || status !== 'ready') return;
-            applyClip();
             if (refinedH != null && Math.abs(refinedH - activeBaseH) > 0.15) {
               activeBaseH = refinedH;
               m.modelMatrix = buildModelMatrix(refinedH);
