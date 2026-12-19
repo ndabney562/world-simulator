@@ -52,7 +52,11 @@ export function initGlobeLook({C, viewer, tileset, simDay}) {
     asynchronous: false,
   }));
 
-  const state = {tiles: false, ready: false, clouds, day, night, cloudAlpha: 0};
+  const state = {tiles: false, ready: false, viewReady: false, clouds, day, night, cloudAlpha: 0};
+  let viewReadyAt = null; // camera position (WC) where the tiles under the view finished loading
+  // While the tiles under a street view are still streaming in, the coarse first tiles fade into the street sky's haze
+  // (u_loadHaze in gradeTiles) instead of showing hard-edged patches over the globe; it clears once the view is ready.
+  let loadHaze = 0;
   const spaceBg = C.Color.BLACK.clone(), streetTwilight = C.Color.fromCssColorString('#2b4162'), streetDay = C.Color.fromCssColorString('#7eb4e6'), tmpCamNorm = new C.Cartesian3();
   let lastT = performance.now();
   scene.preRender.addEventListener(() => {
@@ -72,9 +76,21 @@ export function initGlobeLook({C, viewer, tileset, simDay}) {
     state.ready = !!ts?.__worldSimReady;
     state.tiles = !!ts && tilesShown(height, state.tiles);
     if (ts && ts.show !== state.tiles) ts.show = state.tiles;
-    const hasTiles = !!ts && (!!ts.__worldSimReady || (ts._statistics?.numberOfTilesWithContentReady ?? 0) > 0);
-    const globeOn = !state.tiles || !hasTiles; // keep lit globe visible until real 3D tile geometry is ready, then hide so WGS84 never buries coastal streets
+    // Keep the lit globe until the tiles under THIS view have loaded (tilesLoaded), not merely any tile anywhere: on a
+    // slow network the first coarse tiles used to hide the globe and leave a flat olive void at street level (P0,
+    // 2026-12-18 teardown). The flag latches per area so ordinary panning never flickers the globe back in; it resets
+    // when tiles switch off (back to orbit) or the camera moves more than ~3 km from where the view was ready.
+    const camPosWC = viewer.camera.positionWC;
+    if (!state.tiles || (viewReadyAt && C.Cartesian3.distance(camPosWC, viewReadyAt) > 3000)) viewReadyAt = null;
+    if (state.tiles && ts && ts.tilesLoaded && !viewReadyAt) viewReadyAt = C.Cartesian3.clone(camPosWC);
+    state.viewReady = !!viewReadyAt;
+    const globeOn = !state.tiles || !viewReadyAt; // then hide the globe so WGS84 never buries coastal streets
     if (globe.show !== globeOn) globe.show = globeOn;
+    const hazeTarget = state.tiles && !viewReadyAt ? 1 : 0;
+    loadHaze += (hazeTarget - loadHaze) * Math.min(1, dt * (hazeTarget ? 6 : 2.5)); // in fast, out over about a second
+    if (Math.abs(loadHaze - hazeTarget) < 0.002) loadHaze = hazeTarget;
+    state.loadHaze = loadHaze;
+    if (ts?.customShader?.uniforms?.u_loadHaze) ts.customShader.setUniform('u_loadHaze', loadHaze);
     state.cloudAlpha = state.tiles ? 0 : cloudAlpha(height);
     clouds.show = state.cloudAlpha > 0.005;
     material.uniforms.opacity = state.cloudAlpha;
@@ -90,7 +106,10 @@ export function initGlobeLook({C, viewer, tileset, simDay}) {
 export function gradeTiles(C, tileset) {
   tileset.customShader = new C.CustomShader({
     lightingModel: C.LightingModel.UNLIT,
-    uniforms: {u_lights: {type: C.UniformType.SAMPLER_2D, value: new C.TextureUniform({url: `${TEX}earth-night.jpg`})}},
+    uniforms: {
+      u_lights: {type: C.UniformType.SAMPLER_2D, value: new C.TextureUniform({url: `${TEX}earth-night.jpg`})},
+      u_loadHaze: {type: C.UniformType.FLOAT, value: 0}, // 1 while the tiles under a street view are still loading
+    },
     fragmentShaderText: `
       void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) {
         vec3 c = material.diffuse;
@@ -131,6 +150,10 @@ export function gradeTiles(C, tileset) {
         float farFog = smoothstep(95.0, 320.0, distEC) * 0.22;
         streetLit = mix(streetLit, streetHaze, clamp(midFog + farFog, 0.0, 0.58));
         material.diffuse = mix(graded, streetLit, streetClose);
+        // Loading haze: beyond the nearest few hundred metres, blend into the street sky colour, so coarse first tiles
+        // and the globe under unloaded areas meet in a soft haze rather than at hard tile edges.
+        float loadFade = u_loadHaze * smoothstep(250.0, 2200.0, distEC) * (1.0 - smoothstep(2.0e4, 6.0e4, distEC));
+        material.diffuse = mix(material.diffuse, streetHaze, loadFade * 0.88);
       }`,
   });
 }
