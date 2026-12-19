@@ -109,3 +109,30 @@ test('ecliptic showcase tilt stays rounder than 40 degrees for readable orbits',
   const {SHOWCASE} = await load();
   assert.ok(SHOWCASE.ecl.tilt <= 40 * Math.PI / 180, `ecl tilt ${SHOWCASE.ecl.tilt}`);
 });
+
+test('street view ready: latches only on a post-render tilesLoaded, resets on a jump or back to orbit', async () => {
+  const {viewReadyStep, VIEW_START} = await load();
+  // Before render the step is always given tilesLoaded false, so it can never latch from the previous view's flag.
+  assert.equal(viewReadyStep(VIEW_START, {tilesOn: true, tilesLoaded: false, moved: false}).ready, false);
+  // After render, tilesLoaded while the camera is still moving (Cesium may have culled the requests) does not latch.
+  assert.equal(viewReadyStep(VIEW_START, {tilesOn: true, tilesLoaded: true, moved: false, still: false}).ready, false);
+  // After render with the camera still, the current view's tilesLoaded latches it.
+  const ready = viewReadyStep(VIEW_START, {tilesOn: true, tilesLoaded: true, moved: false, still: true});
+  assert.equal(ready.ready, true);
+  // More detail streaming in while panning keeps it ready.
+  assert.equal(viewReadyStep(ready, {tilesOn: true, tilesLoaded: false, moved: false}).ready, true);
+  // A long jump resets (before render, tilesLoaded false).
+  assert.equal(viewReadyStep(ready, {tilesOn: true, tilesLoaded: false, moved: true}).ready, false);
+  // Back to orbit resets.
+  assert.equal(viewReadyStep(ready, {tilesOn: false, tilesLoaded: true, moved: false}).ready, false);
+});
+
+test('viewChanged: jumps past max(250 m, 0.6 x height) or turns past 35 degrees', async () => {
+  const {viewChanged} = await load();
+  assert.equal(viewChanged({dist: 100, height: 300}), false, 'small pan at street height');
+  assert.equal(viewChanged({dist: 1000, height: 300}), true, '1 km jump at street height');
+  assert.equal(viewChanged({dist: 1000, height: 2000}), false, '1 km at 2 km up is a small move');
+  assert.equal(viewChanged({dist: 1500, height: 2000}), true);
+  assert.equal(viewChanged({dist: 0, height: 300, dirDot: Math.cos(20 * Math.PI / 180)}), false);
+  assert.equal(viewChanged({dist: 0, height: 300, dirDot: Math.cos(50 * Math.PI / 180)}), true);
+});
