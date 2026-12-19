@@ -43,9 +43,10 @@ body.host-open.sv-open #discover-whisper {
 
 #discover-whisper .dw-dive {
   pointer-events: auto;
-  background: none;
-  border: none;
-  padding: 0 2px;
+  background: rgba(12, 16, 26, 0.58);
+  border: 1px solid rgba(253, 224, 150, 0.32);
+  border-radius: 999px;
+  padding: 1px 8px;
   font: inherit;
   letter-spacing: 0.04em;
   color: rgba(253, 224, 150, 0.96);
@@ -70,6 +71,10 @@ body.host-open.sv-open #discover-whisper {
   body.sv-open #discover-whisper {
     width: calc(100vw - 56px);
     bottom: calc(100px + env(safe-area-inset-bottom, 0px));
+  }
+  body.host-open #discover-whisper,
+  body.host-open.sv-open #discover-whisper {
+    bottom: calc(152px + env(safe-area-inset-bottom, 0px));
   }
   #discover-whisper .dw-head {
     display: flex;

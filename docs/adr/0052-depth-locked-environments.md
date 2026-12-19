@@ -13,13 +13,13 @@ Divide exploration into **five canonical depth environments**, giving the user f
 
 1. **`space`** (`L = 8.15 .. 27.0`, entry `13.1`): Cosmic Web, Supercluster, Galaxy, Interstellar, Solar System, Earth Orbit.
 2. **`earth`** (`L = 0.35 .. 8.15`, entry `2.4`): Real Earth globe, cities, Bay Ridge PBR street, and live walking residents.
-3. **`body`** (`L = -2.20 .. -0.15`, entry `-1.35`): 3D Human Atlas (11 organ systems) and non-human matter samples (`concrete`, `water`, `plant`, `rock`).
+3. **`body`** (`L = -2.20 .. -0.15`, entry `-0.38`): 3D Human Atlas (11 organ systems) and non-human matter samples (`concrete`, `water`, `plant`, `rock`).
 4. **`cellular`** (`L = -7.25 .. -2.25`, entry `-4.2`): Capillary lumen, tissue, living cell, organelles, and pathogen combat.
 5. **`quantum`** (`L = -35.2 .. -7.45`, entry `-8.7`): Molecular DNA, Atomic orbitals, Carbon-12 Nucleus, Proton QCD, and Planck foam (`THEORETICAL`).
 
 Navigation rules:
 - **Locked bounds within a layer:** Casual wheel, pinch, and `Q`/`E` zoom clamp softly at `[minL, maxL]` of the active depth environment and never automatically swap engines or enter/exit a layer.
-- **Explicit intent to transition:** Depth transitions occur only via the top HUD depth navigation pills (`↑ Space`, `← Street`, `↓ Body`, `↓ Cell`, `↓ Atom`, etc.), tapping a resident (`Explore Body`), pressing `Escape` to step out one layer, or using explicit jump controls (Scale Switcher, Scale Rail, or Discover `[Dive to ... →]`).
+- **Explicit intent to transition:** Depth transitions occur only via the top HUD depth navigation pills (`↑ Space`, `← Street`, `↓ Body`, `↓ Cell`, `↓ Atom`, etc.), tapping a resident (`Explore Body`), pressing `Escape` to step out one layer, or using explicit jump controls (Scale Switcher, Scale Rail, or Discover `Dive to ... →`).
 - **Target-first diving:** At `earth` globe altitude, only `↑ Space` is offered; `↓ Body` is offered when at street level or with a selected/followed resident.
 
 ## Consequences

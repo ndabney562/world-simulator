@@ -11,8 +11,9 @@ import {horizontalFov} from './view-math.js';
 import {humanSkinMaterial, humanFabricMaterial, macroSkinMaterial, vesselMaterial,
   capillaryWallMaterial, rbcMaterial, plasmaShaftMaterial, leukocyteMaterial,
   mitochondriaMaterial, tissueMaterial, virionMaterial, floaters} from './micro-look.js';
-import {AREAS, conditionsFor} from './streets-rules.js';
+import {AREAS, conditionsFor, cardOf} from './streets-rules.js';
 import {DEEP_MIN_L} from './deep-scales-rules.js';
+import {DEPTH_LAYERS, layerForState, hostIdentityFor} from './depth-lock-rules.js';
 import {initDeepScales} from './deep-scales.js';
 import {initBioSystems} from './bio-systems.js';
 import {bioSystemById, bioPortalSpecFor} from './bio-systems-rules.js';
@@ -818,9 +819,22 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   const deepScales = initDeepScales({THREE, renderer});
   const bioSystems = initBioSystems({THREE, renderer});
   const matterWorlds = initMatterWorlds({THREE, renderer});
-  const M = {active: false, virtual: false, matter: 'human', bioSystem: 'atlas', minL: MICRO_MIN_L, layerMinL: DEEP_MIN_L, layerMaxL: -0.15, pathogen: 'virus', L: 0, targetL: -0.45, top: 0.5, dir: new THREE.Vector3(0, 0.12, -1).normalize(), up: new THREE.Vector3(0, 1, 0),
-    pan: new THREE.Vector3(), focusPos: new THREE.Vector3(), atlasFocus: new THREE.Vector3(), atlasDist: 58, focusTarget: null, focusLabel: '',
+  const M = {active: false, virtual: false, resident: null, matter: 'human', bioSystem: 'atlas', minL: MICRO_MIN_L, layerMinL: DEEP_MIN_L, layerMaxL: -0.15, pathogen: 'virus', L: 0, targetL: -0.38, top: 0.5, dir: new THREE.Vector3(0, -0.04, -1).normalize(), up: new THREE.Vector3(0, 1, 0),
+    pan: new THREE.Vector3(), focusPos: new THREE.Vector3(), atlasFocus: new THREE.Vector3(), atlasDist: 72, focusTarget: null, focusLabel: '',
     snap: null, shown: [], focusIdx: -1, lastCond: '', lastSend: 0, lastInfo: 0, health: 0};
+  function readStreetResident(id) {
+    if (!(id >= 0) || !streets?.active) return null;
+    const info = sim.streets?.resident?.(id);
+    const card = cardOf(info, streets.graph?.streets);
+    if (!card) return null;
+    const rawCity = streets.area?.name || cityName(streets.place || 0) || '';
+    return {id, name: card.name, meta: card.meta, city: rawCity.split(',')[0].trim()};
+  }
+  function resetBodyFraming() {
+    bioSystems.resetFraming?.();
+    M.pan.set(0, 0, 0); M.focusTarget = null; M.focusLabel = '';
+    M.dir.set(0, -0.04, -1).normalize(); M.up.set(0, 1, 0);
+  }
   function setMatter(id) {
     const next = matterById(id).id;
     M.matter = next;
@@ -834,8 +848,13 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     M.bioSystem = next;
     bioSystems.resetAnchor?.();
     M.pan.set(0, 0, 0); M.focusTarget = null; M.focusLabel = '';
-    if (M.active && M.L < -1.20) {
-      M.targetL = -0.85;
+    if (M.active) {
+      if (next === 'atlas') {
+        M.targetL = DEPTH_LAYERS.body.entryL;
+        bioSystems.resetFraming?.();
+      } else if (M.L < -1.20) {
+        M.targetL = -0.45;
+      }
     }
     hostCard();
     return next;
@@ -1036,7 +1055,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     }
     // Sub-human scales (Macro Skin -> Capillary -> Cell -> Deep Quantum)
     if (M.active) {
-      M.targetL = Math.max(DEEP_MIN_L, Math.min(L, M.top));
+      M.targetL = Math.max(M.layerMinL, Math.min(M.layerMaxL, L));
       if (instant) M.L = M.targetL;
       return;
     }
@@ -1091,13 +1110,16 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       name: cityName(id),
     });
     M.virtual = true;
+    M.resident = override?.resident >= 0 ? readStreetResident(override.resident) : null;
+    M.health = V.health;
     open();
     M.active = true; M.top = -0.15;
     M.targetL = Math.max(M.layerMinL, Math.min(M.layerMaxL, Math.min(L, M.top)));
     M.L = instant ? M.targetL : Math.min(M.top, M.targetL + 0.25);
-    M.dir.set(0, -0.05, -1).normalize(); M.up.set(0, 1, 0);
-    M.pan.set(0, 0, 0); M.focusPos.set(0, 0, 0); M.focusTarget = null; M.focusLabel = ''; deepScales.resetView();
-    body.classList.add('micro'); body.classList.add('host-open');
+    M.dir.set(0, -0.04, -1).normalize(); M.up.set(0, 1, 0);
+    M.pan.set(0, 0, 0); M.focusPos.set(0, 0, 0); M.focusTarget = null; M.focusLabel = '';
+    bioSystems.resetFraming?.(); deepScales.resetView();
+    body.classList.add('micro');
     if (instant && M.L <= -0.88) viewer.useDefaultRenderLoop = false; else scheduleCesiumPause();
     hostCard();
   }
@@ -1119,15 +1141,26 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   });
   function hostCard(note = '') {
     if (!hostEl.card) return;
-    hostEl.card.hidden = !M.virtual || M.matter !== 'human';
-    if (hostEl.card.hidden) return;
-    hostEl.card.dataset.health = ['well', 'sick', 'dead'][M.health ?? 0];
-    const city = V.name.split(',')[0];
-    const status = ['Healthy', 'Infected', 'Deceased'][M.health ?? 0];
-    hostEl.name.textContent = `Subject · ${city}`;
-    hostEl.meta.textContent = `${status} · ${PATHOGEN_INFO[M.pathogen].label}`;
+    const layerId = globalThis.worldSim?.depthLayer?.() || layerForState({spaceActive: false, microActive: M.active, L: M.L});
+    const info = hostIdentityFor({
+      resident: M.resident,
+      cityName: V.name,
+      health: M.health ?? 0,
+      pathogenLabel: PATHOGEN_INFO[M.pathogen]?.label || 'Virus',
+      layerId,
+    });
+    const show = M.active && M.matter === 'human' && info.visible;
+    hostEl.card.hidden = !show;
+    body.classList.toggle('host-open', show);
+    if (!show) return;
+    hostEl.card.dataset.health = info.healthAttr;
+    hostEl.name.textContent = info.name;
+    hostEl.meta.textContent = info.meta;
     hostEl.note.textContent = note; hostEl.note.hidden = !note;
-    if (hostEl.dive) hostEl.dive.textContent = M.L > -1.0 ? 'Cells' : 'Body';
+    if (hostEl.dive) {
+      hostEl.dive.hidden = !info.diveLabel;
+      if (info.diveLabel) hostEl.dive.textContent = info.diveLabel;
+    }
   }
   function applyAction(kind) {
     if (!M.active) return false;
@@ -1144,17 +1177,22 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     M.lastCond = `${c.health}|${c.ppm}|${c.city}`;
     M.snap = sim.micro.snapshot();
     M.health = M.snap?.health ?? c.health;
-    if (M.virtual) hostCard(infoLine(M.snap)); else streets.setNote(infoLine(M.snap));
+    hostCard(infoLine(M.snap));
+    if (!M.virtual) streets.setNote(infoLine(M.snap));
     return true;
   }
   function enter(fromL) {
     if (P.id < 0 || M.active) return;
+    M.resident = readStreetResident(P.id);
+    M.health = streets.healthOf(P.id);
     open();
-    M.active = true; M.top = fromL; M.L = fromL;
-    M.targetL = Math.max(M.layerMinL, Math.min(M.layerMaxL, Math.min(fromL - 0.9, -0.3)));
-    M.dir.set(0, 0.42, -1).normalize(); M.up.set(0, 1, 0);
-    M.pan.set(0, 0, 0); M.focusPos.set(0, 0, 0); M.focusTarget = null; M.focusLabel = ''; deepScales.resetView();
+    M.active = true; M.top = -0.15; M.L = DEPTH_LAYERS.body.entryL;
+    M.targetL = Math.max(M.layerMinL, Math.min(M.layerMaxL, DEPTH_LAYERS.body.entryL));
+    M.dir.set(0, -0.04, -1).normalize(); M.up.set(0, 1, 0);
+    M.pan.set(0, 0, 0); M.focusPos.set(0, 0, 0); M.focusTarget = null; M.focusLabel = '';
+    bioSystems.resetFraming?.(); deepScales.resetView();
     body.classList.add('micro');
+    hostCard();
     scheduleCesiumPause();
   }
   function exit(backToPerson = true) {
@@ -1163,7 +1201,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     lastExitAt = performance.now();
     const virtual = M.virtual;
     viewer.useDefaultRenderLoop = true;
-    M.active = false; M.virtual = false;
+    M.active = false; M.virtual = false; M.resident = null; lastHostLayer = '';
     M.pan.set(0, 0, 0); M.focusPos.set(0, 0, 0); M.focusTarget = null; M.focusLabel = ''; deepScales.resetView();
     body.classList.remove('micro', 'host-open', 'micro-person');
     document.documentElement.style.setProperty('--human-dof', '0');
@@ -1191,7 +1229,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v3 = new THREE.Vector3(), s3 = new THREE.Vector3(), col = new THREE.Color(), bg = new THREE.Color(), tmpC = new THREE.Color();
   const look = new THREE.Vector3(0, 0, 1);
   const rbcEul = new THREE.Euler();
-  let lastDof = -1, wasInAtlas = false;
+  let lastDof = -1, wasInAtlas = false, lastHostLayer = '';
   function setLayerBounds(minL = DEEP_MIN_L, maxL = -0.15) {
     M.layerMinL = minL;
     M.layerMaxL = maxL;
@@ -1200,7 +1238,13 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   function microFrame(dt, t, simDt = dt) {
     M.targetL = Math.max(M.layerMinL, Math.min(M.layerMaxL, Math.max(M.targetL, DEEP_MIN_L)));
     M.L += (M.targetL - M.L) * (1 - Math.exp(-dt * 6));
-    if (hostEl.card && M.virtual) hostEl.card.hidden = M.L < -7.5 || M.matter !== 'human';
+    // Fever fades on real time in every view (Body Atlas returns early below), so a Body fever is spent before Cell.
+    if (fxFeverT > 0) fxFeverT = Math.max(0, fxFeverT - dt);
+    const curHostLayer = globalThis.worldSim?.depthLayer?.() || layerForState({spaceActive: false, microActive: M.active, L: M.L});
+    if (curHostLayer !== lastHostLayer) {
+      lastHostLayer = curHostLayer;
+      hostCard(M.snap ? infoLine(M.snap) : '');
+    }
     if (M.L < -7.35) {
       deepScales.render(M.L, M.dir, M.up, dt, t);
       return M.L;
@@ -1215,7 +1259,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     const health = a[1], live = a[2], fading = a[4], nAb = a[5], n = live + fading;
     const pal = palette(health, M.pathogen), info = PATHOGEN_INFO[M.pathogen], Lf = M.L - (M.minL - MICRO_MIN_L);
     M.health = health;
-    if (t - M.lastInfo > 400) { M.lastInfo = t; M.snap = sim.micro.snapshot(); if (M.virtual) hostCard(infoLine(M.snap)); else streets.setNote(infoLine(M.snap)); }
+    if (t - M.lastInfo > 400) { M.lastInfo = t; M.snap = sim.micro.snapshot(); hostCard(infoLine(M.snap)); if (!M.virtual) streets.setNote(infoLine(M.snap)); }
 
     // ---- True Physical Spatial Nesting (ZERO ghosting, ZERO crossfades) ----
     mcam.aspect = innerWidth / innerHeight;
@@ -1305,7 +1349,6 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     }
 
     // Interactive homing Y-shaped antibodies + antiviral/fever sweep animation.
-    if (fxFeverT > 0) fxFeverT = Math.max(0, fxFeverT - dt);
     const feverK = Math.min(1, fxFeverT / 1.5);
     if (fxAbs.length) {
       let kept = 0;
@@ -1472,7 +1515,9 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
 
   return {
     personFrame, microFrame, goDown, leavePerson, enterPerson, enterVirtualForResident, zoomIn, exit, applyAction,
-    panBy, pickMicro, resetView, setBioSystem, setMatter, setLayerBounds,
+    panBy, pickMicro, resetView, resetBodyFraming, syncHostCard: () => hostCard(M.snap ? infoLine(M.snap) : ''),
+    setBioSystem, setMatter, setLayerBounds,
+    get resident() { return M.resident; },
     get bioSystem() { return M.bioSystem; },
     get matter() { return M.matter; },
     pickDeep: (x, y) => (M.active && M.L < -7.25 ? deepScales.pick(x, y, M.L) : null),

@@ -1417,16 +1417,16 @@ export function initBioSystems({THREE, renderer}) {
   }
 
   const ray = new THREE.Raycaster();
-  const fullCenter = new THREE.Vector3(0, 5.2, 0);
-  const focusCur = new THREE.Vector3(0, 5.2, 0);
-  const lastCamTarget = new THREE.Vector3(0, 5.2, 0);
+  const fullCenter = new THREE.Vector3(0, -1.5, 0);
+  const focusCur = new THREE.Vector3(0, -1.5, 0);
+  const lastCamTarget = new THREE.Vector3(0, -1.5, 0);
   const diveAnchor = {
     locked: false,
     point: new THREE.Vector3(0.4, 8.2, 1.2),
     normal: new THREE.Vector3(0, 0, 1),
     sysId: 'cardiovascular',
     label: '',
-    startTarget: new THREE.Vector3(0, 5.2, 0),
+    startTarget: new THREE.Vector3(0, -1.5, 0),
     panAtLock: new THREE.Vector3(),
   };
   const ndcZero = new THREE.Vector2(0, 0);
@@ -1442,8 +1442,9 @@ export function initBioSystems({THREE, renderer}) {
   const tmpPanDelta = new THREE.Vector3();
   const tmpRayDir = new THREE.Vector3();
   const bioBgColor = new THREE.Color(0x0b0f17);
-  let distCur = 58;
+  let distCur = 72;
   let lastActive = false;
+  let snapFraming = false;
 
   function lockAimOrgan(systemId, pan, freeTarget) {
     bioCam.updateMatrixWorld(true);
@@ -1488,8 +1489,13 @@ export function initBioSystems({THREE, renderer}) {
   // True Physical Dive Update across ALL 11 Organ Systems (free pan + center-ray organ aperture!)
   function update(systemId, L, sec, dead) {
     const active = L > -2.22;
+    const entering = !lastActive && active;
     lastActive = active;
     if (!active) return null;
+    if (entering) {
+      resetAnchor();
+      snapFraming = true;
+    }
 
     ensureLoaded();
     atlasHolder.scale.setScalar(1.0);
@@ -1544,7 +1550,7 @@ export function initBioSystems({THREE, renderer}) {
     const aspectBoost = isPortrait ? (1.0 + 0.32 * (1 - smooth(0.55, 0.85, diveT))) : 1.0;
 
     const organBaseDist = systemId === 'atlas'
-      ? 58
+      ? 72
       : (b ? Math.max(24, Math.min(46, b.radius * 2.15)) : 34);
     const baseDist = organBaseDist * aspectBoost;
     const zoomMult = Math.pow(0.036, Math.pow(diveT, 1.05));
@@ -1568,9 +1574,15 @@ export function initBioSystems({THREE, renderer}) {
 
   function render(bioRes, dir, up, pan, dt) {
     if (!bioRes) return;
-    const kCam = 1 - Math.exp(-Math.min(0.1, dt || 0.016) * 7.5);
-    focusCur.lerp(bioRes.focusPos, kCam);
-    distCur += (bioRes.idealDist - distCur) * kCam;
+    if (snapFraming) {
+      focusCur.copy(bioRes.focusPos);
+      distCur = bioRes.idealDist;
+      snapFraming = false;
+    } else {
+      const kCam = 1 - Math.exp(-Math.min(0.1, dt || 0.016) * 7.5);
+      focusCur.lerp(bioRes.focusPos, kCam);
+      distCur += (bioRes.idealDist - distCur) * kCam;
+    }
 
     bioCam.aspect = innerWidth / innerHeight;
     tmpFreeTarget.copy(focusCur).add(pan);
@@ -1721,8 +1733,13 @@ export function initBioSystems({THREE, renderer}) {
     diveAnchor.panAtLock.set(0, 0, 0);
   }
 
+  function resetFraming() {
+    resetAnchor();
+    snapFraming = true;
+  }
+
   return {
-    update, render, pick, resetAnchor,
+    update, render, pick, resetAnchor, resetFraming,
     get loaded() { return state.loaded; },
     get dist() { return distCur; },
     get activeSysId() { return diveAnchor.locked ? diveAnchor.sysId : null; },

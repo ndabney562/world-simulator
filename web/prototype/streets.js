@@ -5,7 +5,7 @@
 // tiles' ground. The planet sim's outbreak and disasters for that city show up in the street:
 // sick residents, the dead, people fleeing, damaged spots. Tap a resident to meet them.
 import {STREET_HEADER_LEN, RESIDENT_STRIDE} from './sim.js';
-import {areaNear, conditionsFor, sameConditions, samplePlan, cleanHeights, fillHeights, lookOf, pixelHeight, bannerText, liveBannerText, populationCrowdCount, buildProceduralStreetGraph, cardOf, toLocal, toLatLon, PERSON_M} from './streets-rules.js';
+import {areaNear, conditionsFor, sameConditions, samplePlan, cleanHeights, fillHeights, lookOf, pixelHeight, bannerText, liveBannerText, populationCrowdCount, buildProceduralStreetGraph, cardOf, toLocal, toLatLon, PERSON_M, streetStepMs} from './streets-rules.js';
 import {figureTiers, crowdBudget, figureColours, shirtOf, mixShirts, sickColourFor, ARCADE, CROWD} from './micro-rules.js';
 import {cityPathogen} from './pathogen-rules.js';
 
@@ -253,6 +253,8 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
   function openCard(id) {
     S.selected = id; S.lastCard = 0;
     ui.card.hidden = false; document.body.classList.add('resident-open');
+    const zb = document.getElementById('resident-zoom');
+    if (zb) zb.textContent = S.follow === id ? 'Explore Body' : 'Follow';
     paintCard(true);
     for (const f of S.selectHooks) f(id);
   }
@@ -311,7 +313,8 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     const cond = conditionsFor(city);
     if (!sameConditions(cond, S.cond)) { S.cond = cond; sim.streets.conditions(cond.infectedPpm, cond.deadPpm, cond.kind, cond.days); }
     S.visibleCap = city ? targetCrowdFor(S.area, city) : S.bbs.length;
-    sim.streets.step(dt);
+    const stepMs = streetStepMs(dt, plague?.paused ? 0 : (plague?.dayRate ?? 1));
+    if (stepMs > 0) sim.streets.step(stepMs);
     if (S.hTo) { // late exact ground: ease every node's height onto it
       S.hT = Math.min(1, S.hT + dt / EASE_MS); const e = S.hT * S.hT * (3 - 2 * S.hT);
       for (let k = 0; k < S.heights.length; k++) S.heights[k] = S.hFrom[k] + (S.hTo[k] - S.hFrom[k]) * e;
