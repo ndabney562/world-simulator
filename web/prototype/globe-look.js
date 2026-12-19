@@ -79,13 +79,11 @@ export function initGlobeLook({C, viewer, tileset, simDay}) {
     if (ts && ts.show !== state.tiles) ts.show = state.tiles;
     // Keep the lit globe until the tiles under THIS view have loaded (tilesLoaded), not merely any tile anywhere: on a
     // slow network the first coarse tiles used to hide the globe and leave a flat olive void at street level (P0,
-    // 2026-12-18 teardown). The flag latches per area so ordinary panning never flickers the globe back in; it resets
-    // when tiles switch off (back to orbit) or the camera moves more than ~3 km from where the view was ready.
-    const camPosWC = viewer.camera.positionWC;
-    const moved = !!viewReadyAt && C.Cartesian3.distance(camPosWC, viewReadyAt) > 3000;
-    viewStep = viewReadyStep(viewStep, {tilesOn: state.tiles && !!ts, tilesLoaded: !!ts?.tilesLoaded, moved});
+    // 2026-12-18 teardown). The latch is only set after render (postRender below), when tilesLoaded describes this
+    // frame's camera; here it can only reset: tiles off (back to orbit) or a jump of more than ~3 km.
+    const moved = !!viewReadyAt && C.Cartesian3.distance(viewer.camera.positionWC, viewReadyAt) > 3000;
+    viewStep = viewReadyStep(viewStep, {tilesOn: state.tiles && !!ts, tilesLoaded: false, moved});
     if (!viewStep.ready) viewReadyAt = null;
-    else if (!viewReadyAt) viewReadyAt = C.Cartesian3.clone(camPosWC);
     state.viewReady = !!viewReadyAt;
     const globeOn = !state.tiles || !viewReadyAt; // then hide the globe so WGS84 never buries coastal streets
     if (globe.show !== globeOn) globe.show = globeOn;
@@ -98,6 +96,15 @@ export function initGlobeLook({C, viewer, tileset, simDay}) {
     clouds.show = state.cloudAlpha > 0.005;
     material.uniforms.opacity = state.cloudAlpha;
     material.uniforms.drift = (material.uniforms.drift + dt * 0.0006) % 1; // one turn in about 28 minutes
+  });
+  scene.postRender.addEventListener(() => {
+    // Cesium has just traversed the current view: tilesLoaded now says whether the tiles under THIS camera are in.
+    const ts = tileset();
+    const wasReady = viewStep.ready;
+    viewStep = viewReadyStep(viewStep, {tilesOn: state.tiles && !!ts && ts.show, tilesLoaded: !!ts?.tilesLoaded, moved: false});
+    if (!viewStep.ready) viewReadyAt = null;
+    else if (!wasReady || !viewReadyAt) viewReadyAt = C.Cartesian3.clone(viewer.camera.positionWC);
+    state.viewReady = !!viewReadyAt;
   });
   return state;
 }

@@ -110,21 +110,17 @@ test('ecliptic showcase tilt stays rounder than 40 degrees for readable orbits',
   assert.ok(SHOWCASE.ecl.tilt <= 40 * Math.PI / 180, `ecl tilt ${SHOWCASE.ecl.tilt}`);
 });
 
-test('street view ready: ignores stale tilesLoaded after a reset and waits for the new view', async () => {
+test('street view ready: latches only on a post-render tilesLoaded, resets on a jump or back to orbit', async () => {
   const {viewReadyStep, VIEW_START} = await load();
-  const run = (frames, s = VIEW_START) => frames.map(f => (s = viewReadyStep(s, {tilesOn: true, moved: false, ...f})).ready);
-  // Coarse tiles are up but the street tiles under the view are not: tilesLoaded is false, so the globe stays.
-  assert.deepEqual(run([{tilesLoaded: false}, {tilesLoaded: false}, {tilesLoaded: false}]), [false, false, false]);
-  // The first frames after tiles switch on read the previous view's stale true: never latch on it.
-  assert.deepEqual(run([{tilesLoaded: true}, {tilesLoaded: false}, {tilesLoaded: false}, {tilesLoaded: true}]),
-    [false, false, false, true]);
-  // Once ready, more detail streaming in while panning keeps it ready.
-  const ready = {ready: true, settle: 0};
+  // Before render the step is always given tilesLoaded false, so it can never latch from the previous view's flag.
+  assert.equal(viewReadyStep(VIEW_START, {tilesOn: true, tilesLoaded: false, moved: false}).ready, false);
+  // After render, the current view's tilesLoaded latches it.
+  const ready = viewReadyStep(VIEW_START, {tilesOn: true, tilesLoaded: true, moved: false});
+  assert.equal(ready.ready, true);
+  // More detail streaming in while panning keeps it ready.
   assert.equal(viewReadyStep(ready, {tilesOn: true, tilesLoaded: false, moved: false}).ready, true);
-  // A long jump resets, and the stale true from the old area is not trusted right away.
-  const s1 = viewReadyStep(ready, {tilesOn: true, tilesLoaded: true, moved: true});
-  assert.equal(s1.ready, false);
-  assert.deepEqual(run([{tilesLoaded: true}, {tilesLoaded: false}, {tilesLoaded: true}], s1), [false, false, true]);
+  // A long jump resets (before render, tilesLoaded false).
+  assert.equal(viewReadyStep(ready, {tilesOn: true, tilesLoaded: false, moved: true}).ready, false);
   // Back to orbit resets.
   assert.equal(viewReadyStep(ready, {tilesOn: false, tilesLoaded: true, moved: false}).ready, false);
 });

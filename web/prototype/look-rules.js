@@ -9,17 +9,17 @@ export function tilesShown(height, wasShown) {
   return wasShown;
 }
 
-// Street-view readiness latch, stepped once per frame before render. Cesium's tilesLoaded describes the LAST rendered
-// view, so after a reset (tiles just switched on, or the camera jumped away from where the view was ready) the flag is
-// stale for the frame that follows: wait VIEW_SETTLE_FRAMES rendered frames before trusting it again. Once ready it stays
-// ready until a reset, so streaming in more detail while panning never brings the globe back.
-export const VIEW_SETTLE_FRAMES = 2;
-export const VIEW_START = Object.freeze({ready: false, settle: VIEW_SETTLE_FRAMES});
+// Street-view readiness latch. Cesium computes tilesLoaded while it renders, for the camera of that frame, so the
+// flag is only trusted AFTER render (scene.postRender): the preRender step passes tilesLoaded false and can only keep or
+// reset the latch, never set it from the previous view's flag. A reset (tiles switched off, or the camera jumped away
+// from where the view was ready) happens before render, so the jump's first frame already shows the globe and haze.
+// Once ready it stays ready until a reset, so streaming in more detail while panning never brings the globe back.
+export const VIEW_START = Object.freeze({ready: false});
+export const VIEW_READY = Object.freeze({ready: true});
 export function viewReadyStep(s, {tilesOn, tilesLoaded, moved}) {
-  if (!tilesOn || (s.ready && moved)) return VIEW_START;
-  if (s.ready) return s;
-  if (s.settle > 0) return {ready: false, settle: s.settle - 1};
-  return tilesLoaded ? {ready: true, settle: 0} : s;
+  if (!tilesOn) return VIEW_START;
+  if (s.ready && !moved) return s;
+  return tilesLoaded ? VIEW_READY : VIEW_START;
 }
 
 // Clouds fade in as the camera climbs past the tiles, and are full from a whole-globe view.
