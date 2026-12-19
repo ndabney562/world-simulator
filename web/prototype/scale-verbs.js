@@ -370,13 +370,13 @@ export function initScaleVerbs(w) {
         sfx?.play?.('bless');
         micro?.applyAction?.('bless');
         sim?.aid?.(loc.lat, loc.lon);
-        toast('Host healed — cellular immunity restored', 2200);
+        toast(micro?.host ? 'Host healed — cellular immunity restored' : 'Aid sent to this neighbourhood — city-wide, not this one resident', 2400);
       } else if (verb.id === 'infect') {
         screenFlash('rgba(244,63,94,0.28)');
         sfx?.play?.('outbreak');
         micro?.applyAction?.('infect');
         sim?.castOutbreak?.(loc.lat, loc.lon);
-        toast('Pathogen introduced to host', 2200);
+        toast(micro?.host ? 'Pathogen introduced to host' : 'Outbreak seeded in this neighbourhood — city-wide, not this one resident', 2400);
       } else if (verb.id === 'fever') {
         screenFlash('rgba(245,158,11,0.24)');
         sfx?.play?.('quake');

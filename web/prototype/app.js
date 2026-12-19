@@ -88,7 +88,12 @@ for (const m of LANDMARKS) {
 }
 // + and − step one power of ten; no gesture needed to discover zoom.
 document.getElementById('zoom-in').addEventListener('click', () => flyToL(currentL - deepZoomStepScale(currentL)));
-document.getElementById('zoom-out').addEventListener('click', () => flyToL(currentL + deepZoomStepScale(currentL)));
+document.getElementById('zoom-out').addEventListener('click', () => {
+  // Earth's L is clamped at its top bound, so a plain step could never reach Space: cross the boundary explicitly (ADR 0052).
+  const next = currentL + deepZoomStepScale(currentL);
+  if (syncDepthLayer() === 'earth' && next >= DEPTH_LAYERS.earth.maxL) return enterLayer('space', {L: Math.max(9.2, LforDist(SWITCH_M) + 0.15)});
+  flyToL(next);
+});
 let thumbL = NaN;
 function rulerThumb(L) { if (L === thumbL) return; thumbL = L; thumb.style.top = `calc(12px + (100% - 24px) * ${rulerFracForL(L)})`; for (const m of LANDMARKS) m.el.classList.toggle('near', Math.abs(m.L - L) < 0.45); }
 (() => { // drag the ruler to scrub the zoom; a tap flies to the nearest named stop

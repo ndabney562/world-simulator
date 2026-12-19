@@ -102,6 +102,8 @@ export function initHud(world = globalThis.worldSim) {
       b.addEventListener('click', () => {
         const w = globalThis.worldSim || world;
         closeScalePop();
+        // The Body Atlas stop always opens the human atlas, not the last organ or matter sample picked.
+        if (stop.layer === 'body') w?.micro?.setBioSystem?.('atlas');
         if (w?.enterLayer) w.enterLayer(stop.layer, {L: stop.L});
         else if (w?.flyToL) w.flyToL(stop.L);
       });
