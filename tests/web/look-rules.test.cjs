@@ -126,3 +126,13 @@ test('street view ready: latches only on a post-render tilesLoaded, resets on a 
   // Back to orbit resets.
   assert.equal(viewReadyStep(ready, {tilesOn: false, tilesLoaded: true, moved: false}).ready, false);
 });
+
+test('viewChanged: jumps past max(250 m, 0.6 x height) or turns past 35 degrees', async () => {
+  const {viewChanged} = await load();
+  assert.equal(viewChanged({dist: 100, height: 300}), false, 'small pan at street height');
+  assert.equal(viewChanged({dist: 1000, height: 300}), true, '1 km jump at street height');
+  assert.equal(viewChanged({dist: 1000, height: 2000}), false, '1 km at 2 km up is a small move');
+  assert.equal(viewChanged({dist: 1500, height: 2000}), true);
+  assert.equal(viewChanged({dist: 0, height: 300, dirDot: Math.cos(20 * Math.PI / 180)}), false);
+  assert.equal(viewChanged({dist: 0, height: 300, dirDot: Math.cos(50 * Math.PI / 180)}), true);
+});

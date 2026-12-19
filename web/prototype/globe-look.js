@@ -1,11 +1,11 @@
 // The globe from far away (ADR 0049 item 6): a lit Earth with a real night side, city lights, a drifting cloud
 // layer and the atmosphere, in the style of Google Earth. Close in, the Google photoreal tiles take over
 // (look-rules.js tilesShown). Textures: Solar System Scope (CC BY 4.0, from NASA data), docs/legal/third-party-textures.md.
-import {tilesShown, cloudAlpha, simClockMs, viewReadyStep, VIEW_START} from './look-rules.js';
+import {tilesShown, cloudAlpha, simClockMs, viewReadyStep, viewChanged, VIEW_START} from './look-rules.js';
 
 const TEX = 'textures/';
 
-export function initGlobeLook({C, viewer, tileset, simDay}) {
+export function initGlobeLook({C, viewer, tileset, simDay, now = () => performance.now()}) {
   viewer.creditDisplay.addStaticCredit(new C.Credit('Earth and planet textures: <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener">Solar System Scope</a>, CC BY 4.0', false)); // listed under Data attribution, beside Google's
   const scene = viewer.scene, globe = scene.globe;
   // Day surface over the bundled Natural Earth fallback, then the night lights, shown only on the dark side.
@@ -53,15 +53,15 @@ export function initGlobeLook({C, viewer, tileset, simDay}) {
   }));
 
   const state = {tiles: false, ready: false, viewReady: false, clouds, day, night, cloudAlpha: 0};
-  let viewReadyAt = null; // camera position (WC) where the tiles under the view finished loading
+  let viewReadyAt = null, viewReadyDir = null; // camera position and direction (WC) where the view last finished loading
   let viewStep = VIEW_START; // viewReadyStep latch (look-rules.js)
   // While the tiles under a street view are still streaming in, the coarse first tiles fade into the street sky's haze
   // (u_loadHaze in gradeTiles) instead of showing hard-edged patches over the globe; it clears once the view is ready.
   let loadHaze = 0;
   const spaceBg = C.Color.BLACK.clone(), streetTwilight = C.Color.fromCssColorString('#2b4162'), streetDay = C.Color.fromCssColorString('#7eb4e6'), tmpCamNorm = new C.Cartesian3();
-  let lastT = performance.now();
+  let lastT = now();
   scene.preRender.addEventListener(() => {
-    const t = performance.now(), dt = Math.min(0.5, (t - lastT) / 1000); lastT = t;
+    const t = now(), dt = Math.min(0.5, (t - lastT) / 1000); lastT = t;
     setClock(simDay());
     const height = viewer.camera.positionCartographic.height;
     if (scene.skyBox) scene.skyBox.show = height > 5000;
@@ -80,10 +80,15 @@ export function initGlobeLook({C, viewer, tileset, simDay}) {
     // Keep the lit globe until the tiles under THIS view have loaded (tilesLoaded), not merely any tile anywhere: on a
     // slow network the first coarse tiles used to hide the globe and leave a flat olive void at street level (P0,
     // 2026-12-18 teardown). The latch is only set after render (postRender below), when tilesLoaded describes this
-    // frame's camera; here it can only reset: tiles off (back to orbit) or a jump of more than ~3 km.
-    const moved = !!viewReadyAt && C.Cartesian3.distance(viewer.camera.positionWC, viewReadyAt) > 3000;
+    // frame's camera; here it can only reset: tiles off (back to orbit), or the view changed (viewChanged: a jump or a
+    // big turn away from where it last finished loading).
+    const camDir = viewer.camera.directionWC;
+    const moved = !!viewReadyAt && viewChanged({
+      dist: C.Cartesian3.distance(viewer.camera.positionWC, viewReadyAt), height,
+      dirDot: camDir && viewReadyDir ? C.Cartesian3.dot(camDir, viewReadyDir) : 1,
+    });
     viewStep = viewReadyStep(viewStep, {tilesOn: state.tiles && !!ts, tilesLoaded: false, moved});
-    if (!viewStep.ready) viewReadyAt = null;
+    if (!viewStep.ready) viewReadyAt = viewReadyDir = null;
     state.viewReady = !!viewReadyAt;
     const globeOn = !state.tiles || !viewReadyAt; // then hide the globe so WGS84 never buries coastal streets
     if (globe.show !== globeOn) globe.show = globeOn;
@@ -97,7 +102,7 @@ export function initGlobeLook({C, viewer, tileset, simDay}) {
     material.uniforms.opacity = state.cloudAlpha;
     material.uniforms.drift = (material.uniforms.drift + dt * 0.0006) % 1; // one turn in about 28 minutes
   });
-  let lastCamPos = null, lastCamDir = null, stillFrames = 0;
+  let lastCamPos = null, lastCamDir = null, stillFrames = 0, stillSince = 0;
   scene.postRender.addEventListener(() => {
     // Cesium has just traversed the current view: tilesLoaded now says whether the tiles under THIS camera are in, but
     // only once the camera has stopped: while it moves (and for one frame after, as Cesium falls back to the previous
@@ -105,14 +110,23 @@ export function initGlobeLook({C, viewer, tileset, simDay}) {
     const cam = viewer.camera, pos = cam.positionWC, dir = cam.directionWC;
     const still = !!lastCamPos && C.Cartesian3.distance(pos, lastCamPos) < 0.01 &&
       (!dir || !lastCamDir || C.Cartesian3.dot(dir, lastCamDir) > 1 - 1e-9);
+    const t = now();
+    if (!still) stillSince = t;
     stillFrames = still ? stillFrames + 1 : 0;
     lastCamPos = C.Cartesian3.clone(pos, lastCamPos || undefined);
     if (dir) lastCamDir = C.Cartesian3.clone(dir, lastCamDir || undefined);
     const ts = tileset();
-    const wasReady = viewStep.ready;
-    viewStep = viewReadyStep(viewStep, {tilesOn: state.tiles && !!ts && ts.show, tilesLoaded: !!ts?.tilesLoaded, moved: false, still: stillFrames >= 2});
-    if (!viewStep.ready) viewReadyAt = null;
-    else if (!wasReady || !viewReadyAt) viewReadyAt = C.Cartesian3.clone(viewer.camera.positionWC);
+    const settleMs = (ts?.foveatedScreenSpaceError === false ? 0 : (ts?.foveatedTimeDelay ?? 0.2) * 1000) + 100;
+    const loaded = !!ts?.tilesLoaded;
+    const settled = stillFrames >= 2 && t - stillSince >= settleMs;
+    viewStep = viewReadyStep(viewStep, {tilesOn: state.tiles && !!ts && ts.show, tilesLoaded: loaded, moved: false, still: settled});
+    if (!viewStep.ready) viewReadyAt = viewReadyDir = null;
+    else if ((loaded && settled) || !viewReadyAt) {
+      // The anchor moves to wherever the camera rests with its view fully loaded (never while moving, when tilesLoaded
+      // can be a false positive), so a long pan or a jump is measured from the last place that really loaded.
+      viewReadyAt = C.Cartesian3.clone(pos, viewReadyAt || undefined);
+      if (dir) viewReadyDir = C.Cartesian3.clone(dir, viewReadyDir || undefined);
+    }
     state.viewReady = !!viewReadyAt;
   });
   return state;

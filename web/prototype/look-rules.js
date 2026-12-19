@@ -16,8 +16,18 @@ export function tilesShown(height, wasShown) {
 // Once ready it stays ready until a reset, so streaming in more detail while panning never brings the globe back.
 export const VIEW_START = Object.freeze({ready: false});
 export const VIEW_READY = Object.freeze({ready: true});
+// Has the view changed enough that the tiles loaded for the old one say nothing about it? A jump of more than
+// max(250 m, 0.6 x height) from where the view last finished loading, or a turn of more than ~35 degrees. Small pans
+// that only stream finer detail stay under it.
+export const VIEW_TURN_DOT = Math.cos(35 * Math.PI / 180);
+export function viewChanged({dist, height, dirDot = 1}) {
+  return dist > Math.max(250, 0.6 * Math.max(0, height)) || dirDot < VIEW_TURN_DOT;
+}
+
 // still: the camera has not moved for the last two rendered frames. While it moves, Cesium (cullRequestsWhileMoving)
 // may skip requesting the missing tiles, and tilesLoaded only counts requests in flight, so it reads true too early.
+// Cesium's foveated loading also defers off-centre requests for foveatedTimeDelay after the camera stops, so
+// globe-look only reports still once the camera has rested longer than that.
 export function viewReadyStep(s, {tilesOn, tilesLoaded, moved, still = false}) {
   if (!tilesOn) return VIEW_START;
   if (s.ready && !moved) return s;
