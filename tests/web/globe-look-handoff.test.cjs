@@ -74,7 +74,29 @@ test('a jump right after the previous view loads does not inherit its readiness'
 
 test('a jump from a latched view brings the globe back in the same frame', async () => {
   const {h} = await start();
-  frame(h, true); frame(h, true);       // A ready, globe hidden
+  for (let i = 0; i < 4; i++) frame(h, true); // A ready (camera still two frames), globe hidden
+  assert.equal(h.globe.show, false);
   h.camera.positionWC = new V3(6378137 + 300, 0, 10000);
   assert.equal(frame(h, false), true);
+});
+
+test('tilesLoaded right after a jump (requests culled while moving) does not hide the globe', async () => {
+  const {h} = await start();
+  frame(h, false); frame(h, false); frame(h, true); frame(h, true);
+  assert.equal(h.globe.show, false, 'view A ready');
+  // Jump to an uncached street: Cesium culls the new requests while the camera moves, so tilesLoaded reads true.
+  h.camera.positionWC = new V3(6378137 + 300, 20000, 0);
+  assert.equal(frame(h, true), true, 'jump frame draws the globe');
+  assert.equal(frame(h, true), true, 'first still frame: Cesium still uses the last motion, keep the globe');
+  assert.equal(frame(h, false), true, 'requests issued once still: globe stays while B loads');
+  frame(h, true);
+  assert.equal(frame(h, true), false, 'B really loaded with the camera still: globe hidden');
+});
+
+test('a camera that keeps moving never latches on tilesLoaded alone', async () => {
+  const {h} = await start();
+  for (let i = 1; i <= 6; i++) {
+    h.camera.positionWC = new V3(6378137 + 300, i * 50, 0); // panning 50 m a frame, under the 3 km jump threshold
+    assert.equal(frame(h, true), true, `moving frame ${i}`);
+  }
 });

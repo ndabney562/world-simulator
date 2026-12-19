@@ -97,11 +97,20 @@ export function initGlobeLook({C, viewer, tileset, simDay}) {
     material.uniforms.opacity = state.cloudAlpha;
     material.uniforms.drift = (material.uniforms.drift + dt * 0.0006) % 1; // one turn in about 28 minutes
   });
+  let lastCamPos = null, lastCamDir = null, stillFrames = 0;
   scene.postRender.addEventListener(() => {
-    // Cesium has just traversed the current view: tilesLoaded now says whether the tiles under THIS camera are in.
+    // Cesium has just traversed the current view: tilesLoaded now says whether the tiles under THIS camera are in, but
+    // only once the camera has stopped: while it moves (and for one frame after, as Cesium falls back to the previous
+    // frame's motion) requests for missing tiles can be culled, and tilesLoaded reads true with the view still empty.
+    const cam = viewer.camera, pos = cam.positionWC, dir = cam.directionWC;
+    const still = !!lastCamPos && C.Cartesian3.distance(pos, lastCamPos) < 0.01 &&
+      (!dir || !lastCamDir || C.Cartesian3.dot(dir, lastCamDir) > 1 - 1e-9);
+    stillFrames = still ? stillFrames + 1 : 0;
+    lastCamPos = C.Cartesian3.clone(pos, lastCamPos || undefined);
+    if (dir) lastCamDir = C.Cartesian3.clone(dir, lastCamDir || undefined);
     const ts = tileset();
     const wasReady = viewStep.ready;
-    viewStep = viewReadyStep(viewStep, {tilesOn: state.tiles && !!ts && ts.show, tilesLoaded: !!ts?.tilesLoaded, moved: false});
+    viewStep = viewReadyStep(viewStep, {tilesOn: state.tiles && !!ts && ts.show, tilesLoaded: !!ts?.tilesLoaded, moved: false, still: stillFrames >= 2});
     if (!viewStep.ready) viewReadyAt = null;
     else if (!wasReady || !viewReadyAt) viewReadyAt = C.Cartesian3.clone(viewer.camera.positionWC);
     state.viewReady = !!viewReadyAt;

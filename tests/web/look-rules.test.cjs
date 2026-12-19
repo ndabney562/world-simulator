@@ -114,8 +114,10 @@ test('street view ready: latches only on a post-render tilesLoaded, resets on a 
   const {viewReadyStep, VIEW_START} = await load();
   // Before render the step is always given tilesLoaded false, so it can never latch from the previous view's flag.
   assert.equal(viewReadyStep(VIEW_START, {tilesOn: true, tilesLoaded: false, moved: false}).ready, false);
-  // After render, the current view's tilesLoaded latches it.
-  const ready = viewReadyStep(VIEW_START, {tilesOn: true, tilesLoaded: true, moved: false});
+  // After render, tilesLoaded while the camera is still moving (Cesium may have culled the requests) does not latch.
+  assert.equal(viewReadyStep(VIEW_START, {tilesOn: true, tilesLoaded: true, moved: false, still: false}).ready, false);
+  // After render with the camera still, the current view's tilesLoaded latches it.
+  const ready = viewReadyStep(VIEW_START, {tilesOn: true, tilesLoaded: true, moved: false, still: true});
   assert.equal(ready.ready, true);
   // More detail streaming in while panning keeps it ready.
   assert.equal(viewReadyStep(ready, {tilesOn: true, tilesLoaded: false, moved: false}).ready, true);

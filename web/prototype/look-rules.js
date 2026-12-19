@@ -16,10 +16,12 @@ export function tilesShown(height, wasShown) {
 // Once ready it stays ready until a reset, so streaming in more detail while panning never brings the globe back.
 export const VIEW_START = Object.freeze({ready: false});
 export const VIEW_READY = Object.freeze({ready: true});
-export function viewReadyStep(s, {tilesOn, tilesLoaded, moved}) {
+// still: the camera has not moved for the last two rendered frames. While it moves, Cesium (cullRequestsWhileMoving)
+// may skip requesting the missing tiles, and tilesLoaded only counts requests in flight, so it reads true too early.
+export function viewReadyStep(s, {tilesOn, tilesLoaded, moved, still = false}) {
   if (!tilesOn) return VIEW_START;
   if (s.ready && !moved) return s;
-  return tilesLoaded ? VIEW_READY : VIEW_START;
+  return tilesLoaded && still ? VIEW_READY : VIEW_START;
 }
 
 // Clouds fade in as the camera climbs past the tiles, and are full from a whole-globe view.
