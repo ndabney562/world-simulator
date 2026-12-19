@@ -669,7 +669,12 @@ function enterLayer(layerId, opts = {}) {
     return true;
   }
   if (!micro) { toast('The street simulation is still loading.'); return false; }
-  if (space.active) exitSpace();
+  if (space.active) {
+    exitSpace();
+    // exitSpace() hands Cesium the cosmic pose; park the Earth camera on the whole-planet view (13,000 km across,
+    // inside Earth's bounds) so stepping back out of Body/Cell/Quantum returns to Earth, not a camera light-years away (ADR 0052).
+    flyToL(Math.min(DEPTH_LAYERS.earth.maxL, 7.12), true);
+  }
   activeDepthLayer = layerId;
   micro.setLayerBounds(layer.minL, layer.maxL);
   if (layerId === 'body') micro.resetBodyFraming?.();
