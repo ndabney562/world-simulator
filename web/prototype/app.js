@@ -776,6 +776,7 @@ let flight = null;
 function flyToL(L, instant = false) {
   L = Math.min(MAX_L, Math.max(FLOOR_L, L));
   if (L > DEPTH_LAYERS.earth.maxL) { // canonical bound (ADR 0052), so a rail jump and the HUD agree
+    flight = null; // the latest selection wins: drop a pending Space->Earth handoff
     enterLayer('space', {L, instant});
     return;
   }

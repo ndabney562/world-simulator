@@ -375,8 +375,9 @@ export function initScaleVerbs(w) {
     }
     if (mode === 'body') {
       const loc = currentStreetCoords();
-      // Rust keeps a deceased host Dead: then only the city-wide effect happened (health 2 = Dead).
-      const hostAlive = () => !!micro?.host && micro.host.health !== 2;
+      // Rust keeps a deceased host Dead: then only the city-wide effect happened (health 2 = Dead). Read the simulated
+      // result (micro.state.health from the Rust snapshot), not micro.host.health, which applyAction overwrites with the request.
+      const hostAlive = () => !!micro?.host && (micro.state?.health ?? micro.host.health) !== 2;
       if (verb.id === 'bless') {
         if (!bodyCast('aid', loc.lat, loc.lon, () => sim?.aid?.(loc.lat, loc.lon))) return;
         screenFlash('rgba(120,245,200,0.26)');

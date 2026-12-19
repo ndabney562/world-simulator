@@ -139,7 +139,7 @@ test('Globe verbs ignore Body casts; rail jumps use the canonical Earth bound; d
   const read = f => fs.readFileSync(path.join(root, f), 'utf8');
   const sv = read('web/prototype/scale-verbs.js');
   assert.match(sv, /onCast\?\.\(\(power, lat, lon, placeId, meta\) => \{[\s\S]{0,120}if \(!activeGlobeVerb \|\| meta\?\.source === 'body'\) return;/);
-  assert.match(sv, /const hostAlive = \(\) => !!micro\?\.host && micro\.host\.health !== 2;/);
+  assert.match(sv, /const hostAlive = \(\) => !!micro\?\.host && \(micro\.state\?\.health \?\? micro\.host\.health\) !== 2;/);
   assert.doesNotMatch(sv, /toast\(micro\?\.host \?/);
-  assert.match(read('web/prototype/app.js'), /function flyToL[\s\S]{0,120}if \(L > DEPTH_LAYERS\.earth\.maxL\)/);
+  assert.match(read('web/prototype/app.js'), /function flyToL[\s\S]{0,120}if \(L > DEPTH_LAYERS\.earth\.maxL\)[^\n]*\n\s*flight = null;/);
 });
