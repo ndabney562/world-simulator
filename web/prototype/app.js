@@ -141,7 +141,16 @@ const globeLook = initGlobeLook({C, viewer, tileset: () => tileset, simDay: () =
 const ctl = scene.screenSpaceCameraController;
 ctl.minimumZoomDistance = 1.5;
 // Wheel/pinch zoom stops at Earth's real top bound (ADR 0052), not just the HUD; crossing to Space stays an explicit step.
-const syncEarthZoomBound = () => { ctl.maximumZoomDistance = earthZoomCeiling(DEPTH_LAYERS.earth.maxL, ccam.frustum.fov, ccam.frustum.aspectRatio, SWITCH_M * 0.96); };
+// The aspect comes from the canvas, not the frustum: Cesium only updates the frustum when it renders, and its loop is paused in Space/Body.
+const syncEarthZoomBound = () => {
+  const cv = scene.canvas, aspect = cv.clientWidth && cv.clientHeight ? cv.clientWidth / cv.clientHeight : ccam.frustum.aspectRatio;
+  const max = earthZoomCeiling(DEPTH_LAYERS.earth.maxL, ccam.frustum.fov, aspect, SWITCH_M * 0.96);
+  ctl.maximumZoomDistance = max;
+  // A rotate to a wider screen can leave the Earth view wider than maxL: bring it back inside (ADR 0052).
+  const onEarth = !document.body.classList.contains('space') && !globalThis.worldSim?.micro?.active;
+  const h = ccam.positionCartographic?.height;
+  if (onEarth && Number.isFinite(h) && h > max) ccam.moveForward(h - max);
+};
 syncEarthZoomBound();
 addEventListener('resize', () => requestAnimationFrame(syncEarthZoomBound));
 ctl.enableCollisionDetection = true;

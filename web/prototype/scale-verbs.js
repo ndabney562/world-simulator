@@ -242,10 +242,11 @@ export function initScaleVerbs(w) {
 
   // Body casts go through the planet cast lifecycle (plague.js castAt): a refused cast (campaign points) gets
   // the refusal toast and no success effects; an accepted one starts the clock and refreshes the HUD.
-  function bodyCast(run) {
+  function bodyCast(power, lat, lon, run) {
     const placeId = run?.();
     if (!(placeId >= 1)) { toast('Not enough points for that power yet.'); return false; }
-    plague?.start?.();
+    if (plague?.acceptCast) plague.acceptCast(power, lat, lon, placeId);
+    else plague?.start?.();
     return true;
   }
 
@@ -374,13 +375,13 @@ export function initScaleVerbs(w) {
     if (mode === 'body') {
       const loc = currentStreetCoords();
       if (verb.id === 'bless') {
-        if (!bodyCast(() => sim?.aid?.(loc.lat, loc.lon))) return;
+        if (!bodyCast('aid', loc.lat, loc.lon, () => sim?.aid?.(loc.lat, loc.lon))) return;
         screenFlash('rgba(120,245,200,0.26)');
         sfx?.play?.('bless');
         micro?.applyAction?.('bless');
         toast(micro?.host ? 'Host healed — cellular immunity restored' : 'Aid sent to this neighbourhood — city-wide, not this one resident', 2400);
       } else if (verb.id === 'infect') {
-        if (!bodyCast(() => sim?.castOutbreak?.(loc.lat, loc.lon))) return;
+        if (!bodyCast('outbreak', loc.lat, loc.lon, () => sim?.castOutbreak?.(loc.lat, loc.lon))) return;
         screenFlash('rgba(244,63,94,0.28)');
         sfx?.play?.('outbreak');
         micro?.applyAction?.('infect');
@@ -392,7 +393,7 @@ export function initScaleVerbs(w) {
         // Fever advances the host's immune simulation one step; the faster antibodies are a Cell-view effect.
         toast('Fever spike — the host\'s immune response steps forward. Dive to Cell to watch the antibodies.', 2600);
       } else if (verb.id === 'antiviral') {
-        if (!bodyCast(() => sim?.aid?.(loc.lat, loc.lon))) return;
+        if (!bodyCast('aid', loc.lat, loc.lon, () => sim?.aid?.(loc.lat, loc.lon))) return;
         screenFlash('rgba(52,211,153,0.28)');
         sfx?.play?.('aid');
         micro?.applyAction?.('antiviral');

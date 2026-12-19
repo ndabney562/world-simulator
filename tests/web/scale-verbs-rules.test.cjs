@@ -109,9 +109,16 @@ test('Body dock casts use the cast lifecycle and Body zoom keeps aim (Codex P2s,
   const body = sv.slice(sv.indexOf("if (mode === 'body') {"), sv.indexOf("if (mode === 'micro') {"));
   assert.ok(body.length > 0);
   assert.doesNotMatch(body, /^\s*sim\?\.(aid|castOutbreak)\?\.\(/m, 'no bare sim casts in Body');
-  assert.match(body, /bodyCast\(\(\) => sim\?\.castOutbreak/);
-  assert.match(sv, /function bodyCast[\s\S]{0,300}plague\?\.start\?\.\(\)/);
+  assert.match(body, /bodyCast\('outbreak', loc\.lat, loc\.lon, \(\) => sim\?\.castOutbreak/);
+  assert.match(sv, /function bodyCast[\s\S]{0,300}plague\.acceptCast\(power, lat, lon, placeId\)/);
   assert.doesNotMatch(body, /immune speed boosted/, 'Fever copy must not claim a boost Body does not apply');
   assert.match(app, /layerId === 'body' && \(prevLayer !== 'body' \|\| opts\.resetFraming\)/);
-  assert.match(app, /ctl\.maximumZoomDistance = earthZoomCeiling\(/);
+  assert.match(app, /= earthZoomCeiling\(DEPTH_LAYERS\.earth\.maxL[\s\S]{0,120}ctl\.maximumZoomDistance = max;/);
+});
+
+test('Body accepted casts reach the cast hooks (missions, goals) via plague.acceptCast (Codex round 2, PR #272)', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const pl = fs.readFileSync(path.join(__dirname, '..', '..', 'web/prototype/plague.js'), 'utf8');
+  assert.match(pl, /const acceptCast = \(power, lat, lon, placeId\) => \{ start\(\); for \(const f of castHooks\) f\(power, lat, lon, placeId\); \}/);
+  assert.match(pl, /onCast: addCastHook, start, acceptCast,/);
 });

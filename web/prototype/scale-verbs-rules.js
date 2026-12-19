@@ -19,7 +19,7 @@ export const SCALE_VERBS = {
   body: [
     {id: 'bless', icon: '✨', name: 'Heal', sfx: 'bless', desc: 'Heal this host and restore healthy vitals'},
     {id: 'infect', icon: '🦠', name: 'Infect', sfx: 'outbreak', desc: 'Introduce pathogen into this host'},
-    {id: 'fever', icon: '🌡️', name: 'Fever', sfx: 'quake', desc: 'Raise thermal immunity to boost defense'},
+    {id: 'fever', icon: '🌡️', name: 'Fever', sfx: 'quake', desc: 'Run a fever: the host\'s immune response steps forward (dive to Cell to watch)'},
     {id: 'antiviral', icon: '💊', name: 'Antiviral', sfx: 'aid', desc: 'Administer systemic antiviral treatment'},
   ],
   micro: [
