@@ -133,3 +133,13 @@ test('Body casts skip Globe bonuses; Earth bound reapplies on Body exit; fever f
   assert.ok(decay > frame && decay < atlasReturn, 'fever timer must decay before the Body Atlas early return');
   assert.equal(micro.split('fxFeverT = Math.max(0, fxFeverT - dt)').length - 1, 1);
 });
+
+test('Globe verbs ignore Body casts; rail jumps use the canonical Earth bound; dead hosts get the city-wide toast (fresh Codex review, PR #272)', () => {
+  const fs = require('node:fs'), path = require('node:path'), root = path.join(__dirname, '..', '..');
+  const read = f => fs.readFileSync(path.join(root, f), 'utf8');
+  const sv = read('web/prototype/scale-verbs.js');
+  assert.match(sv, /onCast\?\.\(\(power, lat, lon, placeId, meta\) => \{[\s\S]{0,120}if \(!activeGlobeVerb \|\| meta\?\.source === 'body'\) return;/);
+  assert.match(sv, /const hostAlive = \(\) => !!micro\?\.host && micro\.host\.health !== 2;/);
+  assert.doesNotMatch(sv, /toast\(micro\?\.host \?/);
+  assert.match(read('web/prototype/app.js'), /function flyToL[\s\S]{0,120}if \(L > DEPTH_LAYERS\.earth\.maxL\)/);
+});

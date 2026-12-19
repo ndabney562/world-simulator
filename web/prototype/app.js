@@ -775,7 +775,7 @@ function railShift() {
 let flight = null;
 function flyToL(L, instant = false) {
   L = Math.min(MAX_L, Math.max(FLOOR_L, L));
-  if (L > LforDist(SWITCH_M)) {
+  if (L > DEPTH_LAYERS.earth.maxL) { // canonical bound (ADR 0052), so a rail jump and the HUD agree
     enterLayer('space', {L, instant});
     return;
   }

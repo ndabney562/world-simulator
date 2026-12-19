@@ -314,8 +314,9 @@ export function initScaleVerbs(w) {
     paintPressed();
   });
 
-  plague.onCast?.((power, lat, lon, placeId) => {
-    if (!activeGlobeVerb) return;
+  plague.onCast?.((power, lat, lon, placeId, meta) => {
+    // A Body dock cast counts for missions but never fires or spends an armed Globe verb.
+    if (!activeGlobeVerb || meta?.source === 'body') return;
     const v = activeGlobeVerb;
     activeGlobeVerb = null;
     paintPressed();
@@ -374,18 +375,20 @@ export function initScaleVerbs(w) {
     }
     if (mode === 'body') {
       const loc = currentStreetCoords();
+      // Rust keeps a deceased host Dead: then only the city-wide effect happened (health 2 = Dead).
+      const hostAlive = () => !!micro?.host && micro.host.health !== 2;
       if (verb.id === 'bless') {
         if (!bodyCast('aid', loc.lat, loc.lon, () => sim?.aid?.(loc.lat, loc.lon))) return;
         screenFlash('rgba(120,245,200,0.26)');
         sfx?.play?.('bless');
         micro?.applyAction?.('bless');
-        toast(micro?.host ? 'Host healed — cellular immunity restored' : 'Aid sent to this neighbourhood — city-wide, not this one resident', 2400);
+        toast(hostAlive() ? 'Host healed — cellular immunity restored' : 'Aid sent to this neighbourhood — city-wide, not this one resident', 2400);
       } else if (verb.id === 'infect') {
         if (!bodyCast('outbreak', loc.lat, loc.lon, () => sim?.castOutbreak?.(loc.lat, loc.lon))) return;
         screenFlash('rgba(244,63,94,0.28)');
         sfx?.play?.('outbreak');
         micro?.applyAction?.('infect');
-        toast(micro?.host ? 'Pathogen introduced to host' : 'Outbreak seeded in this neighbourhood — city-wide, not this one resident', 2400);
+        toast(hostAlive() ? 'Pathogen introduced to host' : 'Outbreak seeded in this neighbourhood — city-wide, not this one resident', 2400);
       } else if (verb.id === 'fever') {
         screenFlash('rgba(245,158,11,0.24)');
         sfx?.play?.('quake');
