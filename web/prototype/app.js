@@ -672,7 +672,7 @@ function enterLayer(layerId, opts = {}) {
   }
   if (layerId === 'earth') {
     activeDepthLayer = 'earth';
-    if (micro?.active) micro.exit(true);
+    if (micro?.active) { micro.exit(true); syncEarthZoomBound(); requestAnimationFrame(syncEarthZoomBound); } // a rotate while in Body must not leave Earth past maxL (ADR 0052)
     if (space.active) {
       const targetL = clampLForLayer('earth', opts.L ?? layer.entryL);
       space.focus = null; space.pan.set(0, 0, 0);

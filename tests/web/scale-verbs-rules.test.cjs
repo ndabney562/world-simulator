@@ -119,6 +119,17 @@ test('Body dock casts use the cast lifecycle and Body zoom keeps aim (Codex P2s,
 test('Body accepted casts reach the cast hooks (missions, goals) via plague.acceptCast (Codex round 2, PR #272)', () => {
   const fs = require('node:fs'), path = require('node:path');
   const pl = fs.readFileSync(path.join(__dirname, '..', '..', 'web/prototype/plague.js'), 'utf8');
-  assert.match(pl, /const acceptCast = \(power, lat, lon, placeId\) => \{ start\(\); for \(const f of castHooks\) f\(power, lat, lon, placeId\); \}/);
+  assert.match(pl, /const acceptCast = \(power, lat, lon, placeId\) => \{ start\(\); for \(const f of castHooks\) f\(power, lat, lon, placeId, \{source: 'body'\}\); \}/);
   assert.match(pl, /onCast: addCastHook, start, acceptCast,/);
+});
+
+test('Body casts skip Globe bonuses; Earth bound reapplies on Body exit; fever fades in every view (Codex round 3, PR #272)', () => {
+  const fs = require('node:fs'), path = require('node:path'), root = path.join(__dirname, '..', '..');
+  const read = f => fs.readFileSync(path.join(root, f), 'utf8');
+  assert.match(read('web/prototype/missions.js'), /onCast\?\.\(\(power, lat, lon, placeId, meta\)[\s\S]{0,200}if \(activeBonus && meta\?\.source !== 'body'\)/);
+  assert.match(read('web/prototype/app.js'), /if \(micro\?\.active\) \{ micro\.exit\(true\); syncEarthZoomBound\(\);/);
+  const micro = read('web/prototype/micro.js');
+  const frame = micro.indexOf('function microFrame('), atlasReturn = micro.indexOf('wasInAtlas = true;', frame), decay = micro.indexOf('fxFeverT = Math.max(0, fxFeverT - dt)', frame);
+  assert.ok(decay > frame && decay < atlasReturn, 'fever timer must decay before the Body Atlas early return');
+  assert.equal(micro.split('fxFeverT = Math.max(0, fxFeverT - dt)').length - 1, 1);
 });

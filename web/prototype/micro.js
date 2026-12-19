@@ -1238,6 +1238,8 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   function microFrame(dt, t, simDt = dt) {
     M.targetL = Math.max(M.layerMinL, Math.min(M.layerMaxL, Math.max(M.targetL, DEEP_MIN_L)));
     M.L += (M.targetL - M.L) * (1 - Math.exp(-dt * 6));
+    // Fever fades on real time in every view (Body Atlas returns early below), so a Body fever is spent before Cell.
+    if (fxFeverT > 0) fxFeverT = Math.max(0, fxFeverT - dt);
     const curHostLayer = globalThis.worldSim?.depthLayer?.() || layerForState({spaceActive: false, microActive: M.active, L: M.L});
     if (curHostLayer !== lastHostLayer) {
       lastHostLayer = curHostLayer;
@@ -1347,7 +1349,6 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     }
 
     // Interactive homing Y-shaped antibodies + antiviral/fever sweep animation.
-    if (fxFeverT > 0) fxFeverT = Math.max(0, fxFeverT - dt);
     const feverK = Math.min(1, fxFeverT / 1.5);
     if (fxAbs.length) {
       let kept = 0;

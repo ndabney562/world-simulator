@@ -345,7 +345,8 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
   const start = (keepRate = false) => { state.started = true; if (!keepRate && state.rate === 0) setRate(1); refresh(); };
   // A cast Rust accepted outside castAt (the Body dock): start the clock, refresh, and tell the cast hooks
   // (missions, goals) so it counts like a globe cast, without the globe marker or camera flight.
-  const acceptCast = (power, lat, lon, placeId) => { start(); for (const f of castHooks) f(power, lat, lon, placeId); };
+  // meta.source = 'body' tells hooks this was no armed Globe power (missions skips Globe bonus effects for it).
+  const acceptCast = (power, lat, lon, placeId) => { start(); for (const f of castHooks) f(power, lat, lon, placeId, {source: 'body'}); };
   return {tick, castAt, arm, reset, resume, onReset, onCast: addCastHook, start, acceptCast, setRate, refresh, nameOf,
     get rate() { return state.rate; }, get dayRate() { return DAY_RATES[state.rate] ?? 0; }, get paused() { return DAY_RATES[state.rate] === 0; },
     get armed() { return state.armed; }, get reached() { return state.snap.placesReached; }, get snapshot() { return state.snap; },
