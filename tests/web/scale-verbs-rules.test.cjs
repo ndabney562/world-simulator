@@ -90,3 +90,28 @@ test('Street target picker prefers nearest tapped resident, then selected, then 
   assert.equal(streetVerbMeta('bless').kind, 'aid');
   assert.equal(streetVerbMeta('unknown'), null);
 });
+
+test('cellTapAllowed: matter samples ignore combat taps (Codex P2, PR #272)', async () => {
+  const {cellTapAllowed} = await import('../../web/prototype/scale-verbs-rules.js');
+  assert.equal(cellTapAllowed({microActive: true, layerId: 'cellular', matterId: 'human'}), true);
+  assert.equal(cellTapAllowed({microActive: true, layerId: 'cellular', matterId: 'water'}), false);
+  assert.equal(cellTapAllowed({microActive: true, layerId: 'body', matterId: 'human'}), false);
+  assert.equal(cellTapAllowed({microActive: false, layerId: 'cellular'}), false);
+  assert.equal(cellTapAllowed({microActive: true, layerId: null, microL: -2}), true);
+  assert.equal(cellTapAllowed({microActive: true, layerId: null, microL: -0.5}), false);
+});
+
+test('Body dock casts use the cast lifecycle and Body zoom keeps aim (Codex P2s, PR #272)', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const root = path.join(__dirname, '..', '..');
+  const sv = fs.readFileSync(path.join(root, 'web/prototype/scale-verbs.js'), 'utf8');
+  const app = fs.readFileSync(path.join(root, 'web/prototype/app.js'), 'utf8');
+  const body = sv.slice(sv.indexOf("if (mode === 'body') {"), sv.indexOf("if (mode === 'micro') {"));
+  assert.ok(body.length > 0);
+  assert.doesNotMatch(body, /^\s*sim\?\.(aid|castOutbreak)\?\.\(/m, 'no bare sim casts in Body');
+  assert.match(body, /bodyCast\(\(\) => sim\?\.castOutbreak/);
+  assert.match(sv, /function bodyCast[\s\S]{0,300}plague\?\.start\?\.\(\)/);
+  assert.doesNotMatch(body, /immune speed boosted/, 'Fever copy must not claim a boost Body does not apply');
+  assert.match(app, /layerId === 'body' && \(prevLayer !== 'body' \|\| opts\.resetFraming\)/);
+  assert.match(app, /ctl\.maximumZoomDistance = earthZoomCeiling\(/);
+});

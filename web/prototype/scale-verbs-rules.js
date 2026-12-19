@@ -108,6 +108,14 @@ export function verbsForScale(mode, {inCampaign = false, matterId = 'human'} = {
   return SCALE_VERBS[mode] || [];
 }
 
+// Cellular combat taps count only in the human Cell layer: matter samples (Water, ...) hide the
+// combat verbs, so their canvas must not score hits or seed outbreaks either.
+export function cellTapAllowed({microActive = false, layerId = null, microL = 0, matterId = 'human'} = {}) {
+  if (!microActive) return false;
+  if (matterId && matterId !== 'human') return false;
+  return layerId ? layerId === 'cellular' : microL < -1.0;
+}
+
 // ---- Space projectile (Asteroid / Comet) pure trajectory ----
 const IMPACT_SPOTS = [
   [40.71, -74.01], [51.51, -0.13], [35.68, 139.69], [-23.55, -46.63],

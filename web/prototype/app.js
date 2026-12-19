@@ -21,7 +21,7 @@ import {BIO_SYSTEMS} from './bio-systems-rules.js';
 import {MATTER_TYPES} from './matter-rules.js';
 import {PATHOGEN_INFO, stopLFor} from './pathogen-rules.js';
 import {nearestStop, RAIL_DRAG_PX} from './hud-rules.js';
-import {horizontalFov, heightForWidth, collisionQueryDue} from './view-math.js';
+import {horizontalFov, heightForWidth, earthZoomCeiling, collisionQueryDue} from './view-math.js';
 import {AREAS} from './streets-rules.js';
 
 const C = globalThis.Cesium;
@@ -140,7 +140,10 @@ viewer.clock.shouldAnimate = false;
 const globeLook = initGlobeLook({C, viewer, tileset: () => tileset, simDay: () => plague?.snapshot?.day ?? 0});
 const ctl = scene.screenSpaceCameraController;
 ctl.minimumZoomDistance = 1.5;
-ctl.maximumZoomDistance = SWITCH_M * 0.96;
+// Wheel/pinch zoom stops at Earth's real top bound (ADR 0052), not just the HUD; crossing to Space stays an explicit step.
+const syncEarthZoomBound = () => { ctl.maximumZoomDistance = earthZoomCeiling(DEPTH_LAYERS.earth.maxL, ccam.frustum.fov, ccam.frustum.aspectRatio, SWITCH_M * 0.96); };
+syncEarthZoomBound();
+addEventListener('resize', () => requestAnimationFrame(syncEarthZoomBound));
 ctl.enableCollisionDetection = true;
 let tileset = null;
 (async () => {
@@ -682,7 +685,7 @@ function enterLayer(layerId, opts = {}) {
   }
   activeDepthLayer = layerId;
   micro.setLayerBounds(layer.minL, layer.maxL);
-  if (layerId === 'body') micro.resetBodyFraming?.();
+  if (layerId === 'body' && (prevLayer !== 'body' || opts.resetFraming)) micro.resetBodyFraming?.(); // a same-layer zoom keeps the organ the player framed
   const targetL = clampLForLayer(layerId, opts.L ?? layer.entryL);
   const snap = opts.instant ?? (prevLayer !== layerId);
   micro.goDown(targetL, snap);

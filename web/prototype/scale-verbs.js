@@ -5,7 +5,7 @@
 // - Space: 3D Asteroid & Comet fling at Earth that triggers a real Meteor/Comet strike
 // Self-starts once app.js publishes globalThis.worldSim.
 import {
-  scaleModeFor, verbsForScale, pickImpactLatLon, createSpaceProjectile, stepSpaceProjectile,
+  scaleModeFor, verbsForScale, cellTapAllowed, pickImpactLatLon, createSpaceProjectile, stepSpaceProjectile,
   createCellFight, findCellTargets, scoreCellShot, pickStreetTarget, streetVerbMeta,
 } from './scale-verbs-rules.js';
 import {causalEffectFor, deepBandForL} from './deep-scales-rules.js';
@@ -240,10 +240,18 @@ export function initScaleVerbs(w) {
     return true;
   }
 
+  // Body casts go through the planet cast lifecycle (plague.js castAt): a refused cast (campaign points) gets
+  // the refusal toast and no success effects; an accepted one starts the clock and refreshes the HUD.
+  function bodyCast(run) {
+    const placeId = run?.();
+    if (!(placeId >= 1)) { toast('Not enough points for that power yet.'); return false; }
+    plague?.start?.();
+    return true;
+  }
+
   // ---- Cell & Virus Interactive Fight ----
   function handleCellTap(x, y) {
-    const layerId = w.depthLayer?.() || null;
-    if (!micro?.active || (layerId ? layerId !== 'cellular' : micro.state.L >= -1.0)) return;
+    if (!cellTapAllowed({microActive: !!micro?.active, layerId: w.depthLayer?.() || null, microL: micro?.state?.L ?? 0, matterId: micro?.matter || 'human'})) return;
     stats.cellShots += 1;
     const isAb = cellFight.mode === 'antibodies';
     const virions = micro.virionsOnScreen?.() || [];
@@ -366,27 +374,28 @@ export function initScaleVerbs(w) {
     if (mode === 'body') {
       const loc = currentStreetCoords();
       if (verb.id === 'bless') {
+        if (!bodyCast(() => sim?.aid?.(loc.lat, loc.lon))) return;
         screenFlash('rgba(120,245,200,0.26)');
         sfx?.play?.('bless');
         micro?.applyAction?.('bless');
-        sim?.aid?.(loc.lat, loc.lon);
         toast(micro?.host ? 'Host healed — cellular immunity restored' : 'Aid sent to this neighbourhood — city-wide, not this one resident', 2400);
       } else if (verb.id === 'infect') {
+        if (!bodyCast(() => sim?.castOutbreak?.(loc.lat, loc.lon))) return;
         screenFlash('rgba(244,63,94,0.28)');
         sfx?.play?.('outbreak');
         micro?.applyAction?.('infect');
-        sim?.castOutbreak?.(loc.lat, loc.lon);
         toast(micro?.host ? 'Pathogen introduced to host' : 'Outbreak seeded in this neighbourhood — city-wide, not this one resident', 2400);
       } else if (verb.id === 'fever') {
         screenFlash('rgba(245,158,11,0.24)');
         sfx?.play?.('quake');
         micro?.applyAction?.('fever');
-        toast('Thermal fever response — immune speed boosted', 2200);
+        // Fever advances the host's immune simulation one step; the faster antibodies are a Cell-view effect.
+        toast('Fever spike — the host\'s immune response steps forward. Dive to Cell to watch the antibodies.', 2600);
       } else if (verb.id === 'antiviral') {
+        if (!bodyCast(() => sim?.aid?.(loc.lat, loc.lon))) return;
         screenFlash('rgba(52,211,153,0.28)');
         sfx?.play?.('aid');
         micro?.applyAction?.('antiviral');
-        sim?.aid?.(loc.lat, loc.lon);
         toast('Systemic antiviral treatment administered', 2200);
       }
       return;
