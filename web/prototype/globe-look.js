@@ -1,7 +1,7 @@
 // The globe from far away (ADR 0049 item 6): a lit Earth with a real night side, city lights, a drifting cloud
 // layer and the atmosphere, in the style of Google Earth. Close in, the Google photoreal tiles take over
 // (look-rules.js tilesShown). Textures: Solar System Scope (CC BY 4.0, from NASA data), docs/legal/third-party-textures.md.
-import {tilesShown, cloudAlpha, simClockMs} from './look-rules.js';
+import {tilesShown, cloudAlpha, simClockMs, viewReadyStep, VIEW_START} from './look-rules.js';
 
 const TEX = 'textures/';
 
@@ -54,6 +54,7 @@ export function initGlobeLook({C, viewer, tileset, simDay}) {
 
   const state = {tiles: false, ready: false, viewReady: false, clouds, day, night, cloudAlpha: 0};
   let viewReadyAt = null; // camera position (WC) where the tiles under the view finished loading
+  let viewStep = VIEW_START; // viewReadyStep latch (look-rules.js)
   // While the tiles under a street view are still streaming in, the coarse first tiles fade into the street sky's haze
   // (u_loadHaze in gradeTiles) instead of showing hard-edged patches over the globe; it clears once the view is ready.
   let loadHaze = 0;
@@ -81,8 +82,10 @@ export function initGlobeLook({C, viewer, tileset, simDay}) {
     // 2026-12-18 teardown). The flag latches per area so ordinary panning never flickers the globe back in; it resets
     // when tiles switch off (back to orbit) or the camera moves more than ~3 km from where the view was ready.
     const camPosWC = viewer.camera.positionWC;
-    if (!state.tiles || (viewReadyAt && C.Cartesian3.distance(camPosWC, viewReadyAt) > 3000)) viewReadyAt = null;
-    if (state.tiles && ts && ts.tilesLoaded && !viewReadyAt) viewReadyAt = C.Cartesian3.clone(camPosWC);
+    const moved = !!viewReadyAt && C.Cartesian3.distance(camPosWC, viewReadyAt) > 3000;
+    viewStep = viewReadyStep(viewStep, {tilesOn: state.tiles && !!ts, tilesLoaded: !!ts?.tilesLoaded, moved});
+    if (!viewStep.ready) viewReadyAt = null;
+    else if (!viewReadyAt) viewReadyAt = C.Cartesian3.clone(camPosWC);
     state.viewReady = !!viewReadyAt;
     const globeOn = !state.tiles || !viewReadyAt; // then hide the globe so WGS84 never buries coastal streets
     if (globe.show !== globeOn) globe.show = globeOn;
