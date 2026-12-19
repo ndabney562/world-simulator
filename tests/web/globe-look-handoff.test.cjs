@@ -33,7 +33,7 @@ function harness() {
   // Coarse tiles are already up everywhere (the old "any tile anywhere" check passed at once). Cesium's defaults:
   // foveated loading on, deferred requests start 0.2 s after the camera stops.
   const ts = {show: false, tilesLoaded: false, foveatedScreenSpaceError: true, foveatedTimeDelay: 0.2,
-    __worldSimReady: true, _statistics: {numberOfTilesWithContentReady: 40}};
+    __worldSimReady: true, _statistics: {numberOfTilesWithContentReady: 40}, statistics: {selected: 40}};
   return {viewer, camera, globe, ts, listeners, clock: {t: 0}};
 }
 
@@ -139,4 +139,23 @@ test('a camera that keeps moving never latches on tilesLoaded alone, and a long 
   const r = await ready();
   for (let i = 1; i <= 10; i++) r.h.camera.positionWC = at(0, i * 50), frame(r.h, true); // 500 m pan, culled requests
   assert.equal(frame(r.h, true), true, 'past max(250 m, 0.6 x height) from where it last loaded: globe back');
+});
+
+test('a drained queue with nothing selected (failed requests) keeps the globe', async () => {
+  const {h} = await ready();
+  h.camera.positionWC = at(0, 20000);
+  h.ts.statistics.selected = 0;           // the destination's requests failed: queue empty, no geometry
+  assert.equal(rest(h, true, 1000), true, 'globe stays over the empty view');
+  h.ts.statistics.selected = 30;          // tiles arrive
+  rest(h, true);
+  assert.equal(frame(h, true), false);
+});
+
+test('Follow: a camera drifting slowly with a walking resident still lets loaded tiles take over', async () => {
+  const {h} = await start();
+  let y = 0;
+  const walk = loaded => { y += 0.025; h.camera.positionWC = at(0, y); return frame(h, loaded); }; // ~1.5 m/s
+  for (let i = 0; i < 60; i++) assert.equal(walk(false), true, `loading while following ${i}`);
+  for (let i = 0; i < 30; i++) walk(true);
+  assert.equal(walk(true), false, 'cached street takes over while the camera keeps drifting');
 });

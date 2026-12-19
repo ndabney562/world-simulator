@@ -4,6 +4,7 @@
 import {tilesShown, cloudAlpha, simClockMs, viewReadyStep, viewChanged, VIEW_START} from './look-rules.js';
 
 const TEX = 'textures/';
+const STILL_DIR_DOT = Math.cos(0.3 * Math.PI / 180);
 
 export function initGlobeLook({C, viewer, tileset, simDay, now = () => performance.now()}) {
   viewer.creditDisplay.addStaticCredit(new C.Credit('Earth and planet textures: <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener">Solar System Scope</a>, CC BY 4.0', false)); // listed under Data attribution, beside Google's
@@ -108,8 +109,10 @@ export function initGlobeLook({C, viewer, tileset, simDay, now = () => performan
     // only once the camera has stopped: while it moves (and for one frame after, as Cesium falls back to the previous
     // frame's motion) requests for missing tiles can be culled, and tilesLoaded reads true with the view still empty.
     const cam = viewer.camera, pos = cam.positionWC, dir = cam.directionWC;
-    const still = !!lastCamPos && C.Cartesian3.distance(pos, lastCamPos) < 0.01 &&
-      (!dir || !lastCamDir || C.Cartesian3.dot(dir, lastCamDir) > 1 - 1e-9);
+    // "Still" includes a slow drift (Follow walking with a resident): under 0.2 m and 0.3 degrees a frame, Cesium's
+    // request culling (cullRequestsWhileMovingMultiplier 25 x motion vs tile size) skips almost no street tile.
+    const still = !!lastCamPos && C.Cartesian3.distance(pos, lastCamPos) < 0.2 &&
+      (!dir || !lastCamDir || C.Cartesian3.dot(dir, lastCamDir) > STILL_DIR_DOT);
     const t = now();
     if (!still) stillSince = t;
     stillFrames = still ? stillFrames + 1 : 0;
@@ -117,7 +120,9 @@ export function initGlobeLook({C, viewer, tileset, simDay, now = () => performan
     if (dir) lastCamDir = C.Cartesian3.clone(dir, lastCamDir || undefined);
     const ts = tileset();
     const settleMs = (ts?.foveatedScreenSpaceError === false ? 0 : (ts?.foveatedTimeDelay ?? 0.2) * 1000) + 100;
-    const loaded = !!ts?.tilesLoaded;
+    // Loaded means the queue drained AND something renders: if a destination's requests fail, the queue drains with
+    // no tiles selected, and hiding the globe then would leave the view blank.
+    const loaded = !!ts?.tilesLoaded && (ts.statistics?.selected ?? 1) > 0;
     const settled = stillFrames >= 2 && t - stillSince >= settleMs;
     viewStep = viewReadyStep(viewStep, {tilesOn: state.tiles && !!ts && ts.show, tilesLoaded: loaded, moved: false, still: settled});
     if (!viewStep.ready) viewReadyAt = viewReadyDir = null;
