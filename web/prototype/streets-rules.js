@@ -155,22 +155,35 @@ function localGroundAt(p, nbrs, upTol, downTol) {
   const minorNbr = spreadAxes(nbrs.map(q => q[0]))[1][2];
   // Spans when its narrowest spread is a fair share of the neighbours' narrowest (a line of neighbours needs none).
   const spans = pts => minorNbr < 25 || spreadAxes(pts.map(q => q[0]))[1][2] >= 0.05 * minorNbr;
-  for (let m = 0; m < byH.length && (seed.length < 3 || !spans(seed)); m++) if (!seed.includes(byH[m])) seed.push(byH[m]);
-  let f = fit(seed);
-  for (let pass = 0; pass < 3; pass++) {
-    const next = nbrs.filter(q => { const res = q[1] - at(f, q[0]); return res <= upTol && res >= -downTol; });
-    if (next.length < 3) break;
-    f = fit(next);
-  }
+  const grown = seed.slice();
+  for (let m = 0; m < byH.length && !spans(grown); m++) if (!grown.includes(byH[m])) grown.push(byH[m]);
+  const refine = f0 => {
+    let f = f0;
+    for (let pass = 0; pass < 3; pass++) {
+      const next = nbrs.filter(q => { const res = q[1] - at(f, q[0]); return res <= upTol && res >= -downTol; });
+      if (next.length < 3) break;
+      f = fit(next);
+    }
+    // Score (MSAC): each neighbour inside the band adds 1 - (residual / tolerance)^2.
+    let score = 0;
+    for (const q of nbrs) { const res = q[1] - at(f, q[0]), t = res >= 0 ? upTol : downTol; if (Math.abs(res) <= t) score += 1 - (res / t) ** 2; }
+    return {f, score};
+  };
+  // The grown seed may have taken in a roof just to gain spread, and the plain seed may have no slope across a column:
+  // both are refitted and the plane that fits the neighbours more tightly wins (ties: the lower one).
+  const plain = refine(fit(seed.length >= 3 ? seed : byH.slice(0, 3)));
+  const wide = grown.length > seed.length ? refine(fit(grown)) : plain;
+  const f = wide.score > plain.score + 1e-6 || (Math.abs(wide.score - plain.score) <= 1e-6 && wide.f.a < plain.f.a) ? wide.f : plain.f;
   return f.a;
 }
 
-export function cleanCorridorHeights(points, heights, {k = 12, upTol = 1.8, downTol = 3.5, wide = 25} = {}) {
+export function cleanCorridorHeights(points, heights, {k = 12, upTol = 1.8, downTol = 3.5, wide = 35} = {}) {
   const ok = heights.map(h => typeof h === 'number' && Number.isFinite(h) && h > GROUND_MIN && h < GROUND_MAX);
   const valid = heights.filter((h, i) => ok[i]);
   if (!valid.length) return null;
-  const q25 = quantile(valid, 0.25);
-  const h = heights.map((v, i) => (ok[i] && v <= q25 + wide && v >= q25 - wide ? v : NaN));
+  // Area-wide sanity band centred on the median (as `cleanHeights`), so the uphill side of a long grade is kept.
+  const mid = median(valid);
+  const h = heights.map((v, i) => (ok[i] && Math.abs(v - mid) <= wide ? v : NaN));
   const out = h.slice();
   for (let i = 0; i < points.length; i++) {
     if (!ok[i]) continue;

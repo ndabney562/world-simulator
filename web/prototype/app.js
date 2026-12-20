@@ -7,7 +7,7 @@ import {loadSim} from './sim.js';
 import {initPlague, spaceLayer} from './plague.js';
 import {initStreets} from './streets.js';
 import {initStreetBlock} from './street-block.js';
-import {streetCameraProfile, computeStreetWheelStep, clampStreetCameraHeight} from './street-camera-rules.js';
+import {streetCameraProfile, computeStreetWheelStep, clampStreetCameraHeight, STREET_CAM} from './street-camera-rules.js';
 import {initMicro} from './micro.js';
 import {initPersonFigure} from './person-figure.js';
 import {initFx} from './fx.js';
@@ -224,7 +224,10 @@ function streetElevationContext() {
   // lift the camera over a road it has since moved to).
   const sampleHere = typeof collision.h === 'number' && Number.isFinite(collision.h) && collision.at > 0 && c
     && horizontalDistanceM(c, C.Cartographic.fromCartesian(collision.p)) <= STREET_SAMPLE_NEAR_M;
-  const surfaceH = sampleHere ? collision.h : (tilesOn ? null : groundH);
+  let surfaceH = sampleHere ? collision.h : (tilesOn ? null : groundH);
+  // Just after leaving follow, until a fresh sample lands, the camera's own height stands in for the surface: neither
+  // the per-frame clamp nor a wheel tick lifts it to the safe floor (it can still climb).
+  if (surfaceH == null && streetSurfaceStale && c) surfaceH = c.height - STREET_CAM.surfaceClearanceM;
   return {c, groundH, surfaceH};
 }
 let streetWasFollowing = false, streetSurfaceStale = false;
@@ -250,7 +253,7 @@ function syncStreetCamera() {
   ctl.inertiaZoom = profile.inertiaZoom;
   if (!following) {
     ctl.minimumZoomDistance = profile.minimumZoomDistance;
-    if (profile.dampWheel && c && !(streetSurfaceStale && surfaceH == null)) {
+    if (profile.dampWheel && c) {
       const safeH = clampStreetCameraHeight({heightM: c.height, groundH, surfaceH});
       if (c.height < safeH - 0.05) {
         ccam.setView({
