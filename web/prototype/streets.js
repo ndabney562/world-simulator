@@ -439,6 +439,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     get sheltered() { return S.sheltered; },
     get active() { return !!S.area; }, get area() { return S.area; }, get areaId() { return S.area?.id ?? 0; }, get place() { return S.area ? placeOf(S.area) : 0; }, get pathogen() { return S.pathogen; }, get loading() { return !!S.loading; },
     get hasGround() { return S.hasGround; },
+    get fallbackGround() { return !!(S.fallbackShown && !S.hasGround); },
     corridorGroundAtLatLon(lat, lon) {
       if (!S.area || !S.hasGround || !S.graph) return null;
       return nearestGround(...toLocal(S.area.lat, S.area.lon, lat, lon));

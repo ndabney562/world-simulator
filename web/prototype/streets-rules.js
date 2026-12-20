@@ -212,6 +212,11 @@ export function cleanCorridorHeights(points, heights, {k = 12, upTol = 1.8, down
   // Area-wide sanity band around the area's own ground plane, not a flat level: the plane starts from the low quarter
   // of the samples and widens pass by pass, so a long steep grade keeps its uphill side while a layer of roof hits
   // well above the ground (even most of the samples) stays out.
+  // Too few samples to tell a stray hit from the ground: keep the ones near the median, give the rest the median.
+  if (valid.length < 6) {
+    const mid = median(valid);
+    return heights.map((v, i) => (ok[i] && v <= mid + upTol && v >= mid - downTol ? v : mid));
+  }
   const h = areaBand(points, heights, ok, valid, wide);
   const out = h.slice();
   for (let i = 0; i < points.length; i++) {

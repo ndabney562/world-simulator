@@ -29,7 +29,7 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
   let activeBaseH = null;
   let clippedTs = null;
   let checkedTs = null; // tileset the block's road height was checked against (clip only after it passes)
-  let checking = false;
+  let checkingGen = -1; // mount generation of the tile check in flight (an abandoned one never blocks the next block)
   let gen = 0;
   let abortCtrl = null;
   let loadTimer = null;
@@ -159,14 +159,14 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
 
   const bindTileset = async (myGen, block, m) => {
     const ts = tileset();
-    if (!ts || checking || checkedTs === ts) return;
+    if (!ts || checkingGen === myGen || checkedTs === ts) return;
     // A block mounted on the fallback ground (tiles not there yet) is checked against the arriving tiles' road first:
     // only a block whose road heights pass is clipped in; otherwise the tiles' own road stays and the block hides.
     // While the check runs the block and its authored ground are suspended, so neither overlaps the arriving tiles.
-    checking = true;
+    checkingGen = myGen;
     m.show = false; activeBaseH = null;
     const baseH = await sampleBlockHeight(block, false);
-    checking = false;
+    if (checkingGen === myGen) checkingGen = -1;
     if (myGen !== gen || model !== m || activeBlock !== block || tileset() !== ts) return;
     checkedTs = ts;
     // Rejected: hide it and drop its authored ground too, so residents follow the visible tile road.

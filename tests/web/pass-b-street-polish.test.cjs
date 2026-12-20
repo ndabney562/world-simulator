@@ -307,7 +307,7 @@ test('Pass B round 3: a cluster of roof hits at a street end never seeds a fake 
   for (let i = 0; i < 20; i++) assert.ok(Math.abs(graded[i]) < 1.0, `node ${i} on the road (${graded[i]})`);
 
   const appSrc = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../web/prototype/app.js'), 'utf8');
-  assert.match(appSrc, /surfaceH = [^;]*\?\s*collision\.h\s*:\s*\(tilesOn \? null : groundH\)/, 'with no tiles the flat street is the surface');
+  assert.match(appSrc, /surfaceH = [^;]*\?\s*collision\.h\s*:\s*\(tilesOn && !streets\?\.fallbackGround \? null : groundH\)/, 'with no tiles the flat street is the surface');
 });
 
 test('Pass B fresh round 1: sampled surface sets the floor; a lone low hit cannot drag the grade; fallback retries back off', async () => {
@@ -365,4 +365,7 @@ test('Pass B fresh series 2: a clean grade on the 2D procedural grid survives th
   assert.match(appSrc, /streetExitSurfaceH = Number\.isFinite\(exitH\) \? exitH - STREET_CAM\.surfaceClearanceM : null;/, 'temporary floor held at the follow-exit height');
   const blockSrc = fs.readFileSync(path.join(__dirname, '../../web/prototype/street-block.js'), 'utf8');
   assert.match(blockSrc, /m\.show = false; activeBaseH = null;\s*\n\s*const baseH = await sampleBlockHeight\(block, false\);/, 'block and its ground suspended while the tile check runs');
+  assert.match(blockSrc, /if \(!ts \|\| checkingGen === myGen \|\| checkedTs === ts\) return;/, 'an abandoned tile check never blocks the next block');
+  assert.deepStrictEqual(rules.cleanCorridorHeights([[0, 0], [15, 0], [30, 0], [45, 0]], [-30, 0, 0, 0]), [0, 0, 0, 0], 'one low hit among four samples does not sink the street');
+  assert.match(appSrc, /tilesOn && !streets\?\.fallbackGround \? null : groundH/, 'the fallback street is the camera surface once residents stand on it');
 });

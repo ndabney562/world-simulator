@@ -224,7 +224,8 @@ function streetElevationContext() {
   // lift the camera over a road it has since moved to).
   const sampleHere = typeof collision.h === 'number' && Number.isFinite(collision.h) && collision.at > 0 && c
     && horizontalDistanceM(c, C.Cartographic.fromCartesian(collision.p)) <= STREET_SAMPLE_NEAR_M;
-  let surfaceH = sampleHere ? collision.h : (tilesOn ? null : groundH);
+  // Residents drawn on the fallback street (tiles configured but not arriving) make it the visible surface too.
+  let surfaceH = sampleHere ? collision.h : (tilesOn && !streets?.fallbackGround ? null : groundH);
   // Just after leaving follow, until a fresh sample lands, the surface is held where follow ended: neither the
   // per-frame clamp nor a wheel tick lifts the camera to the safe floor, and wheel zoom stays reversible.
   if (surfaceH == null && streetSurfaceStale && streetExitSurfaceH != null) surfaceH = streetExitSurfaceH;
