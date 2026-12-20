@@ -13,6 +13,16 @@
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.92), 0 0 2px rgba(0, 0, 0, 0.95);
 }
 
+/* A feathered shade behind the words, no edge or box: the caption stays readable over bright globe clouds. */
+#discover-whisper::before {
+  content: "";
+  position: absolute;
+  inset: -28px -60px;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(closest-side, rgba(4, 7, 14, 0.78), rgba(4, 7, 14, 0.66) 50%, rgba(4, 7, 14, 0) 100%);
+}
+
 #discover-whisper[hidden] {
   display: none;
 }
