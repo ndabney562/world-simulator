@@ -841,6 +841,12 @@ body.hud.sv-docked #scale-bar button.sv-btn {
   gap: 3px;
   transition: transform 0.1s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
+/* Each power is at least as wide as its label plus a margin: "Quarantine" must not touch its edges. */
+body.hud #powers button {
+  flex: 1 1 0;
+  min-width: max-content;
+  padding-inline: 5px;
+}
 body.hud #powers button .ico,
 body.hud.sv-docked #scale-bar button.sv-btn .sv-ico {
   display: inline-flex;
@@ -1320,6 +1326,10 @@ body.hud .goals-secondary { background: rgba(255, 255, 255, 0.06); color: var(--
     padding: 4px 5px;
     font-size: 10.5px;
     gap: 2.5px;
+  }
+  body.hud #powers button {
+    flex: 1 0 auto;
+    padding: 4px 7px;
   }
   body.hud #powers button .ico .ws-ico,
   body.hud.sv-docked #scale-bar button.sv-btn .sv-ico .ws-ico { width: 15px; height: 15px; }
