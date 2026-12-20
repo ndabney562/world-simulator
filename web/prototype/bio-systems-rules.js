@@ -100,7 +100,7 @@ export const BIO_SYSTEMS = {
     macroTitle: 'RESPIRATORY SYSTEM · BRONCHIAL TREE & LUNGS',
     macroFact: '23 generations of branching airways feed ~480 million alveoli (~70 m² surface) wrapped directly in pulmonary capillaries from the right heart.',
     cellTitle: 'ALVEOLAR ACINUS · PULMONARY GAS EXCHANGE',
-    cellFact: 'Deoxygenated blood (blue) absorbs O₂ and offloads CO₂ across the 0.5 µm alveolar-capillary barrier, exiting bright oxygenated red to the left heart.',
+    cellFact: 'Deoxygenated blood (dark red; blue only in diagrams) absorbs O₂ and offloads CO₂ across the 0.5 µm alveolar-capillary barrier, exiting bright oxygenated red to the left heart.',
     targets: [
       {id: 'alveolus', label: 'Alveolar Sac (Type I Pneumocyte)', fact: 'Ultra-thin squamous epithelium coated in surfactant that lowers surface tension during breathing.'},
       {id: 'gas', label: 'O₂ / CO₂ Gas Diffusion', fact: 'Passive Fick diffusion along partial-pressure gradients exchanges ~250 mL of O₂ per minute at rest.'},

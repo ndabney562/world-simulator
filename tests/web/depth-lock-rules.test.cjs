@@ -66,3 +66,26 @@ test('depth-lock-rules: 5 canonical depth layers, clamping, layerForState, and d
     layerId: 'quantum', badge: 'Quantum', outLabel: '← Cell', inLabel: null, canStepOut: true, canDiveIn: false,
   });
 });
+
+test('depth-lock-rules: Body→Cell with an organ picked shows that organ’s cells, then the pathogen ladder', async () => {
+  const {discoverForLayer, DEPTH_LAYERS} = await import('../../web/prototype/depth-lock-rules.js');
+  const {discoverForL} = await import('../../web/prototype/deep-scales-rules.js');
+  const {bioDiscoveryFor, bioSystemById} = await import('../../web/prototype/bio-systems-rules.js');
+  const {matterDiscoveryFor} = await import('../../web/prototype/matter-rules.js');
+  const at = (L, bioSystemId) => discoverForLayer({layerId: 'cellular', L, bioSystemId, discoverForL, bioDiscoveryFor, matterDiscoveryFor});
+
+  const lungCells = at(DEPTH_LAYERS.cellular.entryL, 'respiratory');
+  const shared = discoverForL(DEPTH_LAYERS.cellular.entryL);
+  assert.ok(lungCells.title.startsWith(shared.title), 'the title still names the drawn scene (the shared immune cell)');
+  assert.match(lungCells.title, /· RESPIRATORY SYSTEM$/);
+  assert.equal(lungCells.fact, bioSystemById('respiratory').cellFact);
+  assert.doesNotMatch(lungCells.fact, /blood \(blue\)/, 'deoxygenated blood is dark red');
+  assert.equal(lungCells.diveLayer, 'cellular');
+  assert.equal(lungCells.diveL, -6.6, 'the next stop is still the pathogen');
+  assert.equal(lungCells.diveLabel, 'Pathogen');
+
+  assert.doesNotMatch(at(-4.2, 'nervous').title, /PYRAMIDAL NEURON/, 'never names a cell that is not drawn');
+  assert.notEqual(at(-4.2, 'nervous').id, at(-4.2, 'respiratory').id, 'organs re-key the whisper');
+  assert.equal(at(-4.2, 'atlas').id, 'cellular_capillary', 'no organ picked: the general cell entry');
+  assert.equal(at(-6.6, 'respiratory').id, 'pathogen_scale', 'the pathogen band is shared by every organ');
+});
