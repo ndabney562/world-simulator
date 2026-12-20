@@ -1,0 +1,46 @@
+extends ZoomLevel
+## Earth, with the focus (Bay Ridge, Brooklyn) at the origin and local up = +Y.
+const R := 6.371
+const LAT := 40.633
+const LON := -74.030
+var mat: ShaderMaterial
+var atmo: ShaderMaterial
+var t := 0.0
+
+func _ready() -> void:
+	unit_m = 1.0e6; lo = 3.9; hi = 99.0; fade = 0.3
+	var mesh := SphereMesh.new(); mesh.radius = R; mesh.height = R * 2.0
+	mesh.radial_segments = 256; mesh.rings = 128
+	mat = ShaderMaterial.new(); mat.shader = load("res://shaders/planet.gdshader")
+	mat.set_shader_parameter("day_tex", load("res://assets/earth/earth-day.jpg"))
+	mat.set_shader_parameter("night_tex", load("res://assets/earth/earth-night.jpg"))
+	mat.set_shader_parameter("cloud_tex", load("res://assets/earth/earth-clouds.jpg"))
+	mat.set_shader_parameter("sun_dir", rig.SUN)
+	mat.set_shader_parameter("g_mask", Terrain.mask()); mat.set_shader_parameter("g_origin", Terrain.ORIGIN)
+	mat.set_shader_parameter("radius", R); mat.set_shader_parameter("unit_m", unit_m)
+	# Earth frame: x through lon 0, y north pole, -z through lon 90E.
+	var la := deg_to_rad(LAT); var lo_ := deg_to_rad(LON)
+	var up := Vector3(cos(la) * cos(lo_), sin(la), -cos(la) * sin(lo_))
+	var east := Vector3(-sin(lo_), 0.0, -cos(lo_))
+	var south := east.cross(up)
+	# Local +X = south (the camera comes in from the south, so north is up on screen), +Z = west.
+	mat.set_shader_parameter("to_earth", Basis(south, up, -east))
+	var mi := MeshInstance3D.new(); mi.mesh = mesh; mi.material_override = mat
+	mi.position = Vector3(0, -R, 0); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.extra_cull_margin = 16000.0
+	add_child(mi)
+	var am := SphereMesh.new(); am.radius = R * 1.025; am.height = R * 2.05
+	am.radial_segments = 96; am.rings = 48
+	atmo = ShaderMaterial.new(); atmo.shader = load("res://shaders/atmo.gdshader")
+	atmo.set_shader_parameter("sun_dir", rig.SUN); atmo.set_shader_parameter("radius", R)
+	var ai := MeshInstance3D.new(); ai.mesh = am; ai.material_override = atmo
+	ai.position = Vector3(0, -R, 0); ai.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ai)
+
+func update(l: float, view_m: float, px_m: float, a: float) -> void:
+	t += get_process_delta_time()
+	mat.set_shader_parameter("view_m", view_m); mat.set_shader_parameter("px_m", px_m)
+	mat.set_shader_parameter("cloud_shift", t * 0.0004)
+	mat.set_shader_parameter("alpha", a)
+	get_child(0).position.y = -R - 40.0 / unit_m * smoothstep(4.9, 4.5, l)
+	atmo.set_shader_parameter("alpha", smoothstep(5.0, 6.0, l))
