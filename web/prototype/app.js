@@ -212,7 +212,9 @@ function streetElevationContext() {
   const lat = c ? C.Math.toDegrees(c.latitude) : 0;
   const lon = c ? C.Math.toDegrees(c.longitude) : 0;
   const groundH = streets?.corridorGroundAtLatLon?.(lat, lon) ?? 0;
-  const surfaceH = (typeof collision.h === 'number' && Number.isFinite(collision.h)) ? collision.h : null;
+  // With no photoreal tiles the flat fallback street is the surface, so the camera can still reach eye level there.
+  const tilesOn = !!ionToken && !tilesFailed;
+  const surfaceH = (typeof collision.h === 'number' && Number.isFinite(collision.h)) ? collision.h : (tilesOn ? null : groundH);
   return {c, groundH, surfaceH};
 }
 function syncStreetCamera() {

@@ -294,3 +294,18 @@ test('Pass B round 2: eye level on open streets, walkers keep the pavement, uphi
   assert.equal(rules.shouldShowResidents({wantsTiles: true, hasGround: false, sampleSupported: false, waitedMs: 0}), true);
   assert.equal(rules.shouldShowResidents({wantsTiles: true, hasGround: false, sampleSupported: true, waitedMs: 60000}), true);
 });
+
+test('Pass B round 3: a cluster of roof hits at a street end never seeds a fake grade; no-tiles streets reach eye level', async () => {
+  const rules = await import('../../web/prototype/streets-rules.js');
+  const pts = [], nodesDm = [], edges = [], hs = [];
+  for (let i = 0; i < 20; i++) {
+    pts.push([i * 15, 0]); nodesDm.push(i * 150, 0); if (i > 0) edges.push(i - 1, i, 0);
+    hs.push(i >= 12 ? 10 : 0); // flat road at 0 m; the last eight samples hit roofs 10 m up
+  }
+  const clean = rules.cleanCorridorHeights(pts, hs);
+  const graded = rules.clampEdgeGrades(nodesDm, edges, rules.fillHeights(nodesDm, rules.samplePlan(20), clean));
+  for (let i = 0; i < 20; i++) assert.ok(Math.abs(graded[i]) < 1.0, `node ${i} on the road (${graded[i]})`);
+
+  const appSrc = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../web/prototype/app.js'), 'utf8');
+  assert.match(appSrc, /surfaceH = [^;]*\?\s*collision\.h\s*:\s*\(tilesOn \? null : groundH\)/, 'with no tiles the flat street is the surface');
+});

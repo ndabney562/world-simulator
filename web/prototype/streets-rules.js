@@ -112,7 +112,7 @@ export function constrainToCorridor(east, north, ax, ay, bx, by, maxOffsetM = CO
 
 // Ground height at point p from its neighbours [[point, height], ...]: a plane fitted to them, so a street's grade is
 // kept (a lower quartile would drag uphill samples down to the downhill neighbours). Roof hits sit high above the
-// plane: the fit starts from the lower half and is refitted twice without points far from it. Ridge-regularised, so
+// plane: the fit starts from the lowest samples and is refitted twice without points far from it. Ridge-regularised, so
 // neighbours along one straight street (collinear) still give a grade along it.
 function localGroundAt(p, nbrs, upTol, downTol) {
   if (nbrs.length < 3) return NaN;
@@ -133,10 +133,12 @@ function localGroundAt(p, nbrs, upTol, downTol) {
     return {a: det(col(0)) / d, b: det(col(1)) / d, c: det(col(2)) / d};
   };
   const at = (f, [x0, y0]) => f.a + f.b * (x0 - p[0]) + f.c * (y0 - p[1]);
-  const low = quantile(nbrs.map(q => q[1]), 0.5);
-  let keep = nbrs.filter(q => q[1] <= low + upTol);
-  if (keep.length < 3) keep = nbrs;
-  let f = fit(keep);
+  // Seed from the samples within upTol of the lowest (at least the 3 lowest): a cluster of roof hits, even most of the
+  // neighbours, cannot tilt the seed, and on a real grade the downhill seed's plane still runs through the uphill
+  // samples, which rejoin in the refits below.
+  const byH = [...nbrs].sort((a, b) => a[1] - b[1]);
+  const seed = byH.filter(q => q[1] <= byH[0][1] + upTol);
+  let f = fit(seed.length >= 3 ? seed : byH.slice(0, 3));
   for (let pass = 0; pass < 2; pass++) {
     const next = nbrs.filter(q => { const res = q[1] - at(f, q[0]); return res <= upTol && res >= -downTol; });
     if (next.length < 3) break;
