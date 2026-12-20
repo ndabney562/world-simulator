@@ -24,7 +24,7 @@
 - **Next step (exact):** Campaign follow-ups: re-tune with a human play session (the Disorder sensible player is bimodal: 42% greedy vs 97% sensible around a disaster-on-burning-city combo), redraw patient-zero markers after Continue. Micro follow-ups: other pathogens, the micro view for cities without living streets; space and globe views still ease with the 0.05 s-clamped `dt`. Whole-Earth follow-ups (ADR 0050): time the day tick on a real iPhone; coastline-aware land links; traffic-weighted air links. Photoreal token: a web publish must keep the gh-pages `tiles-config.js`; never publish the local `apps/unity/UserSettings/cesium-ion-token.txt` (untracked, now gitignored). Publish = copy `web/prototype/` into gh-pages `prototype/` (nothing else changes).
 - **Blockers:** None.
 - **Last test result:** 2026-12-18: Pass A (`pass-a-hud-truth.test.cjs`) and Pass C (`pass-c-asset-quality.test.cjs`) both green on their branches; merged result re-run by Claude 2026-12-19.
-- **Last commit hash:** cb318a4 (main, PR #232); gh-pages `c90324a`.
+- **Last commit hash:** cb318a4 (main, PR #232); gh-pages `32e6037` (2026-12-20, main `7006a87`, PRs #272–#278 live).
 - **Model + timestamp:** Claude (Opus), 2026-12-14 (UI overhaul look B: merged, published, verified live).
 
 <!-- hivemind:auto -->
