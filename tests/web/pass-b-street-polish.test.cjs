@@ -350,15 +350,19 @@ test('Pass B fresh series 2: a clean grade on the 2D procedural grid survives th
   const g = rules.buildProceduralStreetGraph(37.77, -122.4);
   const plan = rules.samplePlan(g.nodes.length / 2);
   const pts = plan.map(i => [g.nodes[2 * i] / 10, g.nodes[2 * i + 1] / 10]);
-  for (const [gx, gy] of [[0.05, 0], [0.06, 0], [0.08, 0], [0, 0.06], [0.035, 0.035]]) {
+  for (const [gx, gy] of [[0.05, 0], [0.06, 0], [0.08, 0], [0.13, 0], [0, 0.06], [0.035, 0.035]]) {
     const truth = pts.map(([x, y]) => gx * x + gy * y);
     const clean = rules.cleanCorridorHeights(pts, truth);
     for (let i = 0; i < pts.length; i++) assert.ok(Math.abs(clean[i] - truth[i]) < 0.5, `grade ${gx},${gy}: sample ${i} kept (${(clean[i] - truth[i]).toFixed(2)} m off)`);
   }
+  // A roof layer over flat ground, even on most samples (every third sample is the road), stays out.
+  const roofs = rules.cleanCorridorHeights(pts, pts.map((_, i) => (i % 3 === 0 ? 0 : 36)));
+  assert.ok(roofs.every(v => Math.abs(v) < 0.5), 'flat ground under a 36 m roof layer stays at 0 m');
   const fs = require('node:fs'), path = require('node:path');
   const appSrc = fs.readFileSync(path.join(__dirname, '../../web/prototype/app.js'), 'utf8');
   assert.match(appSrc, /if \(streetWasFollowing && !following\) \{[\s\S]{0,300}collision\.h = undefined; streetSurfaceStale = true;/, 'follow exit drops the old sample');
-  assert.match(appSrc, /if \(surfaceH == null && streetSurfaceStale && c\) surfaceH = c\.height - STREET_CAM\.surfaceClearanceM;/, 'no jump to the safe floor while the fresh sample is pending (clamp and wheel)');
+  assert.match(appSrc, /if \(surfaceH == null && streetSurfaceStale && streetExitSurfaceH != null\) surfaceH = streetExitSurfaceH;/, 'no jump to the safe floor while the fresh sample is pending (clamp and wheel)');
+  assert.match(appSrc, /streetExitSurfaceH = Number\.isFinite\(exitH\) \? exitH - STREET_CAM\.surfaceClearanceM : null;/, 'temporary floor held at the follow-exit height');
   const blockSrc = fs.readFileSync(path.join(__dirname, '../../web/prototype/street-block.js'), 'utf8');
   assert.match(blockSrc, /m\.show = false; activeBaseH = null;\s*\n\s*const baseH = await sampleBlockHeight\(block, false\);/, 'block and its ground suspended while the tile check runs');
 });

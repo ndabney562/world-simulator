@@ -225,18 +225,20 @@ function streetElevationContext() {
   const sampleHere = typeof collision.h === 'number' && Number.isFinite(collision.h) && collision.at > 0 && c
     && horizontalDistanceM(c, C.Cartographic.fromCartesian(collision.p)) <= STREET_SAMPLE_NEAR_M;
   let surfaceH = sampleHere ? collision.h : (tilesOn ? null : groundH);
-  // Just after leaving follow, until a fresh sample lands, the camera's own height stands in for the surface: neither
-  // the per-frame clamp nor a wheel tick lifts it to the safe floor (it can still climb).
-  if (surfaceH == null && streetSurfaceStale && c) surfaceH = c.height - STREET_CAM.surfaceClearanceM;
+  // Just after leaving follow, until a fresh sample lands, the surface is held where follow ended: neither the
+  // per-frame clamp nor a wheel tick lifts the camera to the safe floor, and wheel zoom stays reversible.
+  if (surfaceH == null && streetSurfaceStale && streetExitSurfaceH != null) surfaceH = streetExitSurfaceH;
   return {c, groundH, surfaceH};
 }
-let streetWasFollowing = false, streetSurfaceStale = false;
+let streetWasFollowing = false, streetSurfaceStale = false, streetExitSurfaceH = null;
 function syncStreetCamera() {
   const following = !!micro?.following;
   if (streetWasFollowing && !following) {
     // Sampling paused while following: drop the old sample (it may be a roof) and ask for the surface here now.
     // Until a fresh one lands the camera is not lifted to the 28 m safe floor.
     collision.at = -1e9; collision.h = undefined; streetSurfaceStale = true;
+    const exitH = ccam.positionCartographic?.height;
+    streetExitSurfaceH = Number.isFinite(exitH) ? exitH - STREET_CAM.surfaceClearanceM : null;
     try { tileset?.getHeight?.(ccam.positionCartographic, scene); } catch {}
   }
   streetWasFollowing = following;

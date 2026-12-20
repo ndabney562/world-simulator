@@ -177,13 +177,42 @@ function localGroundAt(p, nbrs, upTol, downTol) {
   return f.a;
 }
 
-export function cleanCorridorHeights(points, heights, {k = 12, upTol = 1.8, downTol = 3.5, wide = 35} = {}) {
+function areaBand(points, heights, ok, valid, wide) {
+  const idx = heights.map((_, i) => i).filter(i => ok[i]);
+  const q25 = quantile(valid, 0.25);
+  let keep = idx.filter(i => heights[i] <= q25 + 1.8);
+  let f = {a: q25, b: 0, c: 0};
+  const [cx, cy] = points.reduce(([x, y], p) => [x + p[0] / points.length, y + p[1] / points.length], [0, 0]);
+  const planeAt = (g, i) => g.a + g.b * (points[i][0] - cx) + g.c * (points[i][1] - cy);
+  for (let pass = 0; pass < 12 && keep.length >= 3; pass++) {
+    let n = 0, sx = 0, sy = 0, sh = 0, sxx = 0, syy = 0, sxy = 0, sxh = 0, syh = 0;
+    for (const i of keep) {
+      const x = points[i][0] - cx, y = points[i][1] - cy, hh = heights[i];
+      n++; sx += x; sy += y; sh += hh; sxx += x * x; syy += y * y; sxy += x * y; sxh += x * hh; syh += y * hh;
+    }
+    const lam = 1e-3 * (sxx + syy + 1);
+    const m = [[n, sx, sy], [sx, sxx + lam, sxy], [sy, sxy, syy + lam]], r = [sh, sxh, syh];
+    const det = M => M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1]) - M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0])
+      + M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0]);
+    const d = det(m);
+    if (!Number.isFinite(d) || Math.abs(d) < 1e-9) break;
+    const col = k => m.map((row, i) => row.map((v, j) => (j === k ? r[i] : v)));
+    f = {a: det(col(0)) / d, b: det(col(1)) / d, c: det(col(2)) / d};
+    // Each pass admits samples a little above the plane (a grade's next step up), never a whole roof layer at once.
+    const next = idx.filter(i => { const res = heights[i] - planeAt(f, i); return res <= Math.min(wide, 8) && res >= -wide; });
+    if (next.length === keep.length && next.every((v, j) => v === keep[j])) break;
+    keep = next;
+  }
+  return heights.map((v, i) => { if (!ok[i]) return NaN; const res = v - planeAt(f, i); return res <= wide && res >= -wide ? v : NaN; });
+}
+export function cleanCorridorHeights(points, heights, {k = 12, upTol = 1.8, downTol = 3.5, wide = 25} = {}) {
   const ok = heights.map(h => typeof h === 'number' && Number.isFinite(h) && h > GROUND_MIN && h < GROUND_MAX);
   const valid = heights.filter((h, i) => ok[i]);
   if (!valid.length) return null;
-  // Area-wide sanity band centred on the median (as `cleanHeights`), so the uphill side of a long grade is kept.
-  const mid = median(valid);
-  const h = heights.map((v, i) => (ok[i] && Math.abs(v - mid) <= wide ? v : NaN));
+  // Area-wide sanity band around the area's own ground plane, not a flat level: the plane starts from the low quarter
+  // of the samples and widens pass by pass, so a long steep grade keeps its uphill side while a layer of roof hits
+  // well above the ground (even most of the samples) stays out.
+  const h = areaBand(points, heights, ok, valid, wide);
   const out = h.slice();
   for (let i = 0; i < points.length; i++) {
     if (!ok[i]) continue;
