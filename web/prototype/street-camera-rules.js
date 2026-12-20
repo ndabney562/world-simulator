@@ -16,12 +16,17 @@ export const STREET_CAM = {
   minSinPitch: 0.35,
 };
 
+// A surface sample is usable when finite and inside Earth's plausible elevation range.
+export function validSurfaceH(surfaceH) {
+  return typeof surfaceH === 'number' && Number.isFinite(surfaceH) && surfaceH > -500 && surfaceH < 6000;
+}
+
 export function streetFloorHeight({groundH = 0, surfaceH = null} = {}) {
   // The surface under the camera is what it can hit: on an open street that is the road, so the camera reaches eye
   // level (ADR 0052); over a building it is the roof. The corridor height (nearest node, may sit metres above a
   // downhill road) only stands in when nothing has been sampled, and then keeps a safe height.
   const base = Number.isFinite(groundH) ? groundH : 0;
-  if (typeof surfaceH === 'number' && Number.isFinite(surfaceH) && surfaceH > -500 && surfaceH < 6000) {
+  if (validSurfaceH(surfaceH)) {
     return surfaceH + STREET_CAM.surfaceClearanceM;
   }
   return base + STREET_CAM.minClearanceM;
@@ -88,8 +93,12 @@ export function computeStreetWheelStep({
       clamped: curH <= minHeightM,
     };
   }
-  const curClear = Math.max(1, curH - base);
-  const rawNextH = base + curClear * Math.exp(norm * STREET_CAM.wheelRate);
+  // Clearance is measured from the sampled road when there is one (the corridor node can sit above a downhill road),
+  // so an inward tick always descends toward eye level.
+  const ref = validSurfaceH(surfaceH) ? surfaceH : base;
+  // Outward ticks grow from at least 6 m so zooming out from eye level climbs at a usable pace.
+  const curClear = Math.max(norm > 0 ? 6 : 1, curH - ref);
+  const rawNextH = ref + curClear * Math.exp(norm * STREET_CAM.wheelRate);
   const nextHeightM = Math.max(minHeightM, rawNextH);
   const deltaH = nextHeightM - curH;
   const sinPitch = Math.sin(-pitchRad);

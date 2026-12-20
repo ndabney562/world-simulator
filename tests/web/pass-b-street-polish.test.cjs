@@ -326,6 +326,18 @@ test('Pass B fresh round 1: sampled surface sets the floor; a lone low hit canno
   assert.match(src, /GROUND_WAIT_MS \? 400 : 5000/, 'fast ground retries back off once the fallback shows');
   assert.match(src, /S\.fallbackShown && S\.heights[^\n]*S\.hFrom = S\.heights\.slice\(\)/, 'late ground eases in when residents are visible');
   const blockSrc = fs.readFileSync(path.join(__dirname, '../../web/prototype/street-block.js'), 'utf8');
-  assert.match(blockSrc, /await sampleBlockHeight\(block, false\);[\s\S]{0,400}if \(baseH == null\) \{ m\.show = false; clearClip\(\); return; \}[\s\S]{0,300}applyClip\(block, ts\)/,
+  assert.match(blockSrc, /await sampleBlockHeight\(block, false\);[\s\S]{0,400}if \(baseH == null\) \{ m\.show = false; activeBaseH = null; clearClip\(\); return; \}[\s\S]{0,300}applyClip\(block, ts\)/,
     'arriving tiles are road-checked before the block clips them');
+});
+
+test('Pass B fresh round 2: inward wheel descends on downhill roads; rejected block drops its ground; collision sample used only near its spot', async () => {
+  const cam = await import('../../web/prototype/street-camera-rules.js');
+  const step = cam.computeStreetWheelStep({heightM: -10, groundH: -8, surfaceH: -12, deltaY: -100, deltaMode: 0});
+  assert.ok(step.nextHeightM < -10, `inward tick descends (${step.nextHeightM})`);
+  assert.ok(step.nextHeightM >= -12 + cam.STREET_CAM.surfaceClearanceM - 1e-9, 'never below the surface floor');
+  const fs = require('node:fs'), path = require('node:path');
+  const blockSrc = fs.readFileSync(path.join(__dirname, '../../web/prototype/street-block.js'), 'utf8');
+  assert.match(blockSrc, /if \(baseH == null\) \{ m\.show = false; activeBaseH = null; clearClip\(\); return; \}/);
+  const appSrc = fs.readFileSync(path.join(__dirname, '../../web/prototype/app.js'), 'utf8');
+  assert.match(appSrc, /horizontalDistanceM\(c, C\.Cartographic\.fromCartesian\(collision\.p\)\) <= STREET_SAMPLE_NEAR_M/);
 });

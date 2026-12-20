@@ -167,7 +167,8 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
     checking = false;
     if (myGen !== gen || model !== m || activeBlock !== block || tileset() !== ts) return;
     checkedTs = ts;
-    if (baseH == null) { m.show = false; clearClip(); return; }
+    // Rejected: hide it and drop its authored ground too, so residents follow the visible tile road.
+    if (baseH == null) { m.show = false; activeBaseH = null; clearClip(); return; }
     m.show = true;
     if (activeBaseH == null || Math.abs(baseH - activeBaseH) > 0.15) { activeBaseH = baseH; m.modelMatrix = buildModelMatrix(block, baseH); }
     if (!applyClip(block, ts)) return;

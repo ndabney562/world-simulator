@@ -207,6 +207,12 @@ function throttleCollision(ts) {
     return collision.h;
   };
 }
+const STREET_SAMPLE_NEAR_M = 20;
+function horizontalDistanceM(a, b) {
+  if (!a || !b) return Infinity;
+  const dLat = b.latitude - a.latitude, dLon = (b.longitude - a.longitude) * Math.cos((a.latitude + b.latitude) / 2);
+  return 6371000 * Math.hypot(dLat, dLon);
+}
 function streetElevationContext() {
   const c = ccam.positionCartographic;
   const lat = c ? C.Math.toDegrees(c.latitude) : 0;
@@ -214,7 +220,11 @@ function streetElevationContext() {
   const groundH = streets?.corridorGroundAtLatLon?.(lat, lon) ?? 0;
   // With no photoreal tiles the flat fallback street is the surface, so the camera can still reach eye level there.
   const tilesOn = !!ionToken && !tilesFailed;
-  const surfaceH = (typeof collision.h === 'number' && Number.isFinite(collision.h)) ? collision.h : (tilesOn ? null : groundH);
+  // The collision sample is the surface where it was taken: use it only near that spot (an old roof sample must not
+  // lift the camera over a road it has since moved to).
+  const sampleHere = typeof collision.h === 'number' && Number.isFinite(collision.h) && collision.at > 0 && c
+    && horizontalDistanceM(c, C.Cartographic.fromCartesian(collision.p)) <= STREET_SAMPLE_NEAR_M;
+  const surfaceH = sampleHere ? collision.h : (tilesOn ? null : groundH);
   return {c, groundH, surfaceH};
 }
 function syncStreetCamera() {
