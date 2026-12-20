@@ -12,6 +12,7 @@ import {initPersonFigure} from './person-figure.js';
 import {initFx} from './fx.js';
 import {initSfx, muteButton} from './sfx.js';
 import {initGlobeLook, gradeTiles} from './globe-look.js';
+import {OPENING_VIEW} from './look-rules.js';
 import {initSpaceLook} from './space-look.js';
 import {declutter, showcaseBand, SHOWCASE, discPose, easeDir, NAMED_STARS, equatorialUnit} from './look-rules.js';
 import {fmtWidth, MICRO_MIN_L, PERSON_MAX_L} from './micro-rules.js';
@@ -205,7 +206,7 @@ function throttleCollision(ts) {
     return collision.h;
   };
 }
-ccam.setView({destination: C.Cartesian3.fromDegrees(-22, 42, 11.5e6),
+ccam.setView({destination: C.Cartesian3.fromDegrees(OPENING_VIEW.lon, OPENING_VIEW.lat, OPENING_VIEW.height),
   orientation: {heading: 0, pitch: C.Math.toRadians(-90), roll: 0}});
 
 // Visible width at the screen centre: distance to what the centre ray hits, else the height.

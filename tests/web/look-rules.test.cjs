@@ -24,6 +24,20 @@ test('sun clock: whole sim days only, never before the start', async () => {
   assert.equal(simClockMs(1000, -3), 1000);
 });
 
+test('sim start: the opening view is lit at any real hour', async () => {
+  const {simStartMs, OPENING_VIEW, DAY_MS} = await load();
+  // Sub-solar longitude from a UTC time: noon UTC puts the sun over 0 degrees, and it moves 15 degrees west per hour.
+  const subSolarLon = ms => { const h = ((ms % DAY_MS) + DAY_MS) % DAY_MS / 3600e3; return ((12 - h) * 15 + 540) % 360 - 180; };
+  const lonGap = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
+  for (const iso of ['2026-12-19T02:00:00Z', '2026-12-19T23:30:00Z', '2026-06-21T12:00:00Z']) {
+    const now = Date.parse(iso);
+    const start = simStartMs(now, OPENING_VIEW.lon);
+    assert.equal(new Date(start).toISOString().slice(0, 10), iso.slice(0, 10), 'same UTC date as the real day');
+    // Mid-afternoon: the sun sits 37.5 degrees west of the view, well inside the lit half (< 90).
+    assert.ok(Math.abs(lonGap(subSolarLon(start), OPENING_VIEW.lon) - 37.5) < 0.01, iso);
+  }
+});
+
 test('planets: at least minPx on screen, true size close up', async () => {
   const {shownRadius} = await load();
   const fovy = Math.PI / 3, H = 874, AU = 1.496e11;

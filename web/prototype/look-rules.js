@@ -42,6 +42,15 @@ export const cloudAlpha = height => 0.92 * smooth(TILES_OFF_ABOVE_M, 6e6, height
 // day, so the night side only moves with the seasons and never spins while the sim runs fast).
 export const DAY_MS = 86400000;
 export const simClockMs = (startMs, simDay) => startMs + Math.max(0, Math.floor(simDay || 0)) * DAY_MS;
+// Where the globe opens (app.js), and the sun the sim starts under: today's UTC date at mid-afternoon local solar
+// time for that longitude, so the side the camera faces is lit whatever the real hour is (the real clock left the
+// opening view pitch black at night UTC). Solar time runs 1 h ahead of UTC per 15 degrees east.
+export const OPENING_VIEW = Object.freeze({lon: -22, lat: 42, height: 11.5e6});
+export const SIM_START_SOLAR_HOUR = 14.5;
+export function simStartMs(nowMs, viewLonDeg) {
+  const day = Math.floor(nowMs / DAY_MS) * DAY_MS;
+  return day + Math.round((SIM_START_SOLAR_HOUR - viewLonDeg / 15) * 3600e3);
+}
 
 // Planets are tiny at Solar System scale (Jupiter is 1/180,000 of the view): each is drawn at least minPx CSS
 // pixels in radius, so it reads as a lit disc, and at its true size once the camera is close.
