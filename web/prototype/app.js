@@ -213,6 +213,10 @@ function horizontalDistanceM(a, b) {
   const dLat = b.latitude - a.latitude, dLon = (b.longitude - a.longitude) * Math.cos((a.latitude + b.latitude) / 2);
   return 6371000 * Math.hypot(dLat, dLon);
 }
+function validSurfaceSample(c) {
+  return typeof collision.h === 'number' && Number.isFinite(collision.h) && collision.at > 0 && !!c
+    && horizontalDistanceM(c, C.Cartographic.fromCartesian(collision.p)) <= STREET_SAMPLE_NEAR_M;
+}
 function streetElevationContext() {
   const c = ccam.positionCartographic;
   const lat = c ? C.Math.toDegrees(c.latitude) : 0;
@@ -222,8 +226,7 @@ function streetElevationContext() {
   const tilesOn = !!ionToken && !tilesFailed;
   // The collision sample is the surface where it was taken: use it only near that spot (an old roof sample must not
   // lift the camera over a road it has since moved to).
-  const sampleHere = typeof collision.h === 'number' && Number.isFinite(collision.h) && collision.at > 0 && c
-    && horizontalDistanceM(c, C.Cartographic.fromCartesian(collision.p)) <= STREET_SAMPLE_NEAR_M;
+  const sampleHere = validSurfaceSample(c);
   // Residents drawn on the fallback street (tiles configured but not arriving) make it the visible surface too, and it
   // stays the camera's surface through the hand-off to real ground until a sample lands under the camera.
   // Its height is held (not the nearest corridor node's, which starts moving as real ground eases in).
@@ -251,7 +254,8 @@ function syncStreetCamera() {
   }
   streetWasFollowing = following;
   const {c, groundH, surfaceH} = streetElevationContext();
-  if (collision.h !== undefined) streetSurfaceStale = false;
+  // Cleared only by a usable sample near the camera (one that set the surface this frame).
+  if (streetSurfaceStale && validSurfaceSample(c)) streetSurfaceStale = false;
   const profile = streetCameraProfile({
     heightM: c?.height ?? Infinity,
     groundH,

@@ -181,7 +181,7 @@ function areaBand(points, heights, ok, valid, wide) {
   const idx = heights.map((_, i) => i).filter(i => ok[i]);
   // Seeded no lower than the third-lowest sample, so one or two stray low hits cannot be the whole seed.
   const q25 = Math.max(quantile(valid, 0.25), [...valid].sort((a, b) => a - b)[Math.min(2, valid.length - 1)]);
-  let keep = idx.filter(i => heights[i] <= q25 + 1.8);
+  let keep = idx.filter(i => heights[i] <= q25 + 1.8 && heights[i] >= q25 - 3.5);
   let f = {a: q25, b: 0, c: 0};
   const [cx, cy] = points.reduce(([x, y], p) => [x + p[0] / points.length, y + p[1] / points.length], [0, 0]);
   const planeAt = (g, i) => g.a + g.b * (points[i][0] - cx) + g.c * (points[i][1] - cy);

@@ -378,5 +378,9 @@ test('Pass B fresh series 2: a clean grade on the 2D procedural grid survives th
   assert.ok(Number.isNaN(far[5]), 'a failed distant sample is left for the local fill');
   const twoLow = rules.cleanCorridorHeights([[0, 0], [15, 0], [30, 0], [45, 0], [60, 0], [75, 0]], [-30, -30, 0, 0, 0, 0]);
   assert.ok(twoLow.slice(2).every(v => Math.abs(v) < 0.5), 'two stray low hits cannot sink the road samples');
+  const streetsSrc = fs.readFileSync(path.join(__dirname, '../../web/prototype/streets.js'), 'utf8');
+  assert.match(streetsSrc, /get fallbackGround\(\) \{ return !!\(S\.area && S\.fallbackShown && !S\.hasGround\); \}/, 'no fallback surface once the street is left');
+  assert.match(streetsSrc, /S\.hasGround = false; S\.fallbackShown = false;/, 'leaving resets the fallback flag');
+  assert.match(appSrc, /if \(streetSurfaceStale && validSurfaceSample\(c\)\) streetSurfaceStale = false;/, 'only a usable nearby sample ends the follow-exit hold');
   assert.match(blockSrc, /if \(!applyClip\(block, ts\)\) \{ activeBaseH = null; return; \}\s*\n\s*checkedTs = ts; m\.show = true;/, 'a failed clip is retried, the block hidden meanwhile');
 });
