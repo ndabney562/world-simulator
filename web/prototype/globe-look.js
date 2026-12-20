@@ -1,7 +1,7 @@
 // The globe from far away (ADR 0049 item 6): a lit Earth with a real night side, city lights, a drifting cloud
 // layer and the atmosphere, in the style of Google Earth. Close in, the Google photoreal tiles take over
 // (look-rules.js tilesShown). Textures: Solar System Scope (CC BY 4.0, from NASA data), docs/legal/third-party-textures.md.
-import {tilesShown, cloudAlpha, simClockMs, viewReadyStep, viewChanged, VIEW_START} from './look-rules.js';
+import {tilesShown, cloudAlpha, simClockMs, simStartMs, OPENING_VIEW, viewReadyStep, viewChanged, VIEW_START} from './look-rules.js';
 
 const TEX = 'textures/';
 const STILL_DIR_DOT = Math.cos(0.3 * Math.PI / 180);
@@ -26,7 +26,7 @@ export function initGlobeLook({C, viewer, tileset, simDay, now = () => performan
     globe.atmosphereLightIntensity = 12;
   scene.skyAtmosphere.show = true;
   if (scene.sun) scene.sun.glowFactor = 1.4;
-  const start = Date.now();
+  const start = simStartMs(Date.now(), OPENING_VIEW.lon);
   let lastDay = -1;
   const setClock = d => { if (d === lastDay) return; lastDay = d; viewer.clock.currentTime = C.JulianDate.fromDate(new Date(simClockMs(start, d))); };
   setClock(0);
