@@ -257,11 +257,14 @@ export function discoverForLayer({
       if (entry) return {...entry, diveLayer: 'quantum', diveL: DEPTH_LAYERS.quantum.entryL};
     }
     const entry = discoverForL(Math.min(-2.25, Math.max(-7.25, clampedL)));
-    // Dived from an organ: its own cells (lung alveoli, neurons, ...) fill the cell band; the pathogen band and
-    // the dive to it stay shared by every organ.
+    // Dived from an organ: the 3D scene is still the shared immune cell in an organ-tinted capillary, so the title
+    // names that scene plus the organ, and the organ's own cell fact (alveoli, neurons, ...) is the context line
+    // (ADR 0051: the caption describes what is drawn). The pathogen band and the dive to it stay shared.
     if (bioSystemId && bioSystemId !== 'atlas' && entry.id === 'cellular_capillary') {
       const organ = bioDiscoveryFor(bioSystemId, clampedL);
-      return {...organ, diveL: entry.diveL, diveLabel: entry.diveLabel, diveLayer: 'cellular'};
+      const system = bioDiscoveryFor(bioSystemId, DEPTH_LAYERS.body.entryL).title.split(' · ')[0]; // e.g. RESPIRATORY SYSTEM
+      return {...entry, id: `${entry.id}:${bioSystemId}`, title: `${entry.title} · ${system}`, fact: organ.fact,
+        diveLayer: 'cellular'};
     }
     return {
       ...entry,
