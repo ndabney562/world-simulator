@@ -226,15 +226,16 @@ function streetElevationContext() {
     && horizontalDistanceM(c, C.Cartographic.fromCartesian(collision.p)) <= STREET_SAMPLE_NEAR_M;
   // Residents drawn on the fallback street (tiles configured but not arriving) make it the visible surface too, and it
   // stays the camera's surface through the hand-off to real ground until a sample lands under the camera.
-  if (streets?.fallbackGround) streetFallbackLatch = streets.areaId || -1;
+  // Its height is held (not the nearest corridor node's, which starts moving as real ground eases in).
+  if (streets?.fallbackGround) { streetFallbackLatch = streets.areaId || -1; streetFallbackH = groundH; }
   if (sampleHere || (streetFallbackLatch && streetFallbackLatch !== (streets?.areaId || -1))) streetFallbackLatch = 0;
-  let surfaceH = sampleHere ? collision.h : (tilesOn && !streetFallbackLatch ? null : groundH);
+  let surfaceH = sampleHere ? collision.h : (!tilesOn ? groundH : streetFallbackLatch ? streetFallbackH : null);
   // Just after leaving follow, until a fresh sample lands, the surface is held where follow ended: neither the
   // per-frame clamp nor a wheel tick lifts the camera to the safe floor, and wheel zoom stays reversible.
   if (surfaceH == null && streetSurfaceStale && streetExitSurfaceH != null) surfaceH = streetExitSurfaceH;
   return {c, groundH, surfaceH};
 }
-let streetWasFollowing = false, streetSurfaceStale = false, streetExitSurfaceH = null, streetFallbackLatch = 0;
+let streetWasFollowing = false, streetSurfaceStale = false, streetExitSurfaceH = null, streetFallbackLatch = 0, streetFallbackH = 0;
 function syncStreetCamera() {
   const following = !!micro?.following;
   if (streetWasFollowing && !following) {

@@ -212,7 +212,13 @@ export function cleanCorridorHeights(points, heights, {k = 12, upTol = 1.8, down
   // Area-wide sanity band around the area's own ground plane, not a flat level: the plane starts from the low quarter
   // of the samples and widens pass by pass, so a long steep grade keeps its uphill side while a layer of roof hits
   // well above the ground (even most of the samples) stays out.
-  // Few samples: a repeated-median line along the street (robust to one stray hit, exact on a clean grade) judges them.
+  // Few samples: a repeated-median line along the street (robust to one stray hit, exact on a clean grade) judges them;
+  // with under four there is no telling a grade from a stray hit, so the median does. Failed samples stay empty for
+  // the local fill (a fitted line is never stretched to a distant miss).
+  if (valid.length < 4) {
+    const mid = median(valid);
+    return heights.map((v, i) => (!ok[i] ? NaN : v <= mid + upTol && v >= mid - downTol ? v : mid));
+  }
   if (valid.length < 6) {
     const idx = heights.map((_, i) => i).filter(i => ok[i]);
     const [[ux, uy]] = spreadAxes(idx.map(i => points[i]));
@@ -221,8 +227,9 @@ export function cleanCorridorHeights(points, heights, {k = 12, upTol = 1.8, down
       .map(j => (heights[j] - heights[i]) / (t(j) - t(i)))) || 0).map(v => (Number.isFinite(v) ? v : 0)));
     const icept = median(idx.map(i => heights[i] - slope * t(i)));
     return heights.map((v, i) => {
+      if (!ok[i]) return NaN;
       const ref = icept + slope * t(i);
-      return ok[i] && v <= ref + upTol && v >= ref - downTol ? v : ref;
+      return v <= ref + upTol && v >= ref - downTol ? v : ref;
     });
   }
   const h = areaBand(points, heights, ok, valid, wide);
