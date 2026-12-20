@@ -5,7 +5,7 @@
 // tiles' ground. The planet sim's outbreak and disasters for that city show up in the street:
 // sick residents, the dead, people fleeing, damaged spots. Tap a resident to meet them.
 import {STREET_HEADER_LEN, RESIDENT_STRIDE} from './sim.js';
-import {areaNear, conditionsFor, sameConditions, samplePlan, cleanHeights, fillHeights, lookOf, pixelHeight, bannerText, liveBannerText, populationCrowdCount, buildProceduralStreetGraph, cardOf, toLocal, toLatLon, PERSON_M, streetStepMs} from './streets-rules.js';
+import {areaNear, conditionsFor, sameConditions, samplePlan, cleanCorridorHeights, fillHeights, clampEdgeGrades, constrainToCorridor, clampStreetElevation, shouldShowResidents, lookOf, pixelHeight, bannerText, liveBannerText, populationCrowdCount, buildProceduralStreetGraph, cardOf, toLocal, toLatLon, PERSON_M, streetStepMs, GROUND_WAIT_MS} from './streets-rules.js';
 import {figureTiers, crowdBudget, figureColours, shirtOf, mixShirts, sickColourFor, ARCADE, CROWD} from './micro-rules.js';
 import {cityPathogen} from './pathogen-rules.js';
 
@@ -72,12 +72,12 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
   const grounds = new Map();    // city id -> exact ground heights (kept: a second visit samples the tiles no more)
   // Each street area stands in the real place nearest its centre (ADR 0050), looked up once.
   const places = new Map(), placeOf = a => { if (a.placeId) return a.placeId; if (!places.has(a.id)) places.set(a.id, sim.nearestPlace(a.lat, a.lon)); return places.get(a.id); };
-  const S = {area: null, loading: null, graph: null, heights: null, bbs: [], selected: -1, selRing: null,
+  const S = {area: null, loading: null, graph: null, heights: null, hasGround: false, lastFastGroundAt: 0, bbs: [], selected: -1, selRing: null,
     cond: null, pathogen: 'virus', damageKey: '', damageEnts: [], origin: null, east: null, north: null, up: null, lastCard: 0, credited: false,
     follow: -1, followH: null, followSampleAt: 0, closeHooks: [], selectHooks: [], hFrom: null, hTo: null, hT: 0, figureDrawn: () => true, sheltered: false, visibleCap: 240, lastBanner: ''};
   const candPool = [], cands = [], distOf = new Float32Array(1024), drawnPool = [];
   const EYE = new C.Cartesian3(0, 0, -1.5), NO_EYE = new C.Cartesian3(0, 0, 0);
-  const scratch = new C.Cartesian3(), tmp = new C.Cartesian3();
+  const scratch = new C.Cartesian3(), tmp = new C.Cartesian3(), diff = new C.Cartesian3();
 
   async function graphFor(area) {
     if (area.procedural) return buildProceduralStreetGraph(area.lat, area.lon, area.name, area.id);
@@ -107,13 +107,13 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     return populationCrowdCount({population: city.population, dead: city.dead, distanceKm: distKm, shelterFactor: S.sheltered ? 0.24 : 1});
   }
 
-  // Fast synchronous initial ground estimate (0ms wait so residents appear immediately on street entry),
-  // followed by non-blocking exact tile height sampling that smoothly eases residents onto true ground.
+  // Fast synchronous initial ground estimate, followed by non-blocking exact tile height sampling
+  // that smoothly eases residents onto true street corridor ground.
   function fastGroundHeights(area, graph) {
-    if (grounds.has(area.id)) return grounds.get(area.id);
+    if (grounds.has(area.id)) return {heights: grounds.get(area.id), ok: true};
     const nodes = graph.nodes, none = new Float64Array(nodes.length / 2);
     const set = wantsTiles() ? tileset() : null;
-    if (!set || !scene.sampleHeightSupported) return none;
+    if (!set || !scene.sampleHeightSupported) return {heights: none, ok: false};
     const plan = samplePlan(nodes.length / 2);
     const idx = samplePlan(plan.length, Math.min(48, FALLBACK_SAMPLES));
     const pts = idx.map(k => { const i = plan[k]; return [nodes[2 * i] / 10, nodes[2 * i + 1] / 10]; });
@@ -121,8 +121,10 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
       const i = plan[k], [lat, lon] = toLatLon(area.lat, area.lon, nodes[2 * i] / 10, nodes[2 * i + 1] / 10);
       return scene.sampleHeight(C.Cartographic.fromDegrees(lon, lat), [people, marks, ...exclude()]);
     });
-    const clean = cleanHeights(pts, got);
-    return (clean && fillHeights(nodes, idx.map(k => plan[k]), clean)) || none;
+    const clean = cleanCorridorHeights(pts, got);
+    if (!clean) return {heights: none, ok: false};
+    const filled = fillHeights(nodes, idx.map(k => plan[k]), clean);
+    return {heights: clampEdgeGrades(nodes, graph.edges, filled), ok: true};
   }
 
   async function refineGroundHeights(area, graph, force = false) {
@@ -139,11 +141,24 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     const pts = plan.map(i => [nodes[2 * i] / 10, nodes[2 * i + 1] / 10]);
     const exact = await scene.sampleHeightMostDetailed(carto, [people, marks, ...exclude()]).catch(e => { console.warn('street heights', e); return null; });
     if (!exact || S.area !== area) return;
-    const clean = cleanHeights(pts, Array.isArray(exact) ? exact.map(c => (c instanceof C.Cartographic ? c.height : c)) : []);
-    const h = clean && fillHeights(nodes, plan, clean);
+    const clean = cleanCorridorHeights(pts, Array.isArray(exact) ? exact.map(c => (c instanceof C.Cartographic ? c.height : c)) : []);
+    const filled = clean && fillHeights(nodes, plan, clean);
+    const h = filled && clampEdgeGrades(nodes, graph.edges, filled);
     if (!h) return;
     grounds.set(area.id, h);
-    S.hFrom = S.heights.slice(); S.hTo = h; S.hT = 0; S.damageKey = '';
+    if (!S.hasGround) {
+      setFirstGround(h);
+    } else {
+      S.hFrom = S.heights.slice(); S.hTo = h; S.hT = 0; S.damageKey = '';
+    }
+  }
+
+  // First real ground for the area: snap while residents are hidden, ease (the 700 ms transition) when the fallback
+  // already showed them, so the crowd never jumps metres in one frame.
+  function setFirstGround(h) {
+    S.hasGround = true; S.damageKey = '';
+    if (S.fallbackShown && S.heights && S.heights.length === h.length) { S.hFrom = S.heights.slice(); S.hTo = h; S.hT = 0; }
+    else { S.heights = h; S.hFrom = S.hTo = null; }
   }
 
   async function enter(area) {
@@ -160,8 +175,8 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     S.east = C.Matrix4.getColumn(frame, 0, new C.Cartesian4());
     S.north = C.Matrix4.getColumn(frame, 1, new C.Cartesian4());
     S.up = C.Matrix4.getColumn(frame, 2, new C.Cartesian4());
-    const heights = fastGroundHeights(area, graph);
-    S.loading = null; S.area = area; S.graph = graph; S.heights = heights; S.hFrom = S.hTo = null; S.cond = null;
+    const fast = fastGroundHeights(area, graph);
+    S.loading = null; S.area = area; S.graph = graph; S.heights = fast.heights; S.hasGround = fast.ok || !wantsTiles(); S.lastFastGroundAt = S.groundSince = performance.now(); S.fallbackShown = false; S.hFrom = S.hTo = null; S.cond = null;
     S.followH = null; S.followSampleAt = 0;
     S.visibleCap = initialPop; S.lastBanner = '';
     const n = sim.streets.snapshot().residents;
@@ -203,7 +218,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     for (const e of S.damageEnts) viewer.entities.remove(e);
     S.damageEnts = []; S.damageKey = '';
     if (S.credited) { viewer.creditDisplay.removeStaticCredit(osm); S.credited = false; }
-    S.area = null; S.graph = null; S.hFrom = S.hTo = null;
+    S.area = null; S.graph = null; S.hFrom = S.hTo = null; S.hasGround = false; S.fallbackShown = false;
     ui.banner.hidden = true;
     document.body.classList.remove('streets-on');
   }
@@ -320,11 +335,24 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
       for (let k = 0; k < S.heights.length; k++) S.heights[k] = S.hFrom[k] + (S.hTo[k] - S.hFrom[k]) * e;
       if (S.hT >= 1) { S.heights = S.hTo; S.hFrom = S.hTo = null; S.damageKey = ''; } // damage marks sit on the final ground
     }
+    // Retry every 400 ms while residents wait; once the fallback shows, every 5 s so missing coverage can't stall frames.
+    if (wantsTiles() && !S.hasGround && t - S.lastFastGroundAt > (t - (S.groundSince ?? t) < GROUND_WAIT_MS ? 400 : 5000)) {
+      S.lastFastGroundAt = t;
+      const fast = fastGroundHeights(S.area, S.graph);
+      if (fast.ok) { setFirstGround(fast.heights); }
+    }
+    if (!shouldShowResidents({wantsTiles: wantsTiles(), hasGround: S.hasGround, sampleSupported: !!scene.sampleHeightSupported, waitedMs: t - (S.groundSince ?? t)})) {
+      for (let i = 0; i < S.bbs.length; i++) if (S.bbs[i].show) S.bbs[i].show = false;
+      if (S.selRing) S.selRing.show = false;
+      return;
+    }
+    if (!S.hasGround) S.fallbackShown = true; // drawn on the fallback ground: late real ground eases in
     const a = sim.streets.view(), n = Math.min(a[1], S.bbs.length);
     const fovy = cam.frustum.fovy, cssH = scene.canvas.clientHeight, eye = cam.positionWC;
     // Only residents who could get a figure are candidates (the rest stay icons), in pooled records: no garbage per frame.
     const near = CROWD.simpleM / CROWD.keep; let nc = 0; cands.length = 0;
     const dists = n <= distOf.length ? distOf : new Float32Array(n);
+    const gNodes = S.graph.nodes;
     let drawnNow = 0;
     for (let i = 0; i < n; i++) {
       const o = STREET_HEADER_LEN + i * RESIDENT_STRIDE, b = S.bbs[i];
@@ -335,8 +363,12 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
       const look = lookOf(a[o + 5], a[o + 6]) || (followed ? ['well', 'sick', 'dead'][a[o + 5]] : null);
       if (!look) { if (b.show) b.show = false; continue; }
       drawnNow++;
-      const baseH = groundAt(a[o + 7], a[o + 8], a[o + 9]);
-      const bh = blockHeight(a[o + 1], a[o + 2]);
+      const from = a[o + 7], to = a[o + 8], frac = a[o + 9];
+      const ax = (gNodes[2 * from] ?? 0) / 10, ay = (gNodes[2 * from + 1] ?? 0) / 10;
+      const bx = (gNodes[2 * to] ?? gNodes[2 * from] ?? 0) / 10, by = (gNodes[2 * to + 1] ?? gNodes[2 * from + 1] ?? 0) / 10;
+      const [ce, cn] = constrainToCorridor(a[o + 1], a[o + 2], ax, ay, bx, by);
+      const baseH = groundAt(from, to, frac);
+      const bh = blockHeight(ce, cn);
       let useH = baseH;
       if (bh != null && isFinite(bh)) {
         useH = bh;
@@ -344,15 +376,20 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
       } else if (followed) {
         if (t - S.followSampleAt > 250 && scene.sampleHeightSupported && (wantsTiles() ? tileset() : null)) {
           S.followSampleAt = t;
-          const [fLat, fLon] = toLatLon(S.area.lat, S.area.lon, a[o + 1], a[o + 2]);
+          const [fLat, fLon] = toLatLon(S.area.lat, S.area.lon, ce, cn);
           const sh = scene.sampleHeight(C.Cartographic.fromDegrees(fLon, fLat), [people, marks, ...exclude()]);
-          const targetH = (typeof sh === 'number' && isFinite(sh) && sh > baseH - 6.0 && sh < baseH + 8.0) ? sh : baseH;
+          const targetH = clampStreetElevation(sh, baseH);
           S.followH = S.followH == null ? targetH : S.followH + (targetH - S.followH) * 0.55;
         }
-        if (S.followH != null) useH = S.followH;
+        if (S.followH != null) useH = clampStreetElevation(S.followH, baseH);
       }
-      const p = place(a[o + 1], a[o + 2], useH + 0.05, scratch);
-      if (S.nudge && look !== 'dead') S.nudge(i, p); // fx.js: residents run from an impact (presentation only)
+      const p = place(ce, cn, useH + 0.05, scratch);
+      if (S.nudge && look !== 'dead') {
+        S.nudge(i, p); // fx.js: residents run from an impact (presentation only)
+        C.Cartesian3.subtract(p, S.origin, diff);
+        const [ce2, cn2] = constrainToCorridor(C.Cartesian3.dot(diff, S.east), C.Cartesian3.dot(diff, S.north), ax, ay, bx, by);
+        place(ce2, cn2, useH + 0.05, p);
+      }
       b.position = p;
       const dist = C.Cartesian3.distance(eye, p); dists[i] = dist;
       if (!followed && dist < near) { const c = candPool[nc] || (candPool[nc] = {id: 0, dist: 0}); c.id = i; c.dist = dist; cands.push(c); nc++; }
@@ -401,6 +438,12 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     setShelter(on) { S.sheltered = !!on; S.lastBanner = ''; },
     get sheltered() { return S.sheltered; },
     get active() { return !!S.area; }, get area() { return S.area; }, get areaId() { return S.area?.id ?? 0; }, get place() { return S.area ? placeOf(S.area) : 0; }, get pathogen() { return S.pathogen; }, get loading() { return !!S.loading; },
+    get hasGround() { return S.hasGround; },
+    get fallbackGround() { return !!(S.area && S.fallbackShown && !S.hasGround); },
+    corridorGroundAtLatLon(lat, lon) {
+      if (!S.area || !S.hasGround || !S.graph) return null;
+      return nearestGround(...toLocal(S.area.lat, S.area.lon, lat, lon));
+    },
     groundHeightAt(localX, localY) {
       if (!S.area || !S.graph) return null;
       const [lat, lon] = toLatLon(S.area.lat, S.area.lon, localX, localY);
