@@ -4,9 +4,9 @@ export const STREET_CAM = {
   dampStartM: 2500,
   streetWheelM: 1200,
   streetM: 350,
-  minClearanceM: 28,
-  minSurfaceClearanceM: 14,
-  minZoomDistM: 24,
+  minClearanceM: 28, // floor above the corridor ground when the surface under the camera is unknown
+  surfaceClearanceM: 1.8, // eye level above the surface under the camera (road, or a roof it is over)
+  minZoomDistM: 2,
   globeZoomFactor: 5.0,
   streetZoomFactor: 1.15,
   globeInertiaZoom: 0.8,
@@ -17,12 +17,13 @@ export const STREET_CAM = {
 };
 
 export function streetFloorHeight({groundH = 0, surfaceH = null} = {}) {
+  // The surface under the camera is what it can hit: on an open street that is the road, so the camera reaches eye
+  // level (ADR 0052); over a building it is the roof. Only when nothing has been sampled does it keep a safe height.
   const base = Number.isFinite(groundH) ? groundH : 0;
-  let floor = base + STREET_CAM.minClearanceM;
   if (typeof surfaceH === 'number' && Number.isFinite(surfaceH) && surfaceH > -500 && surfaceH < 6000) {
-    floor = Math.max(floor, surfaceH + STREET_CAM.minSurfaceClearanceM);
+    return Math.max(base, surfaceH) + STREET_CAM.surfaceClearanceM;
   }
-  return floor;
+  return base + STREET_CAM.minClearanceM;
 }
 
 export function streetCameraProfile({

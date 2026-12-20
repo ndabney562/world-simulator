@@ -126,6 +126,7 @@ test('Pass B (2): constrainToCorridor keeps residents and panic nudges inside st
   const {
     CORRIDOR_MAX_OFFSET_M,
     CORRIDOR_NODE_MAX_M,
+    PAVEMENT_M,
     constrainToCorridor,
   } = await import('../../web/prototype/streets-rules.js');
 
@@ -134,15 +135,15 @@ test('Pass B (2): constrainToCorridor keeps residents and panic nudges inside st
   assert.ok(Math.abs(ce - 30) < 1e-9);
   assert.ok(cn > 0 && cn <= CORRIDOR_MAX_OFFSET_M + 1e-9);
 
-  // Near intersections (u = 0 or u = 1), lateral offset tapers to 0 so corners stay in the street
+  // Near intersections (u = 0 or u = 1) extra displacement tapers away, down to the pavement line (PAVEMENT_M)
   const [ie, ino] = constrainToCorridor(0, 8, 0, 0, 60, 0);
   assert.ok(Math.abs(ie) < 1e-9);
-  assert.ok(Math.abs(ino) < 1e-9);
+  assert.ok(Math.abs(ino - PAVEMENT_M) < 1e-9);
 
   // Overshooting past edge end clamps longitudinally too
   const [oe, ono] = constrainToCorridor(95, 10, 0, 0, 60, 0);
   assert.ok(Math.abs(oe - 60) < 1e-9);
-  assert.ok(Math.abs(ono) < 1e-9);
+  assert.ok(Math.abs(ono - PAVEMENT_M) < 1e-9);
 
   // Stationary / zero-length edge clamps radially within CORRIDOR_NODE_MAX_M
   const [se, sn] = constrainToCorridor(10, 10, 0, 0, 0, 0);
@@ -201,10 +202,11 @@ test('Pass B (3): street camera wheel zoom is damped and clamps safely above roo
     clampStreetCameraHeight,
   } = await import('../../web/prototype/street-camera-rules.js');
 
-  // Bay Ridge street at -12 m ellipsoid height, nearby roof surface at 0 m
+  // Bay Ridge street at -12 m ellipsoid height, camera over a roof at 0 m: eye level above that roof
   const floor = streetFloorHeight({groundH: -12, surfaceH: 0});
-  assert.equal(floor, Math.max(-12 + STREET_CAM.minClearanceM, 0 + STREET_CAM.minSurfaceClearanceM));
-  assert.equal(floor, 16);
+  assert.equal(floor, 0 + STREET_CAM.surfaceClearanceM);
+  // Nothing sampled under the camera yet: the conservative corridor floor
+  assert.equal(streetFloorHeight({groundH: -12}), -12 + STREET_CAM.minClearanceM);
 
   // High-altitude globe keeps full Cesium zoom sensitivity; street altitude damps cleanly
   const globe = streetCameraProfile({heightM: 12000, groundH: 0, streetActive: false, following: false});
@@ -215,7 +217,8 @@ test('Pass B (3): street camera wheel zoom is damped and clamps safely above roo
   assert.equal(street.dampWheel, true);
   assert.ok(street.zoomFactor < 1.5);
   assert.equal(street.minimumZoomDistance, STREET_CAM.minZoomDistM);
-  assert.equal(street.minHeightM, 16);
+  const roofFloor = 0 + STREET_CAM.surfaceClearanceM; // camera over the 0 m roof
+  assert.equal(street.minHeightM, roofFloor);
 
   // Person follow retains 0.5 m minimumZoomDistance and disables street floor clamping
   const follow = streetCameraProfile({heightM: 5, groundH: -12, streetActive: true, following: true});
@@ -232,13 +235,13 @@ test('Pass B (3): street camera wheel zoom is damped and clamps safely above roo
   }
   assert.ok(h > 120 && h < 160, `4 wheel ticks from 220 m landed smoothly at ${h.toFixed(1)} m`);
 
-  // 40 aggressive wheel ticks inward must clamp cleanly at floor (16 m) and never plunge into rooftops
+  // 40 aggressive wheel ticks inward must clamp cleanly at the roof floor and never plunge into rooftops
   for (let i = 0; i < 40; i++) {
     const step = computeStreetWheelStep({heightM: h, groundH: -12, surfaceH: 0, pitchRad: -0.66, deltaY: -600});
     h = step.nextHeightM;
   }
-  assert.equal(h, 16);
-  assert.equal(clampStreetCameraHeight({heightM: 4.5, groundH: -12, surfaceH: 0}), 16);
+  assert.equal(h, roofFloor);
+  assert.equal(clampStreetCameraHeight({heightM: 0.5, groundH: -12, surfaceH: 0}), roofFloor);
   assert.equal(clampStreetCameraHeight({heightM: 80, groundH: -12, surfaceH: 0}), 80);
 
   // 4 wheel ticks outward climb smoothly back up
@@ -247,10 +250,47 @@ test('Pass B (3): street camera wheel zoom is damped and clamps safely above roo
     assert.ok(step.moveForwardM < 0);
     h = step.nextHeightM;
   }
-  assert.ok(h > 25 && h < 60, `4 outward ticks climbed smoothly to ${h.toFixed(1)} m`);
+  assert.ok(h > roofFloor + 5 && h < 60, `4 outward ticks from eye level climbed smoothly to ${h.toFixed(1)} m`);
 
   // Wheel delta normalization handles pixel, line, and page units and caps spikes
   assert.equal(normalizeWheelDelta(-500, 0), -STREET_CAM.maxTickDeltaPx);
   assert.equal(normalizeWheelDelta(3, 1), 48);
   assert.equal(normalizeWheelDelta(2, 2), STREET_CAM.maxTickDeltaPx);
+});
+
+test('Pass B round 2: eye level on open streets, walkers keep the pavement, uphill grades survive, residents never vanish for good', async () => {
+  const cam = await import('../../web/prototype/street-camera-rules.js');
+  const rules = await import('../../web/prototype/streets-rules.js');
+
+  // Flat open street at -12 m: the surface under the camera is the road, so eye level is reachable.
+  const flat = cam.streetFloorHeight({groundH: -12, surfaceH: -12});
+  assert.ok(flat <= -12 + 2.0, `flat street floor ${flat} lets the camera reach eye level`);
+  // Over a roof at 0 m the floor stays above the roof; with no surface known it stays conservative.
+  assert.ok(cam.streetFloorHeight({groundH: -12, surfaceH: 0}) > 0);
+  assert.ok(cam.streetFloorHeight({groundH: -12, surfaceH: null}) >= -12 + 20);
+  const prof = cam.streetCameraProfile({heightM: -10, groundH: -12, surfaceH: -12, streetActive: true});
+  assert.ok(prof.minimumZoomDistance <= 2.0, 'pinch can come down to eye level too');
+
+  // Rust walkers sit PAVEMENT_M (3 m) from the centreline: mid-edge and near a junction they stay put.
+  const [me, mn] = rules.constrainToCorridor(30, 3, 0, 0, 60, 0);
+  assert.ok(Math.abs(me - 30) < 1e-9 && Math.abs(mn - 3) < 1e-9, `mid-edge walker kept (${me}, ${mn})`);
+  const [je, jn] = rules.constrainToCorridor(1, 3, 0, 0, 60, 0);
+  assert.ok(Math.abs(je - 1) < 1e-9 && Math.abs(jn - 3) < 1e-9, `junction walker kept (${je}, ${jn})`);
+  const [se, sn] = rules.constrainToCorridor(3, 0, 0, 0, 0, 0);
+  assert.ok(Math.abs(se - 3) < 1e-9 && Math.abs(sn) < 1e-9, 'a resident standing on the pavement by a node stays');
+
+  // Uniform 5% grade sampled every 15 m: clean samples keep their height.
+  const pts = [], hs = [];
+  for (let i = 0; i < 20; i++) { pts.push([i * 15, 0]); hs.push(10 + i * 15 * 0.05); }
+  const graded = rules.cleanCorridorHeights(pts, hs);
+  for (let i = 0; i < 20; i++) assert.ok(Math.abs(graded[i] - hs[i]) < 0.3, `node ${i}: ${graded[i]} vs ${hs[i]}`);
+  // Roof hits on that grade are still pulled back to the road.
+  const roofy = hs.map((h, i) => (i % 4 === 1 ? h + 14 : h));
+  const fixed = rules.cleanCorridorHeights(pts, roofy);
+  for (let i = 0; i < 20; i++) assert.ok(Math.abs(fixed[i] - hs[i]) < 0.6, `roof node ${i}: ${fixed[i]} vs ${hs[i]}`);
+
+  // Pending samples hide residents; unsupported sampling or a long wait falls back to showing them.
+  assert.equal(rules.shouldShowResidents({wantsTiles: true, hasGround: false, sampleSupported: true, waitedMs: 1000}), false);
+  assert.equal(rules.shouldShowResidents({wantsTiles: true, hasGround: false, sampleSupported: false, waitedMs: 0}), true);
+  assert.equal(rules.shouldShowResidents({wantsTiles: true, hasGround: false, sampleSupported: true, waitedMs: 60000}), true);
 });

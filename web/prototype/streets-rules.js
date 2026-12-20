@@ -70,8 +70,12 @@ const median = v => { const s = [...v].sort((a, b) => a - b), m = s.length >> 1;
 // `tol` metres from the median of its `k` nearest good neighbours is replaced by that local
 // median. Missing samples (undefined, NaN) stay missing. Returns null when nothing usable was sampled.
 export const GROUND_MIN = -500, GROUND_MAX = 6000;
-export const CORRIDOR_MAX_OFFSET_M = 2.2;
-export const CORRIDOR_NODE_MAX_M = 1.2;
+// Residents walk PAVEMENT_M from the centreline (the Rust walker, ws-sim streets.rs); the corridor clamp never pulls
+// them inside it and only caps extra displacement (impact nudges, panic) beyond it.
+export const PAVEMENT_M = 3.0;
+export const CORRIDOR_MAX_OFFSET_M = 3.6;
+export const CORRIDOR_NODE_MAX_M = 3.2;
+export const GROUND_WAIT_MS = 8000;
 export const ELEVATION_MAX_ABOVE_M = 0.9;
 export const ELEVATION_MAX_BELOW_M = 1.5;
 
@@ -81,7 +85,7 @@ const quantile = (v, q) => {
 };
 
 export function corridorOffsetCap(edgeLenM, maxOffsetM = CORRIDOR_MAX_OFFSET_M) {
-  return Math.min(maxOffsetM, Math.max(0.55, edgeLenM * 0.12));
+  return Math.min(maxOffsetM, Math.max(PAVEMENT_M, edgeLenM * 0.12));
 }
 
 export function constrainToCorridor(east, north, ax, ay, bx, by, maxOffsetM = CORRIDOR_MAX_OFFSET_M) {
@@ -101,9 +105,44 @@ export function constrainToCorridor(east, north, ax, ay, bx, by, maxOffsetM = CO
   const ny = vx / len;
   const perp = (east - ax) * nx + (north - ay) * ny;
   const taper = len > 6 ? Math.min(1, Math.min(u, 1 - u) / 0.08) : 0.65;
-  const cap = corridorOffsetCap(len, maxOffsetM) * taper;
+  const cap = Math.max(Math.min(PAVEMENT_M, maxOffsetM), corridorOffsetCap(len, maxOffsetM) * taper);
   const clampedPerp = Math.max(-cap, Math.min(cap, perp));
   return [ax + vx * u + nx * clampedPerp, ay + vy * u + ny * clampedPerp];
+}
+
+// Ground height at point p from its neighbours [[point, height], ...]: a plane fitted to them, so a street's grade is
+// kept (a lower quartile would drag uphill samples down to the downhill neighbours). Roof hits sit high above the
+// plane: the fit starts from the lower half and is refitted twice without points far from it. Ridge-regularised, so
+// neighbours along one straight street (collinear) still give a grade along it.
+function localGroundAt(p, nbrs, upTol, downTol) {
+  if (nbrs.length < 3) return NaN;
+  const fit = pts => {
+    let n = 0, sx = 0, sy = 0, sh = 0, sxx = 0, syy = 0, sxy = 0, sxh = 0, syh = 0;
+    for (const [[x0, y0], hh] of pts) {
+      const x = x0 - p[0], y = y0 - p[1];
+      n++; sx += x; sy += y; sh += hh; sxx += x * x; syy += y * y; sxy += x * y; sxh += x * hh; syh += y * hh;
+    }
+    const lam = 1e-3 * (sxx + syy + 1);
+    // Normal equations for h = a + b*x + c*y, solved by Cramer's rule.
+    const m = [[n, sx, sy], [sx, sxx + lam, sxy], [sy, sxy, syy + lam]], r = [sh, sxh, syh];
+    const det = M => M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1]) - M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0])
+      + M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0]);
+    const d = det(m);
+    if (!Number.isFinite(d) || Math.abs(d) < 1e-9) return {a: median(pts.map(q => q[1])), b: 0, c: 0};
+    const col = (k) => m.map((row, i) => row.map((v, j) => (j === k ? r[i] : v)));
+    return {a: det(col(0)) / d, b: det(col(1)) / d, c: det(col(2)) / d};
+  };
+  const at = (f, [x0, y0]) => f.a + f.b * (x0 - p[0]) + f.c * (y0 - p[1]);
+  const low = quantile(nbrs.map(q => q[1]), 0.5);
+  let keep = nbrs.filter(q => q[1] <= low + upTol);
+  if (keep.length < 3) keep = nbrs;
+  let f = fit(keep);
+  for (let pass = 0; pass < 2; pass++) {
+    const next = nbrs.filter(q => { const res = q[1] - at(f, q[0]); return res <= upTol && res >= -downTol; });
+    if (next.length < 3) break;
+    f = fit(next);
+  }
+  return f.a;
 }
 
 export function cleanCorridorHeights(points, heights, {k = 12, upTol = 1.8, downTol = 3.5, wide = 25} = {}) {
@@ -118,13 +157,14 @@ export function cleanCorridorHeights(points, heights, {k = 12, upTol = 1.8, down
     const nearAll = [];
     for (let j = 0; j < points.length; j++) {
       if (j === i || !Number.isFinite(h[j])) continue;
-      nearAll.push([Math.hypot(points[i][0] - points[j][0], points[i][1] - points[j][1]), h[j]]);
+      nearAll.push([Math.hypot(points[i][0] - points[j][0], points[i][1] - points[j][1]), h[j], points[j]]);
     }
     if (nearAll.length < 3) continue;
     const within160 = nearAll.filter(n => n[0] <= 160);
     const pool = within160.length >= 3 ? within160 : nearAll;
     pool.sort((a, b) => a[0] - b[0]);
-    const ref = quantile(pool.slice(0, k).map(n => n[1]), 0.25);
+    const ref = localGroundAt(points[i], pool.slice(0, k).map(([, hj], m) => [pool[m][2], hj]), upTol, downTol);
+    if (!Number.isFinite(ref)) continue;
     if (!Number.isFinite(h[i]) || h[i] > ref + upTol || h[i] < ref - downTol) out[i] = ref;
   }
   return out.some(Number.isFinite) ? out : null;
@@ -151,8 +191,10 @@ export function clampStreetElevation(sampleH, corridorH, {maxAboveM = ELEVATION_
   return sampleH;
 }
 
-export function shouldShowResidents({wantsTiles = false, hasGround = false} = {}) {
-  return !wantsTiles || Boolean(hasGround);
+// Residents wait for the tile ground while samples are pending, but never for good: a browser that cannot sample tile
+// heights, or an area where every sample fails for GROUND_WAIT_MS, falls back to the fallback ground (ADR 0050).
+export function shouldShowResidents({wantsTiles = false, hasGround = false, sampleSupported = true, waitedMs = 0} = {}) {
+  return !wantsTiles || Boolean(hasGround) || !sampleSupported || waitedMs >= GROUND_WAIT_MS;
 }
 export function cleanHeights(points, heights, {k = 8, tol = 2.5, wide = 35} = {}) {
   // Street level lies between the Dead Sea shore and the highest town, above the ellipsoid.

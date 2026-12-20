@@ -168,7 +168,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     S.north = C.Matrix4.getColumn(frame, 1, new C.Cartesian4());
     S.up = C.Matrix4.getColumn(frame, 2, new C.Cartesian4());
     const fast = fastGroundHeights(area, graph);
-    S.loading = null; S.area = area; S.graph = graph; S.heights = fast.heights; S.hasGround = fast.ok || !wantsTiles(); S.lastFastGroundAt = performance.now(); S.hFrom = S.hTo = null; S.cond = null;
+    S.loading = null; S.area = area; S.graph = graph; S.heights = fast.heights; S.hasGround = fast.ok || !wantsTiles(); S.lastFastGroundAt = S.groundSince = performance.now(); S.hFrom = S.hTo = null; S.cond = null;
     S.followH = null; S.followSampleAt = 0;
     S.visibleCap = initialPop; S.lastBanner = '';
     const n = sim.streets.snapshot().residents;
@@ -332,7 +332,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
       const fast = fastGroundHeights(S.area, S.graph);
       if (fast.ok) { S.heights = fast.heights; S.hFrom = S.hTo = null; S.hasGround = true; S.damageKey = ''; }
     }
-    if (!shouldShowResidents({wantsTiles: wantsTiles(), hasGround: S.hasGround})) {
+    if (!shouldShowResidents({wantsTiles: wantsTiles(), hasGround: S.hasGround, sampleSupported: !!scene.sampleHeightSupported, waitedMs: t - (S.groundSince ?? t)})) {
       for (let i = 0; i < S.bbs.length; i++) if (S.bbs[i].show) S.bbs[i].show = false;
       if (S.selRing) S.selRing.show = false;
       return;
