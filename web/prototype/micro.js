@@ -11,14 +11,16 @@ import {horizontalFov} from './view-math.js';
 import {humanSkinMaterial, humanFabricMaterial, macroSkinMaterial, vesselMaterial,
   capillaryWallMaterial, rbcMaterial, plasmaShaftMaterial, leukocyteMaterial,
   mitochondriaMaterial, tissueMaterial, virionMaterial, floaters} from './micro-look.js';
-import {AREAS, conditionsFor} from './streets-rules.js';
+import {AREAS, conditionsFor, cardOf} from './streets-rules.js';
 import {DEEP_MIN_L} from './deep-scales-rules.js';
+import {DEPTH_LAYERS, layerForState, hostIdentityFor} from './depth-lock-rules.js';
 import {initDeepScales} from './deep-scales.js';
 import {initBioSystems} from './bio-systems.js';
 import {bioSystemById, bioPortalSpecFor} from './bio-systems-rules.js';
 import {initMatterWorlds} from './matter-worlds.js';
 import {matterById} from './matter-rules.js';
 import {createTwilightEnv, createHeroHumanManager} from './hero-human.js';
+import {buildClosedTubeBuffers, pseudopodiaRadiusProfile, beanMitoRadiusProfile} from './asset-quality-rules.js';
 
 const PERSON_TOP_L = 0.3;   // the Person stop's log10 width when no street resident is followed (a 3D figure in the micro scene)
 const MAX_V = 36 + 24, MAX_AB = 24;
@@ -111,7 +113,21 @@ function virionGeometry(THREE) { // radius 1 including spikes
   }
   return merge(THREE, parts);
 }
-function tube(THREE, pts, r, seg = 24, radial = 6) { return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), seg, r, radial, false); }
+function closedTubeGeometry(THREE, curveOrPts, segs, radiusOrFn, radialSegs = 12, capRings = 3) {
+  const pts = typeof curveOrPts?.getPoints === 'function'
+    ? curveOrPts.getPoints(segs).map(p => [p.x, p.y, p.z])
+    : curveOrPts.map(p => (Array.isArray(p) ? p : [p.x, p.y, p.z]));
+  const buf = buildClosedTubeBuffers(pts, radiusOrFn, radialSegs, capRings);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(buf.positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(buf.normals, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(buf.uvs, 2));
+  geo.setIndex(new THREE.BufferAttribute(buf.indices, 1));
+  return geo;
+}
+function tube(THREE, pts, r, seg = 24, radial = 6) {
+  return closedTubeGeometry(THREE, new THREE.CatmullRomCurve3(pts), seg, r, Math.max(5, radial), 2);
+}
 const ID = THREE => new THREE.Matrix4();
 function bacteriumGeometry(THREE) {
   const parts = [[new THREE.CapsuleGeometry(0.34, 1.3, 4, 12), new THREE.Matrix4().makeRotationZ(Math.PI / 2)]];
@@ -153,26 +169,15 @@ function antibodyGeometry(THREE) { // a Y about 1 unit tall
   const arm = (x, z, ang) => [new THREE.CylinderGeometry(0.09, 0.09, 0.55, 6), new THREE.Matrix4().compose(new THREE.Vector3(x, z, 0), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), ang), new THREE.Vector3(1, 1, 1))];
   return merge(THREE, [arm(0, -0.25, 0), arm(-0.2, 0.2, 0.75), arm(0.2, 0.2, -0.75)]);
 }
-// Organic curved bean-shaped mitochondrion geometry (replaces plastic CapsuleGeometry hot dogs).
+// Organic curved bean-shaped mitochondrion geometry (watertight closed-end tube, replaces open-ended tubes).
 function beanMitoGeometry(THREE) {
   const curve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.95, 0.16, 0),
-    new THREE.Vector3(-0.35, -0.14, 0.08),
-    new THREE.Vector3(0.35, -0.14, -0.06),
-    new THREE.Vector3(0.95, 0.18, 0),
+    new THREE.Vector3(-0.72, 0.14, 0),
+    new THREE.Vector3(-0.26, -0.12, 0.06),
+    new THREE.Vector3(0.26, -0.12, -0.05),
+    new THREE.Vector3(0.72, 0.15, 0),
   ]);
-  const g = new THREE.TubeGeometry(curve, 18, 0.34, 12, false);
-  const pos = g.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const t = Math.min(1, Math.abs(x) / 0.98);
-    const taper = Math.sqrt(Math.max(0.06, 1 - t * t * 0.85));
-    const cy = 0.16 * t * t - 0.14 * (1 - t * t);
-    pos.setY(i, cy + (pos.getY(i) - cy) * taper);
-    pos.setZ(i, pos.getZ(i) * taper);
-  }
-  g.computeVertexNormals();
-  return g;
+  return closedTubeGeometry(THREE, curve, 18, u => beanMitoRadiusProfile(u, 0.34), 12, 4);
 }
 
 export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toast, cityName = id => `City ${id}`, groundDist}) {
@@ -376,29 +381,13 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       const reach = i % 3 === 0 ? 17.8 : 13.8 + (i % 4) * 1.15;
       const bend = (i % 2 === 0 ? 1 : -1) * (1.8 + (i % 3) * 0.75);
       const pts = [
-        dir.clone().multiplyScalar(CELL_R_UM * 0.72),
+        dir.clone().multiplyScalar(CELL_R_UM * 0.66),
         dir.clone().multiplyScalar(CELL_R_UM * 1.02).addScaledVector(perp, bend * 0.45),
         dir.clone().multiplyScalar((CELL_R_UM + reach) * 0.54).addScaledVector(perp, bend),
         dir.clone().multiplyScalar(reach).addScaledVector(perp, bend * 0.55),
       ];
       const curve = new THREE.CatmullRomCurve3(pts);
-      const segs = 18, radSegs = 12;
-      const armGeo = new THREE.TubeGeometry(curve, segs, 1.32, radSegs, false);
-      const apos = armGeo.attributes.position;
-      for (let sIdx = 0; sIdx <= segs; sIdx++) {
-        const u = sIdx / segs;
-        const center = curve.getPointAt(u);
-        // Smooth organic taper closing cleanly to a rounded biological tip (zero seam ring).
-        const tipClose = u > 0.86 ? Math.sqrt(Math.max(0.01, 1.0 - Math.pow((u - 0.86) / 0.14, 2))) : 1.0;
-        const taper = (1.0 - 0.58 * u + 0.12 * Math.sin(u * Math.PI)) * tipClose;
-        for (let rIdx = 0; rIdx <= radSegs; rIdx++) {
-          const k = sIdx * (radSegs + 1) + rIdx;
-          const v = new THREE.Vector3(apos.getX(k), apos.getY(k), apos.getZ(k));
-          v.sub(center).multiplyScalar(taper).add(center);
-          apos.setXYZ(k, v.x, v.y, v.z);
-        }
-      }
-      armGeo.computeVertexNormals();
+      const armGeo = closedTubeGeometry(THREE, curve, 18, u => pseudopodiaRadiusProfile(u, 1.32), 12, 3);
       const armMesh = new THREE.Mesh(armGeo, membraneMat);
       armMesh.renderOrder = 2;
       focus.add(armMesh);
@@ -480,7 +469,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     }
     const rTube = 0.045 + (i % 3) * 0.022;
     nuclearInteriorGroup.add(new THREE.Mesh(
-      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 76, rTube, 14, false),
+      closedTubeGeometry(THREE, new THREE.CatmullRomCurve3(pts), 76, rTube, 14, 2),
       i % 2 === 0 ? mesoChromMatA : mesoChromMatB,
     ));
   }
@@ -526,8 +515,8 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       linkerB.push(new THREE.Vector3(x, -Math.sin(a) * r, -Math.cos(a) * r));
     }
     chromatinGroup.add(
-      new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(linkerA), 140, 0.0032, 14, false), chromatinMat),
-      new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(linkerB), 140, 0.0032, 14, false), chromatinStrandBMat),
+      new THREE.Mesh(closedTubeGeometry(THREE, new THREE.CatmullRomCurve3(linkerA), 140, 0.0032, 14, 2), chromatinMat),
+      new THREE.Mesh(closedTubeGeometry(THREE, new THREE.CatmullRomCurve3(linkerB), 140, 0.0032, 14, 2), chromatinStrandBMat),
     );
   }
   for (let sIdx = 0; sIdx < 8; sIdx++) {
@@ -545,7 +534,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       ));
     }
     chromatinGroup.add(new THREE.Mesh(
-      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 64, 0.0036, 12, false),
+      closedTubeGeometry(THREE, new THREE.CatmullRomCurve3(pts), 64, 0.0036, 12, 2),
       sIdx % 2 === 0 ? chromatinMat : chromatinStrandBMat,
     ));
   }
@@ -830,9 +819,22 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   const deepScales = initDeepScales({THREE, renderer});
   const bioSystems = initBioSystems({THREE, renderer});
   const matterWorlds = initMatterWorlds({THREE, renderer});
-  const M = {active: false, virtual: false, matter: 'human', bioSystem: 'atlas', minL: MICRO_MIN_L, layerMinL: DEEP_MIN_L, layerMaxL: -0.15, pathogen: 'virus', L: 0, targetL: -0.45, top: 0.5, dir: new THREE.Vector3(0, 0.12, -1).normalize(), up: new THREE.Vector3(0, 1, 0),
-    pan: new THREE.Vector3(), focusPos: new THREE.Vector3(), atlasFocus: new THREE.Vector3(), atlasDist: 58, focusTarget: null, focusLabel: '',
+  const M = {active: false, virtual: false, resident: null, matter: 'human', bioSystem: 'atlas', minL: MICRO_MIN_L, layerMinL: DEEP_MIN_L, layerMaxL: -0.15, pathogen: 'virus', L: 0, targetL: -0.38, top: 0.5, dir: new THREE.Vector3(0, -0.04, -1).normalize(), up: new THREE.Vector3(0, 1, 0),
+    pan: new THREE.Vector3(), focusPos: new THREE.Vector3(), atlasFocus: new THREE.Vector3(), atlasDist: 72, focusTarget: null, focusLabel: '',
     snap: null, shown: [], focusIdx: -1, lastCond: '', lastSend: 0, lastInfo: 0, health: 0};
+  function readStreetResident(id) {
+    if (!(id >= 0) || !streets?.active) return null;
+    const info = sim.streets?.resident?.(id);
+    const card = cardOf(info, streets.graph?.streets);
+    if (!card) return null;
+    const rawCity = streets.area?.name || cityName(streets.place || 0) || '';
+    return {id, name: card.name, meta: card.meta, city: rawCity.split(',')[0].trim()};
+  }
+  function resetBodyFraming() {
+    bioSystems.resetFraming?.();
+    M.pan.set(0, 0, 0); M.focusTarget = null; M.focusLabel = '';
+    M.dir.set(0, -0.04, -1).normalize(); M.up.set(0, 1, 0);
+  }
   function setMatter(id) {
     const next = matterById(id).id;
     M.matter = next;
@@ -846,8 +848,13 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     M.bioSystem = next;
     bioSystems.resetAnchor?.();
     M.pan.set(0, 0, 0); M.focusTarget = null; M.focusLabel = '';
-    if (M.active && M.L < -1.20) {
-      M.targetL = -0.85;
+    if (M.active) {
+      if (next === 'atlas') {
+        M.targetL = DEPTH_LAYERS.body.entryL;
+        bioSystems.resetFraming?.();
+      } else if (M.L < -1.20) {
+        M.targetL = -0.45;
+      }
     }
     hostCard();
     return next;
@@ -1048,7 +1055,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     }
     // Sub-human scales (Macro Skin -> Capillary -> Cell -> Deep Quantum)
     if (M.active) {
-      M.targetL = Math.max(DEEP_MIN_L, Math.min(L, M.top));
+      M.targetL = Math.max(M.layerMinL, Math.min(M.layerMaxL, L));
       if (instant) M.L = M.targetL;
       return;
     }
@@ -1103,13 +1110,16 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       name: cityName(id),
     });
     M.virtual = true;
+    M.resident = override?.resident >= 0 ? readStreetResident(override.resident) : null;
+    M.health = V.health;
     open();
     M.active = true; M.top = -0.15;
     M.targetL = Math.max(M.layerMinL, Math.min(M.layerMaxL, Math.min(L, M.top)));
     M.L = instant ? M.targetL : Math.min(M.top, M.targetL + 0.25);
-    M.dir.set(0, -0.05, -1).normalize(); M.up.set(0, 1, 0);
-    M.pan.set(0, 0, 0); M.focusPos.set(0, 0, 0); M.focusTarget = null; M.focusLabel = ''; deepScales.resetView();
-    body.classList.add('micro'); body.classList.add('host-open');
+    M.dir.set(0, -0.04, -1).normalize(); M.up.set(0, 1, 0);
+    M.pan.set(0, 0, 0); M.focusPos.set(0, 0, 0); M.focusTarget = null; M.focusLabel = '';
+    bioSystems.resetFraming?.(); deepScales.resetView();
+    body.classList.add('micro');
     if (instant && M.L <= -0.88) viewer.useDefaultRenderLoop = false; else scheduleCesiumPause();
     hostCard();
   }
@@ -1131,15 +1141,26 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   });
   function hostCard(note = '') {
     if (!hostEl.card) return;
-    hostEl.card.hidden = !M.virtual || M.matter !== 'human';
-    if (hostEl.card.hidden) return;
-    hostEl.card.dataset.health = ['well', 'sick', 'dead'][M.health ?? 0];
-    const city = V.name.split(',')[0];
-    const status = ['Healthy', 'Infected', 'Deceased'][M.health ?? 0];
-    hostEl.name.textContent = `Subject · ${city}`;
-    hostEl.meta.textContent = `${status} · ${PATHOGEN_INFO[M.pathogen].label}`;
+    const layerId = globalThis.worldSim?.depthLayer?.() || layerForState({spaceActive: false, microActive: M.active, L: M.L});
+    const info = hostIdentityFor({
+      resident: M.resident,
+      cityName: V.name,
+      health: M.health ?? 0,
+      pathogenLabel: PATHOGEN_INFO[M.pathogen]?.label || 'Virus',
+      layerId,
+    });
+    const show = M.active && M.matter === 'human' && info.visible;
+    hostEl.card.hidden = !show;
+    body.classList.toggle('host-open', show);
+    if (!show) return;
+    hostEl.card.dataset.health = info.healthAttr;
+    hostEl.name.textContent = info.name;
+    hostEl.meta.textContent = info.meta;
     hostEl.note.textContent = note; hostEl.note.hidden = !note;
-    if (hostEl.dive) hostEl.dive.textContent = M.L > -1.0 ? 'Cells' : 'Body';
+    if (hostEl.dive) {
+      hostEl.dive.hidden = !info.diveLabel;
+      if (info.diveLabel) hostEl.dive.textContent = info.diveLabel;
+    }
   }
   function applyAction(kind) {
     if (!M.active) return false;
@@ -1156,17 +1177,22 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     M.lastCond = `${c.health}|${c.ppm}|${c.city}`;
     M.snap = sim.micro.snapshot();
     M.health = M.snap?.health ?? c.health;
-    if (M.virtual) hostCard(infoLine(M.snap)); else streets.setNote(infoLine(M.snap));
+    hostCard(infoLine(M.snap));
+    if (!M.virtual) streets.setNote(infoLine(M.snap));
     return true;
   }
   function enter(fromL) {
     if (P.id < 0 || M.active) return;
+    M.resident = readStreetResident(P.id);
+    M.health = streets.healthOf(P.id);
     open();
-    M.active = true; M.top = fromL; M.L = fromL;
-    M.targetL = Math.max(M.layerMinL, Math.min(M.layerMaxL, Math.min(fromL - 0.9, -0.3)));
-    M.dir.set(0, 0.42, -1).normalize(); M.up.set(0, 1, 0);
-    M.pan.set(0, 0, 0); M.focusPos.set(0, 0, 0); M.focusTarget = null; M.focusLabel = ''; deepScales.resetView();
+    M.active = true; M.top = -0.15; M.L = DEPTH_LAYERS.body.entryL;
+    M.targetL = Math.max(M.layerMinL, Math.min(M.layerMaxL, DEPTH_LAYERS.body.entryL));
+    M.dir.set(0, -0.04, -1).normalize(); M.up.set(0, 1, 0);
+    M.pan.set(0, 0, 0); M.focusPos.set(0, 0, 0); M.focusTarget = null; M.focusLabel = '';
+    bioSystems.resetFraming?.(); deepScales.resetView();
     body.classList.add('micro');
+    hostCard();
     scheduleCesiumPause();
   }
   function exit(backToPerson = true) {
@@ -1175,7 +1201,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     lastExitAt = performance.now();
     const virtual = M.virtual;
     viewer.useDefaultRenderLoop = true;
-    M.active = false; M.virtual = false;
+    M.active = false; M.virtual = false; M.resident = null; lastHostLayer = '';
     M.pan.set(0, 0, 0); M.focusPos.set(0, 0, 0); M.focusTarget = null; M.focusLabel = ''; deepScales.resetView();
     body.classList.remove('micro', 'host-open', 'micro-person');
     document.documentElement.style.setProperty('--human-dof', '0');
@@ -1203,7 +1229,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v3 = new THREE.Vector3(), s3 = new THREE.Vector3(), col = new THREE.Color(), bg = new THREE.Color(), tmpC = new THREE.Color();
   const look = new THREE.Vector3(0, 0, 1);
   const rbcEul = new THREE.Euler();
-  let lastDof = -1, wasInAtlas = false;
+  let lastDof = -1, wasInAtlas = false, lastHostLayer = '';
   function setLayerBounds(minL = DEEP_MIN_L, maxL = -0.15) {
     M.layerMinL = minL;
     M.layerMaxL = maxL;
@@ -1212,7 +1238,13 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   function microFrame(dt, t, simDt = dt) {
     M.targetL = Math.max(M.layerMinL, Math.min(M.layerMaxL, Math.max(M.targetL, DEEP_MIN_L)));
     M.L += (M.targetL - M.L) * (1 - Math.exp(-dt * 6));
-    if (hostEl.card && M.virtual) hostEl.card.hidden = M.L < -7.5 || M.matter !== 'human';
+    // Fever fades on real time in every view (Body Atlas returns early below), so a Body fever is spent before Cell.
+    if (fxFeverT > 0) fxFeverT = Math.max(0, fxFeverT - dt);
+    const curHostLayer = globalThis.worldSim?.depthLayer?.() || layerForState({spaceActive: false, microActive: M.active, L: M.L});
+    if (curHostLayer !== lastHostLayer) {
+      lastHostLayer = curHostLayer;
+      hostCard(M.snap ? infoLine(M.snap) : '');
+    }
     if (M.L < -7.35) {
       deepScales.render(M.L, M.dir, M.up, dt, t);
       return M.L;
@@ -1227,7 +1259,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     const health = a[1], live = a[2], fading = a[4], nAb = a[5], n = live + fading;
     const pal = palette(health, M.pathogen), info = PATHOGEN_INFO[M.pathogen], Lf = M.L - (M.minL - MICRO_MIN_L);
     M.health = health;
-    if (t - M.lastInfo > 400) { M.lastInfo = t; M.snap = sim.micro.snapshot(); if (M.virtual) hostCard(infoLine(M.snap)); else streets.setNote(infoLine(M.snap)); }
+    if (t - M.lastInfo > 400) { M.lastInfo = t; M.snap = sim.micro.snapshot(); hostCard(infoLine(M.snap)); if (!M.virtual) streets.setNote(infoLine(M.snap)); }
 
     // ---- True Physical Spatial Nesting (ZERO ghosting, ZERO crossfades) ----
     mcam.aspect = innerWidth / innerHeight;
@@ -1317,7 +1349,6 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     }
 
     // Interactive homing Y-shaped antibodies + antiviral/fever sweep animation.
-    if (fxFeverT > 0) fxFeverT = Math.max(0, fxFeverT - dt);
     const feverK = Math.min(1, fxFeverT / 1.5);
     if (fxAbs.length) {
       let kept = 0;
@@ -1484,7 +1515,9 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
 
   return {
     personFrame, microFrame, goDown, leavePerson, enterPerson, enterVirtualForResident, zoomIn, exit, applyAction,
-    panBy, pickMicro, resetView, setBioSystem, setMatter, setLayerBounds,
+    panBy, pickMicro, resetView, resetBodyFraming, syncHostCard: () => hostCard(M.snap ? infoLine(M.snap) : ''),
+    setBioSystem, setMatter, setLayerBounds,
+    get resident() { return M.resident; },
     get bioSystem() { return M.bioSystem; },
     get matter() { return M.matter; },
     pickDeep: (x, y) => (M.active && M.L < -7.25 ? deepScales.pick(x, y, M.L) : null),

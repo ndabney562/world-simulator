@@ -24,6 +24,20 @@ test('sun clock: whole sim days only, never before the start', async () => {
   assert.equal(simClockMs(1000, -3), 1000);
 });
 
+test('sim start: the opening view is lit at any real hour', async () => {
+  const {simStartMs, OPENING_VIEW, DAY_MS} = await load();
+  // Sub-solar longitude from a UTC time: noon UTC puts the sun over 0 degrees, and it moves 15 degrees west per hour.
+  const subSolarLon = ms => { const h = ((ms % DAY_MS) + DAY_MS) % DAY_MS / 3600e3; return ((12 - h) * 15 + 540) % 360 - 180; };
+  const lonGap = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
+  for (const iso of ['2026-12-19T02:00:00Z', '2026-12-19T23:30:00Z', '2026-06-21T12:00:00Z']) {
+    const now = Date.parse(iso);
+    const start = simStartMs(now, OPENING_VIEW.lon);
+    assert.equal(new Date(start).toISOString().slice(0, 10), iso.slice(0, 10), 'same UTC date as the real day');
+    // Mid-afternoon: the sun sits 37.5 degrees west of the view, well inside the lit half (< 90).
+    assert.ok(Math.abs(lonGap(subSolarLon(start), OPENING_VIEW.lon) - 37.5) < 0.01, iso);
+  }
+});
+
 test('planets: at least minPx on screen, true size close up', async () => {
   const {shownRadius} = await load();
   const fovy = Math.PI / 3, H = 874, AU = 1.496e11;
@@ -108,4 +122,31 @@ test('declutter box: wide labels on one line clash, stacked ones do not', async 
 test('ecliptic showcase tilt stays rounder than 40 degrees for readable orbits', async () => {
   const {SHOWCASE} = await load();
   assert.ok(SHOWCASE.ecl.tilt <= 40 * Math.PI / 180, `ecl tilt ${SHOWCASE.ecl.tilt}`);
+});
+
+test('street view ready: latches only on a post-render tilesLoaded, resets on a jump or back to orbit', async () => {
+  const {viewReadyStep, VIEW_START} = await load();
+  // Before render the step is always given tilesLoaded false, so it can never latch from the previous view's flag.
+  assert.equal(viewReadyStep(VIEW_START, {tilesOn: true, tilesLoaded: false, moved: false}).ready, false);
+  // After render, tilesLoaded while the camera is still moving (Cesium may have culled the requests) does not latch.
+  assert.equal(viewReadyStep(VIEW_START, {tilesOn: true, tilesLoaded: true, moved: false, still: false}).ready, false);
+  // After render with the camera still, the current view's tilesLoaded latches it.
+  const ready = viewReadyStep(VIEW_START, {tilesOn: true, tilesLoaded: true, moved: false, still: true});
+  assert.equal(ready.ready, true);
+  // More detail streaming in while panning keeps it ready.
+  assert.equal(viewReadyStep(ready, {tilesOn: true, tilesLoaded: false, moved: false}).ready, true);
+  // A long jump resets (before render, tilesLoaded false).
+  assert.equal(viewReadyStep(ready, {tilesOn: true, tilesLoaded: false, moved: true}).ready, false);
+  // Back to orbit resets.
+  assert.equal(viewReadyStep(ready, {tilesOn: false, tilesLoaded: true, moved: false}).ready, false);
+});
+
+test('viewChanged: jumps past max(250 m, 0.6 x height) or turns past 35 degrees', async () => {
+  const {viewChanged} = await load();
+  assert.equal(viewChanged({dist: 100, height: 300}), false, 'small pan at street height');
+  assert.equal(viewChanged({dist: 1000, height: 300}), true, '1 km jump at street height');
+  assert.equal(viewChanged({dist: 1000, height: 2000}), false, '1 km at 2 km up is a small move');
+  assert.equal(viewChanged({dist: 1500, height: 2000}), true);
+  assert.equal(viewChanged({dist: 0, height: 300, dirDot: Math.cos(20 * Math.PI / 180)}), false);
+  assert.equal(viewChanged({dist: 0, height: 300, dirDot: Math.cos(50 * Math.PI / 180)}), true);
 });

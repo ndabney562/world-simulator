@@ -40,3 +40,12 @@ test('camera collision: high up at most 10 times a second', async () => {
   assert.equal(q(50), false);
   assert.equal(q(101), true);
 });
+
+test('earthZoomCeiling: wheel zoom stops where the view is exactly Earth maxL wide (Codex P2, PR #272)', async () => {
+  const {earthZoomCeiling, heightForWidth, horizontalFov} = await load();
+  const fov = Math.PI / 3, aspect = 16 / 9;
+  const h = earthZoomCeiling(8.15, fov, aspect, 1.92e9);
+  assert.ok(Math.abs(2 * h * Math.tan(horizontalFov(fov, aspect) / 2) - 10 ** 8.15) < 1, 'ceiling sees 10^8.15 m across');
+  assert.ok(h < 1.92e9, 'tighter than the old Space hand-off distance');
+  assert.equal(earthZoomCeiling(8.15, fov, 0.46, 5e7), Math.min(5e7, heightForWidth(10 ** 8.15, fov, 0.46)), 'hard max still caps');
+});

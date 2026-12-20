@@ -4,6 +4,7 @@
 import {discoverForL, deepBandForL} from './deep-scales-rules.js';
 import {bioDiscoveryFor} from './bio-systems-rules.js';
 import {matterDiscoveryFor} from './matter-rules.js';
+import {discoverForLayer, formatWhisperAction, layerForState} from './depth-lock-rules.js';
 
 export function initDiscover(w) {
   const root = document.createElement('aside');
@@ -33,6 +34,10 @@ export function initDiscover(w) {
       w.scaleVerbs?.triggerVerb?.(inspected.entry.action);
       return;
     }
+    if (currentEntry?.diveLayer && w.enterLayer) {
+      w.enterLayer(currentEntry.diveLayer, {L: currentEntry.diveL});
+      return;
+    }
     if (currentEntry && Number.isFinite(currentEntry.diveL)) {
       w.flyToL?.(currentEntry.diveL);
     }
@@ -42,15 +47,9 @@ export function initDiscover(w) {
     currentEntry = entry;
     titleEl.textContent = entry.title;
     factEl.textContent = entry.fact;
-    if (isInspected && entry.action && entry.actionLabel) {
-      actionBtn.textContent = `[${entry.actionLabel} →]`;
-      actionBtn.hidden = false;
-    } else if (!isInspected && Number.isFinite(entry.diveL) && entry.diveLabel) {
-      actionBtn.textContent = `[Dive to ${entry.diveLabel} →]`;
-      actionBtn.hidden = false;
-    } else {
-      actionBtn.hidden = true;
-    }
+    const actText = formatWhisperAction(entry, isInspected);
+    actionBtn.textContent = actText;
+    actionBtn.hidden = !actText;
   }
 
   function inspect(entry, band) {
@@ -83,10 +82,15 @@ export function initDiscover(w) {
     const readout = document.getElementById('readout');
     const L = Number(readout?.dataset?.l ?? 2.4);
     if (!Number.isFinite(L)) return;
+    const layerId = w.depthLayer?.() || readout?.dataset?.layer || layerForState({
+      spaceActive: !!w.space?.active,
+      microActive: !!w.micro?.active,
+      L,
+    });
 
     if (inspected) {
       const activeBand = deepBandForL(L);
-      if (activeBand === inspected.band) {
+      if (layerId === 'quantum' && activeBand === inspected.band) {
         root.hidden = false;
         return;
       }
@@ -94,12 +98,18 @@ export function initDiscover(w) {
       lastKey = '';
     }
 
-    const matterId = w.micro?.active && L >= -7.5 ? (w.micro.matter || 'human') : 'human';
-    const matterEntry = matterId !== 'human' ? matterDiscoveryFor(matterId, L) : null;
-    const bioSys = !matterEntry && w.micro?.active && L >= -7.5 ? w.micro.bioSystem : null;
-    const useBioDiscovery = bioSys && !(bioSys === 'atlas' && L < -1.85) && !((bioSys === 'cardiovascular' || bioSys === 'lymphatic') && L < -5.2);
-    const entry = matterEntry || (useBioDiscovery ? bioDiscoveryFor(bioSys, L) : discoverForL(L));
-    const key = entry.id;
+    const entry = discoverForLayer({
+      layerId,
+      L,
+      matterId: w.micro?.matter || 'human',
+      bioSystemId: w.micro?.bioSystem || 'atlas',
+      streetActive: !!w.streets?.active,
+      personFollowing: !!w.micro?.following,
+      discoverForL,
+      bioDiscoveryFor,
+      matterDiscoveryFor,
+    });
+    const key = `${layerId}:${entry.id}:${entry.diveLabel || ''}`;
     root.hidden = false;
     if (key === lastKey) return;
     lastKey = key;
