@@ -257,6 +257,12 @@ export function discoverForLayer({
       if (entry) return {...entry, diveLayer: 'quantum', diveL: DEPTH_LAYERS.quantum.entryL};
     }
     const entry = discoverForL(Math.min(-2.25, Math.max(-7.25, clampedL)));
+    // Dived from an organ: its own cells (lung alveoli, neurons, ...) fill the cell band; the pathogen band and
+    // the dive to it stay shared by every organ.
+    if (bioSystemId && bioSystemId !== 'atlas' && entry.id === 'cellular_capillary') {
+      const organ = bioDiscoveryFor(bioSystemId, clampedL);
+      return {...organ, diveL: entry.diveL, diveLabel: entry.diveLabel, diveLayer: 'cellular'};
+    }
     return {
       ...entry,
       diveLayer: Number.isFinite(entry.diveL) && entry.diveL < -7.35 ? 'quantum' : 'cellular',

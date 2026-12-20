@@ -66,3 +66,22 @@ test('depth-lock-rules: 5 canonical depth layers, clamping, layerForState, and d
     layerId: 'quantum', badge: 'Quantum', outLabel: '← Cell', inLabel: null, canStepOut: true, canDiveIn: false,
   });
 });
+
+test('depth-lock-rules: Body→Cell with an organ picked shows that organ’s cells, then the pathogen ladder', async () => {
+  const {discoverForLayer, DEPTH_LAYERS} = await import('../../web/prototype/depth-lock-rules.js');
+  const {discoverForL} = await import('../../web/prototype/deep-scales-rules.js');
+  const {bioDiscoveryFor, bioSystemById} = await import('../../web/prototype/bio-systems-rules.js');
+  const {matterDiscoveryFor} = await import('../../web/prototype/matter-rules.js');
+  const at = (L, bioSystemId) => discoverForLayer({layerId: 'cellular', L, bioSystemId, discoverForL, bioDiscoveryFor, matterDiscoveryFor});
+
+  const lungCells = at(DEPTH_LAYERS.cellular.entryL, 'respiratory');
+  assert.equal(lungCells.title, bioSystemById('respiratory').cellTitle);
+  assert.equal(lungCells.fact, bioSystemById('respiratory').cellFact);
+  assert.equal(lungCells.diveLayer, 'cellular');
+  assert.equal(lungCells.diveL, -6.6, 'the next stop is still the pathogen');
+  assert.equal(lungCells.diveLabel, 'Pathogen');
+
+  assert.equal(at(-4.2, 'nervous').title, bioSystemById('nervous').cellTitle);
+  assert.equal(at(-4.2, 'atlas').id, 'cellular_capillary', 'no organ picked: the general cell entry');
+  assert.equal(at(-6.6, 'respiratory').id, 'pathogen_scale', 'the pathogen band is shared by every organ');
+});
