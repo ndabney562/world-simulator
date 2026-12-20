@@ -335,6 +335,9 @@ test('Pass B fresh round 2: inward wheel descends on downhill roads; rejected bl
   const step = cam.computeStreetWheelStep({heightM: -10, groundH: -8, surfaceH: -12, deltaY: -100, deltaMode: 0});
   assert.ok(step.nextHeightM < -10, `inward tick descends (${step.nextHeightM})`);
   assert.ok(step.nextHeightM >= -12 + cam.STREET_CAM.surfaceClearanceM - 1e-9, 'never below the surface floor');
+  const eye = -12 + cam.STREET_CAM.surfaceClearanceM;
+  const tiny = cam.computeStreetWheelStep({heightM: eye, groundH: -8, surfaceH: -12, deltaY: 0.1, deltaMode: 0});
+  assert.ok(tiny.nextHeightM - eye < 0.05, `a tiny outward gesture moves only a little (${(tiny.nextHeightM - eye).toFixed(3)} m)`);
   const fs = require('node:fs'), path = require('node:path');
   const blockSrc = fs.readFileSync(path.join(__dirname, '../../web/prototype/street-block.js'), 'utf8');
   assert.match(blockSrc, /if \(baseH == null\) \{ m\.show = false; activeBaseH = null; clearClip\(\); return; \}/);

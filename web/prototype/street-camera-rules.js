@@ -96,9 +96,11 @@ export function computeStreetWheelStep({
   // Clearance is measured from the sampled road when there is one (the corridor node can sit above a downhill road),
   // so an inward tick always descends toward eye level.
   const ref = validSurfaceH(surfaceH) ? surfaceH : base;
-  // Outward ticks grow from at least 6 m so zooming out from eye level climbs at a usable pace.
-  const curClear = Math.max(norm > 0 ? 6 : 1, curH - ref);
-  const rawNextH = ref + curClear * Math.exp(norm * STREET_CAM.wheelRate);
+  // The change scales with clearance, but outward from at least 12 m so zooming out from eye level climbs at a usable
+  // pace while a tiny gesture still moves only a little (the start height stays the current one).
+  const curClear = Math.max(1, curH - ref);
+  const rateClear = norm > 0 ? Math.max(12, curClear) : curClear;
+  const rawNextH = curH + rateClear * (Math.exp(norm * STREET_CAM.wheelRate) - 1);
   const nextHeightM = Math.max(minHeightM, rawNextH);
   const deltaH = nextHeightM - curH;
   const sinPitch = Math.sin(-pitchRad);
