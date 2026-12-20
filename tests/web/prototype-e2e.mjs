@@ -79,14 +79,18 @@ function serve() {
 }
 
 // side: the campaign side to open with (ADR 0045); 'explore' skips the side picker, null shows it.
-// keepWelcome: leave the first-run guide open (it shows on a first visit in explore mode).
+// keepWelcome: leave any first-run sheet open (the legacy #welcome guide, or the #menu-sheet control menu).
 async function ready(page, url, {side = 'explore', keepWelcome = false} = {}) {
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   const u = new URL(url); if (side) u.searchParams.set('side', side);
   await page.goto(u.href, {waitUntil: 'load'});
   await page.waitForFunction(() => globalThis.worldSim && worldSim.plague && worldSim.goals, null, {timeout: 60000});
-  if (!keepWelcome && await page.locator('#welcome').isVisible()) await page.click('#welcome-explore');
+  if (!keepWelcome) {
+    // The control menu (#menu-sheet, opened by the ? button) replaced the first-run #welcome guide; close whichever is up.
+    if (await page.locator('#menu-sheet').isVisible()) await page.click('#menu-close');
+    if (await page.locator('#welcome').isVisible()) await page.click('#welcome-explore');
+  }
   return errors;
 }
 const L = page => page.evaluate(() => parseFloat(document.querySelector('#readout').dataset.l));
@@ -98,16 +102,21 @@ const boxOverlaps = async (page, sels) => {
 };
 
 async function firstRunIphone(browser, url) {
-  // A first-time player on an iPhone 16 Pro: welcome, guided first outbreak, plain-word HUD, game over.
+  // A first-time player on an iPhone 16 Pro: control menu, first outbreak, plain-word HUD, game over.
   const ctx = await browser.newContext({viewport: {width: 402, height: 874}, deviceScaleFactor: 2, isMobile: true, hasTouch: true});
   const page = await ctx.newPage();
   const errors = await ready(page, url, {keepWelcome: true});
-  check(await page.locator('#welcome').isVisible(), 'first visit shows the welcome sheet');
-  check((await page.locator('#welcome .steps li').count()) === 3, 'welcome explains the three steps');
-  await page.screenshot({path: path.join(out, 'ux-1-welcome.png')});
-  await page.tap('#welcome-start');
-  check(!(await page.locator('#welcome').isVisible()), 'Start closes the welcome sheet');
-  check(await page.evaluate(() => worldSim.plague.armed) === 'outbreak', 'Start arms Outbreak');
+  // Explore mode lands on the globe: no modal sheet (legacy #welcome or #menu-sheet) covers it, and the ? button opens the control menu.
+  check(!(await page.locator('#welcome').isVisible()) && !(await page.locator('#menu-sheet').isVisible()), 'a first visit in explore mode shows no sheet over the globe');
+  await page.tap('#help');
+  check(await page.locator('#menu-sheet').isVisible() && !(await page.locator('#welcome').isVisible()), 'the ? button opens the control menu, not the legacy welcome sheet');
+  check((await page.locator('#menu-sheet .menu-mode').count()) === 3, 'the control menu offers the three simulation modes');
+  check(await page.locator('#menu-sheet .menu-mode.active').getAttribute('data-mode') === 'explore', 'the control menu marks Sandbox as the active mode in explore');
+  await page.screenshot({path: path.join(out, 'ux-1-menu.png')});
+  await page.tap('#menu-close');
+  check(!(await page.locator('#menu-sheet').isVisible()), 'Close hides the control menu');
+  await page.tap('#powers button[data-power="outbreak"]');
+  check(await page.evaluate(() => worldSim.plague.armed) === 'outbreak', 'the Outbreak power arms Outbreak');
   check(await page.locator('#hint').isVisible() && (await page.locator('#hint-text').innerText()).length > 40, 'the armed power explains itself in the hint bar');
   let ov = await boxOverlaps(page, ['#search-bar', '#status', '#hint', '#powers', '#readout', '#ruler']);
   check(ov.length === 0, `HUD with the hint bar does not overlap on iPhone${ov.length ? ': ' + ov.join(', ') : ''}`);
@@ -148,10 +157,10 @@ async function firstRunIphone(browser, url) {
   await page.evaluate(() => worldSim.plague.reset());
   check(await hit() === '0', 'Play again clears the places-hit count');
   await page.tap('#help');
-  check(await page.locator('#welcome').isVisible(), 'the ? button reopens the guide');
-  await page.tap('#welcome-explore');
+  check(await page.locator('#menu-sheet').isVisible(), 'the ? button reopens the control menu');
+  await page.tap('#menu-close');
   await page.reload({waitUntil: 'load'}); await page.waitForFunction(() => globalThis.worldSim && worldSim.plague, null, {timeout: 60000});
-  check(!(await page.locator('#welcome').isVisible()), 'the welcome sheet does not return after the first visit');
+  check(!(await page.locator('#welcome').isVisible()) && !(await page.locator('#menu-sheet').isVisible()), 'no first-run sheet returns after a reload');
   check(errors.length === 0, `no page errors in the first-run flow${errors.length ? ': ' + errors.join(' | ') : ''}`);
   await ctx.close();
 }
@@ -896,12 +905,13 @@ async function lookArcade(browser, url) {
     check(errors.length === 0, `${name}: no page errors in the Arcade look${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await ctx.close();
   }
-  // First visit in explore mode: the welcome sheet.
+  // The control menu (#menu-sheet) opened from the ? button.
   const ctx = await browser.newContext({viewport: {width: 402, height: 874}, deviceScaleFactor: 3, isMobile: true, hasTouch: true}); const page = await ctx.newPage();
   await ready(page, url, {keepWelcome: true});
-  const w = await page.evaluate(() => { const c = document.querySelector('#welcome'); return c.hidden ? null : [getComputedStyle(c.querySelector('.card')).backgroundColor, getComputedStyle(document.querySelector('#welcome-start')).backgroundColor]; });
-  check(!!w && w[0] === 'rgb(21, 27, 49)' && w[1] === 'rgb(217, 58, 58)', `iPhone: the welcome sheet is an Arcade card with a red Start an outbreak (${w})`);
-  await page.screenshot({path: path.join(out, 'look-iPhone-welcome.png')});
+  await page.tap('#help');
+  const w = await page.evaluate(() => { const c = document.querySelector('#menu-sheet'); if (!c || c.hidden) return null; const r = c.querySelector('.menu-card').getBoundingClientRect(); return {w: Math.round(r.width), h: Math.round(r.height), vw: innerWidth, vh: innerHeight}; });
+  check(!!w && w.w <= w.vw && w.h <= w.vh, `iPhone: the control menu card fits the screen (${w && JSON.stringify(w)})`);
+  await page.screenshot({path: path.join(out, 'look-iPhone-menu.png')});
   await ctx.close();
 }
 
@@ -1149,13 +1159,99 @@ async function saves(browser, url) {
   }
 }
 
+// ADR 0052: depth-locked environments. Scroll/pinch never swaps the world; the badge names the layer, and the
+// out / in pills and Esc step one layer at a time. Zoom stays inside the active layer's bounds.
+async function depthLock(browser, url) {
+  for (const [name, opts] of [['desktop', {viewport: {width: 1280, height: 800}}], ['iPhone', {viewport: {width: 402, height: 874}, deviceScaleFactor: 2, isMobile: true, hasTouch: true}]]) {
+    const ctx = await browser.newContext(opts);
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(60000);
+    const errors = await ready(page, url);
+    await page.waitForFunction(() => !!worldSim.micro, null, {timeout: 90000});
+    const press = sel => opts.hasTouch ? page.tap(sel) : page.click(sel);
+    const layerIs = (id, ms = 20000) => page.waitForFunction(l => worldSim.depthLayer() === l, id, {timeout: ms}).then(() => true, () => false);
+    const hud = () => page.evaluate(() => { const v = s => { const e = document.querySelector(s); return !e ? null : e.hidden ? '' : e.textContent; }; return {badge: v('#depth-badge'), out: v('#depth-out-pill'), inn: v('#depth-in-pill')}; });
+    const bounds = id => page.evaluate(l => { const b = {earth: [0.35, 8.15], body: [-2.20, -0.15], cellular: [-7.25, -2.25]}[l]; return b; }, id);
+    const curL = () => L(page);
+    const wheel = async (dy, n) => { const c = await page.evaluate(() => { const r = (document.querySelector('#space') || document.body).getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; }); await page.mouse.move(c.x, c.y); for (let i = 0; i < n; i++) await page.mouse.wheel(0, dy); await page.waitForTimeout(2500); };
+
+    // Earth: badge + out pill, no dive-in without a resident or street.
+    await page.waitForFunction(() => document.querySelector('#depth-badge') && !document.querySelector('#depth-badge').hidden, null, {timeout: 30000});
+    let h = await hud();
+    check(await layerIs('earth') && /^(Earth|Street)$/.test(h.badge) && h.out === '↑ Space' && h.inn === '', `${name}: Earth shows its badge and ↑ Space, no dive-in without a person (${JSON.stringify(h)})`);
+
+    // Earth zoom is clamped inside Earth: a long scroll out never swaps to the space world.
+    if (!opts.hasTouch) {
+      await wheel(3000, 12);
+      check(await layerIs('earth', 1000) && await curL() <= 8.15 + 0.02, `${name}: scrolling out of Earth stops at its ceiling and stays Earth (L ${await curL()})`);
+    }
+
+    // ↑ Space / ↓ Earth pills.
+    await press('#depth-out-pill');
+    check(await layerIs('space'), `${name}: ↑ Space steps out to the space layer`);
+    h = await hud();
+    check(h.badge === 'Space' && h.out === '' && h.inn === '↓ Earth', `${name}: Space shows the Space badge, no out pill and ↓ Earth (${JSON.stringify(h)})`);
+    await press('#depth-in-pill');
+    check(await layerIs('earth'), `${name}: ↓ Earth dives back in`);
+
+    // Esc does nothing at the top layer.
+    await press('#depth-out-pill'); await layerIs('space');
+    await page.keyboard.press('Escape'); await page.waitForTimeout(800);
+    check(await page.evaluate(() => worldSim.depthLayer()) === 'space', `${name}: Esc at the top (space) layer stays put`);
+    await press('#depth-in-pill'); await layerIs('earth');
+
+    // Body: ← Street / ↓ Cell, zoom clamped to the Body band, Esc steps out one layer.
+    await page.evaluate(() => worldSim.enterLayer('body'));
+    check(await layerIs('body'), `${name}: entering Body locks the Body layer`);
+    h = await hud();
+    check(/^Body/.test(h.badge) && h.out === '← Street' && h.inn === '↓ Cell', `${name}: Body shows its badge, ← Street and ↓ Cell (${JSON.stringify(h)})`);
+    if (!opts.hasTouch) {
+      const [lo, hi] = await bounds('body');
+      await wheel(3000, 8);
+      let l = await curL();
+      check(await layerIs('body', 1000) && l <= hi + 0.02 && l >= lo - 0.02, `${name}: scrolling out in Body stays in Body (L ${l}, max ${hi})`);
+      await wheel(-3000, 12);
+      l = await curL();
+      check(await layerIs('body', 1000) && l >= lo - 0.02 && l <= hi + 0.02, `${name}: scrolling in stops at the Body floor and never becomes Cellular (L ${l}, min ${lo})`);
+    }
+    // Esc with a sheet open closes the sheet only, never the layer.
+    await press('#help').catch(() => {});
+    if (await page.locator('#menu-sheet').isVisible()) {
+      await page.keyboard.press('Escape'); await page.waitForTimeout(600);
+      check(!(await page.locator('#menu-sheet').isVisible()) && await page.evaluate(() => worldSim.depthLayer()) === 'body', `${name}: Esc over the control menu closes the menu and keeps the layer`);
+    }
+    await page.keyboard.press('Escape');
+    check(await layerIs('earth'), `${name}: Esc steps out of Body to the layer above`);
+
+    // Cellular: ← Body / ↓ Atom, Esc back to Body.
+    await page.evaluate(() => worldSim.enterLayer('cellular'));
+    check(await layerIs('cellular'), `${name}: entering Cellular locks the Cellular layer`);
+    h = await hud();
+    check(h.badge === 'Cellular' && h.out === '← Body' && h.inn === '↓ Atom', `${name}: Cellular shows ← Body and ↓ Atom (${JSON.stringify(h)})`);
+    await press('#depth-out-pill');
+    check(await layerIs('body'), `${name}: ← Body steps out of Cellular to Body`);
+    await page.evaluate(() => worldSim.enterLayer('cellular')); await layerIs('cellular');
+    await page.keyboard.press('Escape');
+    check(await layerIs('body'), `${name}: Esc steps out of Cellular to Body`);
+
+    // Quantum: only an out pill.
+    await page.evaluate(() => worldSim.enterLayer('quantum'));
+    check(await layerIs('quantum'), `${name}: entering Quantum locks the Quantum layer`);
+    h = await hud();
+    check(h.badge === 'Quantum' && h.out === '← Cell' && h.inn === '', `${name}: Quantum shows ← Cell and no dive-in (${JSON.stringify(h)})`);
+    await page.screenshot({path: path.join(out, `depth-lock-${name}.png`)});
+    check(errors.length === 0, `${name}: no page errors in depth-locked navigation${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await ctx.close();
+  }
+}
+
 const srv = process.argv[2] ? null : await serve();
 const url = process.argv[2] || `http://127.0.0.1:${srv.address().port}/prototype/`;
 console.log(`testing ${url}\nscreenshots: ${out}`);
 const browser = await chromium.launch({args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']});
 try {
   // E2E_ONLY=name,name runs just those parts (e.g. E2E_ONLY=livingStreets).
-  const parts = {firstRunIphone, desktop, iphonePinch, iphoneSafari: (b, u) => iphoneSafari(u), campaign, livingStreets, microScales, microEverywhere, microSlowFrames, perfBudget, hudLayout, lookArcade, lookPerson, graphicsBar, saves, juice, wholeEarth};
+  const parts = {firstRunIphone, desktop, iphonePinch, iphoneSafari: (b, u) => iphoneSafari(u), campaign, livingStreets, microScales, microEverywhere, microSlowFrames, perfBudget, hudLayout, lookArcade, lookPerson, graphicsBar, saves, juice, wholeEarth, depthLock};
   const only = process.env.E2E_ONLY?.split(',');
   for (const [name, run] of Object.entries(parts)) if (!only || only.includes(name)) await run(browser, url);
 } finally { await browser.close(); srv?.close(); }
