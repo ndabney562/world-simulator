@@ -18,10 +18,11 @@ export const STREET_CAM = {
 
 export function streetFloorHeight({groundH = 0, surfaceH = null} = {}) {
   // The surface under the camera is what it can hit: on an open street that is the road, so the camera reaches eye
-  // level (ADR 0052); over a building it is the roof. Only when nothing has been sampled does it keep a safe height.
+  // level (ADR 0052); over a building it is the roof. The corridor height (nearest node, may sit metres above a
+  // downhill road) only stands in when nothing has been sampled, and then keeps a safe height.
   const base = Number.isFinite(groundH) ? groundH : 0;
   if (typeof surfaceH === 'number' && Number.isFinite(surfaceH) && surfaceH > -500 && surfaceH < 6000) {
-    return Math.max(base, surfaceH) + STREET_CAM.surfaceClearanceM;
+    return surfaceH + STREET_CAM.surfaceClearanceM;
   }
   return base + STREET_CAM.minClearanceM;
 }

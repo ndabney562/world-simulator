@@ -309,3 +309,23 @@ test('Pass B round 3: a cluster of roof hits at a street end never seeds a fake 
   const appSrc = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../web/prototype/app.js'), 'utf8');
   assert.match(appSrc, /surfaceH = [^;]*\?\s*collision\.h\s*:\s*\(tilesOn \? null : groundH\)/, 'with no tiles the flat street is the surface');
 });
+
+test('Pass B fresh round 1: sampled surface sets the floor; a lone low hit cannot drag the grade; fallback retries back off', async () => {
+  const cam = await import('../../web/prototype/street-camera-rules.js');
+  const rules = await import('../../web/prototype/streets-rules.js');
+  // Downhill: the nearest corridor node is 4 m above the sampled road under the camera.
+  assert.equal(cam.streetFloorHeight({groundH: -8, surfaceH: -12}), -12 + cam.STREET_CAM.surfaceClearanceM);
+
+  const pts = [], nodesDm = [], edges = [], hs = [];
+  for (let i = 0; i < 8; i++) { pts.push([i * 15, 0]); nodesDm.push(i * 150, 0); if (i > 0) edges.push(i - 1, i, 0); hs.push(i === 3 ? -22 : -12); }
+  const graded = rules.clampEdgeGrades(nodesDm, edges, rules.fillHeights(nodesDm, rules.samplePlan(8), rules.cleanCorridorHeights(pts, hs)));
+  for (let i = 0; i < 8; i++) assert.ok(Math.abs(graded[i] + 12) < 0.5, `node ${i} on the road (${graded[i]})`);
+
+  const fs = require('node:fs'), path = require('node:path');
+  const src = fs.readFileSync(path.join(__dirname, '../../web/prototype/streets.js'), 'utf8');
+  assert.match(src, /GROUND_WAIT_MS \? 400 : 5000/, 'fast ground retries back off once the fallback shows');
+  assert.match(src, /S\.fallbackShown && S\.heights[^\n]*S\.hFrom = S\.heights\.slice\(\)/, 'late ground eases in when residents are visible');
+  const blockSrc = fs.readFileSync(path.join(__dirname, '../../web/prototype/street-block.js'), 'utf8');
+  assert.match(blockSrc, /await sampleBlockHeight\(block, false\);[\s\S]{0,400}if \(baseH == null\) \{ m\.show = false; clearClip\(\); return; \}[\s\S]{0,300}applyClip\(block, ts\)/,
+    'arriving tiles are road-checked before the block clips them');
+});

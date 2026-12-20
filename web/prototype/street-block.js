@@ -28,6 +28,8 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
   let model = null;
   let activeBaseH = null;
   let clippedTs = null;
+  let checkedTs = null; // tileset the block's road height was checked against (clip only after it passes)
+  let checking = false;
   let gen = 0;
   let abortCtrl = null;
   let loadTimer = null;
@@ -69,6 +71,7 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
     }
     activeBlock = null;
     activeBaseH = null;
+    checkedTs = null;
     status = 'idle';
     if (resetFail) failedAreaId = 0;
   };
@@ -154,8 +157,19 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
     }
   };
 
-  const bindTileset = (myGen, block, m) => {
+  const bindTileset = async (myGen, block, m) => {
     const ts = tileset();
+    if (!ts || checking || checkedTs === ts) return;
+    // A block mounted on the fallback ground (tiles not there yet) is checked against the arriving tiles' road first:
+    // only a block whose road heights pass is clipped in; otherwise the tiles' own road stays and the block hides.
+    checking = true;
+    const baseH = await sampleBlockHeight(block, false);
+    checking = false;
+    if (myGen !== gen || model !== m || activeBlock !== block || tileset() !== ts) return;
+    checkedTs = ts;
+    if (baseH == null) { m.show = false; clearClip(); return; }
+    m.show = true;
+    if (activeBaseH == null || Math.abs(baseH - activeBaseH) > 0.15) { activeBaseH = baseH; m.modelMatrix = buildModelMatrix(block, baseH); }
     if (!applyClip(block, ts)) return;
     if (unsubTiles) { try { unsubTiles(); } catch {} unsubTiles = null; }
     if (ts.allTilesLoaded?.addEventListener) {
@@ -255,7 +269,7 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
       startLoad(targetBlock);
     } else if (status === 'ready' && model && activeBlock) {
       const ts = tileset();
-      if (ts && clippedTs !== ts) bindTileset(gen, activeBlock, model);
+      if (ts && checkedTs !== ts) bindTileset(gen, activeBlock, model);
     }
   }
 

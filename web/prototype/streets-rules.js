@@ -133,11 +133,13 @@ function localGroundAt(p, nbrs, upTol, downTol) {
     return {a: det(col(0)) / d, b: det(col(1)) / d, c: det(col(2)) / d};
   };
   const at = (f, [x0, y0]) => f.a + f.b * (x0 - p[0]) + f.c * (y0 - p[1]);
-  // Seed from the samples within upTol of the lowest (at least the 3 lowest): a cluster of roof hits, even most of the
-  // neighbours, cannot tilt the seed, and on a real grade the downhill seed's plane still runs through the uphill
-  // samples, which rejoin in the refits below.
+  // Seed from the low samples: a cluster of roof hits, even most of the neighbours, cannot tilt the seed, and on a real
+  // grade the downhill seed's plane still runs through the uphill samples, which rejoin in the refits below.
+  // The seed's floor is the third-lowest sample, so one or two stray low hits (a hole, a tunnel) need support from
+  // other samples before they can pull the plane down.
   const byH = [...nbrs].sort((a, b) => a[1] - b[1]);
-  const seed = byH.filter(q => q[1] <= byH[0][1] + upTol);
+  const lo = byH[2][1];
+  const seed = byH.filter(q => q[1] >= lo - downTol && q[1] <= lo + upTol);
   let f = fit(seed.length >= 3 ? seed : byH.slice(0, 3));
   for (let pass = 0; pass < 2; pass++) {
     const next = nbrs.filter(q => { const res = q[1] - at(f, q[0]); return res <= upTol && res >= -downTol; });

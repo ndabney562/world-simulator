@@ -5,7 +5,7 @@
 // tiles' ground. The planet sim's outbreak and disasters for that city show up in the street:
 // sick residents, the dead, people fleeing, damaged spots. Tap a resident to meet them.
 import {STREET_HEADER_LEN, RESIDENT_STRIDE} from './sim.js';
-import {areaNear, conditionsFor, sameConditions, samplePlan, cleanCorridorHeights, fillHeights, clampEdgeGrades, constrainToCorridor, clampStreetElevation, shouldShowResidents, lookOf, pixelHeight, bannerText, liveBannerText, populationCrowdCount, buildProceduralStreetGraph, cardOf, toLocal, toLatLon, PERSON_M, streetStepMs} from './streets-rules.js';
+import {areaNear, conditionsFor, sameConditions, samplePlan, cleanCorridorHeights, fillHeights, clampEdgeGrades, constrainToCorridor, clampStreetElevation, shouldShowResidents, lookOf, pixelHeight, bannerText, liveBannerText, populationCrowdCount, buildProceduralStreetGraph, cardOf, toLocal, toLatLon, PERSON_M, streetStepMs, GROUND_WAIT_MS} from './streets-rules.js';
 import {figureTiers, crowdBudget, figureColours, shirtOf, mixShirts, sickColourFor, ARCADE, CROWD} from './micro-rules.js';
 import {cityPathogen} from './pathogen-rules.js';
 
@@ -147,10 +147,18 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     if (!h) return;
     grounds.set(area.id, h);
     if (!S.hasGround) {
-      S.heights = h; S.hFrom = S.hTo = null; S.hasGround = true; S.damageKey = '';
+      setFirstGround(h);
     } else {
       S.hFrom = S.heights.slice(); S.hTo = h; S.hT = 0; S.damageKey = '';
     }
+  }
+
+  // First real ground for the area: snap while residents are hidden, ease (the 700 ms transition) when the fallback
+  // already showed them, so the crowd never jumps metres in one frame.
+  function setFirstGround(h) {
+    S.hasGround = true; S.damageKey = '';
+    if (S.fallbackShown && S.heights && S.heights.length === h.length) { S.hFrom = S.heights.slice(); S.hTo = h; S.hT = 0; }
+    else { S.heights = h; S.hFrom = S.hTo = null; }
   }
 
   async function enter(area) {
@@ -168,7 +176,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     S.north = C.Matrix4.getColumn(frame, 1, new C.Cartesian4());
     S.up = C.Matrix4.getColumn(frame, 2, new C.Cartesian4());
     const fast = fastGroundHeights(area, graph);
-    S.loading = null; S.area = area; S.graph = graph; S.heights = fast.heights; S.hasGround = fast.ok || !wantsTiles(); S.lastFastGroundAt = S.groundSince = performance.now(); S.hFrom = S.hTo = null; S.cond = null;
+    S.loading = null; S.area = area; S.graph = graph; S.heights = fast.heights; S.hasGround = fast.ok || !wantsTiles(); S.lastFastGroundAt = S.groundSince = performance.now(); S.fallbackShown = false; S.hFrom = S.hTo = null; S.cond = null;
     S.followH = null; S.followSampleAt = 0;
     S.visibleCap = initialPop; S.lastBanner = '';
     const n = sim.streets.snapshot().residents;
@@ -327,16 +335,18 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
       for (let k = 0; k < S.heights.length; k++) S.heights[k] = S.hFrom[k] + (S.hTo[k] - S.hFrom[k]) * e;
       if (S.hT >= 1) { S.heights = S.hTo; S.hFrom = S.hTo = null; S.damageKey = ''; } // damage marks sit on the final ground
     }
-    if (wantsTiles() && !S.hasGround && t - S.lastFastGroundAt > 400) {
+    // Retry every 400 ms while residents wait; once the fallback shows, every 5 s so missing coverage can't stall frames.
+    if (wantsTiles() && !S.hasGround && t - S.lastFastGroundAt > (t - (S.groundSince ?? t) < GROUND_WAIT_MS ? 400 : 5000)) {
       S.lastFastGroundAt = t;
       const fast = fastGroundHeights(S.area, S.graph);
-      if (fast.ok) { S.heights = fast.heights; S.hFrom = S.hTo = null; S.hasGround = true; S.damageKey = ''; }
+      if (fast.ok) { setFirstGround(fast.heights); }
     }
     if (!shouldShowResidents({wantsTiles: wantsTiles(), hasGround: S.hasGround, sampleSupported: !!scene.sampleHeightSupported, waitedMs: t - (S.groundSince ?? t)})) {
       for (let i = 0; i < S.bbs.length; i++) if (S.bbs[i].show) S.bbs[i].show = false;
       if (S.selRing) S.selRing.show = false;
       return;
     }
+    if (!S.hasGround) S.fallbackShown = true; // drawn on the fallback ground: late real ground eases in
     const a = sim.streets.view(), n = Math.min(a[1], S.bbs.length);
     const fovy = cam.frustum.fovy, cssH = scene.canvas.clientHeight, eye = cam.positionWC;
     // Only residents who could get a figure are candidates (the rest stay icons), in pooled records: no garbage per frame.
