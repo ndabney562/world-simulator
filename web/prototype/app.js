@@ -227,9 +227,18 @@ function streetElevationContext() {
   const surfaceH = sampleHere ? collision.h : (tilesOn ? null : groundH);
   return {c, groundH, surfaceH};
 }
+let streetWasFollowing = false, streetSurfaceStale = false;
 function syncStreetCamera() {
-  const {c, groundH, surfaceH} = streetElevationContext();
   const following = !!micro?.following;
+  if (streetWasFollowing && !following) {
+    // Sampling paused while following: drop the old sample (it may be a roof) and ask for the surface here now.
+    // Until a fresh one lands the camera is not lifted to the 28 m safe floor.
+    collision.at = -1e9; collision.h = undefined; streetSurfaceStale = true;
+    try { tileset?.getHeight?.(ccam.positionCartographic, scene); } catch {}
+  }
+  streetWasFollowing = following;
+  const {c, groundH, surfaceH} = streetElevationContext();
+  if (collision.h !== undefined) streetSurfaceStale = false;
   const profile = streetCameraProfile({
     heightM: c?.height ?? Infinity,
     groundH,
@@ -241,7 +250,7 @@ function syncStreetCamera() {
   ctl.inertiaZoom = profile.inertiaZoom;
   if (!following) {
     ctl.minimumZoomDistance = profile.minimumZoomDistance;
-    if (profile.dampWheel && c) {
+    if (profile.dampWheel && c && !(streetSurfaceStale && surfaceH == null)) {
       const safeH = clampStreetCameraHeight({heightM: c.height, groundH, surfaceH});
       if (c.height < safeH - 0.05) {
         ccam.setView({

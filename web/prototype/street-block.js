@@ -162,7 +162,9 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
     if (!ts || checking || checkedTs === ts) return;
     // A block mounted on the fallback ground (tiles not there yet) is checked against the arriving tiles' road first:
     // only a block whose road heights pass is clipped in; otherwise the tiles' own road stays and the block hides.
+    // While the check runs the block and its authored ground are suspended, so neither overlaps the arriving tiles.
     checking = true;
+    m.show = false; activeBaseH = null;
     const baseH = await sampleBlockHeight(block, false);
     checking = false;
     if (myGen !== gen || model !== m || activeBlock !== block || tileset() !== ts) return;
@@ -170,7 +172,7 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
     // Rejected: hide it and drop its authored ground too, so residents follow the visible tile road.
     if (baseH == null) { m.show = false; activeBaseH = null; clearClip(); return; }
     m.show = true;
-    if (activeBaseH == null || Math.abs(baseH - activeBaseH) > 0.15) { activeBaseH = baseH; m.modelMatrix = buildModelMatrix(block, baseH); }
+    activeBaseH = baseH; m.modelMatrix = buildModelMatrix(block, baseH);
     if (!applyClip(block, ts)) return;
     if (unsubTiles) { try { unsubTiles(); } catch {} unsubTiles = null; }
     if (ts.allTilesLoaded?.addEventListener) {

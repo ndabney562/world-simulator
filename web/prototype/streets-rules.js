@@ -112,8 +112,19 @@ export function constrainToCorridor(east, north, ax, ay, bx, by, maxOffsetM = CO
 
 // Ground height at point p from its neighbours [[point, height], ...]: a plane fitted to them, so a street's grade is
 // kept (a lower quartile would drag uphill samples down to the downhill neighbours). Roof hits sit high above the
-// plane: the fit starts from the lowest samples and is refitted twice without points far from it. Ridge-regularised, so
+// plane: the fit starts from the lowest samples and is refitted without points far from it. Ridge-regularised, so
 // neighbours along one straight street (collinear) still give a grade along it.
+// Principal axes of a point set: [[ux, uy, variance], ...] for the major and minor axis.
+function spreadAxes(pts) {
+  const n = pts.length; let mx = 0, my = 0;
+  for (const [x, y] of pts) { mx += x / n; my += y / n; }
+  let sxx = 0, syy = 0, sxy = 0;
+  for (const [x, y] of pts) { sxx += (x - mx) ** 2 / n; syy += (y - my) ** 2 / n; sxy += (x - mx) * (y - my) / n; }
+  const tr = sxx + syy, disc = Math.sqrt(Math.max(0, ((sxx - syy) / 2) ** 2 + sxy * sxy));
+  const l1 = tr / 2 + disc, l2 = tr / 2 - disc, th = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+  return [[Math.cos(th), Math.sin(th), l1], [-Math.sin(th), Math.cos(th), Math.max(0, l2)]];
+}
+
 function localGroundAt(p, nbrs, upTol, downTol) {
   if (nbrs.length < 3) return NaN;
   const fit = pts => {
@@ -134,14 +145,19 @@ function localGroundAt(p, nbrs, upTol, downTol) {
   };
   const at = (f, [x0, y0]) => f.a + f.b * (x0 - p[0]) + f.c * (y0 - p[1]);
   // Seed from the low samples: a cluster of roof hits, even most of the neighbours, cannot tilt the seed, and on a real
-  // grade the downhill seed's plane still runs through the uphill samples, which rejoin in the refits below.
-  // The seed's floor is the third-lowest sample, so one or two stray low hits (a hole, a tunnel) need support from
-  // other samples before they can pull the plane down.
+  // grade the downhill seed's plane still runs through the uphill samples, which rejoin in the refits below. The seed's
+  // floor is the third-lowest sample, so one or two stray low hits (a hole, a tunnel) need support from other samples.
+  // On a 2D grid the lowest samples can all sit in one downhill column, which leaves the seed no slope across it: the
+  // seed grows with the next-lowest samples until it spans every direction the neighbours span.
   const byH = [...nbrs].sort((a, b) => a[1] - b[1]);
   const lo = byH[2][1];
   const seed = byH.filter(q => q[1] >= lo - downTol && q[1] <= lo + upTol);
-  let f = fit(seed.length >= 3 ? seed : byH.slice(0, 3));
-  for (let pass = 0; pass < 2; pass++) {
+  const minorNbr = spreadAxes(nbrs.map(q => q[0]))[1][2];
+  // Spans when its narrowest spread is a fair share of the neighbours' narrowest (a line of neighbours needs none).
+  const spans = pts => minorNbr < 25 || spreadAxes(pts.map(q => q[0]))[1][2] >= 0.05 * minorNbr;
+  for (let m = 0; m < byH.length && (seed.length < 3 || !spans(seed)); m++) if (!seed.includes(byH[m])) seed.push(byH[m]);
+  let f = fit(seed);
+  for (let pass = 0; pass < 3; pass++) {
     const next = nbrs.filter(q => { const res = q[1] - at(f, q[0]); return res <= upTol && res >= -downTol; });
     if (next.length < 3) break;
     f = fit(next);
