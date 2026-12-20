@@ -168,12 +168,12 @@ export function initStreetBlock({C, viewer, tileset = () => null, streets, phone
     const baseH = await sampleBlockHeight(block, false);
     if (checkingGen === myGen) checkingGen = -1;
     if (myGen !== gen || model !== m || activeBlock !== block || tileset() !== ts) return;
-    checkedTs = ts;
     // Rejected: hide it and drop its authored ground too, so residents follow the visible tile road.
-    if (baseH == null) { m.show = false; activeBaseH = null; clearClip(); return; }
-    m.show = true;
+    if (baseH == null) { checkedTs = ts; m.show = false; activeBaseH = null; clearClip(); return; }
+    // Passed: shown only once its clip is in, and marked checked only then, so a failed clip is retried.
     activeBaseH = baseH; m.modelMatrix = buildModelMatrix(block, baseH);
-    if (!applyClip(block, ts)) return;
+    if (!applyClip(block, ts)) { activeBaseH = null; return; }
+    checkedTs = ts; m.show = true;
     if (unsubTiles) { try { unsubTiles(); } catch {} unsubTiles = null; }
     if (ts.allTilesLoaded?.addEventListener) {
       unsubTiles = ts.allTilesLoaded.addEventListener(() => {

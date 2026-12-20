@@ -25,7 +25,10 @@ test('Pass B (1): blockEnuBasis aligns glTF/Cesium model axes with street headin
     assert.ok(Math.abs(dotXY) < 1e-12);
     assert.ok(Math.abs(crossZ - 1) < 1e-12);
     assert.deepEqual(zAxis, [0, 0, 1]);
-    assert.ok(Math.abs(cesiumRotZDeg - (90 - block.headingDeg)) < 1e-12);
+    // The fallback rotation must be the same one the axes describe: columns (cos t, sin t) and (-sin t, cos t).
+    const t = cesiumRotZDeg * Math.PI / 180;
+    assert.ok(Math.abs(Math.cos(t) - xAxis[0]) < 1e-12 && Math.abs(Math.sin(t) - xAxis[1]) < 1e-12, 'fallback x column');
+    assert.ok(Math.abs(-Math.sin(t) - yAxis[0]) < 1e-12 && Math.abs(Math.cos(t) - yAxis[1]) < 1e-12, 'fallback y column');
 
     // Blender (u, v, z) -> glTF (u, z, -v) -> Cesium model-local (-v, u, z).
     const mapBlenderToEnu = (u, v, z = 0) => {
@@ -326,7 +329,7 @@ test('Pass B fresh round 1: sampled surface sets the floor; a lone low hit canno
   assert.match(src, /GROUND_WAIT_MS \? 400 : 5000/, 'fast ground retries back off once the fallback shows');
   assert.match(src, /S\.fallbackShown && S\.heights[^\n]*S\.hFrom = S\.heights\.slice\(\)/, 'late ground eases in when residents are visible');
   const blockSrc = fs.readFileSync(path.join(__dirname, '../../web/prototype/street-block.js'), 'utf8');
-  assert.match(blockSrc, /await sampleBlockHeight\(block, false\);[\s\S]{0,400}if \(baseH == null\) \{ m\.show = false; activeBaseH = null; clearClip\(\); return; \}[\s\S]{0,300}applyClip\(block, ts\)/,
+  assert.match(blockSrc, /await sampleBlockHeight\(block, false\);[\s\S]{0,400}if \(baseH == null\) \{ checkedTs = ts; m\.show = false; activeBaseH = null; clearClip\(\); return; \}[\s\S]{0,300}applyClip\(block, ts\)/,
     'arriving tiles are road-checked before the block clips them');
 });
 
@@ -340,7 +343,7 @@ test('Pass B fresh round 2: inward wheel descends on downhill roads; rejected bl
   assert.ok(tiny.nextHeightM - eye < 0.05, `a tiny outward gesture moves only a little (${(tiny.nextHeightM - eye).toFixed(3)} m)`);
   const fs = require('node:fs'), path = require('node:path');
   const blockSrc = fs.readFileSync(path.join(__dirname, '../../web/prototype/street-block.js'), 'utf8');
-  assert.match(blockSrc, /if \(baseH == null\) \{ m\.show = false; activeBaseH = null; clearClip\(\); return; \}/);
+  assert.match(blockSrc, /if \(baseH == null\) \{ checkedTs = ts; m\.show = false; activeBaseH = null; clearClip\(\); return; \}/);
   const appSrc = fs.readFileSync(path.join(__dirname, '../../web/prototype/app.js'), 'utf8');
   assert.match(appSrc, /horizontalDistanceM\(c, C\.Cartographic\.fromCartesian\(collision\.p\)\) <= STREET_SAMPLE_NEAR_M/);
 });
@@ -361,7 +364,7 @@ test('Pass B fresh series 2: a clean grade on the 2D procedural grid survives th
   const fs = require('node:fs'), path = require('node:path');
   const appSrc = fs.readFileSync(path.join(__dirname, '../../web/prototype/app.js'), 'utf8');
   assert.match(appSrc, /if \(streetWasFollowing && !following\) \{[\s\S]{0,300}collision\.h = undefined; streetSurfaceStale = true;/, 'follow exit drops the old sample');
-  assert.match(appSrc, /if \(surfaceH == null && streetSurfaceStale && streetExitSurfaceH != null\) surfaceH = streetExitSurfaceH;/, 'no jump to the safe floor while the fresh sample is pending (clamp and wheel)');
+  assert.match(appSrc, /if \(surfaceH == null && streetSurfaceStale && streetExitSurfaceH != null && c && streetExitAt\s*&& horizontalDistanceM\(c, streetExitAt\) <= STREET_SAMPLE_NEAR_M\) surfaceH = streetExitSurfaceH;/, 'no jump to the safe floor while the fresh sample is pending (clamp and wheel)');
   assert.match(appSrc, /streetExitSurfaceH = Number\.isFinite\(exitH\) \? exitH - STREET_CAM\.surfaceClearanceM : null;/, 'temporary floor held at the follow-exit height');
   const blockSrc = fs.readFileSync(path.join(__dirname, '../../web/prototype/street-block.js'), 'utf8');
   assert.match(blockSrc, /m\.show = false; activeBaseH = null;\s*\n\s*const baseH = await sampleBlockHeight\(block, false\);/, 'block and its ground suspended while the tile check runs');
@@ -373,4 +376,7 @@ test('Pass B fresh series 2: a clean grade on the 2D procedural grid survives th
   assert.deepStrictEqual(rules.cleanCorridorHeights([[0, 0], [20, 0], [40, 0]], [0, 0, 30]), [0, 0, 0], 'three samples: one roof hit cannot set a grade');
   const far = rules.cleanCorridorHeights([[0, 0], [20, 0], [40, 0], [60, 0], [80, 0], [500, 0]], [0, 2, 4, 6, 8, null]);
   assert.ok(Number.isNaN(far[5]), 'a failed distant sample is left for the local fill');
+  const twoLow = rules.cleanCorridorHeights([[0, 0], [15, 0], [30, 0], [45, 0], [60, 0], [75, 0]], [-30, -30, 0, 0, 0, 0]);
+  assert.ok(twoLow.slice(2).every(v => Math.abs(v) < 0.5), 'two stray low hits cannot sink the road samples');
+  assert.match(blockSrc, /if \(!applyClip\(block, ts\)\) \{ activeBaseH = null; return; \}\s*\n\s*checkedTs = ts; m\.show = true;/, 'a failed clip is retried, the block hidden meanwhile');
 });

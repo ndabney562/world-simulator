@@ -101,7 +101,7 @@ export function blockEnuBasis(headingDeg) {
     xAxis: [s, -c, 0],
     yAxis: [c, s, 0],
     zAxis: [0, 0, 1],
-    cesiumRotZDeg: 90 - headingDeg,
+    cesiumRotZDeg: headingDeg - 90, // the rotation whose columns are xAxis and yAxis
   };
 }
 
