@@ -70,6 +70,215 @@ const median = v => { const s = [...v].sort((a, b) => a - b), m = s.length >> 1;
 // `tol` metres from the median of its `k` nearest good neighbours is replaced by that local
 // median. Missing samples (undefined, NaN) stay missing. Returns null when nothing usable was sampled.
 export const GROUND_MIN = -500, GROUND_MAX = 6000;
+// Residents walk PAVEMENT_M from the centreline (the Rust walker, ws-sim streets.rs); the corridor clamp never pulls
+// them inside it and only caps extra displacement (impact nudges, panic) beyond it.
+export const PAVEMENT_M = 3.0;
+export const CORRIDOR_MAX_OFFSET_M = 3.6;
+export const CORRIDOR_NODE_MAX_M = 3.2;
+export const GROUND_WAIT_MS = 8000;
+export const ELEVATION_MAX_ABOVE_M = 0.9;
+export const ELEVATION_MAX_BELOW_M = 1.5;
+
+const quantile = (v, q) => {
+  const s = [...v].sort((a, b) => a - b);
+  return s[Math.floor((s.length - 1) * q)];
+};
+
+export function corridorOffsetCap(edgeLenM, maxOffsetM = CORRIDOR_MAX_OFFSET_M) {
+  return Math.min(maxOffsetM, Math.max(PAVEMENT_M, edgeLenM * 0.12));
+}
+
+export function constrainToCorridor(east, north, ax, ay, bx, by, maxOffsetM = CORRIDOR_MAX_OFFSET_M) {
+  const vx = bx - ax;
+  const vy = by - ay;
+  const len = Math.hypot(vx, vy);
+  if (len < 1e-3) {
+    const cap = Math.min(CORRIDOR_NODE_MAX_M, maxOffsetM);
+    const dx = east - ax;
+    const dy = north - ay;
+    const d = Math.hypot(dx, dy);
+    if (d <= cap || d === 0) return [east, north];
+    return [ax + (dx / d) * cap, ay + (dy / d) * cap];
+  }
+  const u = Math.max(0, Math.min(1, ((east - ax) * vx + (north - ay) * vy) / (len * len)));
+  const nx = -vy / len;
+  const ny = vx / len;
+  const perp = (east - ax) * nx + (north - ay) * ny;
+  const taper = len > 6 ? Math.min(1, Math.min(u, 1 - u) / 0.08) : 0.65;
+  const cap = Math.max(Math.min(PAVEMENT_M, maxOffsetM), corridorOffsetCap(len, maxOffsetM) * taper);
+  const clampedPerp = Math.max(-cap, Math.min(cap, perp));
+  return [ax + vx * u + nx * clampedPerp, ay + vy * u + ny * clampedPerp];
+}
+
+// Ground height at point p from its neighbours [[point, height], ...]: a plane fitted to them, so a street's grade is
+// kept (a lower quartile would drag uphill samples down to the downhill neighbours). Roof hits sit high above the
+// plane: the fit starts from the lowest samples and is refitted without points far from it. Ridge-regularised, so
+// neighbours along one straight street (collinear) still give a grade along it.
+// Principal axes of a point set: [[ux, uy, variance], ...] for the major and minor axis.
+function spreadAxes(pts) {
+  const n = pts.length; let mx = 0, my = 0;
+  for (const [x, y] of pts) { mx += x / n; my += y / n; }
+  let sxx = 0, syy = 0, sxy = 0;
+  for (const [x, y] of pts) { sxx += (x - mx) ** 2 / n; syy += (y - my) ** 2 / n; sxy += (x - mx) * (y - my) / n; }
+  const tr = sxx + syy, disc = Math.sqrt(Math.max(0, ((sxx - syy) / 2) ** 2 + sxy * sxy));
+  const l1 = tr / 2 + disc, l2 = tr / 2 - disc, th = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+  return [[Math.cos(th), Math.sin(th), l1], [-Math.sin(th), Math.cos(th), Math.max(0, l2)]];
+}
+
+function localGroundAt(p, nbrs, upTol, downTol) {
+  if (nbrs.length < 3) return NaN;
+  const fit = pts => {
+    let n = 0, sx = 0, sy = 0, sh = 0, sxx = 0, syy = 0, sxy = 0, sxh = 0, syh = 0;
+    for (const [[x0, y0], hh] of pts) {
+      const x = x0 - p[0], y = y0 - p[1];
+      n++; sx += x; sy += y; sh += hh; sxx += x * x; syy += y * y; sxy += x * y; sxh += x * hh; syh += y * hh;
+    }
+    const lam = 1e-3 * (sxx + syy + 1);
+    // Normal equations for h = a + b*x + c*y, solved by Cramer's rule.
+    const m = [[n, sx, sy], [sx, sxx + lam, sxy], [sy, sxy, syy + lam]], r = [sh, sxh, syh];
+    const det = M => M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1]) - M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0])
+      + M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0]);
+    const d = det(m);
+    if (!Number.isFinite(d) || Math.abs(d) < 1e-9) return {a: median(pts.map(q => q[1])), b: 0, c: 0};
+    const col = (k) => m.map((row, i) => row.map((v, j) => (j === k ? r[i] : v)));
+    return {a: det(col(0)) / d, b: det(col(1)) / d, c: det(col(2)) / d};
+  };
+  const at = (f, [x0, y0]) => f.a + f.b * (x0 - p[0]) + f.c * (y0 - p[1]);
+  // Seed from the low samples: a cluster of roof hits, even most of the neighbours, cannot tilt the seed, and on a real
+  // grade the downhill seed's plane still runs through the uphill samples, which rejoin in the refits below. The seed's
+  // floor is the third-lowest sample, so one or two stray low hits (a hole, a tunnel) need support from other samples.
+  // On a 2D grid the lowest samples can all sit in one downhill column, which leaves the seed no slope across it: the
+  // seed grows with the next-lowest samples until it spans every direction the neighbours span.
+  const byH = [...nbrs].sort((a, b) => a[1] - b[1]);
+  const lo = byH[2][1];
+  const seed = byH.filter(q => q[1] >= lo - downTol && q[1] <= lo + upTol);
+  const minorNbr = spreadAxes(nbrs.map(q => q[0]))[1][2];
+  // Spans when its narrowest spread is a fair share of the neighbours' narrowest (a line of neighbours needs none).
+  const spans = pts => minorNbr < 25 || spreadAxes(pts.map(q => q[0]))[1][2] >= 0.05 * minorNbr;
+  const grown = seed.slice();
+  for (let m = 0; m < byH.length && !spans(grown); m++) if (!grown.includes(byH[m])) grown.push(byH[m]);
+  const refine = f0 => {
+    let f = f0;
+    for (let pass = 0; pass < 3; pass++) {
+      const next = nbrs.filter(q => { const res = q[1] - at(f, q[0]); return res <= upTol && res >= -downTol; });
+      if (next.length < 3) break;
+      f = fit(next);
+    }
+    // Score (MSAC): each neighbour inside the band adds 1 - (residual / tolerance)^2.
+    let score = 0;
+    for (const q of nbrs) { const res = q[1] - at(f, q[0]), t = res >= 0 ? upTol : downTol; if (Math.abs(res) <= t) score += 1 - (res / t) ** 2; }
+    return {f, score};
+  };
+  // The grown seed may have taken in a roof just to gain spread, and the plain seed may have no slope across a column:
+  // both are refitted and the plane that fits the neighbours more tightly wins (ties: the lower one).
+  const plain = refine(fit(seed.length >= 3 ? seed : byH.slice(0, 3)));
+  const wide = grown.length > seed.length ? refine(fit(grown)) : plain;
+  const f = wide.score > plain.score + 1e-6 || (Math.abs(wide.score - plain.score) <= 1e-6 && wide.f.a < plain.f.a) ? wide.f : plain.f;
+  return f.a;
+}
+
+function areaBand(points, heights, ok, valid, wide) {
+  const idx = heights.map((_, i) => i).filter(i => ok[i]);
+  // Seeded no lower than the third-lowest sample, so one or two stray low hits cannot be the whole seed.
+  const q25 = Math.max(quantile(valid, 0.25), [...valid].sort((a, b) => a - b)[Math.min(2, valid.length - 1)]);
+  let keep = idx.filter(i => heights[i] <= q25 + 1.8 && heights[i] >= q25 - 3.5);
+  let f = {a: q25, b: 0, c: 0};
+  const [cx, cy] = points.reduce(([x, y], p) => [x + p[0] / points.length, y + p[1] / points.length], [0, 0]);
+  const planeAt = (g, i) => g.a + g.b * (points[i][0] - cx) + g.c * (points[i][1] - cy);
+  for (let pass = 0; pass < 12 && keep.length >= 3; pass++) {
+    let n = 0, sx = 0, sy = 0, sh = 0, sxx = 0, syy = 0, sxy = 0, sxh = 0, syh = 0;
+    for (const i of keep) {
+      const x = points[i][0] - cx, y = points[i][1] - cy, hh = heights[i];
+      n++; sx += x; sy += y; sh += hh; sxx += x * x; syy += y * y; sxy += x * y; sxh += x * hh; syh += y * hh;
+    }
+    const lam = 1e-3 * (sxx + syy + 1);
+    const m = [[n, sx, sy], [sx, sxx + lam, sxy], [sy, sxy, syy + lam]], r = [sh, sxh, syh];
+    const det = M => M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1]) - M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0])
+      + M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0]);
+    const d = det(m);
+    if (!Number.isFinite(d) || Math.abs(d) < 1e-9) break;
+    const col = k => m.map((row, i) => row.map((v, j) => (j === k ? r[i] : v)));
+    f = {a: det(col(0)) / d, b: det(col(1)) / d, c: det(col(2)) / d};
+    // Each pass admits samples a little above the plane (a grade's next step up), never a whole roof layer at once.
+    const next = idx.filter(i => { const res = heights[i] - planeAt(f, i); return res <= Math.min(wide, 8) && res >= -wide; });
+    if (next.length === keep.length && next.every((v, j) => v === keep[j])) break;
+    keep = next;
+  }
+  return heights.map((v, i) => { if (!ok[i]) return NaN; const res = v - planeAt(f, i); return res <= wide && res >= -wide ? v : NaN; });
+}
+export function cleanCorridorHeights(points, heights, {k = 12, upTol = 1.8, downTol = 3.5, wide = 25} = {}) {
+  const ok = heights.map(h => typeof h === 'number' && Number.isFinite(h) && h > GROUND_MIN && h < GROUND_MAX);
+  const valid = heights.filter((h, i) => ok[i]);
+  if (!valid.length) return null;
+  // Area-wide sanity band around the area's own ground plane, not a flat level: the plane starts from the low quarter
+  // of the samples and widens pass by pass, so a long steep grade keeps its uphill side while a layer of roof hits
+  // well above the ground (even most of the samples) stays out.
+  // Few samples: a repeated-median line along the street (robust to one stray hit, exact on a clean grade) judges them;
+  // with under four there is no telling a grade from a stray hit, so the median does. Failed samples stay empty for
+  // the local fill (a fitted line is never stretched to a distant miss).
+  if (valid.length < 4) {
+    const mid = median(valid);
+    return heights.map((v, i) => (!ok[i] ? NaN : v <= mid + upTol && v >= mid - downTol ? v : mid));
+  }
+  if (valid.length < 6) {
+    const idx = heights.map((_, i) => i).filter(i => ok[i]);
+    const [[ux, uy]] = spreadAxes(idx.map(i => points[i]));
+    const t = i => points[i][0] * ux + points[i][1] * uy;
+    const slope = median(idx.map(i => median(idx.filter(j => j !== i && Math.abs(t(j) - t(i)) > 1e-6)
+      .map(j => (heights[j] - heights[i]) / (t(j) - t(i)))) || 0).map(v => (Number.isFinite(v) ? v : 0)));
+    const icept = median(idx.map(i => heights[i] - slope * t(i)));
+    return heights.map((v, i) => {
+      if (!ok[i]) return NaN;
+      const ref = icept + slope * t(i);
+      return v <= ref + upTol && v >= ref - downTol ? v : ref;
+    });
+  }
+  const h = areaBand(points, heights, ok, valid, wide);
+  const out = h.slice();
+  for (let i = 0; i < points.length; i++) {
+    if (!ok[i]) continue;
+    const nearAll = [];
+    for (let j = 0; j < points.length; j++) {
+      if (j === i || !Number.isFinite(h[j])) continue;
+      nearAll.push([Math.hypot(points[i][0] - points[j][0], points[i][1] - points[j][1]), h[j], points[j]]);
+    }
+    if (nearAll.length < 3) continue;
+    const within160 = nearAll.filter(n => n[0] <= 160);
+    const pool = within160.length >= 3 ? within160 : nearAll;
+    pool.sort((a, b) => a[0] - b[0]);
+    const ref = localGroundAt(points[i], pool.slice(0, k).map(([, hj], m) => [pool[m][2], hj]), upTol, downTol);
+    if (!Number.isFinite(ref)) continue;
+    if (!Number.isFinite(h[i]) || h[i] > ref + upTol || h[i] < ref - downTol) out[i] = ref;
+  }
+  return out.some(Number.isFinite) ? out : null;
+}
+
+export function clampEdgeGrades(nodesDm, edges, heights, {maxGrade = 0.22, slack = 0.8, passes = 6} = {}) {
+  const out = Float64Array.from(heights);
+  for (let pass = 0; pass < passes; pass++) {
+    for (let i = 0; i < edges.length; i += 3) {
+      const a = edges[i];
+      const b = edges[i + 1];
+      const len = Math.hypot((nodesDm[2 * b] - nodesDm[2 * a]) / 10, (nodesDm[2 * b + 1] - nodesDm[2 * a + 1]) / 10);
+      const maxDiff = len * maxGrade + slack;
+      if (out[a] > out[b] + maxDiff) out[a] = out[b] + maxDiff;
+      else if (out[b] > out[a] + maxDiff) out[b] = out[a] + maxDiff;
+    }
+  }
+  return out;
+}
+
+export function clampStreetElevation(sampleH, corridorH, {maxAboveM = ELEVATION_MAX_ABOVE_M, maxBelowM = ELEVATION_MAX_BELOW_M} = {}) {
+  if (typeof sampleH !== 'number' || !Number.isFinite(sampleH)) return corridorH;
+  if (sampleH > corridorH + maxAboveM || sampleH < corridorH - maxBelowM) return corridorH;
+  return sampleH;
+}
+
+// Residents wait for the tile ground while samples are pending, but never for good: a browser that cannot sample tile
+// heights, or an area where every sample fails for GROUND_WAIT_MS, falls back to the fallback ground (ADR 0050).
+export function shouldShowResidents({wantsTiles = false, hasGround = false, sampleSupported = true, waitedMs = 0} = {}) {
+  return !wantsTiles || Boolean(hasGround) || !sampleSupported || waitedMs >= GROUND_WAIT_MS;
+}
 export function cleanHeights(points, heights, {k = 8, tol = 2.5, wide = 35} = {}) {
   // Street level lies between the Dead Sea shore and the highest town, above the ellipsoid.
   const ok = heights.map(h => typeof h === 'number' && isFinite(h) && h > GROUND_MIN && h < GROUND_MAX);
@@ -196,4 +405,9 @@ export function cardOf(info, streets) {
     health: info.health,
     rows: [['Health', cap(info.health)], ['Now', cap(info.activity)], ['Lives on', street(info.homeStreet)]],
   };
+}
+
+export function streetStepMs(dtMs, simRate = 1) {
+  if (!Number.isFinite(dtMs) || dtMs <= 0 || !Number.isFinite(simRate) || simRate <= 0) return 0;
+  return dtMs;
 }

@@ -7,20 +7,23 @@ import {loadSim} from './sim.js';
 import {initPlague, spaceLayer} from './plague.js';
 import {initStreets} from './streets.js';
 import {initStreetBlock} from './street-block.js';
+import {streetCameraProfile, computeStreetWheelStep, clampStreetCameraHeight, STREET_CAM} from './street-camera-rules.js';
 import {initMicro} from './micro.js';
 import {initPersonFigure} from './person-figure.js';
 import {initFx} from './fx.js';
 import {initSfx, muteButton} from './sfx.js';
 import {initGlobeLook, gradeTiles} from './globe-look.js';
+import {OPENING_VIEW} from './look-rules.js';
 import {initSpaceLook} from './space-look.js';
 import {declutter, showcaseBand, SHOWCASE, discPose, easeDir, NAMED_STARS, equatorialUnit} from './look-rules.js';
 import {fmtWidth, MICRO_MIN_L, PERSON_MAX_L} from './micro-rules.js';
 import {DEEP_MIN_L, DEEP_STOPS, rulerFracForL, LForRulerFrac, fmtWidthDeep, deepZoomStepScale} from './deep-scales-rules.js';
-import {DEPTH_LAYERS, layerForState, clampLForLayer, parentLayerOf, childLayerOf, depthNavState} from './depth-lock-rules.js';
+import {DEPTH_LAYERS, layerForState, clampLForLayer, parentLayerOf, childLayerOf, depthNavState, readoutForLayer} from './depth-lock-rules.js';
 import {BIO_SYSTEMS} from './bio-systems-rules.js';
+import {MATTER_TYPES} from './matter-rules.js';
 import {PATHOGEN_INFO, stopLFor} from './pathogen-rules.js';
 import {nearestStop, RAIL_DRAG_PX} from './hud-rules.js';
-import {horizontalFov, heightForWidth, collisionQueryDue} from './view-math.js';
+import {horizontalFov, heightForWidth, earthZoomCeiling, collisionQueryDue} from './view-math.js';
 import {AREAS} from './streets-rules.js';
 
 const C = globalThis.Cesium;
@@ -34,8 +37,8 @@ const toast = (msg, ms = 2600) => { const t = document.getElementById('toast'); 
 // ---------- scale landmarks (ruler + readout) ----------
 const LANDMARKS = [
   ...DEEP_STOPS.slice().reverse().map(s => ({L: s.L, name: s.name, key: s.key})),
-  {L: -6.6, name: 'Virus', key: 'Pathogen'}, {L: -4.2, name: 'Cell', key: 'Cell'}, {L: -3.3, name: 'Tissue'}, {L: -2.0, name: 'Capillary'},
-  {L: 0.3, name: 'Human', key: 'Human'}, {L: 1.6, name: 'Building'}, {L: 2.4, name: 'Street', key: 'Street'}, {L: 3.4, name: 'District'},
+  {L: -6.6, name: 'Virus', key: 'Pathogen'}, {L: -4.2, name: 'Cell', key: 'Cell'}, {L: -3.3, name: 'Tissue'}, {L: -2.55, name: 'Capillary'},
+  {L: -0.38, name: 'Body', key: 'Body'}, {L: 0.3, name: 'Human', key: 'Human'}, {L: 1.6, name: 'Building'}, {L: 2.4, name: 'Street', key: 'Street'}, {L: 3.4, name: 'District'},
   {L: 4.6, name: 'City', key: 'City'}, {L: 6.0, name: 'Region'}, {L: 7.1, name: 'Planet Earth', key: 'Planet'}, {L: 9.0, name: 'Orbital'},
   {L: 11.5, name: 'Inner System'}, {L: 13.1, name: 'Solar System', key: 'Solar System'}, {L: 15.0, name: 'Oort Cloud'},
   {L: 17.2, name: 'Interstellar', key: 'Interstellar'}, {L: 18.5, name: 'Local Arm'}, {L: 21.0, name: 'Milky Way', key: 'Galaxy'},
@@ -46,18 +49,33 @@ const VIRUS_LANDMARK_IDX = DEEP_STOPS.length;
 let currentL = 2.5, lastReadout = '';
 const readoutEl = document.getElementById('readout');
 function updateReadout(L) {
-  currentL = L;
-  let best = LANDMARKS.find(m => m.name === 'Human') || LANDMARKS[VIRUS_LANDMARK_IDX + 4];
-  for (const m of LANDMARKS) if (!m.off && Math.abs(m.L - L) < Math.abs(best.L - L)) best = m;
-  const key = `${L.toFixed(1)}|${best.name}`;
+  const layerId = syncDepthLayer();
+  const matterId = micro?.matter || 'human';
+  const matterLabel = MATTER_TYPES[matterId]?.shortLabel || '';
+  const bioSystemId = micro?.bioSystem || 'atlas';
+  const bioSystemLabel = BIO_SYSTEMS[bioSystemId]?.shortLabel || '';
+  const r = readoutForLayer({
+    layerId,
+    L,
+    landmarks: LANDMARKS,
+    matterId,
+    matterLabel,
+    bioSystemId,
+    bioSystemLabel,
+    personFollowing: !!micro?.following,
+  });
+  currentL = r.L;
+  const key = `${r.layerId}|${r.L.toFixed(1)}|${r.name}`;
   if (key !== lastReadout) {
     lastReadout = key;
-    readoutEl.dataset.l = L.toFixed(2);
-    document.getElementById('scale-ref').textContent = Math.abs(best.L - L) < 1.2 ? best.name : `Near ${best.name.replace(/^The /, '')}`;
-    document.getElementById('scale-sub').textContent = L < -7.2 ? fmtWidthDeep(L) : fmtWidth(10 ** L);
-    document.getElementById('scale-main').innerHTML = `10<sup>${L.toFixed(1)}</sup> m`;
+    readoutEl.dataset.l = r.L.toFixed(2);
+    readoutEl.dataset.layer = r.layerId;
+    document.body.dataset.depthLayer = r.layerId;
+    document.getElementById('scale-ref').textContent = r.name;
+    document.getElementById('scale-sub').textContent = r.useDeepFmt ? fmtWidthDeep(r.L) : fmtWidth(10 ** r.L);
+    document.getElementById('scale-main').innerHTML = `10<sup>${r.L.toFixed(1)}</sup> m`;
   }
-  rulerThumb(L);
+  rulerThumb(r.L);
 }
 
 // ---------- ruler ----------
@@ -72,7 +90,12 @@ for (const m of LANDMARKS) {
 }
 // + and − step one power of ten; no gesture needed to discover zoom.
 document.getElementById('zoom-in').addEventListener('click', () => flyToL(currentL - deepZoomStepScale(currentL)));
-document.getElementById('zoom-out').addEventListener('click', () => flyToL(currentL + deepZoomStepScale(currentL)));
+document.getElementById('zoom-out').addEventListener('click', () => {
+  // Earth's L is clamped at its top bound, so a plain step could never reach Space: cross the boundary explicitly (ADR 0052).
+  const next = currentL + deepZoomStepScale(currentL);
+  if (syncDepthLayer() === 'earth' && next >= DEPTH_LAYERS.earth.maxL) return enterLayer('space', {L: Math.max(9.2, LforDist(SWITCH_M) + 0.15)});
+  flyToL(next);
+});
 let thumbL = NaN;
 function rulerThumb(L) { if (L === thumbL) return; thumbL = L; thumb.style.top = `calc(12px + (100% - 24px) * ${rulerFracForL(L)})`; for (const m of LANDMARKS) m.el.classList.toggle('near', Math.abs(m.L - L) < 0.45); }
 (() => { // drag the ruler to scrub the zoom; a tap flies to the nearest named stop
@@ -119,9 +142,21 @@ viewer.clock.shouldAnimate = false;
 const globeLook = initGlobeLook({C, viewer, tileset: () => tileset, simDay: () => plague?.snapshot?.day ?? 0});
 const ctl = scene.screenSpaceCameraController;
 ctl.minimumZoomDistance = 1.5;
-ctl.maximumZoomDistance = SWITCH_M * 0.96;
+// Wheel/pinch zoom stops at Earth's real top bound (ADR 0052), not just the HUD; crossing to Space stays an explicit step.
+// The aspect comes from the canvas, not the frustum: Cesium only updates the frustum when it renders, and its loop is paused in Space/Body.
+const syncEarthZoomBound = () => {
+  const cv = scene.canvas, aspect = cv.clientWidth && cv.clientHeight ? cv.clientWidth / cv.clientHeight : ccam.frustum.aspectRatio;
+  const max = earthZoomCeiling(DEPTH_LAYERS.earth.maxL, ccam.frustum.fov, aspect, SWITCH_M * 0.96);
+  ctl.maximumZoomDistance = max;
+  // A rotate to a wider screen can leave the Earth view wider than maxL: bring it back inside (ADR 0052).
+  const onEarth = !document.body.classList.contains('space') && !globalThis.worldSim?.micro?.active;
+  const h = ccam.positionCartographic?.height;
+  if (onEarth && Number.isFinite(h) && h > max) ccam.moveForward(h - max);
+};
+syncEarthZoomBound();
+addEventListener('resize', () => requestAnimationFrame(syncEarthZoomBound));
 ctl.enableCollisionDetection = true;
-let tileset = null;
+let tileset = null, tilesFailed = false;
 (async () => {
   if (!ionToken) {
     try { scene.imageryLayers.addImageryProvider(new C.OpenStreetMapImageryProvider({url: 'https://tile.openstreetmap.org/'})); } catch (e) {}
@@ -152,7 +187,7 @@ let tileset = null;
     gradeTiles(C, tileset); // lit by the sim's sun, night side included (globe-look.js)
     scene.primitives.add(tileset);
     tileset.initialTilesLoaded.addEventListener(() => { tileset.__worldSimReady = true; }); // globe-look.js hides the lit globe under them
-  } catch (e) { toast('3D tiles failed to load.', 6000); console.error(e); }
+  } catch (e) { tilesFailed = true; toast('3D tiles failed to load.', 6000); console.error(e); }
 })();
 // Camera collision with the photoreal tiles, throttled (view-math.js collisionQueryDue): Cesium
 // asks for the ground under the camera on every moving frame, and each ask reads tile geometry
@@ -172,7 +207,112 @@ function throttleCollision(ts) {
     return collision.h;
   };
 }
-ccam.setView({destination: C.Cartesian3.fromDegrees(-22, 42, 11.5e6),
+const STREET_SAMPLE_NEAR_M = 20;
+function horizontalDistanceM(a, b) {
+  if (!a || !b) return Infinity;
+  const dLat = b.latitude - a.latitude, dLon = (b.longitude - a.longitude) * Math.cos((a.latitude + b.latitude) / 2);
+  return 6371000 * Math.hypot(dLat, dLon);
+}
+function validSurfaceSample(c) {
+  return typeof collision.h === 'number' && Number.isFinite(collision.h) && collision.at > 0 && !!c
+    && horizontalDistanceM(c, C.Cartographic.fromCartesian(collision.p)) <= STREET_SAMPLE_NEAR_M;
+}
+function streetElevationContext() {
+  const c = ccam.positionCartographic;
+  const lat = c ? C.Math.toDegrees(c.latitude) : 0;
+  const lon = c ? C.Math.toDegrees(c.longitude) : 0;
+  const groundH = streets?.corridorGroundAtLatLon?.(lat, lon) ?? 0;
+  // With no photoreal tiles the flat fallback street is the surface, so the camera can still reach eye level there.
+  const tilesOn = !!ionToken && !tilesFailed;
+  // The collision sample is the surface where it was taken: use it only near that spot (an old roof sample must not
+  // lift the camera over a road it has since moved to).
+  const sampleHere = validSurfaceSample(c);
+  // Residents drawn on the fallback street (tiles configured but not arriving) make it the visible surface too, and it
+  // stays the camera's surface through the hand-off to real ground until a sample lands under the camera.
+  // Its height is held (not the nearest corridor node's, which starts moving as real ground eases in).
+  if (streets?.fallbackGround) { streetFallbackLatch = streets.areaId || -1; streetFallbackH = groundH; }
+  if (sampleHere || (streetFallbackLatch && streetFallbackLatch !== (streets?.areaId || -1))) streetFallbackLatch = 0;
+  let surfaceH = sampleHere ? collision.h : (!tilesOn ? groundH : streetFallbackLatch ? streetFallbackH : null);
+  // Just after leaving follow, until a fresh sample lands, the surface is held where follow ended: neither the
+  // per-frame clamp nor a wheel tick lifts the camera to the safe floor, and wheel zoom stays reversible.
+  // Only near where follow ended: panned away, the safe floor applies until a sample lands.
+  if (surfaceH == null && streetSurfaceStale && streetExitSurfaceH != null && c && streetExitAt
+    && horizontalDistanceM(c, streetExitAt) <= STREET_SAMPLE_NEAR_M) surfaceH = streetExitSurfaceH;
+  return {c, groundH, surfaceH};
+}
+let streetWasFollowing = false, streetSurfaceStale = false, streetExitSurfaceH = null, streetExitAt = null, streetFallbackLatch = 0, streetFallbackH = 0;
+function syncStreetCamera() {
+  const following = !!micro?.following;
+  if (streetWasFollowing && !following) {
+    // Sampling paused while following: drop the old sample (it may be a roof) and ask for the surface here now.
+    // Until a fresh one lands the camera is not lifted to the 28 m safe floor.
+    collision.at = -1e9; collision.h = undefined; streetSurfaceStale = true;
+    const exitH = ccam.positionCartographic?.height;
+    streetExitSurfaceH = Number.isFinite(exitH) ? exitH - STREET_CAM.surfaceClearanceM : null;
+    streetExitAt = ccam.positionCartographic ? C.Cartographic.clone(ccam.positionCartographic) : null;
+    try { tileset?.getHeight?.(ccam.positionCartographic, scene); } catch {}
+  }
+  streetWasFollowing = following;
+  const {c, groundH, surfaceH} = streetElevationContext();
+  // Cleared only by a usable sample near the camera (one that set the surface this frame).
+  if (streetSurfaceStale && validSurfaceSample(c)) streetSurfaceStale = false;
+  const profile = streetCameraProfile({
+    heightM: c?.height ?? Infinity,
+    groundH,
+    surfaceH,
+    streetActive: !!streets?.active,
+    following,
+  });
+  ctl.zoomFactor = profile.zoomFactor;
+  ctl.inertiaZoom = profile.inertiaZoom;
+  if (!following) {
+    ctl.minimumZoomDistance = profile.minimumZoomDistance;
+    if (profile.dampWheel && c) {
+      const safeH = clampStreetCameraHeight({heightM: c.height, groundH, surfaceH});
+      if (c.height < safeH - 0.05) {
+        ccam.setView({
+          destination: C.Cartesian3.fromRadians(c.longitude, c.latitude, safeH),
+          orientation: {heading: ccam.heading, pitch: ccam.pitch, roll: ccam.roll},
+        });
+      }
+    }
+  }
+}
+scene.canvas.addEventListener('wheel', e => {
+  if (space.active || micro?.active || micro?.following) return;
+  const {c, groundH, surfaceH} = streetElevationContext();
+  if (!c) return;
+  const profile = streetCameraProfile({
+    heightM: c.height,
+    groundH,
+    surfaceH,
+    streetActive: !!streets?.active,
+    following: false,
+  });
+  if (!profile.dampWheel) return;
+  e.preventDefault();
+  e.stopPropagation();
+  ccam.cancelFlight();
+  const step = computeStreetWheelStep({
+    heightM: c.height,
+    groundH,
+    surfaceH,
+    pitchRad: ccam.pitch,
+    deltaY: e.deltaY,
+    deltaMode: e.deltaMode,
+  });
+  if (step.moveForwardM > 0) ccam.moveForward(step.moveForwardM);
+  else if (step.moveForwardM < 0) ccam.moveBackward(-step.moveForwardM);
+  else if (Math.abs(step.deltaH) > 1e-4) ccam.moveUp(step.deltaH);
+  const post = ccam.positionCartographic;
+  if (post && post.height < step.minHeightM) {
+    ccam.setView({
+      destination: C.Cartesian3.fromRadians(post.longitude, post.latitude, step.minHeightM),
+      orientation: {heading: ccam.heading, pitch: ccam.pitch, roll: ccam.roll},
+    });
+  }
+}, {capture: true, passive: false});
+ccam.setView({destination: C.Cartesian3.fromDegrees(OPENING_VIEW.lon, OPENING_VIEW.lat, OPENING_VIEW.height),
   orientation: {heading: 0, pitch: C.Math.toRadians(-90), roll: 0}});
 
 // Visible width at the screen centre: distance to what the centre ray hits, else the height.
@@ -611,9 +751,18 @@ const endPtr = e => { pinch.delete(e.pointerId); if (!pinch.size) drag = null; }
 canvas.addEventListener('pointerup', endPtr); canvas.addEventListener('pointercancel', endPtr);
 
 // Depth-locked navigation (ADR 0052): casual wheel/pinch inside Earth stays inside Earth.
+function syncHudTruth() {
+  const w = globalThis.worldSim;
+  if (!w) return;
+  w.scaleVerbs?.syncBar?.();
+  w.discover?.clearInspect?.();
+  w.discover?.sync?.();
+  w.hud?.update?.();
+}
 function enterLayer(layerId, opts = {}) {
   const layer = DEPTH_LAYERS[layerId];
   if (!layer) return false;
+  const prevLayer = syncDepthLayer();
   if (layerId === 'space') {
     micro?.leavePerson();
     activeDepthLayer = 'space';
@@ -624,31 +773,49 @@ function enterLayer(layerId, opts = {}) {
     if (opts.instant) space.L = targetL;
     showcase.dragAt = -1e9; showcase.band = null;
     if (opts.instant) showcaseFrame(0, true);
+    updateReadout(opts.instant ? targetL : space.L);
+    syncHudTruth();
     return true;
   }
   if (layerId === 'earth') {
     activeDepthLayer = 'earth';
-    if (micro?.active) micro.exit(true);
+    if (micro?.active) { micro.exit(true); syncEarthZoomBound(); requestAnimationFrame(syncEarthZoomBound); } // a rotate while in Body must not leave Earth past maxL (ADR 0052)
     if (space.active) {
       const targetL = clampLForLayer('earth', opts.L ?? layer.entryL);
       space.focus = null; space.pan.set(0, 0, 0);
       space.targetL = Math.max(targetL, EARTH_MIN_L);
       flight = {L: targetL};
+      syncHudTruth();
       return true;
     }
     if (Number.isFinite(opts.L)) flyToL(clampLForLayer('earth', opts.L), !!opts.instant);
+    syncHudTruth();
     return true;
   }
   if (!micro) { toast('The street simulation is still loading.'); return false; }
-  if (space.active) exitSpace();
+  if (space.active) {
+    exitSpace();
+    // exitSpace() hands Cesium the cosmic pose; park the Earth camera on the whole-planet view (13,000 km across,
+    // inside Earth's bounds) so stepping back out of Body/Cell/Quantum returns to Earth, not a camera light-years away (ADR 0052).
+    flyToL(Math.min(DEPTH_LAYERS.earth.maxL, 7.12), true);
+  }
   activeDepthLayer = layerId;
   micro.setLayerBounds(layer.minL, layer.maxL);
-  micro.goDown(clampLForLayer(layerId, opts.L ?? layer.entryL), !!opts.instant);
+  if (layerId === 'body' && (prevLayer !== 'body' || opts.resetFraming)) micro.resetBodyFraming?.(); // a same-layer zoom keeps the organ the player framed
+  const targetL = clampLForLayer(layerId, opts.L ?? layer.entryL);
+  const snap = opts.instant ?? (prevLayer !== layerId);
+  micro.goDown(targetL, snap);
+  micro.syncHostCard?.();
+  updateReadout(micro.active ? micro.state.L : targetL);
+  syncHudTruth();
   return true;
 }
 function syncDepthLayer() {
   if (space.active) activeDepthLayer = 'space';
-  else if (!micro?.active && (activeDepthLayer === 'body' || activeDepthLayer === 'cellular' || activeDepthLayer === 'quantum')) activeDepthLayer = 'earth';
+  else if (!micro?.active) activeDepthLayer = 'earth';
+  else if (activeDepthLayer !== 'body' && activeDepthLayer !== 'cellular' && activeDepthLayer !== 'quantum') {
+    activeDepthLayer = layerForState({spaceActive: false, microActive: true, L: micro.state.L});
+  }
   return activeDepthLayer;
 }
 function diveDeeper() {
@@ -715,25 +882,22 @@ function railShift() {
 let flight = null;
 function flyToL(L, instant = false) {
   L = Math.min(MAX_L, Math.max(FLOOR_L, L));
-  const willSpace = L > LforDist(SWITCH_M);
-  const nextLayer = willSpace ? 'space' : (L < -0.15 && !space.active ? layerForState({spaceActive: false, microActive: true, L}) : 'earth');
-  activeDepthLayer = nextLayer;
-  if (L < PERSON_MAX_L && !space.active) { // Person, Cell, Virus: follow a resident, then dive (micro.js)
-    if (micro) {
-      if (L < -0.15) micro.setLayerBounds(DEPTH_LAYERS[nextLayer].minL, DEPTH_LAYERS[nextLayer].maxL);
-      micro.goDown(L, instant);
-    } else toast('The street simulation is still loading.');
+  if (L > DEPTH_LAYERS.earth.maxL) { // canonical bound (ADR 0052), so a rail jump and the HUD agree
+    flight = null; // the latest selection wins: drop a pending Space->Earth handoff
+    enterLayer('space', {L, instant});
+    return;
+  }
+  if (L < -0.15) {
+    enterLayer(layerForState({spaceActive: false, microActive: true, L}), {L, instant: instant || space.active});
+    return;
+  }
+  activeDepthLayer = 'earth';
+  if (L < PERSON_MAX_L && !space.active) { // Person on street (L >= -0.15)
+    if (micro) micro.goDown(L, instant);
+    else toast('The street simulation is still loading.');
     return;
   }
   micro?.leavePerson();
-  if (L > LforDist(SWITCH_M)) {
-    if (!space.active) enterSpace();
-    space.focus = null; space.pan.set(0, 0, 0);
-    space.targetL = L; if (instant) space.L = L;
-    showcase.dragAt = -1e9; showcase.band = null; // a ruler tap always shows the stop at its best
-    if (instant) { showcaseFrame(0, true); }
-    return;
-  }
   if (space.active) { space.focus = null; space.pan.set(0, 0, 0); space.targetL = Math.max(L, EARTH_MIN_L); flight = {L}; return; } // zoom in, then hand back to Earth
   const c = ccam.positionCartographic, width = 10 ** L;
   // When zooming to Street scale from orbit or non-street coordinates, glide cleanly to the nearest modelled street
@@ -888,10 +1052,11 @@ function frame(t) {
     updateReadout(L ?? EARTH_MIN_L);
   } else {
     if (streets) streets.update(); // first, so the camera follows where the person is this frame
+    syncStreetCamera();
     streetBlock?.update(streets?.areaId || 0, ccam.positionCartographic?.height ?? Infinity);
     const personL = micro ? micro.personFrame(rawDt) : null;
-    figure?.frame(micro ? micro.person : -1, true, rawDt);
-    updateReadout(personL ?? Math.min(MAX_L, Math.max(EARTH_MIN_L, Math.log10(earthVisibleWidth(t)))));
+    figure?.frame(micro ? micro.person : -1, true, plague?.paused ? 0 : rawDt);
+    updateReadout(personL ?? Math.min(DEPTH_LAYERS.earth.maxL, Math.max(EARTH_MIN_L, Math.log10(earthVisibleWidth(t)))));
     drawLabels(0, scam.position);
   }
   requestAnimationFrame(frame);
@@ -905,8 +1070,8 @@ loadSim(undefined, 20261213).then(sim => {
   plague = initPlague({C, viewer, sim, toast, onCast, onCollapse});
   while (pendingPlague.length) pendingPlague.shift()(plague);
   // Living streets (#221): residents of the city under the camera, on the tiles' ground.
-  streets = initStreets({C, viewer, sim, plague, toast, tileset: () => tileset, wantsTiles: () => !!ionToken, blockHeight: (x, y) => streetBlock?.groundHeightAt(x, y) ?? null});
-  streetBlock = initStreetBlock({C, viewer, tileset: () => tileset, streets, phone: PHONE});
+  streets = initStreets({C, viewer, sim, plague, toast, tileset: () => tileset, wantsTiles: () => !!ionToken && !tilesFailed, blockHeight: (x, y) => streetBlock?.groundHeightAt(x, y) ?? null});
+  streetBlock = initStreetBlock({C, viewer, tileset: () => tileset, streets, phone: PHONE, defaultEnabled: false});
   // Micro scales (#227, ADR 0046): follow one resident, then dive into their cells.
   micro = initMicro({THREE, renderer, C, viewer, sim, streets, plague, toast, cityName: id => sim.placeName(id) || `Place ${id}`, groundDist: () => centreDist});
   // The deepest ruler stop is named for what lives there (ADR 0048): Virus, Bacterium, Fungus or Prion.

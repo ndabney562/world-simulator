@@ -16,6 +16,12 @@ export const SCALE_VERBS = {
     {id: 'panic', icon: '😱', name: 'Evacuate', sfx: 'panic', desc: 'Trigger emergency evacuation across the street'},
     {id: 'calm', icon: '🕊️', name: 'Shelter', sfx: 'calm', desc: 'Move residents indoors to reduce exposure'},
   ],
+  body: [
+    {id: 'bless', icon: '✨', name: 'Heal', sfx: 'bless', desc: 'Heal this host and restore healthy vitals'},
+    {id: 'infect', icon: '🦠', name: 'Infect', sfx: 'outbreak', desc: 'Introduce pathogen into this host'},
+    {id: 'fever', icon: '🌡️', name: 'Fever', sfx: 'quake', desc: 'Run a fever: the host\'s immune response steps forward (dive to Cell to watch)'},
+    {id: 'antiviral', icon: '💊', name: 'Antiviral', sfx: 'aid', desc: 'Administer systemic antiviral treatment'},
+  ],
   micro: [
     {id: 'antibodies', icon: '🛡️', name: 'Antibodies', sfx: 'shoot', desc: 'Launch homing Y-shaped antibodies at virions'},
     {id: 'virions', icon: '🦠', name: 'Surge', sfx: 'outbreak', desc: 'Drive pathogens aggressively into the cell membrane'},
@@ -58,7 +64,24 @@ export const SCALE_VERBS = {
 };
 
 // Determine which scale verb set applies right now.
-export function scaleModeFor({spaceActive = false, spaceL = 12, microActive = false, microL = 0, streetsActive = false, personFollowing = false} = {}) {
+export function scaleModeFor({depthLayer = null, spaceActive = false, spaceL = 12, microActive = false, microL = 0, streetsActive = false, personFollowing = false} = {}) {
+  if (depthLayer === 'space') {
+    if (spaceL >= 23.4) return 'cosmic';
+    if (spaceL >= 18.4) return 'galaxy';
+    return 'space';
+  }
+  if (depthLayer === 'earth') {
+    return (streetsActive || personFollowing) ? 'street' : 'globe';
+  }
+  if (depthLayer === 'body') return 'body';
+  if (depthLayer === 'cellular') return 'micro';
+  if (depthLayer === 'quantum') {
+    if (microL <= -22.0) return 'planck';
+    if (microL <= -14.7) return 'proton';
+    if (microL <= -11.8) return 'nucleus';
+    if (microL <= -9.1) return 'atomic';
+    return 'molecular';
+  }
   if (spaceActive) {
     if (spaceL >= 23.4) return 'cosmic';
     if (spaceL >= 18.4) return 'galaxy';
@@ -79,9 +102,18 @@ export function scaleModeFor({spaceActive = false, spaceL = 12, microActive = fa
 
 // Which verbs show in the contextual #scale-bar.
 // In campaign mode on the globe, keep the 3 core campaign powers clean so campaign balance stays intact.
-export function verbsForScale(mode, {inCampaign = false} = {}) {
+export function verbsForScale(mode, {inCampaign = false, matterId = 'human'} = {}) {
   if (mode === 'globe' && inCampaign) return [];
+  if ((mode === 'body' || mode === 'micro') && matterId && matterId !== 'human') return [];
   return SCALE_VERBS[mode] || [];
+}
+
+// Cellular combat taps count only in the human Cell layer: matter samples (Water, ...) hide the
+// combat verbs, so their canvas must not score hits or seed outbreaks either.
+export function cellTapAllowed({microActive = false, layerId = null, microL = 0, matterId = 'human'} = {}) {
+  if (!microActive) return false;
+  if (matterId && matterId !== 'human') return false;
+  return layerId ? layerId === 'cellular' : microL < -1.0;
 }
 
 // ---- Space projectile (Asteroid / Comet) pure trajectory ----

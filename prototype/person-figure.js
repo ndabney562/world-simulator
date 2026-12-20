@@ -255,7 +255,7 @@ export function initPersonFigure({C, viewer, streets}) {
 
       // Drive lifelike Bip01 skeletal gait (full 60Hz for followed person, 2-frame staggered for background crowd)
       const b = F.bones;
-      if (b && (isFollowed || !F._boned || ((animTick + (id & 1)) & 1) === 0)) {
+      if (b && (!F._boned || (dt > 0 && (isFollowed || ((animTick + (id & 1)) & 1) === 0)))) {
         F._boned = true;
         const tSec = performance.now() * 0.001;
         const idleBreath = dead ? 0 : (1 - gaitK) * Math.sin(tSec * 1.9 + F.id) * 0.018;

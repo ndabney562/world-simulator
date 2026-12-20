@@ -92,3 +92,46 @@ export function blockPolygonDegrees(block) {
 export function shouldLoadBlock({areaId, cameraHeightM, enabled}) {
   return Boolean(enabled && blockForArea(areaId) && Number.isFinite(cameraHeightM) && cameraHeightM < 450);
 }
+
+export function blockEnuBasis(headingDeg) {
+  const rad = (headingDeg * Math.PI) / 180;
+  const c = Math.cos(rad);
+  const s = Math.sin(rad);
+  return {
+    xAxis: [s, -c, 0],
+    yAxis: [c, s, 0],
+    zAxis: [0, 0, 1],
+    cesiumRotZDeg: headingDeg - 90, // the rotation whose columns are xAxis and yAxis
+  };
+}
+
+export function blockRoadSamplePointsLocal(block) {
+  const rad = (block.headingDeg * Math.PI) / 180;
+  const c = Math.cos(rad);
+  const s = Math.sin(rad);
+  const [cx, cy] = block.centerLocal;
+  const span = block.lengthM * 0.42;
+  return [-span, 0, span].map(u => [cx + u * c, cy + u * s]);
+}
+
+export function validateBlockRoadHeights(heights, {maxSpreadM = 1.8} = {}) {
+  const valid = (Array.isArray(heights) ? heights : [])
+    .filter(h => typeof h === 'number' && Number.isFinite(h) && h > -500 && h < 6000)
+    .sort((a, b) => a - b);
+  if (valid.length < 2) {
+    return {ok: false, reason: 'insufficient-samples', spreadM: Infinity, baseH: null};
+  }
+  const spreadM = valid[valid.length - 1] - valid[0];
+  const m = valid.length >> 1;
+  const baseH = valid.length % 2 ? valid[m] : (valid[m - 1] + valid[m]) / 2;
+  if (spreadM > maxSpreadM) {
+    return {ok: false, reason: 'slope-exceeds-limit', spreadM, baseH: null};
+  }
+  return {ok: true, reason: 'ok', spreadM, baseH};
+}
+
+export function resolveStreetBlockEnabled({defaultEnabled = true, queryValue = null} = {}) {
+  if (queryValue === '1' || queryValue === 'true') return true;
+  if (queryValue === '0' || queryValue === 'false') return false;
+  return Boolean(defaultEnabled);
+}

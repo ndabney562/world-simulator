@@ -20,30 +20,33 @@ const QUICK_CITIES = [
 ];
 
 const SCALE_GROUPS = [
-  {title: 'Cosmic', stops: [
-    {L: 26.9, label: 'Universe', sub: '93B ly'},
-    {L: 24.3, label: 'Supercluster', sub: '520M ly'},
-    {L: 21.0, label: 'Galaxy', sub: '100k ly'},
-    {L: 17.2, label: 'Interstellar', sub: '15 ly'},
-    {L: 13.1, label: 'Solar System', sub: '10B km'},
+  {title: 'Space', stops: [
+    {layer: 'space', L: 26.9, label: 'Universe', sub: '93B ly'},
+    {layer: 'space', L: 24.3, label: 'Supercluster', sub: '520M ly'},
+    {layer: 'space', L: 21.0, label: 'Galaxy', sub: '100k ly'},
+    {layer: 'space', L: 17.2, label: 'Interstellar', sub: '15 ly'},
+    {layer: 'space', L: 13.1, label: 'Solar System', sub: '10B km'},
   ]},
   {title: 'Earth', stops: [
-    {L: 7.1, label: 'Planet', sub: '12,700 km'},
-    {L: 4.6, label: 'City', sub: '40 km'},
-    {L: 2.4, label: 'Street', sub: '250 m'},
+    {layer: 'earth', L: 7.1, label: 'Planet', sub: '12,700 km'},
+    {layer: 'earth', L: 4.6, label: 'City', sub: '40 km'},
+    {layer: 'earth', L: 2.4, label: 'Street', sub: '250 m'},
+    {layer: 'earth', L: 0.35, label: 'Human', sub: '2 m'},
   ]},
-  {title: 'Body & Cell', stops: [
-    {L: 0.3, label: 'Human', sub: '2 m'},
-    {L: -2.0, label: 'Capillary', sub: '1 cm'},
-    {L: -4.2, label: 'Cell', sub: '60 µm'},
-    {L: -6.6, label: 'Pathogen', sub: '250 nm'},
+  {title: 'Body', stops: [
+    {layer: 'body', L: -0.38, label: 'Body Atlas', sub: '11 systems'},
+  ]},
+  {title: 'Cellular', stops: [
+    {layer: 'cellular', L: -2.55, label: 'Capillary', sub: '3 mm'},
+    {layer: 'cellular', L: -4.2, label: 'Cell', sub: '60 µm'},
+    {layer: 'cellular', L: -6.6, label: 'Pathogen', sub: '250 nm'},
   ]},
   {title: 'Quantum', stops: [
-    {L: -8.7, label: 'Molecular', sub: '2 nm'},
-    {L: -10.2, label: 'Atomic', sub: '60 pm'},
-    {L: -14.2, label: 'Nucleus', sub: '6 fm'},
-    {L: -15.1, label: 'Proton', sub: '0.8 fm'},
-    {L: -34.8, label: 'Planck', sub: '10⁻³⁵ m'},
+    {layer: 'quantum', L: -8.7, label: 'Molecular', sub: '2 nm'},
+    {layer: 'quantum', L: -10.2, label: 'Atomic', sub: '60 pm'},
+    {layer: 'quantum', L: -14.2, label: 'Nucleus', sub: '6 fm'},
+    {layer: 'quantum', L: -15.1, label: 'Proton', sub: '0.8 fm'},
+    {layer: 'quantum', L: -34.8, label: 'Planck', sub: '10⁻³⁵ m'},
   ]},
 ];
 
@@ -99,7 +102,10 @@ export function initHud(world = globalThis.worldSim) {
       b.addEventListener('click', () => {
         const w = globalThis.worldSim || world;
         closeScalePop();
-        if (w?.flyToL) w.flyToL(stop.L);
+        // The Body Atlas stop always opens the human atlas, not the last organ or matter sample picked.
+        if (stop.layer === 'body') w?.micro?.setBioSystem?.('atlas');
+        if (w?.enterLayer) w.enterLayer(stop.layer, {L: stop.L});
+        else if (w?.flyToL) w.flyToL(stop.L);
       });
       grid.append(b);
       spButtons.push({stop, b});
@@ -210,8 +216,10 @@ export function initHud(world = globalThis.worldSim) {
 
   const openScalePop = () => {
     const curL = parseFloat(readout.dataset.l || '7.1');
+    const curLayer = readout.dataset.layer || '';
     let best = spButtons[0], bestD = Infinity;
     for (const item of spButtons) {
+      if (curLayer && item.stop.layer !== curLayer) continue;
       const d = Math.abs(item.stop.L - curL);
       if (d < bestD) { bestD = d; best = item; }
     }
@@ -469,7 +477,7 @@ export function initHud(world = globalThis.worldSim) {
   const thumb = $('ruler-thumb'), scaleRef = $('scale-ref');
   const infEl = $('st-infected'), deadEl = $('st-dead');
   const siInf = stInline.querySelector('.si-inf'), siDead = stInline.querySelector('.si-dead');
-  let last = null, lastCtxH = '', lastStBot = '', lastScaleName = '', lastBioSys = '';
+  let last = null, lastCtxH = '', lastStBot = '', lastScaleName = '', lastBioSys = '', lastToastTop = '';
   function update() {
     if (thumb.dataset.name !== scaleRef.textContent) {
       thumb.dataset.name = scaleRef.textContent;
@@ -536,9 +544,9 @@ export function initHud(world = globalThis.worldSim) {
       const txt = ts.label ? `Focused: ${ts.label} · Recenter` : 'Recenter';
       if (recenterPill.textContent !== txt) recenterPill.textContent = txt;
     }
-    const curL = parseFloat(readout.dataset.l || '0');
+    const activeLayer = dn?.layerId || 'earth';
     const activeMatter = w?.micro?.matter || 'human';
-    const showBio = state.where === 'micro' && Number.isFinite(curL) && (activeMatter !== 'human' ? curL >= -7.5 : curL >= -2.25);
+    const showBio = activeLayer === 'body' || (activeLayer === 'cellular' && activeMatter !== 'human');
     if (bioBar.hidden !== !showBio) bioBar.hidden = !showBio;
     if (showBio) {
       const activeSys = w?.micro?.bioSystem || 'atlas';
@@ -557,6 +565,17 @@ export function initHud(world = globalThis.worldSim) {
         item.b.setAttribute('aria-selected', String(on));
         if (on && changed) item.b.scrollIntoView?.({inline: 'center', block: 'nearest'});
       }
+    }
+    let maxTopBot = 0;
+    for (const el of [navControls, bioBar, $('streets-banner')]) {
+      if (!shown(el)) continue;
+      maxTopBot = Math.max(maxTopBot, Math.ceil(el.getBoundingClientRect().bottom));
+    }
+    const toastTop = maxTopBot > 0 ? `${maxTopBot + 8}px` : '';
+    if (toastTop !== lastToastTop) {
+      lastToastTop = toastTop;
+      if (toastTop) document.documentElement.style.setProperty('--toast-top', toastTop);
+      else document.documentElement.style.removeProperty('--toast-top');
     }
     syncSubjectVitals();
     syncScrollFade();

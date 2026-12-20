@@ -9,6 +9,31 @@ export function tilesShown(height, wasShown) {
   return wasShown;
 }
 
+// Street-view readiness latch. Cesium computes tilesLoaded while it renders, for the camera of that frame, so the
+// flag is only trusted AFTER render (scene.postRender): the preRender step passes tilesLoaded false and can only keep or
+// reset the latch, never set it from the previous view's flag. A reset (tiles switched off, or the camera jumped away
+// from where the view was ready) happens before render, so the jump's first frame already shows the globe and haze.
+// Once ready it stays ready until a reset, so streaming in more detail while panning never brings the globe back.
+export const VIEW_START = Object.freeze({ready: false});
+export const VIEW_READY = Object.freeze({ready: true});
+// Has the view changed enough that the tiles loaded for the old one say nothing about it? A jump of more than
+// max(250 m, 0.6 x height) from where the view last finished loading, or a turn of more than ~35 degrees. Small pans
+// that only stream finer detail stay under it.
+export const VIEW_TURN_DOT = Math.cos(35 * Math.PI / 180);
+export function viewChanged({dist, height, dirDot = 1}) {
+  return dist > Math.max(250, 0.6 * Math.max(0, height)) || dirDot < VIEW_TURN_DOT;
+}
+
+// still: the camera has not moved for the last two rendered frames. While it moves, Cesium (cullRequestsWhileMoving)
+// may skip requesting the missing tiles, and tilesLoaded only counts requests in flight, so it reads true too early.
+// Cesium's foveated loading also defers off-centre requests for foveatedTimeDelay after the camera stops, so
+// globe-look only reports still once the camera has rested longer than that.
+export function viewReadyStep(s, {tilesOn, tilesLoaded, moved, still = false}) {
+  if (!tilesOn) return VIEW_START;
+  if (s.ready && !moved) return s;
+  return tilesLoaded && still ? VIEW_READY : VIEW_START;
+}
+
 // Clouds fade in as the camera climbs past the tiles, and are full from a whole-globe view.
 export const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 export const cloudAlpha = height => 0.92 * smooth(TILES_OFF_ABOVE_M, 6e6, height);
@@ -17,6 +42,15 @@ export const cloudAlpha = height => 0.92 * smooth(TILES_OFF_ABOVE_M, 6e6, height
 // day, so the night side only moves with the seasons and never spins while the sim runs fast).
 export const DAY_MS = 86400000;
 export const simClockMs = (startMs, simDay) => startMs + Math.max(0, Math.floor(simDay || 0)) * DAY_MS;
+// Where the globe opens (app.js), and the sun the sim starts under: today's UTC date at mid-afternoon local solar
+// time for that longitude, so the side the camera faces is lit whatever the real hour is (the real clock left the
+// opening view pitch black at night UTC). Solar time runs 1 h ahead of UTC per 15 degrees east.
+export const OPENING_VIEW = Object.freeze({lon: -22, lat: 42, height: 11.5e6});
+export const SIM_START_SOLAR_HOUR = 14.5;
+export function simStartMs(nowMs, viewLonDeg) {
+  const day = Math.floor(nowMs / DAY_MS) * DAY_MS;
+  return day + Math.round((SIM_START_SOLAR_HOUR - viewLonDeg / 15) * 3600e3);
+}
 
 // Planets are tiny at Solar System scale (Jupiter is 1/180,000 of the view): each is drawn at least minPx CSS
 // pixels in radius, so it reads as a lit disc, and at its true size once the camera is close.

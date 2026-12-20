@@ -5,7 +5,7 @@
 // - Space: 3D Asteroid & Comet fling at Earth that triggers a real Meteor/Comet strike
 // Self-starts once app.js publishes globalThis.worldSim.
 import {
-  scaleModeFor, verbsForScale, pickImpactLatLon, createSpaceProjectile, stepSpaceProjectile,
+  scaleModeFor, verbsForScale, cellTapAllowed, pickImpactLatLon, createSpaceProjectile, stepSpaceProjectile,
   createCellFight, findCellTargets, scoreCellShot, pickStreetTarget, streetVerbMeta,
 } from './scale-verbs-rules.js';
 import {causalEffectFor, deepBandForL} from './deep-scales-rules.js';
@@ -240,9 +240,19 @@ export function initScaleVerbs(w) {
     return true;
   }
 
+  // Body casts go through the planet cast lifecycle (plague.js castAt): a refused cast (campaign points) gets
+  // the refusal toast and no success effects; an accepted one starts the clock and refreshes the HUD.
+  function bodyCast(power, lat, lon, run) {
+    const placeId = run?.();
+    if (!(placeId >= 1)) { toast('Not enough points for that power yet.'); return false; }
+    if (plague?.acceptCast) plague.acceptCast(power, lat, lon, placeId);
+    else plague?.start?.();
+    return true;
+  }
+
   // ---- Cell & Virus Interactive Fight ----
   function handleCellTap(x, y) {
-    if (!micro?.active || micro.state.L >= -1.0) return;
+    if (!cellTapAllowed({microActive: !!micro?.active, layerId: w.depthLayer?.() || null, microL: micro?.state?.L ?? 0, matterId: micro?.matter || 'human'})) return;
     stats.cellShots += 1;
     const isAb = cellFight.mode === 'antibodies';
     const virions = micro.virionsOnScreen?.() || [];
@@ -279,7 +289,8 @@ export function initScaleVerbs(w) {
   spaceCanvas?.addEventListener('pointerdown', e => { downX = e.clientX; downY = e.clientY; }, true);
   spaceCanvas?.addEventListener('click', e => {
     if (Math.hypot(e.clientX - downX, e.clientY - downY) > 10) return;
-    if (micro?.active && micro.state.L < -7.25) {
+    const layerId = w.depthLayer?.() || null;
+    if (layerId === 'quantum' || (!layerId && micro?.active && micro.state.L < -7.25)) {
       const hit = micro.pickDeep?.(e.clientX, e.clientY);
       if (hit?.entry) {
         sfx?.play?.('click');
@@ -289,7 +300,7 @@ export function initScaleVerbs(w) {
       }
       return;
     }
-    if (micro?.active && micro.state.L < -1.0) {
+    if (layerId === 'cellular' || (!layerId && micro?.active && micro.state.L < -1.0)) {
       handleCellTap(e.clientX, e.clientY);
     }
   });
@@ -303,8 +314,9 @@ export function initScaleVerbs(w) {
     paintPressed();
   });
 
-  plague.onCast?.((power, lat, lon, placeId) => {
-    if (!activeGlobeVerb) return;
+  plague.onCast?.((power, lat, lon, placeId, meta) => {
+    // A Body dock cast counts for missions but never fires or spends an armed Globe verb.
+    if (!activeGlobeVerb || meta?.source === 'body') return;
     const v = activeGlobeVerb;
     activeGlobeVerb = null;
     paintPressed();
@@ -359,6 +371,38 @@ export function initScaleVerbs(w) {
         toast(`${verb.name}: tap a resident, or tap again for nearest`, 2400);
       }
       paintPressed();
+      return;
+    }
+    if (mode === 'body') {
+      const loc = currentStreetCoords();
+      // Rust keeps a deceased host Dead: then only the city-wide effect happened (health 2 = Dead). Read the simulated
+      // result (micro.state.health from the Rust snapshot), not micro.host.health, which applyAction overwrites with the request.
+      const hostAlive = () => !!micro?.host && (micro.state?.health ?? micro.host.health) !== 2;
+      if (verb.id === 'bless') {
+        if (!bodyCast('aid', loc.lat, loc.lon, () => sim?.aid?.(loc.lat, loc.lon))) return;
+        screenFlash('rgba(120,245,200,0.26)');
+        sfx?.play?.('bless');
+        micro?.applyAction?.('bless');
+        toast(hostAlive() ? 'Host healed — cellular immunity restored' : 'Aid sent to this neighbourhood — city-wide, not this one resident', 2400);
+      } else if (verb.id === 'infect') {
+        if (!bodyCast('outbreak', loc.lat, loc.lon, () => sim?.castOutbreak?.(loc.lat, loc.lon))) return;
+        screenFlash('rgba(244,63,94,0.28)');
+        sfx?.play?.('outbreak');
+        micro?.applyAction?.('infect');
+        toast(hostAlive() ? 'Pathogen introduced to host' : 'Outbreak seeded in this neighbourhood — city-wide, not this one resident', 2400);
+      } else if (verb.id === 'fever') {
+        screenFlash('rgba(245,158,11,0.24)');
+        sfx?.play?.('quake');
+        micro?.applyAction?.('fever');
+        // Fever advances the host's immune simulation one step; the faster antibodies are a Cell-view effect.
+        toast('Fever spike — the host\'s immune response steps forward. Dive to Cell to watch the antibodies.', 2600);
+      } else if (verb.id === 'antiviral') {
+        if (!bodyCast('aid', loc.lat, loc.lon, () => sim?.aid?.(loc.lat, loc.lon))) return;
+        screenFlash('rgba(52,211,153,0.28)');
+        sfx?.play?.('aid');
+        micro?.applyAction?.('antiviral');
+        toast('Systemic antiviral treatment administered', 2200);
+      }
       return;
     }
     if (mode === 'micro') {
@@ -423,7 +467,7 @@ export function initScaleVerbs(w) {
   }
 
   const MODE_LABEL = {
-    globe: 'Earth', street: 'Street', micro: 'Cell Fight', space: 'Space',
+    globe: 'Earth', street: 'Street', body: 'Body', micro: 'Cell Fight', space: 'Space',
     galaxy: 'Milky Way', cosmic: 'Cosmic Web',
     molecular: 'Molecular', atomic: 'Atomic', nucleus: 'Nucleus', proton: 'Proton QCD', planck: 'Planck (Theory)',
   };
@@ -463,7 +507,9 @@ export function initScaleVerbs(w) {
   }, {passive: true});
 
   function syncBar() {
+    const matterId = micro?.matter || 'human';
     const nextMode = scaleModeFor({
+      depthLayer: w.depthLayer?.() || null,
       spaceActive: !!space?.active,
       spaceL: space?.L ?? 12,
       microActive: !!micro?.active,
@@ -472,9 +518,9 @@ export function initScaleVerbs(w) {
       personFollowing: !!micro?.following,
     });
     const inCampaign = !!w.goals?.side;
-    const verbs = verbsForScale(nextMode, {inCampaign});
+    const verbs = verbsForScale(nextMode, {inCampaign, matterId});
     const isGlobe = nextMode === 'globe';
-    const key = `${nextMode}|${inCampaign ? 1 : 0}|${verbs.map(v => v.id).join(',')}`;
+    const key = `${nextMode}|${matterId}|${inCampaign ? 1 : 0}|${verbs.map(v => v.id).join(',')}`;
     if (key === lastBarKey) return;
     lastBarKey = key;
     mode = nextMode;

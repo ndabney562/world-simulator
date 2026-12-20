@@ -193,9 +193,10 @@ export function initMissions(w) {
   }
 
   // Observe every cast (and trigger bonus verb super-effects when a bonus verb was armed).
-  plague.onCast?.((power, lat, lon, placeId) => {
+  plague.onCast?.((power, lat, lon, placeId, meta) => {
     recordCast(run, power);
-    if (activeBonus) {
+    // A Body cast counts toward missions but never spends an armed Globe bonus.
+    if (activeBonus && meta?.source !== 'body') {
       const b = activeBonus;
       activeBonus = null;
       paintBonusPressed();
