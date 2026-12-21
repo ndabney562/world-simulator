@@ -664,6 +664,16 @@ func _run() -> void:
 	rig3._pump_terrain()
 	check(rig3._ter_task < 0 and rig3.terrain_ready() and Terrain.lat == 51.507, "it swaps in once the level is idle")
 	busy_lv.free(); rig3.levels.clear()
+	# Light: a warm sun that casts soft shadows from the sun direction the globe uses, a cooler sky fill
+	# well under it, and a filmic tone with haze in the sky's colour.
+	var lsun: DirectionalLight3D = Rig.make_sun()
+	check(lsun.shadow_enabled and lsun.light_color.r > lsun.light_color.b and lsun.light_energy > 1.0 and lsun.shadow_blur > 0.0, "the sun is warm, strong and casts soft shadows")
+	check((-lsun.transform.basis.z).normalized().dot(-(Rig.SUN as Vector3).normalized()) > 0.999, "street sunlight comes from the globe's sun direction")
+	var lenv: Environment = Rig.make_env(ShaderMaterial.new())
+	check(lenv.ambient_light_energy < lsun.light_energy * 0.5, "sky fill is well under the sun, so shadows read")
+	check(lenv.tonemap_mode == Environment.TONE_MAPPER_AGX and lenv.adjustment_enabled and lenv.fog_aerial_perspective > 0.0, "filmic tone, graded, haze in the sky's colour")
+	check(not lenv.ssao_enabled and not lenv.ssr_enabled, "no effects the mobile renderer lacks")
+	lsun.free()
 	# The city's ground plate draws before its buildings (both fade, so both are transparent).
 	var city_p: ZoomLevel = load("res://scripts/city_level.gd").new()
 	city_p.rig = rig3; root.add_child(city_p)
@@ -695,6 +705,18 @@ func _run() -> void:
 			check(names.has(un), "%s compiles and has %s" % [(e[0] as Shader).resource_path.get_file(), un])
 	# The ground's detail shows at street level: the plate's footprint there (view / screen height,
 	# set each frame by city_level.update) is under the shader's fade-out start.
+	# Contact shading: walls darken toward the pavement (UV.y is metres up the wall), dimmest at the foot,
+	# back to full below the ground-floor windows, and roofs untouched.
+	var ctc: String = city_p.bmat.shader.code
+	var cti := ctc.find("float contact = mix(")
+	check(cti >= 0 and ctc.contains("ALBEDO = col * contact;"), "the walls' contact shading is applied")
+	if cti >= 0:
+		var ctl := ctc.substr(cti, ctc.find(";", cti) - cti)
+		var ctm := ctl.substr(20).split(",")
+		var cts := ctl.substr(ctl.find("smoothstep(") + 11).split(",")
+		check(float(ctm[0]) > 0.4 and float(ctm[0]) < 0.85 and float(ctm[1]) == 1.0, "darkest at the foot, never black (%s)" % ctm[0])
+		check(float(cts[0]) == 0.0 and float(cts[1]) > 1.0 and float(cts[1]) < 3.0 and cts[2].strip_edges().begins_with("UV.y"), "the ramp spans the first metres of wall")
+		check(ctl.contains("(1.0 - roof) + roof"), "roofs are not darkened")
 	# Painted-on shop fronts, awnings, doors and trim carry no brick relief.
 	var bcode: String = city_p.bmat.shader.code
 	var fp := bcode.find("float flat_part = ")
