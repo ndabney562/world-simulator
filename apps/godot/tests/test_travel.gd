@@ -189,7 +189,12 @@ func _run() -> void:
 	check(walked > 1.0 and rig2.world_n_t == -rig2.anchor_g.y, "a sideways drag walks east along the road (%.1f m)" % walked)
 	for i in 400: rig2.walk(Vector2(-400.0, 0.0))
 	check(is_equal_approx(rig2.world_e_t - rig2.anchor_g.x, Rig.WALK_REACH), "walking stops at the end of the reach (%.1f m)" % (rig2.world_e_t - rig2.anchor_g.x))
+	var anc: Vector2 = rig2.anchor_g; var nb: int = city.builds; var we: float = rig2.world_e_t
+	for i in 30: rig2._clamp_targets()
+	check(rig2.anchor_g == anc and city.builds == nb and rig2.world_e_t == we, "after a walk the anchor, the city and the walk stay put")
+	rig2.world_e = rig2.world_e_t; rig2.L = 0.7
 	rig2.L_target = 0.3; rig2._update_focus(0.016)
+	check(rig2.L >= Rig.WALK_LO, "zooming in from a walk holds at the street until the view is back on her (L %.2f)" % rig2.L)
 	check(Vector2(rig2.world_e_t, -rig2.world_n_t) == rig2.anchor_g and rig2.walk_e == 0.0, "zooming in to the person walks back to her")
 	rig2.L_target = 1.2; rig2._clamp_targets()
 	check(rig2.world_e_t == rig2.anchor_g.x, "zooming back out to the street starts at her again")
