@@ -202,14 +202,31 @@ static func _multimesh(mesh: Mesh, xf: Array[Transform3D], custom: Callable) -> 
 
 ## Builds round the focus at once (start-up flags that place the focus away from the start).
 func rebuild_now() -> void:
+	_finish_task()
 	_apply(generate(anchor_for(Vector2(rig.world_e, -rig.world_n), built_anchor), unit_m))
+
+## Makes sure the street anchor serves a focus at ground point f before the reach clamp closes in
+## on it (zoom_rig._settle_anchor): finishes a pending rebuild, then builds at once round f if the
+## anchor is still out of reach. Only a fast zoom from far away gets here; it costs one ~0.1 s build.
+func settle_anchor(f: Vector2, reach: float) -> void:
+	_finish_task()
+	if f.distance_to(built_anchor) <= reach: return
+	var c := anchor_for(f, built_anchor)
+	if c != built_anchor: _apply(generate(c, unit_m))
+
+## Waits for a running rebuild and applies it.
+func _finish_task() -> void:
+	if _task < 0: return
+	WorkerThreadPool.wait_for_task_completion(_task); _task = -1
+	_apply(_result)
+
+func _exit_tree() -> void:
+	if _task >= 0: WorkerThreadPool.wait_for_task_completion(_task); _task = -1
 
 ## Starts a rebuild round a new anchor when the focus has travelled away from the current one.
 func _stream(l: float) -> void:
 	if _task >= 0:
-		if WorkerThreadPool.is_task_completed(_task):
-			WorkerThreadPool.wait_for_task_completion(_task); _task = -1
-			_apply(_result)
+		if WorkerThreadPool.is_task_completed(_task): _finish_task()
 		return
 	if l > 4.3 or l < 3.05: return   # buildings are not drawn above 4.2; below 3.05 the street is in view
 	var f := Vector2(rig.world_e, -rig.world_n)

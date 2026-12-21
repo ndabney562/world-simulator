@@ -118,7 +118,7 @@ func _run() -> void:
 	rig._update_focus(0.016)   # L -2.2: cells out of view, so their origin follows the skin spot
 	check(is_equal_approx(rig.cell_oy, rig.micro_y), "cell origin re-bases while cells are hidden")
 	rig.L = -4.4; rig.L_target = -4.4
-	rig.micro_y_t = 0.004 + 1.0; rig._clamp_targets()
+	rig.micro_y_t = 0.004 + rig.CELL_REACH + 1.0e-3; rig._clamp_targets()
 	check(absf(rig.micro_y_t - (rig.cell_oy + rig.CELL_REACH)) < 1e-9, "cell reach clamps around its origin (%.7f)" % rig.micro_y_t)
 	# Zooming back out returns each frame to the spot its outer scale is built around.
 	rig.L_target = 0.0; rig._update_focus(0.016)
@@ -126,5 +126,26 @@ func _run() -> void:
 	rig.world_e_t = 500.0; rig.L_target = 1.0; rig._update_focus(0.016)
 	check(rig.world_e_t == 0.0, "zooming into the street returns to the person")
 	rig.free()
+	# Streaming: a fast zoom-in from far away rebuilds the city round the focus before the reach
+	# clamp closes in, so the focus stays where the player zoomed (not pulled back to the start).
+	var rig2 = Rig.new(); rig2.cam = cam
+	var city = City.new(); city.rig = rig2; root.add_child(city); rig2.levels.append(city)
+	check(rig2.anchor_g == Vector2.ZERO and city.builds == 1, "city starts round the start point")
+	rig2.world_e_t = 6000.0; rig2.world_n_t = 3000.0; rig2.world_e = 6000.0; rig2.world_n = 3000.0
+	rig2.L = 2.6; rig2.L_target = 2.6; rig2._clamp_targets()
+	var fg := Vector2(6000.0, -3000.0)
+	check(rig2.anchor_g.distance_to(fg) < 800.0 and city.builds == 2, "fast zoom-in rebuilds round the focus (%s, %d builds)" % [rig2.anchor_g, city.builds])
+	check(Vector2(rig2.world_e_t, -rig2.world_n_t).distance_to(rig2.anchor_g) <= rig2.world_reach(2.6) + 1e-6, "focus kept within reach of the new anchor")
+	check(Vector2(rig2.world_e_t, -rig2.world_n_t).distance_to(fg) < 800.0, "focus stays near where the player zoomed in")
+	# A rebuild on the worker thread lands on the next frames and moves the anchor.
+	rig2.world_e = 6000.0 + 400.0; rig2.world_e_t = rig2.world_e
+	city._stream(3.6)
+	check(city._task >= 0, "travel past the rebuild distance starts a worker build")
+	for i in 600:
+		await process_frame
+		city._stream(3.6)
+		if city._task < 0: break
+	check(city.builds == 3 and city.built_anchor == rig2.anchor_g, "worker build applied (%d builds)" % city.builds)
+	city.queue_free(); rig2.free()
 	print("tests: %s" % ("PASS" if fails == 0 else "%d FAILED" % fails))
 	quit(1 if fails > 0 else 0)

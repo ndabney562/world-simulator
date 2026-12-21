@@ -24,6 +24,7 @@ var built_at := Vector2.ZERO          # (y, z) in units round which the lattice 
 var _task := -1
 var _result: Dictionary
 var _task_at := Vector2.ZERO
+var _o_seen := Vector2.INF            # the lattice origin (rig.cell_oy, cell_oz) the cells were built for
 const SP := 1.22                      # lattice pitch (units)
 const REBUILD := 3.0                  # rebuild once the focus is this far (units) from built_at
 const DOCK_T := 8.0                   # seconds for one dock-and-enter cycle
@@ -106,13 +107,21 @@ func _to_multimesh(r: Dictionary) -> MultiMesh:
 	return mm
 
 ## Rebuilds the lattice round the focus once it has travelled REBUILD units from the last build.
-func _stream() -> void:
+func _stream(l: float) -> void:
+	var at := Vector2(rig.micro_y - rig.cell_oy, rig.micro_z - rig.cell_oz) / unit_m
+	# The origin re-bases while the cells are hidden (zoom_rig, L > -2.9). On the way back in, a
+	# lattice built for an older origin would sit in the wrong place, so it is rebuilt at once.
+	var o := Vector2(rig.cell_oy, rig.cell_oz)
+	if l <= -2.9 and o != _o_seen:
+		_o_seen = o
+		if _task >= 0: WorkerThreadPool.wait_for_task_completion(_task); _task = -1
+		if at.distance_to(built_at) >= REBUILD: cells.multimesh = _to_multimesh(generate(at, dir))
+		return
 	if _task >= 0:
 		if WorkerThreadPool.is_task_completed(_task):
 			WorkerThreadPool.wait_for_task_completion(_task); _task = -1
 			cells.multimesh = _to_multimesh(_result)
 		return
-	var at := Vector2(rig.micro_y - rig.cell_oy, rig.micro_z - rig.cell_oz) / unit_m
 	if at.distance_to(built_at) < REBUILD: return
 	_task_at = at
 	var d := dir
@@ -202,8 +211,11 @@ func _virus_now(i: int) -> Transform3D:
 	t.basis = t.basis * keep
 	return t
 
+func _exit_tree() -> void:
+	if _task >= 0: WorkerThreadPool.wait_for_task_completion(_task); _task = -1
+
 func update(l: float, view_m: float, px_m: float, a: float) -> void:
-	_stream()
+	_stream(l)
 	# Away from the target cell the focus rests on a cell membrane too, as it does at the start:
 	# a focus cell sits under it and the lattice cells it overlaps shrink aside (cell.gdshader).
 	var at := Vector3(0.0, rig.micro_y - rig.cell_oy, rig.micro_z - rig.cell_oz) / unit_m

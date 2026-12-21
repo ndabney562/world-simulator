@@ -249,6 +249,7 @@ static func _clamp_k(a: float, b: float, r: float) -> float:
 	return 1.0 if len <= r or len == 0.0 else r / len
 
 func _clamp_targets() -> void:
+	if L_target <= 3.0: _settle_anchor()
 	var ae := anchor_g.x if L_target <= 3.0 else 0.0
 	var an := -anchor_g.y if L_target <= 3.0 else 0.0
 	var k := _clamp_k(world_e_t - ae, world_n_t - an, world_reach(L_target))
@@ -258,6 +259,16 @@ func _clamp_targets() -> void:
 	var oz := cell_oz if cells else 0.0
 	k = _clamp_k(micro_y_t - oy, micro_z_t - oz, CELL_REACH if cells else MICRO_REACH)
 	micro_y_t = oy + (micro_y_t - oy) * k; micro_z_t = oz + (micro_z_t - oz) * k
+
+## Below L 3.0 the world reach closes in on the street anchor. If a fast zoom from far away gets
+## there before the city has rebuilt round the focus, the city builds at once (city_level), so the
+## focus is never pulled back to an anchor it has left.
+func _settle_anchor() -> void:
+	var f := Vector2(world_e_t, -world_n_t)
+	var reach := world_reach(L_target)
+	if f.distance_to(anchor_g) <= reach + 1.0: return
+	for lv in levels:
+		if lv.has_method("settle_anchor"): lv.settle_anchor(f, reach)
 
 ## Eases the focus toward its target and keeps it inside what this L has built.
 func _update_focus(dt: float) -> void:

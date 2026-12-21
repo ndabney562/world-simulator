@@ -186,7 +186,7 @@ func _label(parent: Control, size: int, pos: Vector2) -> Label:
 static func place_title(t: String, anchor: Vector2, focus_en: Vector2) -> String:
 	if t.begins_with("One block") and anchor != Vector2.ZERO: return "One block"
 	if t.begins_with("Bay Ridge") and focus_en.length() > 2000.0:
-		return "Brooklyn streets, %s from Bay Ridge" % Scales.length_text(focus_en.length())
+		return "%s from Bay Ridge" % Scales.length_text(focus_en.length())
 	return t
 
 static func scale_text(view_m: float) -> String:
