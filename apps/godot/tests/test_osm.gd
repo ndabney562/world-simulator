@@ -159,11 +159,33 @@ func _initialize() -> void:
 	var straight := PackedVector2Array([Vector2(-100, 0), Vector2(100, 0)])
 	var steep := PackedVector2Array([Vector2(-30, -10), Vector2(30, 10)])
 	check(City2._fits(straight, Vector2.ZERO, 4.0) and not City2._fits(steep, Vector2.ZERO, 4.0), "the hand-built road must lie along the mapped road")
-	# A building across a tile seam is built once, whole, by the tile holding its centre.
-	var across := [PackedVector2Array([Vector2(4000, 100), Vector2(4160, 100), Vector2(4160, 200), Vector2(4000, 200)])]
-	var across_next := [PackedVector2Array([Vector2(-96, 100), Vector2(64, 100), Vector2(64, 200), Vector2(-96, 200)])]
-	check(OsmTiles.owns(across, 4096.0) != OsmTiles.owns(across_next, 4096.0), "a seam building belongs to exactly one of the two tiles")
-	check(not OsmTiles.owns([PackedVector2Array([Vector2(4100, 10), Vector2(4150, 10), Vector2(4150, 50)])], 4096.0), "a building in the buffer is the next tile's")
+	# A building with a courtyard across a tile seam, as two tiles carry it (each copy cut at its
+	# own buffer): built once, in two halves that meet at the seam with no wall there, the
+	# courtyard open, the halves matching.
+	var west := [PackedVector2Array([Vector2(3980, 100), Vector2(4160, 100), Vector2(4160, 300), Vector2(3980, 300)]),
+		PackedVector2Array([Vector2(4060, 160), Vector2(4060, 240), Vector2(4130, 240), Vector2(4130, 160)])]
+	var east := [PackedVector2Array([Vector2(-64, 100), Vector2(116, 100), Vector2(116, 300), Vector2(-64, 300)]),
+		PackedVector2Array([Vector2(-36, 160), Vector2(-36, 240), Vector2(34, 240), Vector2(34, 160)])]
+	var st0: Dictionary = load("res://scripts/building_style.gd").STYLES.values()[0]
+	var roof_a := 0.0; var seam_walls := 0; var in_court := 0; var keys := []
+	for side in 2:
+		var cp: Array = west if side == 0 else east
+		var seam_x := 4096.0 if side == 0 else 0.0
+		var shift := 0.0 if side == 0 else 4096.0
+		for sp in OsmTiles.clip_to_tile(cp, 4096.0):
+			var k: Vector2 = OsmTiles.cut_key(sp[0], sp[1]); keys.append(k + Vector2(shift, 0.0))
+			var sv := PackedVector3Array(); var sn_ := PackedVector3Array(); var su := PackedVector2Array(); var su2 := PackedVector2Array(); var sc := PackedColorArray()
+			City2._osm_building(sv, sn_, su, su2, sc, sp[0], 12.0, 0.0, Color.WHITE, st0, 1.0, sp[1])
+			for ti in range(0, sv.size(), 3):
+				var p0 := sv[ti]; var p1 := sv[ti + 1]; var p2 := sv[ti + 2]
+				if sn_[ti] == Vector3.UP:
+					roof_a += (p1 - p0).cross(p2 - p0).length() / 2.0
+					var cg := Vector2(-(p0.z + p1.z + p2.z) / 3.0 + shift, (p0.x + p1.x + p2.x) / 3.0)
+					if Rect2(4061, 161, 68, 78).has_point(cg): in_court += 1
+				elif absf(p0.z + seam_x) < 0.01 and absf(p1.z + seam_x) < 0.01 and absf(p2.z + seam_x) < 0.01: seam_walls += 1
+	check(absf(roof_a - (232.0 * 200.0 - 70.0 * 80.0)) < 2.0, "a seam building's two halves roof it once (%.0f m2)" % roof_a)
+	check(seam_walls == 0 and in_court == 0, "no wall along the seam, the courtyard open (%d walls, %d in yard)" % [seam_walls, in_court])
+	check(keys.size() == 2 and keys[0].distance_to(keys[1]) < 0.01, "the two halves share their key (one look, one height) %s" % [keys])
 	# Walking keeps to the mapped street: a 120 m road gives about 60 m each way from its middle.
 	var short_rd := {"roads": [[PackedVector2Array([Vector2(-60, 0), Vector2(60, 0)]), "minor"]]}
 	var sn: Array = City2._osm_snap(Vector2.ZERO - City2.ROAD_C, [short_rd])
@@ -203,17 +225,36 @@ func _initialize() -> void:
 	var fg2 := (fq / 100.0).round() * 100.0
 	for nt in City2.osm_need(fg2): if not city.osm.has(nt): city.osm[nt] = tl1.get(nt, {})
 	check(city._search_centre(fq, fq + Vector2(5000.0, 0.0)) == fg2, "the build is asked for at the focus when its map data is in")
-	# Tiles arriving after a search that found nothing start the search again.
-	city._task = -1; city._searched_f = fq; city._searched_gen = city.osm_gen
-	city.built_anchor = fg2 + Vector2(3000.0, 0.0); city.built_req = city.built_anchor
+	# A still focus whose generated-town answer is already drawn, and whose map tiles are not all in: the search finds
+	# nothing. Once the last tile comes through the decoder, the same focus searches again and asks
+	# for a build there.
+	var fs: Vector2 = sea
+	var need_s: Array = City2.osm_need(City2.focus_q(fs))
+	var t_miss: Vector2i = need_s[0]
+	for nt in need_s: if nt != t_miss: city.osm[nt] = {}
+	city.osm.erase(t_miss)
+	city._task = -1; city.built_osm = true; city._snap_owed = false
+	city.built_anchor = fs + Vector2(3000.0, 0.0)
+	city.built_req = City2.anchor_for(fs, city.built_anchor)   # the generated search's answer is already drawn
+	rig.world_e = fs.x; rig.world_n = -fs.y; rig.world_e_t = fs.x; rig.world_n_t = -fs.y
+	city._searched_f = Vector2.INF
+	city._stream(3.2)
+	check(city._task < 0 and city._searched_f == fs, "precondition: a search ran and found nothing (task %d, searched %s, fs %s, tb %s, anchor %s)" % [city._task, city._searched_f, fs, rig.terrain_building(), city._task_anchor])
 	city._stream(3.2)
 	check(city._task < 0, "precondition: the same search is not rerun")
-	city.osm_gen += 1; city._stream(3.2)
-	check(city._task >= 0, "new map tiles rerun the search")
+	city._dec_queue.append([t_miss, PackedByteArray()])
+	for i in 200:
+		city._osm_pump(3.2)
+		if city.osm.has(t_miss): break
+		await process_frame
+	check(city.osm.has(t_miss), "the last tile comes in through the decoder")
+	city._stream(3.2)
+	check(city._task >= 0 and city._task_anchor == City2.focus_q(fs), "new map tiles rerun the search at the focus")
 	for i in 600:
 		await process_frame
 		if WorkerThreadPool.is_task_completed(city._task): break
 	city._finish_task()
+	rig.world_e = fq.x; rig.world_n = -fq.y
 	# Zooming onto a street that needs a map build holds the zoom while the worker builds it, then
 	# carries on to the zoom asked for.
 	city.built_anchor = fg2 + Vector2(3000.0, 0.0); city.built_req = city.built_anchor; city.built_street = false

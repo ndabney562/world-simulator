@@ -50,6 +50,8 @@ var built_street := true    # the drawn street can be visited (on land, or on a 
 var _snap_owed := false     # map city built with the street in view: move it onto a real street later
 var osm_gen := 0             # counts tiles decoded into osm (a search reruns when it changes)
 var _searched_gen := -1
+var settle_waiting := false   # the last settle_anchor returned false only because a build is running
+var _settling := false        # the running build was started by settle_anchor for a held zoom
 var _refresh := false       # the running build is the same-anchor map-data refresh
 var _streamed := false      # the running build was started by _stream (it may move the street)
 var _osm_rect := Vector4(0.0, 0.0, 1.0, 0.0)
@@ -378,8 +380,9 @@ func rebuild_now() -> void:
 ## above the street scales instead of pulling the focus back to the old anchor. When a street is
 ## found, the rig's reach clamp brings the focus onto it.
 func settle_anchor(f: Vector2, reach: float) -> bool:
+	settle_waiting = false
 	if _task >= 0:
-		if not WorkerThreadPool.is_task_completed(_task): return false   # hold the zoom until it lands (pending())
+		if not WorkerThreadPool.is_task_completed(_task): settle_waiting = true; return false   # hold the zoom until it lands
 		_finish_task()
 	if f.distance_to(built_anchor) <= reach and built_street: return true
 	var c := _search_centre(f, nearest_street(f))
@@ -388,7 +391,7 @@ func settle_anchor(f: Vector2, reach: float) -> bool:
 	if osm_need(c).all(func(t): return osm.has(t)):
 		# A build from map data takes long enough to stall the zoom: it runs on the worker and the
 		# zoom holds above the street until it lands.
-		_task_anchor = c; _streamed = false; _refresh = false
+		_task_anchor = c; _streamed = false; _refresh = false; _settling = true; settle_waiting = true
 		var um := unit_m; var tl := osm.duplicate()
 		_task = WorkerThreadPool.add_task(func(): _result = generate(_task_anchor, um, tl))
 		return false
@@ -414,13 +417,16 @@ func _search_centre(f: Vector2, c: Vector2) -> Vector2:
 func _finish_task() -> void:
 	if _task < 0: return
 	WorkerThreadPool.wait_for_task_completion(_task); _task = -1
-	var streamed := _streamed; _refresh = false; _streamed = false
+	var streamed := _streamed; var settling := _settling; _refresh = false; _streamed = false; _settling = false
 	# A streamed build that would move the drawn street, landing after the player zoomed onto it:
 	# drop it. Zooming back out searches again (a map-data refresh is redone in place next frame).
 	var moves: bool = _result.get("anchor", built_anchor) != built_anchor
 	var on_street: bool = rig != null and rig.L < 3.05 and built_street \
 		and Vector2(rig.world_e_t, -rig.world_n_t).distance_to(built_anchor) <= rig.world_reach(rig.L_target) + 1.0
-	if moves and rig and rig.L < 3.05 and (streamed or on_street):
+	# A settle build is for a zoom still held above the street; once the player has gone on (into
+	# the drawn street, or back out), it is no longer wanted.
+	var unwanted: bool = settling and rig != null and rig._resume_L == INF
+	if moves and rig and ((rig.L < 3.05 and (streamed or on_street)) or unwanted):
 		_result = {}; _searched_f = Vector2.INF; return
 	_apply(_result)
 
@@ -616,14 +622,16 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 			var bb := Rect2(outer[0], Vector2.ZERO)
 			for q in outer: bb = bb.expand(q)
 			if hole.grow(2.0).intersects(bb): continue
-			var bl_ll := Terrain.lat_lon(outer[0])
+			var cuts: Array = bl[3] if bl.size() > 3 else []
+			var key: Vector2 = bl[4] if bl.size() > 4 else Vector2.INF
+			var bl_ll := Terrain.lat_lon(outer[0] if key == Vector2.INF else key)   # halves of a cut building match
 			var rng := RandomNumberGenerator.new(); rng.seed = hash(Vector2i(roundi(bl_ll.x * 1e5), roundi(bl_ll.y * 1e5)))
 			var h: float = bl[1]; var mn: float = bl[2]
 			# No height in the data (the tiles' 5 m stand-in): the local style's, except for sheds.
-			if h <= 5.0 and absf(OsmTiles.ring_area(outer)) > 80.0: h = rng.randf_range(hr.x, hr.y)
+			if h <= 5.0 and (key != Vector2.INF or absf(OsmTiles.ring_area(outer)) > 80.0): h = rng.randf_range(hr.x, hr.y)
 			var t: Color = tints[rng.randi() % tints.size()]
 			t = t.lightened(rng.randf_range(0.0, 0.12)); t.a = rng.randf()
-			_osm_building(v, nrm, uv, uv2, col, rings, h, mn, t, st, unit_m)
+			_osm_building(v, nrm, uv, uv2, col, rings, h, mn, t, st, unit_m, cuts)
 			for cj in range(maxi(0, floori((bb.position.y - o0.y) / 4.0)), mini(cells, ceili((bb.end.y - o0.y) / 4.0))):
 				for ci in range(maxi(0, floori((bb.position.x - o0.x) / 4.0)), mini(cells, ceili((bb.end.x - o0.x) / 4.0))):
 					occ[cj * cells + ci] = 1
@@ -690,7 +698,7 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 
 ## One building from its outline and holes: walls from min_h to h, a flat roof.
 static func _osm_building(v: PackedVector3Array, nrm: PackedVector3Array, uv: PackedVector2Array, uv2: PackedVector2Array, col: PackedColorArray,
-		rings: Array, h: float, mn: float, t: Color, st: Dictionary, unit_m: float) -> void:
+		rings: Array, h: float, mn: float, t: Color, st: Dictionary, unit_m: float, cuts: Array = []) -> void:
 	var outer: PackedVector2Array = rings[0]
 	var cen := Vector2.ZERO
 	for q in outer: cen += q
@@ -699,12 +707,15 @@ static func _osm_building(v: PackedVector3Array, nrm: PackedVector3Array, uv: Pa
 	var roof_c := Color(t.r * 0.45 + 0.02, t.g * 0.45 + 0.02, t.b * 0.45 + 0.02).lerp(rc, rk); roof_c.a = t.a
 	var wall2 := _uv2(0.0, cen); var roof2 := _uv2(1.0, cen)
 	var lp := func(g: Vector2, y: float) -> Vector3: return Vector3(g.y, y, -g.x) / unit_m
-	for r in rings:
+	for ri in rings.size():
+		var r: PackedVector2Array = rings[ri]
+		var fl: PackedByteArray = cuts[ri] if ri < cuts.size() else PackedByteArray()
 		var run := 0.0
 		for i in r.size():
 			var a: Vector2 = r[i]; var b: Vector2 = r[(i + 1) % r.size()]
 			var len := a.distance_to(b)
 			if len < 0.05: continue
+			if i < fl.size() and fl[i] == 1: run += len; continue   # a tile cut: the other half carries on here
 			var d := (b - a) / len
 			var n3 := Vector3(-d.x, 0.0, -d.y)   # outward: ground (d.y, -d.x)
 			var q := [lp.call(a, mn), lp.call(b, mn), lp.call(b, h), lp.call(a, h)]

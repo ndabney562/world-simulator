@@ -180,18 +180,62 @@ static func polygons(rings: Array) -> Array:
 		elif not out.is_empty(): out[-1].append(r)
 	return out
 
-## Whether a building (outline then holes, tile units) belongs to this tile: tiles carry copies of
-## their neighbours' buildings in a buffer round the edge, so a building is built only by the tile
-## holding its outline's centre, whole (courtyards and all) from that tile's copy.
-static func owns(pg: Array, ext: float) -> bool:
+## A building (outline then holes, tile units) cut to the tile's own square 0..ext: tiles carry
+## copies of their neighbours' buildings in a buffer round the edge, so each tile keeps only its own
+## side and a building across the seam is built in two halves that meet there. Returns
+## [[rings, cuts]]: cuts[i][k] is 1 where ring i's edge k lies on the cut (it gets no wall).
+static func clip_to_tile(pg: Array, ext: float) -> Array:
 	var outer: PackedVector2Array = pg[0]
-	var c := Vector2.ZERO
-	for q in outer: c += q
-	c /= maxf(1.0, outer.size())
-	return c.x >= 0.0 and c.y >= 0.0 and c.x < ext and c.y < ext
+	var bb := Rect2(outer[0], Vector2.ZERO)
+	for q in outer: bb = bb.expand(q)
+	var sq := Rect2(0.0, 0.0, ext, ext)
+	if sq.encloses(bb): return [[pg, []]]
+	if not sq.intersects(bb): return []
+	var sqp := PackedVector2Array([Vector2(0, 0), Vector2(ext, 0), Vector2(ext, ext), Vector2(0, ext)])
+	var cw := Geometry2D.is_polygon_clockwise(outer)
+	# The filled area: the outline cut to the square, then each courtyard cut out of it (a courtyard
+	# over the cut becomes a notch; one inside stays a hole).
+	var fills: Array[PackedVector2Array] = []
+	var holes: Array[PackedVector2Array] = []
+	for pc in Geometry2D.intersect_polygons(outer, sqp):
+		if Geometry2D.is_polygon_clockwise(pc) == cw: fills.append(pc)
+		else: holes.append(pc)
+	for hi in range(1, pg.size()):
+		var nf: Array[PackedVector2Array] = []
+		for f in fills:
+			for r in Geometry2D.clip_polygons(f, pg[hi]):
+				if Geometry2D.is_polygon_clockwise(r) == cw: nf.append(r)
+				else: holes.append(r)
+		fills = nf
+	var out := []
+	for f in fills:
+		var rings := [f]
+		for h in holes: if Geometry2D.is_point_in_polygon(h[0], f): rings.append(h)
+		var cuts := []
+		for r in rings:
+			var fl := PackedByteArray(); fl.resize(r.size())
+			for k in r.size():
+				var a: Vector2 = r[k]; var b: Vector2 = r[(k + 1) % r.size()]
+				for e in [0.0, ext]:
+					if (absf(a.x - e) < 1e-3 and absf(b.x - e) < 1e-3) or (absf(a.y - e) < 1e-3 and absf(b.y - e) < 1e-3): fl[k] = 1
+			cuts.append(fl)
+		out.append([rings, cuts])
+	return out
+
+## The point a cut building is keyed by (its look and stand-in height): the middle of its first cut
+## edge, which both halves share, so the two halves match. INF for a whole building.
+static func cut_key(rings: Array, cuts: Array) -> Vector2:
+	var best := Vector2.INF
+	for i in cuts.size():
+		var fl: PackedByteArray = cuts[i]; var r: PackedVector2Array = rings[i]
+		for k in fl.size():
+			if fl[k] == 0: continue
+			var m := (r[k] + r[(k + 1) % r.size()]) * 0.5
+			if best == Vector2.INF or m.x < best.x - 1e-3 or (absf(m.x - best.x) <= 1e-3 and m.y < best.y): best = m
+	return best
 
 ## Decoded tile -> features in ground metres of the current field (Terrain.ground_of):
-## {"buildings": [[rings, h, min_h]], "roads": [[line, class]], "water": [rings], "park": [rings]},
+## {"buildings": [[rings, h, min_h, cuts, key]], "roads": [[line, class]], "water": [rings], "park": [rings]},
 ## where rings[0] is the outline and the rest are holes (courtyards, islands).
 static func to_ground(t: Vector2i, d: Dictionary) -> Dictionary:
 	var a := lat_lon_of(t, 0.0, 0.0); var b := lat_lon_of(t, 1.0, 1.0)
@@ -207,13 +251,14 @@ static func to_ground(t: Vector2i, d: Dictionary) -> Dictionary:
 		var ext: float = d[lay]["extent"]
 		for f in d[lay]["features"]:
 			if f["type"] != 3 or not keep.call(f["tags"]): continue
-			for pg in polygons(f["geom"]):
-				if into == "buildings" and not owns(pg, ext): continue   # the neighbour tile builds it
-				var rr := []
-				for r in pg: rr.append(conv.call(r, ext))
-				if into == "buildings":
-					var hm := building_h(f["tags"]); out[into].append([rr, hm.x, hm.y])
-				else: out[into].append(rr)
+			for pg0 in polygons(f["geom"]):
+				for part in (clip_to_tile(pg0, ext) if into == "buildings" else [[pg0, []]]):
+					var rr := []
+					for r in part[0]: rr.append(conv.call(r, ext))
+					if into == "buildings":
+						var hm := building_h(f["tags"]); var key := cut_key(part[0], part[1])
+						out[into].append([rr, hm.x, hm.y, part[1], key if key == Vector2.INF else conv.call(PackedVector2Array([key]), ext)[0]])
+					else: out[into].append(rr)
 	polys.call("building", func(tg): return not tg.get("hide_3d", false), "buildings")
 	polys.call("water", func(_tg): return true, "water")
 	polys.call("park", func(_tg): return true, "park")
