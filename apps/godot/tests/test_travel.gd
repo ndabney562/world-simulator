@@ -299,6 +299,17 @@ func _run() -> void:
 	var ks_o: Vector2 = Terrain.offset_of(38.5, -98.5)
 	Terrain.use(Terrain.build(38.5, -98.5, ks_o.x, ks_o.y))
 	check(Terrain.urban(Vector2.ZERO) < 0.45 and not City.town_block(0, 0), "rural Kansas is countryside (%.2f)" % Terrain.urban(Vector2.ZERO))
+	# Countryside has farmsteads (a house and a barn on some blocks), in the local style.
+	var ks_city: Dictionary = City.generate(Vector2.ZERO, 10.0)
+	check((ks_city["bv"] as PackedVector3Array).size() > 0 and ks_city["style"] == "brick", "Kansas countryside has farmsteads (%d vertices, %s)" % [(ks_city["bv"] as PackedVector3Array).size(), ks_city["style"]])
+	# Local building styles by where the field is.
+	var BS := preload("res://scripts/building_style.gd")
+	for c in [[Terrain.LAT, Terrain.LON, "brick"], [41.01, 28.98, "mediterranean"], [60.39, 5.32, "nordic"], [35.69, 139.70, "east_asian"],
+			[48.857, 2.352, "european"], [34.05, -118.24, "stucco_west"], [30.04, 31.24, "desert"], [6.52, 3.38, "tropical"], [-33.87, 151.21, "concrete"]]:
+		check(BS.name_for(c[0], c[1]) == c[2], "%.2f, %.2f builds %s (got %s)" % [c[0], c[1], c[2], BS.name_for(c[0], c[1])])
+	for k in BS.STYLES:
+		var st: Dictionary = BS.STYLES[k]
+		check((st["walls"] as Array).size() >= 3 and (st["h"] as Vector2).x < (st["h"] as Vector2).y and (st["tall_h"] as Vector2).x < (st["tall_h"] as Vector2).y, "style %s is complete" % k)
 	# Re-centring a whole number of blocks along keeps the ground and the block seeds.
 	Terrain.use(Terrain.build(Terrain.LAT, Terrain.LON, 0.0, 0.0))
 	var probe := Vector2(21000.0, -7000.0)
