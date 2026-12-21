@@ -236,7 +236,7 @@ static func cut_key(rings: Array, cuts: Array) -> Vector2:
 	return best
 
 ## Decoded tile -> features in ground metres of the current field (Terrain.ground_of):
-## {"buildings": [[rings, h, min_h, cuts, key]], "roads": [[line, class, own]], "water": [rings], "park": [rings]},
+## {"buildings": [[rings, h, min_h, cuts, key]], "roads": [[line, class, own pieces]], "water": [rings], "park": [rings]},
 ## where rings[0] is the outline and the rest are holes (courtyards, islands).
 static func to_ground(t: Vector2i, d: Dictionary) -> Dictionary:
 	var a := lat_lon_of(t, 0.0, 0.0); var b := lat_lon_of(t, 1.0, 1.0)
@@ -271,12 +271,11 @@ static func to_ground(t: Vector2i, d: Dictionary) -> Dictionary:
 			var cls := str(f["tags"].get("class", ""))
 			for r in f["geom"]:
 				if r.size() < 2: continue
-				# Which segments are this tile's own (midpoint inside it): only those get trees and
-				# cars, so a road in the next tile's buffer is not planted twice.
-				var own := PackedByteArray(); own.resize(r.size() - 1)
-				for k in r.size() - 1:
-					var m: Vector2 = (r[k] + r[k + 1]) * 0.5
-					own[k] = 1 if m.x >= 0.0 and m.y >= 0.0 and m.x < ext and m.y < ext else 0
+				# The road cut to the tile's own square: only that part gets trees and cars, so a road
+				# carried in the next tile's buffer is not planted twice. The whole line is drawn.
+				var own := []
+				for piece in Geometry2D.intersect_polyline_with_polygon(r, PackedVector2Array([Vector2(0, 0), Vector2(ext, 0), Vector2(ext, ext), Vector2(0, ext)])):
+					if piece.size() >= 2: own.append(conv.call(piece, ext))
 				out["roads"].append([conv.call(r, ext), cls, own])
 	return out
 

@@ -196,13 +196,26 @@ func _initialize() -> void:
 	for k in 7: pieces.append(Vector2(-60.0 + 20.0 * k, 3.0))
 	var sn2: Array = City2._osm_snap(Vector2.ZERO - City2.ROAD_C, [{"roads": [[pieces, "minor"]]}])
 	check(sn2[1].x < INF, "a street mapped in 20 m pieces is used (%s)" % [sn2])
-	# Trees and cars go only on a road's own stretch in its tile, not on the copy in the next tile's buffer.
-	var rd_own := [PackedVector2Array([Vector2.ZERO, Vector2(10, 0), Vector2(20, 0)]), "minor", PackedByteArray([1, 0])]
-	check(City2._own_seg(rd_own, 0) and not City2._own_seg(rd_own, 1), "a buffer copy of a road gets no trees or cars")
+	# Trees and cars go only on the part of a road inside its own tile: two tiles' copies of a road,
+	# cut at different buffer edges, plant the shared stretch once.
 	var tg: Dictionary = OsmTiles.to_ground(t, d)
-	var any_copy := false
-	for rd in tg["roads"]: if Array(rd[2]).has(0): any_copy = true
-	check(any_copy, "the bundled tile has road copies in its buffer, marked as not its own")
+	var cut_any := false
+	for rd in tg["roads"]:
+		var own_len := 0.0; var all_len := 0.0
+		for ln in rd[2]:
+			for k in ln.size() - 1: own_len += ln[k].distance_to(ln[k + 1])
+		for k in rd[0].size() - 1: all_len += rd[0][k].distance_to(rd[0][k + 1])
+		if own_len < all_len - 1.0: cut_any = true
+	check(cut_any, "the bundled tile's buffer roads are cut back to the tile for trees and cars")
+	var spans := 0.0
+	for side in 2:
+		var line := PackedVector2Array([Vector2(3900, 500), Vector2(4130, 500)]) if side == 0 else PackedVector2Array([Vector2(-30, 500), Vector2(200, 500)])
+		var fake := {"transportation": {"extent": 4096.0, "features": [{"type": 2, "tags": {"class": "minor"}, "geom": [line]}]}}
+		var tile_g: Dictionary = OsmTiles.to_ground(t + Vector2i(side, 0), fake)
+		for ln in tile_g["roads"][0][2]: spans += ln[0].distance_to(ln[ln.size() - 1])
+	var m_per := (OsmTiles.to_ground(t, {"transportation": {"extent": 4096.0, "features": [{"type": 2, "tags": {"class": "minor"}, "geom": [PackedVector2Array([Vector2(0, 500), Vector2(4096, 500)])]}]}})["roads"][0][2][0] as PackedVector2Array)
+	var unit := m_per[0].distance_to(m_per[1]) / 4096.0
+	check(absf(spans - (196.0 + 200.0) * unit) < 0.5, "a road over a seam is planted along its length once (%.1f m vs %.1f m)" % [spans, 396.0 * unit])
 	# Short mapped heights are real; only the stand-in 5 m height takes the local height.
 	check(not City2._stand_in_h(3.0, false, 500.0) and City2._stand_in_h(5.0, false, 500.0) and not City2._stand_in_h(5.0, false, 40.0) and City2._stand_in_h(5.0, true, 40.0), "a 3 m garage keeps its height")
 	# A refresh that would move the street, landing after the player zoomed onto it, is redone in place;

@@ -567,12 +567,10 @@ static func _osm_anchor(c: Vector2, grounds: Array) -> Vector2:
 static func _stand_in_h(h: float, cut: bool, area: float) -> bool:
 	return absf(h - OsmTiles.PLACEHOLDER_H) < 0.01 and (cut or area > 80.0)
 
-## Whether road segment i is its tile's own (a copy in a neighbour's buffer is not), so trees and
-## cars go on it once.
-static func _own_seg(rd: Array, i: int) -> bool:
-	if rd.size() < 3: return true
-	var own: PackedByteArray = rd[2]
-	return i >= own.size() or own[i] == 1
+## The parts of a road its tile owns (cut to the tile), where trees and cars go; the whole line
+## for a road given without them.
+static func _own_lines(rd: Array) -> Array:
+	return rd[2] if rd.size() > 2 else [rd[0]]
 
 static func _osm_snap(c: Vector2, grounds: Array) -> Array:
 	var want := c + ROAD_C
@@ -675,18 +673,18 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 	for g in grounds:
 		for rd in g["roads"]:
 			if not ["minor", "tertiary", "secondary"].has(rd[1]): continue
-			var ln: PackedVector2Array = rd[0]
 			var off := OsmTiles.road_half_w(rd[1]) + 1.8
-			for i in ln.size() - 1:
-				var a := ln[i]; var ab := ln[i + 1] - a; var len := ab.length()
-				if len < 1.0 or a.distance_to(c) > TREE_R or not _own_seg(rd, i): continue
-				var d := ab / len; var side := Vector2(-d.y, d.x) * off
-				var x := trng.randf_range(2.0, 9.0)
-				while x < len and txf.size() < 9000:
-					for sgn in [1.0, -1.0]:
-						var p: Vector2 = a + d * x + side * sgn
-						if trng.randf() < 0.55 and free.call(p): add_tree.call(p)
-					x += trng.randf_range(8.0, 12.0)
+			for ln: PackedVector2Array in _own_lines(rd):
+				for i in ln.size() - 1:
+					var a := ln[i]; var ab := ln[i + 1] - a; var len := ab.length()
+					if len < 1.0 or a.distance_to(c) > TREE_R: continue
+					var d := ab / len; var side := Vector2(-d.y, d.x) * off
+					var x := trng.randf_range(2.0, 9.0)
+					while x < len and txf.size() < 9000:
+						for sgn in [1.0, -1.0]:
+							var p: Vector2 = a + d * x + side * sgn
+							if trng.randf() < 0.55 and free.call(p): add_tree.call(p)
+						x += trng.randf_range(8.0, 12.0)
 		for rr in g["park"]:
 			var outer: PackedVector2Array = rr[0]
 			if outer[0].distance_to(c) > TREE_R + 400.0: continue
@@ -701,21 +699,21 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 	for g in grounds:
 		for rd in g["roads"]:
 			if not ["motorway", "trunk", "primary", "secondary", "tertiary", "minor"].has(rd[1]): continue
-			var ln: PackedVector2Array = rd[0]
 			var lane := maxf(1.9, OsmTiles.road_half_w(rd[1]) * 0.45)
-			for i in ln.size() - 1:
-				var a := ln[i]; var ab := ln[i + 1] - a; var len := minf(ab.length(), 400.0)
-				if len < 25.0 or a.distance_to(c) > CAR_R or cxf.size() > 5000 or not _own_seg(rd, i): continue
-				var d := ab.normalized()
-				if hole.grow(8.0).intersects(Rect2(a, Vector2.ZERO).expand(a + d * len)): continue
-				for dirn in [1.0, -1.0]:
-					if trng.randf() > 0.45: continue
-					var gd: Vector2 = d * dirn
-					var start: Vector2 = a + Vector2(-gd.y, gd.x) * lane + (d * len if dirn < 0.0 else Vector2.ZERO)
-					var fwd := Vector3(gd.y, 0.0, -gd.x)
-					var bs := Basis(fwd, Vector3.UP, fwd.cross(Vector3.UP)).scaled(Vector3.ONE / unit_m)
-					cxf.append(Transform3D(bs, Terrain.to_local(start) / unit_m + Vector3(0, -1.05 / unit_m, 0)))
-					cd.append(Color(trng.randf(), trng.randf_range(7.0, 12.0) / 20.0, trng.randf(), len / 400.0))
+			for ln: PackedVector2Array in _own_lines(rd):
+				for i in ln.size() - 1:
+					var a := ln[i]; var ab := ln[i + 1] - a; var len := minf(ab.length(), 400.0)
+					if len < 25.0 or a.distance_to(c) > CAR_R or cxf.size() > 5000: continue
+					var d := ab.normalized()
+					if hole.grow(8.0).intersects(Rect2(a, Vector2.ZERO).expand(a + d * len)): continue
+					for dirn in [1.0, -1.0]:
+						if trng.randf() > 0.45: continue
+						var gd: Vector2 = d * dirn
+						var start: Vector2 = a + Vector2(-gd.y, gd.x) * lane + (d * len if dirn < 0.0 else Vector2.ZERO)
+						var fwd := Vector3(gd.y, 0.0, -gd.x)
+						var bs := Basis(fwd, Vector3.UP, fwd.cross(Vector3.UP)).scaled(Vector3.ONE / unit_m)
+						cxf.append(Transform3D(bs, Terrain.to_local(start) / unit_m + Vector3(0, -1.05 / unit_m, 0)))
+						cd.append(Color(trng.randf(), trng.randf_range(7.0, 12.0) / 20.0, trng.randf(), len / 400.0))
 	out["cxf"] = cxf; out["cd"] = cd
 	out["osm_img"] = OsmTiles.raster(c, RADIUS_M, 1024, grounds)
 	out["osm_rect"] = Vector4(c.x - RADIUS_M, c.y - RADIUS_M, 2.0 * RADIUS_M, 1.0)
