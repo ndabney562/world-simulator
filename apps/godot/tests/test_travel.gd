@@ -358,16 +358,22 @@ func _run() -> void:
 	# A worker held on a semaphore stands in for a slow one: update() must render without it.
 	var gate := Semaphore.new(); var gb_t: Basis = sp_top.gal_basis; var eb_t: Basis = sp_top.ecl_basis
 	sp_top._web_task = WorkerThreadPool.add_task(func(): gate.wait(); sp_top._web_result = Space.web_data(gb_t, eb_t))
+	# A watchdog lets the worker go after 2 s, so an update() that joins it fails the check below
+	# (the mesh would be there) instead of hanging the suite.
+	var watchdog := WorkerThreadPool.add_task(func(): OS.delay_msec(2000); gate.post())
 	rs.L = 25.9; sp_top.visible = true
 	sp_top.update(25.9, 10.0 ** 25.9, 10.0 ** 25.9 / 1278.0, 1.0)
 	check(sp_top.web == null and sp_top.shot_wait(), "a direct start at the top renders without waiting for the cosmic web; still frames wait for it")
-	gate.post()
-	while not WorkerThreadPool.is_task_completed(sp_top._web_task): OS.delay_msec(1)
+	WorkerThreadPool.wait_for_task_completion(watchdog)
+	for wt in 10000:   # bounded (~10 s); a task already collected has id -1
+		if sp_top._web_task < 0 or WorkerThreadPool.is_task_completed(sp_top._web_task): break
+		OS.delay_msec(1)
 	sp_top.update(25.9, 10.0 ** 25.9, 10.0 ** 25.9 / 1278.0, 1.0)
 	check(sp_top.web != null and sp_top.web.visible and not sp_top.shot_wait(), "the cosmic web appears once the worker has it")
 	sp_top.queue_free()
-	if sp._web_task >= 0:
-		while not WorkerThreadPool.is_task_completed(sp._web_task): OS.delay_msec(1)
+	for wt2 in 10000:   # bounded (~10 s)
+		if sp._web_task < 0 or WorkerThreadPool.is_task_completed(sp._web_task): break
+		OS.delay_msec(1)
 	sp.update(25.9, 10.0 ** 25.9, 10.0 ** 25.9 / 1278.0, 1.0)
 	check(sp.web != null, "the cosmic web is built at the top")
 	if sp.web == null: sp.web = MeshInstance3D.new()   # keep the checks below from crashing
