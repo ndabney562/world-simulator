@@ -159,6 +159,19 @@ func _initialize() -> void:
 	var straight := PackedVector2Array([Vector2(-100, 0), Vector2(100, 0)])
 	var steep := PackedVector2Array([Vector2(-30, -10), Vector2(30, 10)])
 	check(City2._fits(straight, Vector2.ZERO, 4.0) and not City2._fits(steep, Vector2.ZERO, 4.0), "the hand-built road must lie along the mapped road")
+	# A building across a tile seam is built once: each tile keeps only its own side.
+	var across := [PackedVector2Array([Vector2(4000, 100), Vector2(4160, 100), Vector2(4160, 200), Vector2(4000, 200)])]
+	var mine: Array = OsmTiles.clip_to_tile(across, 4096.0)
+	var mx := 0.0
+	for q in mine[0][0]: mx = maxf(mx, q.x)
+	check(mine.size() == 1 and mx <= 4096.0 and absf(absf(OsmTiles.ring_area(mine[0][0])) - 9600.0) < 1.0, "a building over the seam keeps only this tile's side")
+	check(OsmTiles.clip_to_tile([PackedVector2Array([Vector2(4100, 10), Vector2(4150, 10), Vector2(4150, 50)])], 4096.0).is_empty(), "a building in the buffer only belongs to the next tile")
+	check(signf(OsmTiles.ring_area(mine[0][0])) == signf(OsmTiles.ring_area(across[0])), "a cut outline keeps its winding")
+	# Cached tiles remember their map build, so a newer build fetches them again.
+	var tb := Vector2i(1, 1)
+	OsmTiles.set_cache_build(tb, "https://x/20990101/{z}/{x}/{y}.pbf")
+	check(OsmTiles.cache_build(tb) == "https://x/20990101/{z}/{x}/{y}.pbf" and OsmTiles.cache_build(Vector2i(2, 2)) == "", "a cached tile's map build is kept")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(OsmTiles.cache_path(tb) + ".build"))
 	# Walking keeps to the mapped street: a 120 m road gives about 60 m each way from its middle.
 	var short_rd := {"roads": [[PackedVector2Array([Vector2(-60, 0), Vector2(60, 0)]), "minor"]]}
 	var sn: Array = City2._osm_snap(Vector2.ZERO - City2.ROAD_C, [short_rd])
@@ -189,11 +202,24 @@ func _initialize() -> void:
 	# A still view whose street snapped onto a road 200 m off settles: the search finds the place
 	# the drawn build was asked for and starts no new build.
 	var fq := Vector2(rig.world_e, -rig.world_n)
-	city.built_req = City2.anchor_for(fq, city.built_anchor)
+	city.built_req = city._search_centre(fq, City2.anchor_for(fq, city.built_anchor))
 	city.built_anchor = city.built_req + Vector2(200.0, 0.0); city._searched_f = Vector2.INF
 	city._stream(3.2)
 	check(city._task < 0, "a still view does not rebuild a build it already has")
 	check(OsmTiles.drawn() == false, "no map credit while nothing draws the map")
+	# With the map in round the focus, a far town answer gives way to the focus itself.
+	var fg2 := (fq / 100.0).round() * 100.0
+	for nt in City2.osm_need(fg2): if not city.osm.has(nt): city.osm[nt] = tl1.get(nt, {})
+	check(city._search_centre(fq, fq + Vector2(5000.0, 0.0)) == fg2, "the build is asked for at the focus when its map data is in")
+	# Zooming onto a street that needs a map build holds the zoom while the worker builds it.
+	city._task = -1; city.built_req = Vector2.INF; city.built_anchor = fg2 + Vector2(3000.0, 0.0); city.built_street = false
+	var held: bool = city.settle_anchor(fq, 0.0)
+	check(not held and city._task >= 0, "a map build for the street runs on the worker while the zoom holds")
+	for i in 600:
+		await process_frame
+		if WorkerThreadPool.is_task_completed(city._task): break
+	var ok2: bool = city.settle_anchor(fq, 0.0)
+	check(city._task < 0 and city.built_req == fg2 and ok2 == city.built_street, "the held zoom goes on once the build lands (street %s)" % city.built_street)
 	city.free(); rig.cam.free(); rig.free()
 	print("osm_tests: ", "PASS" if fails == 0 else "%d FAILED" % fails)
 	quit(1 if fails else 0)
