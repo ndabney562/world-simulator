@@ -27,7 +27,7 @@ The only quality gate is Noah's rating on his iPhone (8/10 before anything is ad
   a hold at each, outbreak, masks and vaccine switched on along the way; `TOUR_STOPS`)
 - Recording: `godot --path apps/godot --write-movie zoom.avi --fixed-fps 60 -- --demo`, then
   `ffmpeg -i zoom.avi -c:v libx264 -pix_fmt yuv420p -crf 20 zoom.mp4`
-- Other flags: `--focus=<b|m0|m1|m2>` (always this person at the focus; otherwise each place picks one), `--outbreak=<0..1>` (start already spread), `--masks`, `--vax` (interventions already on), `--L=<value>` (start zoom),
+- Other flags: `--focus=<b|r0|r1|r2|r3|r4>` (always this person at the focus; otherwise each place picks one), `--outbreak=<0..1>` (start already spread), `--masks`, `--vax` (interventions already on), `--L=<value>` (start zoom),
   `--world=<east>,<north>` (metres from the start point), `--micro=<y>,<z>` (metres along the skin), `--yaw=<radians>`, `--nohud`,
   `--bench` (hold L for 300 frames and print frame times), `--hide=<node class or name>` (drop parts, to find costs)
 

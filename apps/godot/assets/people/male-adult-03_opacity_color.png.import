@@ -2,23 +2,25 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://kfhf8h8tdwic"
-path="res://.godot/imported/ped-male-01_Image.png-0bdedd1bed7b99de369bd47905ff88d4.ctex"
+uid="uid://coe203hg5d414"
+path.s3tc="res://.godot/imported/male-adult-03_opacity_color.png-18e9d38f1f28740b924613fcf6fecee4.s3tc.ctex"
+path.etc2="res://.godot/imported/male-adult-03_opacity_color.png-18e9d38f1f28740b924613fcf6fecee4.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "5b53000f4d831a433070f80004262910"
+"md5": "f2a0d5581fd50f9f452f3a36a6469498"
 }
 
 [deps]
 
-source_file="res://assets/people/ped-male-01_Image.png"
-dest_files=["res://.godot/imported/ped-male-01_Image.png-0bdedd1bed7b99de369bd47905ff88d4.ctex"]
+source_file="res://assets/people/male-adult-03_opacity_color.png"
+dest_files=["res://.godot/imported/male-adult-03_opacity_color.png-18e9d38f1f28740b924613fcf6fecee4.s3tc.ctex", "res://.godot/imported/male-adult-03_opacity_color.png-18e9d38f1f28740b924613fcf6fecee4.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
