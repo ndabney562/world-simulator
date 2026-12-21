@@ -423,7 +423,9 @@ func _settle_waiting() -> bool:
 func _settle_anchor() -> bool:
 	var f := Vector2(world_e_t, -world_n_t)
 	var reach := world_reach(L_target)
-	if anchor_ok and f.distance_to(anchor_g) <= reach + 1.0: return true
+	# Already on the street: it stays. Coming down onto it, the city checks it first (its map
+	# data may still be on the way).
+	if anchor_ok and L < 3.05 and f.distance_to(anchor_g) <= reach + 1.0: return true
 	var ok := true
 	for lv in levels:
 		if lv.has_method("settle_anchor"): ok = lv.settle_anchor(f, reach) and ok

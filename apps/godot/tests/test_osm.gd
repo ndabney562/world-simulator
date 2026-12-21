@@ -196,6 +196,15 @@ func _initialize() -> void:
 	for k in 7: pieces.append(Vector2(-60.0 + 20.0 * k, 3.0))
 	var sn2: Array = City2._osm_snap(Vector2.ZERO - City2.ROAD_C, [{"roads": [[pieces, "minor"]]}])
 	check(sn2[1].x < INF, "a street mapped in 20 m pieces is used (%s)" % [sn2])
+	# A street fits where the stretch round it lies along the road, not only at a vertex.
+	var bent := PackedVector2Array([Vector2(-30, 30), Vector2(0, 0), Vector2(10, 0), Vector2(33, 0), Vector2(45, 0), Vector2(75, 30)])
+	var sn3: Array = City2._osm_snap(Vector2.ZERO - City2.ROAD_C, [{"roads": [[bent, "minor"]]}])
+	check(sn3[1].x < INF and sn3[0].x + City2.ROAD_C.x > 10.5 and sn3[0].x + City2.ROAD_C.x < 32.5, "the street is placed between a road's vertices where it fits (%s)" % [sn3])
+	# A car's segment split by a seam still runs once: its start decides the tile.
+	var seg := PackedVector2Array([Vector2(-18, 0), Vector2(22, 0)])
+	var west_own := [PackedVector2Array([Vector2(-18, 0), Vector2(0, 0)])]; var east_own := [PackedVector2Array([Vector2(0, 0), Vector2(22, 0)])]
+	var st_w := Vector2(-18, 0) + Vector2(1, 0); var st_e := Vector2(22, 0) + Vector2(-1, 0)
+	check(City2._on_lines(st_w, west_own) and not City2._on_lines(st_w, east_own) and City2._on_lines(st_e, east_own) and not City2._on_lines(st_e, west_own), "each direction of a seam-split road is driven from one tile")
 	# Trees and cars go only on the part of a road inside its own tile: two tiles' copies of a road,
 	# cut at different buffer edges, plant the shared stretch once.
 	var tg: Dictionary = OsmTiles.to_ground(t, d)
@@ -302,17 +311,23 @@ func _initialize() -> void:
 	var far_f: Vector2 = fq + Vector2(20000.0, 0.0)
 	for nt in City2.osm_need(City2.focus_q(far_f)): city.osm.erase(nt)
 	city.wants_map = true; city._dive_since = -1
-	city.built_anchor = fq; city.built_req = fq; city.built_street = true
-	var held: bool = not city.settle_anchor(far_f, 0.0)
-	check(held and city.settle_waiting and city.pending(), "a zoom into a place still loading its map waits for it")
+	rig.L = 3.6
+	city.built_anchor = far_f; city.built_req = far_f; city.built_street = true; city.built_osm = false
+	var held: bool = not city.settle_anchor(far_f, 50.0)
+	check(held and city.settle_waiting and city.pending(), "a zoom onto a generated street whose map is still loading waits for it")
+	for nt in City2.osm_need(City2.focus_q(far_f)): city.osm_bad[nt] = true
+	check(not city.pending(), "the wait ends as soon as the tiles are settled")
+	for nt in City2.osm_need(City2.focus_q(far_f)): city.osm_bad.erase(nt)
 	city._dive_since -= City2.DIVE_WAIT_MS + 1
 	check(not city.pending(), "the wait for map data is bounded")
+	rig.L = 2.0
+	check(city.settle_anchor(far_f, 50.0), "a street the player is already on is not held or moved")
 	city.wants_map = false; city._dive_since = -1
 	# Decoded tiles are capped as they come in; tiles round the drawn city stay.
 	for k in 40: city.osm[Vector2i(100000 + k, 0)] = {}
 	for nt in City2.osm_need(city.built_anchor): city.osm[nt] = {}
 	city._osm_evict()
-	check(city.osm.size() <= City2.OSM_KEEP and City2.osm_need(city.built_anchor).all(func(nt): return city.osm.has(nt)), "decoded tiles are capped (%d), the drawn city's kept" % city.osm.size())
+	check(city.osm.size() <= city.osm_cap() and city.osm_cap() < 60 and City2.osm_need(city.built_anchor).all(func(nt): return city.osm.has(nt)), "decoded tiles are capped (%d), the drawn city's kept" % city.osm.size())
 	if city._task >= 0:
 		for i in 600:
 			await process_frame
