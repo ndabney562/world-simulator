@@ -195,18 +195,29 @@ func _initialize() -> void:
 	for i in 10:
 		st.animate_focus(-0.5, 0.1)
 		worst = maxf(worst, (st.person.transform * st._live_hand()).length())
-	check(absf(st.stroll - at_s) < 1e-4 and worst < 0.01, "she stops where she is, hand on the focus while her legs settle (%.4f)" % worst)
-	check(st._amp < 0.01, "and stands still")
+	# (she slows over her last step, about a third of a second, so her feet don't skate)
+	check(absf(st.stroll - at_s) < 0.3 and worst < 0.01, "she stops near where she was, hand on the focus while her legs settle (%.2f m, %.4f)" % [st.stroll - at_s, worst])
+	var settled: float = st.stroll
+	for i in 10: st.animate_focus(-0.5, 0.1)
+	check(st._amp < 0.01 and st.stroll == settled, "and stands still")
 	# A new person at the same street puts the street back: no shift left from her stroll.
 	st.set_focus("b")
 	check(st.street.position.is_equal_approx(st.street_base) and st.crowd.position == Vector3.ZERO, "a new person brings the street back to the focus")
 	# No swap mid-view: walking the road (L 1.5) keeps the person whatever the anchor's place.
 	st.set_focus("m1")
 	st._force = ""
+	var kept0 := true
 	for i in 40:
 		rig0.anchor_g = Vector2(i * 1700.0, -i * 900.0)
 		st.update(1.5, 1.0, 1.0, 1.0)
-	check(st.cast == "m1", "the person stays while the street is in view (%s)" % st.cast)
+		kept0 = kept0 and st.cast == "m1"
+	check(kept0 and st.cast == "m1", "the person stays while the street is in view (%s)" % st.cast)
+	var kept := true
+	for i in 20:
+		rig0.anchor_g = Vector2(i * 1700.0, -i * 900.0)
+		st.update(2.8, 1.0, 1.0, 1.0)
+		kept = kept and st.cast == "m1"
+	check(kept, "still the same person while the street fades (L 2.8)")
 	# The masks fit the rigged figure: on, it sits small on the face.
 	rig0.mask_k = 1.0; st.update(1.5, 1.0, 1.0, 1.0)
 	check(st.focus_mask.scale.x > 0.1 and st.focus_mask.scale.x < 0.3, "the figure's mask is on and face-sized (%s)" % st.focus_mask.scale)
@@ -215,16 +226,22 @@ func _initialize() -> void:
 	var ped: Node3D = load("res://assets/people/ped-male-01.glb").instantiate()
 	Street._dress(ped, Color(0, 0, 1), Color(0.5, 0.3, 0.2))
 	var pm: Mesh = Street._first_mesh(ped).mesh
-	var arr: Array = pm.surface_get_arrays(0)
-	var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-	var cs: PackedColorArray = arr[Mesh.ARRAY_COLOR]
-	var hand_skin := 0; var hands := 0
-	for k in vs.size():
-		if vs[k].x > 0.62:
-			hands += 1
-			var dc: Color = cs[k] - Color(0.5, 0.3, 0.2)
-			if absf(dc.r) + absf(dc.g) + absf(dc.b) < 0.02: hand_skin += 1   # stored as 8 bits a channel
-	check(pm.get_surface_count() == 3 and cs.size() == vs.size() and hands > 10 and hand_skin == hands, "the real figure is dressed: %d surfaces, skin on %d of %d hand vertices" % [pm.get_surface_count(), hand_skin, hands])
+	var sh_n := 0; var tr_n := 0; var sk_n := 0; var wrong := 0
+	for si in pm.get_surface_count():
+		var arr: Array = pm.surface_get_arrays(si)
+		var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var cs: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+		var nm: String = Street._first_mesh(load("res://assets/people/ped-male-01.glb").instantiate()).mesh.surface_get_material(si).resource_name
+		for k in vs.size():
+			var want: Color = Street.cloth_at(vs[k], nm, Color(0, 0, 1), Color(0.5, 0.3, 0.2), Color(0.16, 0.17, 0.21))
+			var dc: Color = cs[k] - want
+			if absf(dc.r) + absf(dc.g) + absf(dc.b) > 0.02: wrong += 1   # stored as 8 bits a channel
+			if want == Color(0, 0, 1): sh_n += 1
+			elif want == Color(0.5, 0.3, 0.2) and absf(vs[k].x) > 0.56: sk_n += 1
+			elif want == Color(0.16, 0.17, 0.21): tr_n += 1
+	check(pm.get_surface_count() == 3 and wrong == 0 and sh_n > 50 and tr_n > 50 and sk_n > 20, "the real figure is dressed: shirt %d, trousers %d, hand %d vertices, %d wrong" % [sh_n, tr_n, sk_n, wrong])
+	var hair: BaseMaterial3D = pm.surface_get_material(2)
+	check(hair.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR and hair.cull_mode == BaseMaterial3D.CULL_DISABLED, "the hair cards keep their alpha cut and both sides")
 	ped.free()
 	st.queue_free(); rig0.free()
 	# A roof with a courtyard: the pieces cover the ring minus the courtyard, never the courtyard.

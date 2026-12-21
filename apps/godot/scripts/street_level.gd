@@ -162,6 +162,9 @@ static func _dress(n: Node3D, shirt: Color, skin: Color, trousers := Color(0.16,
 		# The arrays come back uncompressed: let Godot derive the format, keeping only the 8-weight flag.
 		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, src.surface_get_format(i) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
 		var m := StandardMaterial3D.new(); m.vertex_color_use_as_albedo = true; m.vertex_color_is_srgb = true; m.roughness = 0.85
+		var om := src.surface_get_material(i) as BaseMaterial3D
+		if om != null:   # the hair cards keep their alpha cut and show both sides
+			m.transparency = om.transparency; m.alpha_scissor_threshold = om.alpha_scissor_threshold; m.cull_mode = om.cull_mode
 		am.surface_set_material(i, m)
 	mi.mesh = am
 
@@ -216,12 +219,13 @@ func animate_focus(l: float, dt: float) -> void:
 	var walking := ph == 0 or ph == 2
 	var dir := 1.0 if ph == 0 else -1.0
 	var amp := wk * (1.0 if walking else 0.0)
-	stroll += dir * STROLL_V * dt * amp
-	stroll_ph += dt * STROLL_V * 4.6 * amp
+	var ea := amp_s(amp, dt)   # the street slides as fast as the legs swing: no skating feet
+	stroll += dir * STROLL_V * dt * ea
+	stroll_ph += dt * STROLL_V * 4.6 * ea
 	# Facing: along the walk, or (standing, or diving) back to the road like the scans.
 	var want := -dir * PI / 2.0 if walking and wk > 0.5 else 0.0   # model +Z along the walk
 	yaw = lerp_angle(yaw, want, clampf(dt * 3.0, 0.0, 1.0))
-	_pose(focus_sk, focus_ids, stroll_ph, amp_s(amp, dt))
+	_pose(focus_sk, focus_ids, stroll_ph, ea)
 	_place(1.0 - wk)
 	var off := turn(Vector3(stroll, 0.0, 0.0))
 	street.position = street_base - off
@@ -412,9 +416,9 @@ func update(l: float, _view_m: float, _px_m: float, a: float) -> void:
 		cp.initial_velocity_max = lerpf(0.6, 0.08, mk); cp.initial_velocity_min = lerpf(0.15, 0.02, mk)
 		cp.lifetime = lerpf(4.0, 1.5, mk)
 	vrim.set_shader_parameter("strength", rig.vax_k * 0.45 * smoothstep(hi, hi - fade, l) * smoothstep(-0.9, -0.3, l))
-	# A place picks its person only from above the street (L > 2): walking along the road
-	# (L 0.6 to 1.8) or diving never swaps the person mid-view.
-	if cast == "" or _force != "" or l > 2.0: set_focus(_force if _force != "" else focus_pick(rig.anchor_g))
+	# A place picks its person only once the street has faded out (L >= hi): walking along the
+	# road or diving never swaps the person in view.
+	if cast == "" or _force != "" or l >= hi: set_focus(_force if _force != "" else focus_pick(rig.anchor_g))
 	animate_focus(l, dt)
 	set_tree_alpha(street, sa)
 	set_tree_alpha(crowd, sa)
