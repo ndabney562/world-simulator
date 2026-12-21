@@ -678,21 +678,18 @@ func _run() -> void:
 	# Each map's mean (linear) matches the shader's divisor, so a textured wall averages its style colour.
 	var code: String = city_p.bmat.shader.code
 	for k in [["M_BRICK", "brick"], ["M_WBRICK", "wbrick"], ["M_PLASTER", "plaster"], ["M_ROOF", "roof"]]:
-		var im: Image = (city_p.bmat.get_shader_parameter("t_" + k[1]) as Texture2D).get_image()
-		im = im.duplicate(); if im.is_compressed(): im.decompress()
-		im.clear_mipmaps()
-		# Linear mean over the full-size map (every other pixel: unbiased, no resampling).
-		var m := Vector3.ZERO; var n := 0
-		for y in range(0, im.get_height(), 2):
-			for x in range(0, im.get_width(), 2):
-				var c := im.get_pixel(x, y).srgb_to_linear(); m += Vector3(c.r, c.g, c.b); n += 1
-		m /= float(n)
-		var nm0: String = k[0]
-		var i0: int = code.find(nm0 + " = vec3(") + nm0.length() + 8
-		var parts := code.substr(i0, code.find(")", i0) - i0).split(",")
-		for ch in 3:
-			var g := float(parts[mini(ch, parts.size() - 1)])
-			check(absf(m[ch] / g - 1.0) < 0.12, "%s channel %d divisor %.3f matches the map's linear mean %.3f" % [k[0], ch, g, m[ch]])
+		_check_divisor(code, k[0], city_p.bmat.get_shader_parameter("t_" + k[1]))
+	# Up close the ground's roads wear photographed asphalt and its sidewalks concrete; the street's
+	# own roadway the same asphalt. Same rules: mipmapped, compressed, divided by their linear mean.
+	for k in [["M_ASPH", "t_asph"], ["M_WALK", "t_walk"]]:
+		var gt: Texture2D = city_p.ground.get_shader_parameter(k[1])
+		check(gt != null and gt.get_image().has_mipmaps() and gt.get_image().is_compressed(), "ground %s: textured, mipmapped, compressed" % k[1])
+		_check_divisor(city_p.ground.shader.code, k[0], gt)
+	_check_divisor((load("res://shaders/asphalt.gdshader") as Shader).code, "M_ASPH", city_p.ground.get_shader_parameter("t_asph"))
+	# The shaders compile: each exposes its texture uniforms (a failed compile lists none).
+	for gsh in [city_p.bmat.shader, city_p.ground.shader, load("res://shaders/asphalt.gdshader")]:
+		var names := (gsh as Shader).get_shader_uniform_list().map(func(u): return u["name"])
+		check(names.has("t_asph") or names.has("t_brick"), "%s compiles with its textures" % (gsh as Shader).resource_path.get_file())
 	city_p.free()
 	# Real coasts (Natural Earth): straits, lagoons and open ocean are water; city centres are land.
 	for c in [[41.085, 29.056, false, "the Bosporus"], [45.42, 12.29, false, "the Venice lagoon"],
@@ -732,3 +729,24 @@ class BusyLevel extends ZoomLevel:
 	var b := true
 	func busy() -> bool:
 		return b
+
+## The shader constant `name` (vec3(...) or a float) matches texture t's linear mean on every channel,
+## so a mean-divided texture keeps the tone it multiplies.
+func _check_divisor(code: String, name: String, t: Texture2D) -> void:
+	var at := code.find(name + " = ")
+	check(at >= 0 and t != null, "%s is declared and its texture bound" % name)
+	if at < 0 or t == null: return
+	var rest := code.substr(at + name.length() + 3)
+	var lit := rest.substr(0, rest.find(";")).replace("vec3(", "").replace(")", "")
+	var parts := lit.split(",")
+	var im: Image = t.get_image().duplicate()
+	if im.is_compressed(): im.decompress()
+	im.clear_mipmaps()
+	var m := Vector3.ZERO; var n := 0
+	for y in range(0, im.get_height(), 2):   # every other pixel of the full-size map: no resampling bias
+		for x in range(0, im.get_width(), 2):
+			var c := im.get_pixel(x, y).srgb_to_linear(); m += Vector3(c.r, c.g, c.b); n += 1
+	m /= float(n)
+	for ch in 3:
+		var g := float(parts[mini(ch, parts.size() - 1)])
+		check(g > 0.0 and absf(m[ch] / g - 1.0) < 0.12, "%s channel %d divisor %.3f matches the map's linear mean %.3f" % [name, ch, g, m[ch]])

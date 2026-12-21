@@ -355,6 +355,7 @@ func _restyle(n: Node) -> void:
 				if m != null and m.resource_name == "Asphalt":
 					if asphalt == null:
 						asphalt = ShaderMaterial.new(); asphalt.shader = load("res://shaders/asphalt.gdshader")
+						asphalt.set_shader_parameter("t_asph", load("res://assets/textures/asphalt031_color.jpg"))
 					mi.set_surface_override_material(i, asphalt)
 	for c in n.get_children(): _restyle(c)
 

@@ -71,6 +71,8 @@ func _ready() -> void:
 	ground = ShaderMaterial.new(); ground.shader = load("res://shaders/city_ground.gdshader")
 	ground.set_shader_parameter("g_mask", Terrain.mask()); ground.set_shader_parameter("g_tint", Terrain.tint()); ground.set_shader_parameter("g_origin", Terrain.ORIGIN)
 	ground.set_shader_parameter("unit_m", unit_m)
+	ground.set_shader_parameter("t_asph", load("res://assets/textures/asphalt031_color.jpg"))
+	ground.set_shader_parameter("t_walk", load("res://assets/textures/concrete034_color.jpg"))
 	# The plate and the buildings are both in the transparent pass (they fade), which sorts by
 	# centre distance: the plate must draw first, or it covers the city wherever the buildings'
 	# centre is farther from the camera than its own (a globe jump, a pan).
