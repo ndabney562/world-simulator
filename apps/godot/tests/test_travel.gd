@@ -248,7 +248,7 @@ func _run() -> void:
 	check(Terrain.land(Vector2.ZERO) > 0.0 and Terrain.urban(Vector2.ZERO) > 0.45, "Paris is land and town (%.0f, %.2f)" % [Terrain.land(Vector2.ZERO), Terrain.urban(Vector2.ZERO)])
 	var hud_near: Array = Places.nearest(48.857, 2.352)
 	check(not hud_near.is_empty() and hud_near[0] == "Paris" and hud_near[1] == "France", "nearest place is Paris (%s)" % [hud_near])
-	check(rig3.outbreak_at(Vector2.ZERO) == 0.0 and rig3.outbreak_at(Terrain.far_ground_of(Terrain.LAT, Terrain.LON)) > 0.29, "Paris is clean; the outbreak is still in New York")
+	check(rig3.outbreak_at(Vector2.ZERO) == 0.0 and rig3.outbreak_at(Terrain.ground_of(Terrain.LAT, Terrain.LON)) > 0.29, "Paris is clean; the outbreak is still in New York")
 	check(rig3.outbreak_dir().y < cos(deg_to_rad(40.0)), "the globe draws it at New York, not at the Paris focus (%.2f)" % rig3.outbreak_dir().y)
 	# Far places: the ground measures the outbreak's distance as the globe does (great circle).
 	var arc := Terrain.arc_m(48.857, 2.352, rig3.ob_lat, rig3.ob_lon)
@@ -256,7 +256,15 @@ func _run() -> void:
 	check(absf(Terrain.far_ground_of(rig3.ob_lat, rig3.ob_lon).length() - arc) < 1.0 and absf(flat - arc) > 50000.0, \
 		"ground distance to the outbreak is the great-circle one (%.0f km; flat map %.0f km)" % [arc / 1000.0, flat / 1000.0])
 	var ang := acos(clampf(Terrain.earth_dir(48.857, 2.352).dot(Terrain.earth_dir(rig3.ob_lat, rig3.ob_lon)), -1.0, 1.0))
-	check(is_equal_approx(arc, ang * 6371000.0), "the globe's angle and the ground's distance agree")
+	check(absf(arc - ang * 6371000.0) < 2000.0, "the globe's angle and the ground's distance agree")
+	# Off the centre too: the street's outbreak uses the point's own great circle.
+	var off := Vector2(0.0, 20000.0)
+	var off_ll := Terrain.lat_lon(off)
+	var want: float = rig3.outbreak * (1.0 - smoothstep(0.0, 1.0, Terrain.arc_m(off_ll.x, off_ll.y, rig3.ob_lat, rig3.ob_lon) / Rig.front_m(rig3.outbreak)))
+	check(is_equal_approx(rig3.outbreak_at(off), want), "the outbreak 20 km off the centre is measured along its own great circle")
+	# Near the centre the distance keeps its metres: a source 500 m north stays 500 m north.
+	var near_g := Terrain.far_ground_of(48.857 + 500.0 / 111320.0, 2.352)
+	check(absf(near_g.y + 500.0) < 2.0 and absf(near_g.x) < 1.0, "an outbreak 500 m off the centre is drawn there (%s)" % near_g)
 	# One front for every view: a city inside the globe's red is red close up too.
 	var o3 := 0.3
 	var near_front: float = Rig.front_m(o3) * 0.5

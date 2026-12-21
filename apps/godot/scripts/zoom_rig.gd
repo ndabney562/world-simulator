@@ -521,7 +521,10 @@ func demo_l(t: float) -> float:
 ## The same front the ground and building shaders draw (ground.gdshaderinc).
 func outbreak_at(g: Vector2) -> float:
 	if outbreak <= 0.0: return 0.0
-	var d := g.distance_to(Terrain.far_ground_of(ob_lat, ob_lon))
+	# The great circle from this point (the ground and roof shaders use the flat distance to
+	# far_ground_of, exact at the field's centre and within ~0.5 % of the front elsewhere).
+	var ll := Terrain.lat_lon(g)
+	var d := Terrain.arc_m(ll.x, ll.y, ob_lat, ob_lon)
 	return outbreak * (1.0 - smoothstep(0.0, 1.0, d / front_m(outbreak)))
 
 ## How far the outbreak's front is from where it started, in metres. One front for every view:
