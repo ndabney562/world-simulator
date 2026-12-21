@@ -91,6 +91,7 @@ func _initialize() -> void:
 	# Map data that comes in while the street is in view: the city is rebuilt round the same anchor.
 	var still: Dictionary = City.generate(c0, 10.0, tiles, false)
 	check(still.get("osm", false) and still["anchor"] == c0, "with the street in view the anchor stays put")
+	check(still.get("snap_owed", false) and not out.get("snap_owed", true), "an in-place map build owes the move onto a real street")
 	# The tiles fetched cover the raster after the street moves.
 	var ll0 := Terrain.lat_lon(a0)
 	check(OsmTiles.tiles_round(ll0.x, ll0.y, City.RADIUS_M).all(func(x): return City.osm_need(c0).has(x)), "the tiles needed cover the moved street's build")

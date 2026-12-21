@@ -46,6 +46,8 @@ var _dec_out := {}
 var _dec_queue: Array = []  # [tile, bytes] waiting to be decoded
 var built_osm := false      # the drawn city is built from map data
 var built_street := true    # the drawn street can be visited (on land, or on a real street)
+var _snap_owed := false     # map city built with the street in view: move it onto a real street later
+var _refresh := false       # the running build is the same-anchor map-data refresh
 var _osm_rect := Vector4(0.0, 0.0, 1.0, 0.0)
 var _wait_since := -1
 const OSM_WAIT_MS := 30000  # shots wait this long for the anchor's map data, then go on with the generated city
@@ -312,6 +314,7 @@ func _apply(r: Dictionary) -> void:
 	for n in [buildings, trees, cars]: n.position = Vector3.ZERO
 	built_osm = r.get("osm", false)
 	built_street = r.get("street", street_ok(built_anchor))
+	_snap_owed = r.get("snap_owed", false)
 	_osm_rect = r.get("osm_rect", Vector4(0.0, 0.0, 1.0, 0.0))
 	if r.has("osm_img"): ground.set_shader_parameter("g_osm", ImageTexture.create_from_image(r["osm_img"]))
 	ground.set_shader_parameter("g_osm_rect", _osm_rect)
@@ -345,9 +348,10 @@ func terrain_moved() -> void:
 	_misses.clear(); _searched_f = Vector2.INF
 	ground.set_shader_parameter("g_grid", Terrain.grid_off_mod()); ground.set_shader_parameter("g_road", Terrain.road_off())
 	built_anchor = rig.anchor_g   # already moved with the field
+	var s: Vector2 = rig.terrain_shift
+	if s == Vector2.ZERO: built_street = street_ok(built_anchor); _snap_owed = false   # a globe jump: another place
 	rig.anchor_ok = built_street
 	# Until the rebuild lands the drawn city still sits at old-field coordinates (old = new + shift).
-	var s: Vector2 = rig.terrain_shift
 	_mesh_off += Vector3(-s.y, 0.0, s.x) / unit_m
 	for n in [buildings, trees, cars]: n.position = _mesh_off
 	# After a globe jump the drawn city belongs to another place: hide it until the new one lands.
@@ -381,6 +385,10 @@ func settle_anchor(f: Vector2, reach: float) -> bool:
 func _finish_task() -> void:
 	if _task < 0: return
 	WorkerThreadPool.wait_for_task_completion(_task); _task = -1
+	var was_refresh := _refresh; _refresh = false
+	# A refresh that moved the street, landing after the player zoomed onto it: drop it; the next
+	# frame rebuilds in place instead.
+	if was_refresh and rig and rig.L < 3.05 and _result.get("anchor", built_anchor) != built_anchor: _result = {}; return
 	_apply(_result)
 
 func _exit_tree() -> void:
@@ -395,8 +403,8 @@ func _stream(l: float) -> void:
 	if rig.terrain_building(): return   # a field swap is coming; it waits for city builds to finish
 	# The map data for the drawn city has come in: rebuild it from the real place, same anchor.
 	# Below L 3.05 the street is in view, so it stays where it is (no snap).
-	if not built_osm and not _stale and l <= 4.6 and osm_need(built_anchor).all(func(t): return osm.has(t)):
-		_task_anchor = built_anchor; _searched_f = Vector2.INF
+	if (not built_osm or (_snap_owed and l >= 3.05)) and not _stale and l <= 4.6 and osm_need(built_anchor).all(func(t): return osm.has(t)):
+		_task_anchor = built_anchor; _searched_f = Vector2.INF; _refresh = true
 		var um0 := unit_m; var tl0 := osm.duplicate(); var sn := l >= 3.05
 		_task = WorkerThreadPool.add_task(func(): _result = generate(_task_anchor, um0, tl0, sn))
 		return
@@ -514,7 +522,7 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 	if not street and snap:
 		var s2 := _osm_anchor(c, grounds)
 		street = s2 != c; c = s2
-	var out := {"anchor": c, "osm": true, "street": street or street_ok(c)}
+	var out := {"anchor": c, "osm": true, "street": street or street_ok(c), "snap_owed": not snap and not Terrain.at_home(c)}
 	var ll := Terrain.lat_lon(c)
 	out["style"] = BuildingStyle.name_for(ll.x, ll.y)
 	var st: Dictionary = BuildingStyle.STYLES[out["style"]]
@@ -708,7 +716,7 @@ func _on_http(result: int, code: int, _headers: PackedStringArray, body: PackedB
 
 ## Shots wait (up to OSM_WAIT_MS) for the map data the street's build needs.
 func shot_wait() -> bool:
-	if not visible or built_osm or not osm_enabled(): _wait_since = -1; return false
+	if not visible or built_osm or not osm_enabled() or (rig and rig.L > 4.6): _wait_since = -1; return false
 	if osm_need(built_anchor).any(func(t): return osm_bad.has(t) or (_osm_off and not osm.has(t) and not FileAccess.file_exists(OsmTiles.cache_path(t)))): return false
 	if _wait_since < 0: _wait_since = Time.get_ticks_msec()
 	return Time.get_ticks_msec() - _wait_since < OSM_WAIT_MS
