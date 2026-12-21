@@ -319,7 +319,7 @@ func _run() -> void:
 	var rb = Rig.new(); rb.cam = cam
 	var sb = Sub.new(); sb.rig = rb; root.add_child(sb)
 	var sub_at := func(l: float) -> void:
-		var vm := pow(10.0, l); sb.update(l, vm, vm / 1278.0, 1.0)
+		var vs := pow(10.0, l); sb.update(l, vs, vs / 1278.0, 1.0)
 	sub_at.call(-13.8)
 	var nshown := 0
 	for n in sb.nucleons: nshown += 1 if n.visible else 0
