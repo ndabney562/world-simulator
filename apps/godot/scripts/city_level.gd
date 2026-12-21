@@ -7,7 +7,7 @@ extends ZoomLevel
 const RADIUS_M := 1500.0
 const TREE_R := 900.0
 const CAR_R := 1000.0
-const B := Vector2(260.0, 84.0)   # block pitch in ground metres (east, south)
+const B := Terrain.BLOCK   # block pitch in ground metres (east, south)
 const STREET_RECT := Rect2(-24.6, -7.4, 44.6, 26.8)  # ground-space hole for the hand-built street, at anchor (0, 0)
 const REBUILD_FAR := 300.0    # rebuild once the focus is this far from the anchor (above L 3.3)
 const REBUILD_NEAR := 120.0   # ... or this far while zooming in between L 3.3 and 3.05, so the street lands where you zoom
@@ -25,13 +25,14 @@ var _searched_f := Vector2.INF   # the last focus a rebuild search ran for
 var _task := -1
 var _result: Dictionary
 var _task_anchor := Vector2.ZERO
+var _mesh_off := Vector3.ZERO   # how far the drawn city is moved while a re-centred field rebuilds it
 var builds := 0
 
 func _ready() -> void:
 	unit_m = 10.0; lo = 0.6; hi = 4.75; fade = 0.3; frame = "world"
 	var pm := PlaneMesh.new(); pm.size = Vector2(9000, 9000); pm.subdivide_width = 8; pm.subdivide_depth = 8
 	ground = ShaderMaterial.new(); ground.shader = load("res://shaders/city_ground.gdshader")
-	ground.set_shader_parameter("g_mask", Terrain.mask()); ground.set_shader_parameter("g_origin", Terrain.ORIGIN)
+	ground.set_shader_parameter("g_mask", Terrain.mask()); ground.set_shader_parameter("g_tint", Terrain.tint()); ground.set_shader_parameter("g_origin", Terrain.ORIGIN)
 	ground.set_shader_parameter("unit_m", unit_m)
 	var gi := MeshInstance3D.new(); gi.mesh = pm; gi.material_override = ground
 	gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -52,22 +53,30 @@ func _ready() -> void:
 	var start := Vector2(rig.world_e, -rig.world_n) if rig else Vector2.ZERO
 	_apply(generate(anchor_for(start, Vector2.ZERO), unit_m))
 
+const TOWN_MIN := 0.45     # town density above which a block is built up (ground.gdshaderinc TOWN_MIN)
+## Whether the block at grid index (ci, cj) is town (buildings) or countryside (fields), by the same
+## rule the ground shader paints with.
+static func town_block(ci: int, cj: int) -> bool:
+	return Terrain.urban(Terrain.ORIGIN + (Vector2(ci, cj) + Vector2(0.5, 0.5)) * B) > TOWN_MIN
+
 const SEARCH_RINGS := 48   # blocks searched round a focus: 4 km north-south, 12 km east-west
-const MISS_REUSE := 1000.0 # metres: a focus this close to a known miss is open water too
 ## The block the street sits on for a focus at ground point f: the nearest block corner on land
 ## (and not in a park), so the person always stands on a real street. Keeps `keep` if none is near.
 static func anchor_for(f: Vector2, keep: Vector2) -> Vector2:
 	var n := nearest_street(f)
 	return keep if n == Vector2.INF else n
 
-static var _misses: Array[Vector2] = []   # focus points with no street near (open water), for reuse
+## Search windows (grid centres) that found no street (open water). A search with the same centre
+## looks at the same blocks, so its answer is reused; a moved window searches again.
+static var _misses := {}
+static var _misses_gen := -1   # the field the misses were found in (Terrain.generation)
 
 ## The nearest block corner with a street on land, in metres, or Vector2.INF if none lies within
 ## SEARCH_RINGS blocks. A miss is remembered, so repeated asks near open water cost nothing.
 static func nearest_street(f: Vector2) -> Vector2:
-	for m in _misses:
-		if m.distance_to(f) < MISS_REUSE: return Vector2.INF
 	var ci := roundi(f.x / B.x); var cj := roundi(f.y / B.y)
+	if _misses_gen != Terrain.generation: _misses.clear(); _misses_gen = Terrain.generation
+	if _misses.has(Vector2i(ci, cj)): return Vector2.INF
 	var best := Vector2.INF; var best_d := INF
 	for r in SEARCH_RINGS:
 		# Blocks are longer east-west, so keep going until no ring can be closer in metres.
@@ -79,8 +88,8 @@ static func nearest_street(f: Vector2) -> Vector2:
 			var d := g.distance_squared_to(f)
 			if d < best_d: best_d = d; best = g
 	if best == Vector2.INF:
-		_misses.append(f)
-		if _misses.size() > 64: _misses.pop_front()
+		if _misses.size() >= 256: _misses.clear()
+		_misses[Vector2i(ci, cj)] = true
 	return best
 
 ## The grid offsets on the perimeter of ring r (Chebyshev distance r).
@@ -96,10 +105,12 @@ static func _ring(r: int) -> Array[Vector2i]:
 static func street_ok(g: Vector2) -> bool:
 	var c := g + STREET_RECT.get_center()
 	return Terrain.land(c) > 90.0 and Terrain.land(g + STREET_RECT.position) > 45.0 \
-		and Terrain.land(g + STREET_RECT.end) > 45.0 and Terrain.park(c) < -0.05
+		and Terrain.land(g + STREET_RECT.end) > 45.0 and Terrain.park(c) < -0.05 \
+		and Terrain.urban(c) > TOWN_MIN   # the modelled street is a town street
 
 static func _block_rng(ci: int, cj: int, salt: int) -> RandomNumberGenerator:
-	var rng := RandomNumberGenerator.new(); rng.seed = hash([ci, cj, salt]); return rng
+	# Keyed by the block's index from home, so a moved field (Terrain.grid_off) keeps each block's look.
+	var rng := RandomNumberGenerator.new(); rng.seed = hash([ci + Terrain.grid_off.x, cj + Terrain.grid_off.y, salt]); return rng
 
 static func _box(v: PackedVector3Array, nrm: PackedVector3Array, uv: PackedVector2Array, uv2: PackedVector2Array, col: PackedColorArray,
 		g0: Vector2, g1: Vector2, h: float, c: Color, unit_m: float) -> void:
@@ -117,7 +128,12 @@ static func _box(v: PackedVector3Array, nrm: PackedVector3Array, uv: PackedVecto
 		var w: float = q[5]; var r: float = q[6]
 		var uvs := [Vector2(0, 0), Vector2(w, 0), Vector2(w, h), Vector2(0, h)]
 		for k in [0, 1, 2, 0, 2, 3]:
-			v.append(q[k]); nrm.append(q[4]); uv.append(uvs[k]); uv2.append(Vector2(r, ((g0 + g1) * 0.5).length())); col.append(c)
+			v.append(q[k]); nrm.append(q[4]); uv.append(uvs[k]); uv2.append(_uv2(r, (g0 + g1) * 0.5)); col.append(c)
+
+## UV2 of a building face: the building's ground centre, with roofs lifted 1e7 m in y (the
+## building shader takes the roof flag back off, ~1 m precision, plenty for the outbreak front).
+static func _uv2(roof: float, centre: Vector2) -> Vector2:
+	return Vector2(centre.x, centre.y + 1.0e7 * roof)
 
 ## Everything the city draws round anchor c, as plain arrays: runs on a worker thread, so it
 ## touches no nodes. Each block has its own seed (buildings, trees, cars) and so does not depend on
@@ -135,6 +151,7 @@ static func generate(c: Vector2, unit_m: float) -> Dictionary:
 		for ci in range(floori((c.x - R - Terrain.ORIGIN.x) / B.x), ceili((c.x + R - Terrain.ORIGIN.x) / B.x)):
 			var o := Terrain.ORIGIN + Vector2(ci, cj) * B
 			if (o + B * 0.5).distance_to(c) > R: continue
+			if not town_block(ci, cj): continue   # countryside: fields, no buildings
 			var rng := _block_rng(ci, cj, 72)
 			var tall_block := rng.randf() < 0.12
 			for row in 2:
@@ -166,12 +183,16 @@ static func generate(c: Vector2, unit_m: float) -> Dictionary:
 				while x < B.x - 10.0:
 					if rng.randf() > 0.18: spots.append(o + Vector2(x, side + rng.randf_range(-0.3, 0.3)))
 					x += rng.randf_range(7.0, 10.0)
+			var kerb := spots.size()
 			for k in 7:
 				spots.append(o + Vector2(rng.randf_range(12.0, B.x - 12.0), rng.randf_range(32.0, 52.0)))
-			for g in spots:
+			var town := town_block(ci, cj)
+			for si in spots.size():
+				var g := spots[si]
 				var s := rng.randf_range(0.75, 1.25); var sy := rng.randf_range(0.9, 1.2)
 				var turn := rng.randf() * TAU; var rnd := rng.randf()
 				if g.distance_to(c) > R or Terrain.land(g) < 30.0 or hole.grow(2.0).has_point(g): continue
+				if not town and si < kerb: continue   # countryside: no kerbs, just trees in the fields
 				var bs := Basis(Vector3.UP, turn).scaled(Vector3(s, s * sy, s) / unit_m)
 				txf.append(Transform3D(bs, Terrain.to_local(g) / unit_m)); trnd.append(rnd)
 	out["txf"] = txf; out["trnd"] = trnd
@@ -182,6 +203,7 @@ static func generate(c: Vector2, unit_m: float) -> Dictionary:
 		for ci in range(floori((c.x - R - Terrain.ORIGIN.x) / B.x), ceili((c.x + R - Terrain.ORIGIN.x) / B.x)):
 			var o := Terrain.ORIGIN + Vector2(ci, cj) * B
 			var rng := _block_rng(ci, cj, 11)
+			var town := town_block(ci, cj)
 			# Street along the block's north edge (east-west), then the avenue on its west edge.
 			for seg in [[o, Vector2(1, 0), B.x], [o, Vector2(0, 1), B.y]]:
 				var a: Vector2 = seg[0]; var d: Vector2 = seg[1]; var len: float = seg[2]
@@ -191,6 +213,8 @@ static func generate(c: Vector2, unit_m: float) -> Dictionary:
 						var skip := rng.randf() < 0.3
 						var cc := Color(rng.randf(), rng.randf_range(7.0, 12.0) / 20.0, rng.randf(), len / 400.0)
 						if skip: continue
+						# Countryside: only the country roads (every 4th avenue, every 9th street) carry cars.
+						if not town and not (posmod(ci + Terrain.grid_off.x, 4) == 0 if d.y > 0.0 else posmod(cj + Terrain.grid_off.y, 9) == 0): continue
 						var side: Vector2 = Vector2(-d.y, d.x) * 1.9 * dirn   # drive on the right
 						var start: Vector2 = a + side + (d * len if dirn < 0.0 else Vector2.ZERO)
 						var mid: Vector2 = start + d * dirn * len * 0.5
@@ -217,7 +241,9 @@ func _apply(r: Dictionary) -> void:
 	trees.multimesh = _multimesh(tree_mesh, r["txf"], func(i): return Color(r["trnd"][i], 0, 0, 0))
 	cars.multimesh = _multimesh(cmesh, r["cxf"], func(i): return r["cd"][i])
 	built_anchor = r["anchor"]
-	if rig: rig.anchor_g = built_anchor
+	_mesh_off = Vector3.ZERO
+	for n in [buildings, trees, cars]: n.position = Vector3.ZERO
+	if rig: rig.anchor_g = built_anchor; rig.anchor_ok = street_ok(built_anchor)
 	builds += 1
 
 static func _multimesh(mesh: Mesh, xf: Array[Transform3D], custom: Callable) -> MultiMesh:
@@ -228,6 +254,30 @@ static func _multimesh(mesh: Mesh, xf: Array[Transform3D], custom: Callable) -> 
 	return mm
 
 ## Builds round the focus at once (start-up flags that place the focus away from the start).
+## The terrain field moved (zoom_rig._use_terrain): forget searches made on the old field, give
+## the ground its block offset, and build round the focus at once.
+## A build is running (the shot runner waits for it).
+func busy() -> bool:
+	return _task >= 0
+
+## Called with the old field still in place: a running build must not read the field mid-swap.
+func before_terrain_swap() -> void:
+	_finish_task()
+
+func terrain_moved() -> void:
+	_finish_task()
+	_misses.clear(); _searched_f = Vector2.INF
+	ground.set_shader_parameter("g_grid", Terrain.grid_off_mod()); ground.set_shader_parameter("g_road", Terrain.road_off())
+	built_anchor = rig.anchor_g   # already moved with the field
+	rig.anchor_ok = street_ok(built_anchor)
+	# Until the rebuild lands the drawn city still sits at old-field coordinates (old = new + shift).
+	var s: Vector2 = rig.terrain_shift
+	_mesh_off += Vector3(-s.y, 0.0, s.x) / unit_m
+	for n in [buildings, trees, cars]: n.position = _mesh_off
+	# The street search and the build run on a worker, off the frame that swapped the field.
+	var f := Vector2(rig.world_e, -rig.world_n); var keep := built_anchor; var um := unit_m
+	_task = WorkerThreadPool.add_task(func(): var c := anchor_for(f, keep); _task_anchor = c; _result = generate(c, um))
+
 func rebuild_now() -> void:
 	_finish_task()
 	_apply(generate(anchor_for(Vector2(rig.world_e, -rig.world_n), built_anchor), unit_m))
@@ -240,7 +290,7 @@ func rebuild_now() -> void:
 ## found, the rig's reach clamp brings the focus onto it.
 func settle_anchor(f: Vector2, reach: float) -> bool:
 	_finish_task()
-	if f.distance_to(built_anchor) <= reach: return true
+	if f.distance_to(built_anchor) <= reach and street_ok(built_anchor): return true
 	var c := nearest_street(f)
 	if c == Vector2.INF: return false
 	if c != built_anchor: _apply(generate(c, unit_m))
@@ -288,6 +338,8 @@ func update(l: float, _view_m: float, px_m: float, a: float) -> void:
 	_stream(l)
 	ground.set_shader_parameter("px_m", px_m); ground.set_shader_parameter("g_outbreak", rig.outbreak); ground.set_shader_parameter("alpha", smoothstep(hi, hi - 0.35, l))
 	bmat.set_shader_parameter("px_m", px_m); bmat.set_shader_parameter("outbreak", rig.outbreak)
+	var ob := Terrain.ground_of(rig.ob_lat, rig.ob_lon)
+	ground.set_shader_parameter("g_ob", ob); bmat.set_shader_parameter("ob_g", ob)
 	var pr: float = maxf(rig.vax_k, rig.mask_k * 0.6)
 	bmat.set_shader_parameter("protect", pr); ground.set_shader_parameter("g_protect", pr)
 	var ba := smoothstep(4.2, 3.7, l)

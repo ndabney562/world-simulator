@@ -13,7 +13,9 @@ uniform float view_m = 1.0e7;   // current view height in metres
 uniform float px_m = 1.0e4;     // metres per screen pixel at the focus
 uniform float cloud_shift = 0.0;
 uniform float alpha = 1.0;
-uniform float outbreak = 0.0;   // 0..1: spread of the outbreak from the focus
+uniform float outbreak = 0.0;   // 0..1: spread of the outbreak from where it started
+uniform vec3 ob_dir = vec3(0.0, 1.0, 0.0);   // where it started, in the local frame (focus = +Y)
+uniform float g_ready = 1.0;    // 1 when g_mask is built round this focus (it rebuilds after travel)
 uniform float protect = 0.0;    // 0..1: interventions on: reached places turn protected blue
 
 varying vec3 lpos;
@@ -49,8 +51,9 @@ void fragment() {
 		det += w * (abs(nz - 0.5) * 2.0 - 0.5); wsum += w; sc *= 0.4;
 	}
 	det = det / max(wsum, 0.6);
-	// Towns: grey patches with crisp edges, densest near the city.
-	float tf = g_fbm(pm / 12000.0) + 0.35 * exp(-dot(pm, pm) / (90000.0 * 90000.0));
+	// Towns: grey patches with crisp edges where the Earth is lit at night.
+	float lights = smoothstep(0.01, 0.25, dot(night, vec3(0.3, 0.6, 0.1)));
+	float tf = 0.62 * g_fbm(pm / 12000.0) + 0.42 * lights;
 	float towns = smoothstep(0.66 - cw, 0.66 + cw, tf) * smoothstep(2.0, 12.0, 12000.0 / px_m);
 	vec3 land_det = land_col * (1.0 + 0.9 * det);
 	land_det = mix(land_det, vec3(0.085, 0.080, 0.075) * (0.8 + 0.4 * g_noise(pm / 900.0)), towns * 0.75);
@@ -59,7 +62,7 @@ void fragment() {
 	// Local patch around the focus: coast, blocks and parks; it stays well inside the 100 km mask.
 	float r = length(pm);
 	float edge = r * (0.8 + 0.4 * g_fbm(pm / 20000.0));
-	float patch = (1.0 - smoothstep(18000.0, 42000.0, edge)) * smoothstep(6.4, 5.5, lv);
+	float patch = (1.0 - smoothstep(18000.0, 42000.0, edge)) * smoothstep(6.4, 5.5, lv) * g_ready;
 	if (patch > 0.0) {   // local terrain costs texture reads and noise: only where it shows
 		vec4 g = g_ground(pm, px_m);
 		day = mix(day, g.rgb, patch);
@@ -93,7 +96,7 @@ void fragment() {
 	col = mix(col, vec3(0.62, 0.72, 0.84), clamp(haze, 0.0, 0.85));
 	// Outbreak: spreads out from the focus along populated places (the city-lights map),
 	// with a ragged front; glows red on both the day and the night side.
-	float ang = acos(clamp(n.y, -1.0, 1.0));            // radians from the focus
+	float ang = acos(clamp(dot(n, ob_dir), -1.0, 1.0));   // radians from where it started
 	float front = outbreak * outbreak * 1.1 + 0.004 * step(0.001, outbreak);
 	float reach = 1.0 - smoothstep(front * 0.75, front, ang + 0.06 * (g_fbm(e.xz * 40.0) - 0.5));
 	float people = smoothstep(0.03, 0.35, dot(night, vec3(0.33)));

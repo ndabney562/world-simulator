@@ -42,9 +42,20 @@ unbounded. Content streams in round the focus (step 2): the city (`city_level.gd
 grid index and rebuilds 1.5 km round the street anchor on a worker thread as you travel, and the hand-built
 street with its person moves to that anchor, the nearest street on land (`anchor_for`), so zooming in anywhere
 lands on a real street; the cell lattice (`cell_level.gd`) seeds every cell by its lattice index and rebuilds
-round the focus, a focus cell sits under it, and the cell shader clears the line of sight. Reach
-(`world_reach`): anywhere on the region's 100 km terrain map (40 km from the start) above L 3.0, then closing in
-on the street anchor; 10 cm of skin and of tissue. Titles name the modelled place only where the view is on it. `scripts/scales.gd` holds the whole ladder (L +26 to the
+round the focus, a focus cell sits under it, and the cell shader clears the line of sight. Anywhere on
+Earth: the terrain field (`terrain.gd`, 100 km) is built round `focus_lat`/`focus_lon` on a worker thread.
+One finger on the globe (above L 4.6) turns it under the finger and zooming in at a point turns that point
+toward the focus (`globe_lat_lon`, an exact ray-sphere pick); the view waits above the city (L 4.8) for the
+new field. Region travel re-centres the field a whole number of blocks along once the focus is 20 km out
+(`_pump_terrain`); noise and block seeds are keyed to the offset from home, so the ground carries on without
+a seam. Towns are where the Earth is lit at night (`earth-night.jpg`, the field's blue channel); elsewhere
+the ground is fields coloured from the day texture, country roads and woodlots, with no buildings, and the
+street scale is only in towns. The Bay Ridge shaping (the Narrows, the modelled street) applies within
+45 km of home. Titles name the nearest place (`places.gd`, `data/places.json` from Natural Earth via
+`scripts/build_godot_places.py`). The outbreak stays where it started (`ob_lat`/`ob_lon`): the globe,
+ground and roofs measure its front from there, and the street, body and cells show it only when their
+street is inside it (`outbreak_local`). Reach (`world_reach`): 40 km round the field's centre above L 3.0, then
+closing in on the street anchor; 10 cm of skin and of tissue. Titles name the modelled place only where the view is on it. `scripts/scales.gd` holds the whole ladder (L +26 to the
 Planck length, -34.8) and readable units for all of it; the zoom is clamped to the built part, and the HUD
 ladder names how many powers of ten above and below are not built yet.
 
@@ -87,10 +98,10 @@ stated reason there is none). One row per scale, L = log10 of the view height in
 | Galaxy (22 to 19) | The Milky Way's arms, bulge and dust lanes, star fields; the Sun's position marked | Orbit and pan across the disc | Rotation, twinkle, a pulsar | None visible (same reason); marker and status only | Not built |
 | Stellar neighbourhood (18 to 14) | Nearby stars at real positions and colours, nebulae | Fly between stars; tap a star to travel | Stars' proper motion, flares | None visible (same reason) | Not built |
 | Solar system (13 to 9) | Sun, planets on real orbits, the Moon, asteroid belt | Orbit any body; tap to travel | Planets orbiting, spin, comet tails | None visible on other bodies; Earth glows faintly at night where the outbreak is | Not built |
-| Planet (9 to 6.4) | Earth with clouds, night lights, atmosphere | Drag turns the globe; tap anywhere to set where the zoom goes | Clouds, day/night | Red glow where it has spread; blue protected places; the front stops or shrinks with R | Built; drag turns the globe about the start point (travel round the globe: next part of step 2) |
-| Region (6.4 to 3.9) | Coasts, towns and cities from the Earth map, anywhere on land | Pan across the map; content streams in around you | Clouds' shadows, traffic glow at night | Red towns, blue protected towns, front speed from R | Built for the New York area; travel 40 km from the start, the whole terrain map (step 2). Coasts come from a 7 km Earth texture, so bays and rivers narrower than that are missing |
-| City (3.9 to 2.4) | Blocks, buildings, parks, roads, generated per block for any city | Pan and fly over the city | Traffic, roof lights | Red roofs (someone sick inside), blue roofs (protected) | Built; streams in round you, every block seeded by its grid index, anywhere on the terrain map (step 2) |
-| Street (2.4 to -0.3) | Any block: buildings, shops, trees, cars, people | Walk or fly along any street and around the block | Cars, walkers, coughs | Red and green outlines, masks, people stepping apart, weaker coughs | One hand-built block, which moves to the nearest street on land wherever you zoom in (step 2); walking along the street is not built yet (drag turns the view) |
+| Planet (9 to 6.4) | Earth with clouds, night lights, atmosphere | Drag turns the globe; tap anywhere to set where the zoom goes | Clouds, day/night | Red glow where it has spread; blue protected places; the front stops or shrinks with R | Built; drag turns the globe under the finger and zoom goes where you touch, anywhere on Earth (step 2) |
+| Region (6.4 to 3.9) | Coasts, towns and cities from the Earth map, anywhere on land | Pan across the map; content streams in around you | Clouds' shadows, traffic glow at night | Red towns, blue protected towns, front speed from R | Built anywhere on Earth; the 100 km field rebuilds round you as you travel, towns where the Earth is lit at night, fields elsewhere (step 2). Coasts come from a 7 km Earth texture, so bays and rivers narrower than that are missing (Paris has no Seine yet) |
+| City (3.9 to 2.4) | Blocks, buildings, parks, roads, generated per block for any city | Pan and fly over the city | Traffic, roof lights | Red roofs (someone sick inside), blue roofs (protected) | Built; streams in round you anywhere on Earth, every block seeded by its index from home. Town blocks have the same Brooklyn rowhouses everywhere; countryside has fields and trees but no farm buildings yet |
+| Street (2.4 to -0.3) | Any block: buildings, shops, trees, cars, people | Walk or fly along any street and around the block | Cars, walkers, coughs | Red and green outlines, masks, people stepping apart, weaker coughs | One hand-built block, which moves to the nearest town street wherever you zoom in (step 2); none in the countryside; walking along the street is not built yet (drag turns the view) |
 | Body (-0.3 to -2.6) | One person, chosen by tapping; her hand and arm | Orbit the person; travel along the skin | Breathing, pulse | Mask on her face; green outline when vaccinated | One person, fixed point |
 | Skin (-2.6 to -4.6) | Furrows, hairs, pores, flaking skin cells | Pan over the skin in any direction (unbounded) | Pulse, virus specks landing | Fewer specks with masks | Built; pan over 10 cm of skin, pattern unbounded (step 1) |
 | Cell (-4.6 to -6.5) | Living skin cells with nuclei, viruses in the gaps | Pan through the tissue in any direction | Cells drifting and dividing, a virus docking | Infected cells red; antibodies bind viruses; fewer viruses with masks | Built; travel 10 cm through the tissue, cells streamed and seeded by lattice index (step 2) |
@@ -98,7 +109,7 @@ stated reason there is none). One row per scale, L = log10 of the view height in
 | Atomic (-8.5 to -11) | Atoms of the binding site with electron clouds and hydrogen bonds | Orbit and pan along the protein surface | Thermal jiggle, bonds forming and breaking | The drug's hydrogen bonds hold it in the pocket (vaccine and masks show no change here, stated) | Not built |
 | Nucleus (-11 to -14.5) | A carbon-12 nucleus: protons and neutrons | Orbit; pan to neighbouring atoms' nuclei | Nucleons jostling | None: biology has no effect on nuclei (stated) | Not built |
 | Proton (-14.5 to -18) | Three valence quarks, gluon flux tube, sea quarks | Orbit | Flux tube flickering, sea quarks popping | None (stated) | Not built |
-| Below 10^-18 m (-18 to -35.2) | Nothing has been observed here; a labelled run down to the Planck length, then a foam marked THEORETICAL | Zoom only, with the scale ladder counting | The theoretical foam churns | None (stated) | Not built |
+| Below 10^-18 m (-18 to -35.2) | Nothing has been observed here; an empty run labelled "nothing observed here" down to the Planck length, then a foam marked THEORETICAL (Noah chose this, 2026-12-20) | Zoom only, with the scale ladder counting | The theoretical foam churns | None (stated) | Not built (build step 5, last) |
 
 How the zoom covers all of it: L stays a 64-bit float from +26 to -35.2 (checked: pow and log round-trip
 at both ends), and each level keeps its own unit, so the per-level node scale stays within float32. Travel

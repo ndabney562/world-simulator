@@ -237,8 +237,8 @@ func update(l: float, view_m: float, px_m: float, a: float) -> void:
 	cmat.set_shader_parameter("focus_r", SP * 0.95 * scale.x)
 	var px_u := px_m / unit_m
 	cmat.set_shader_parameter("px_u", px_u)
-	cmat.set_shader_parameter("outbreak", rig.outbreak)
-	vmat.set_shader_parameter("outbreak", rig.outbreak)
+	cmat.set_shader_parameter("outbreak", rig.outbreak_local)
+	vmat.set_shader_parameter("outbreak", rig.outbreak_local)
 	vmat.set_shader_parameter("vax", rig.vax_k)
 	cmat.set_shader_parameter("protect", rig.vax_k)
 	clock += get_process_delta_time()
@@ -247,12 +247,12 @@ func update(l: float, view_m: float, px_m: float, a: float) -> void:
 	for i in vbase.size():
 		var t := _virus_now(i); now.append(t); mm.set_instance_transform(i, t)
 	# Antibodies arrive one by one once the vaccine is on, each binding onto its virus.
-	var vk: float = rig.vax_k * minf(rig.outbreak * 4.0, 1.0)
+	var vk: float = rig.vax_k * minf(rig.outbreak_local * 4.0, 1.0)
 	for k in ab_rel.size():
 		var arrive := smoothstep(float(k % 7) / 7.0 * 0.6, float(k % 7) / 7.0 * 0.6 + 0.4, vk)
 		var rel := ab_rel[k]
 		rel.origin *= 1.0 + 2.5 * (1.0 - arrive)   # they come in from further out
-		var t := now[ab_of[k]] * rel.scaled(Vector3.ONE * maxf(rig.outbreak, 0.0001))   # the virus mesh scales with outbreak
+		var t := now[ab_of[k]] * rel.scaled(Vector3.ONE * maxf(rig.outbreak_local, 0.0001))   # the virus mesh scales with outbreak
 		t.basis = t.basis * maxf(arrive, 0.0001)
 		abs_mm.set_instance_transform(k, t)
 	# The dead outer layer thins away as the camera reaches it.
@@ -262,6 +262,6 @@ func update(l: float, view_m: float, px_m: float, a: float) -> void:
 	# pattern is offset by the focus (plane x is level -y, plane z is level z), so it stays put.
 	surface.position = Vector3(SURF, at.y, at.z)
 	smat.set_shader_parameter("offset_mm", Vector2(-rig.micro_y, rig.micro_z) * 1000.0)
-	smat.set_shader_parameter("outbreak", rig.outbreak)
+	smat.set_shader_parameter("outbreak", rig.outbreak_local)
 	smat.set_shader_parameter("alpha", a * smoothstep(SURF / dir.x * 1.05, SURF / dir.x * 2.2, cam_u))
 	surface.visible = cam_u > SURF / dir.x * 1.05

@@ -182,12 +182,27 @@ func _label(parent: Control, size: int, pos: Vector2) -> Label:
 	return l
 
 ## Titles name the modelled place only where the view is on it: the street is "72nd St" only at
-## the block it was modelled on, and the city is "Bay Ridge" within 2 km of the start.
-static func place_title(t: String, anchor: Vector2, focus_en: Vector2) -> String:
+## the block it was modelled on, and the city is "Bay Ridge" within 2 km of the start. Away from
+## New York (`near` = [name, country, km] of the nearest place) the region titles name that place.
+static func place_title(t: String, anchor: Vector2, focus_en: Vector2, near: Array = []) -> String:
 	if t.begins_with("One block") and anchor != Vector2.ZERO: return "One block"
+	if not near.is_empty():
+		if t == "US East Coast": return "Near %s, %s" % [near[0], near[1]] if near[2] < 300.0 else "Far from any city"
+		if t == "New York City": return ("%s area" % near[0]) if near[2] < 25.0 else "Countryside near %s" % near[0]
+		if t.begins_with("Bay Ridge"): return "Streets near %s" % near[0]
 	if t.begins_with("Bay Ridge") and focus_en.length() > 2000.0:
 		return "%s from Bay Ridge" % Scales.length_text(focus_en.length())
 	return t
+
+var _near_at := Vector2.INF
+var _near_cache: Array = []
+## The nearest named place once the focus is over 40 km from Bay Ridge, else [] (titles stay New York's).
+func _near() -> Array:
+	var g := Terrain.lat_lon(Vector2(rig.world_e, -rig.world_n))
+	if Places.km(g.x, g.y, Terrain.LAT, Terrain.LON) < 40.0: return []
+	if g.distance_to(_near_at) > 0.05:   # about 5 km: search again
+		_near_at = g; _near_cache = Places.nearest(g.x, g.y)
+	return _near_cache
 
 static func scale_text(view_m: float) -> String:
 	return "%s tall" % Scales.length_text(view_m)
@@ -195,7 +210,7 @@ static func scale_text(view_m: float) -> String:
 func update(l: float, view_m: float) -> void:
 	for b in BANDS:
 		if l >= b[0]:
-			title.text = place_title(b[1], rig.anchor_g, Vector2(rig.world_e, rig.world_n))
+			title.text = place_title(b[1], rig.anchor_g, Vector2(rig.world_e, rig.world_n), _near())
 			var parts: Array[String] = []
 			if rig.mask_k > 0.3 and b[3] != "": parts.append(b[3])
 			if rig.vax_k > 0.3 and b[4] != "": parts.append(b[4])

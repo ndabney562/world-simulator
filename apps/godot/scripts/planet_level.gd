@@ -1,8 +1,7 @@
 extends ZoomLevel
-## Earth, with the focus (Bay Ridge, Brooklyn) at the origin and local up = +Y.
+## Earth, with the focus (Terrain.lat, lon: Bay Ridge, Brooklyn at the start) at the origin and
+## local up = +Y. Travel round the globe moves the focus; the globe turns under the camera.
 const R := 6.371
-const LAT := 40.633
-const LON := -74.030
 var mat: ShaderMaterial
 var atmo: ShaderMaterial
 var t := 0.0
@@ -18,17 +17,9 @@ func _ready() -> void:
 	mat.set_shader_parameter("night_tex", load("res://assets/earth/earth-night.jpg"))
 	mat.set_shader_parameter("cloud_tex", load("res://assets/earth/earth-clouds.jpg"))
 	mat.set_shader_parameter("sun_dir", rig.SUN)
-	mat.set_shader_parameter("g_mask", Terrain.mask()); mat.set_shader_parameter("g_origin", Terrain.ORIGIN)
+	mat.set_shader_parameter("g_mask", Terrain.mask()); mat.set_shader_parameter("g_tint", Terrain.tint()); mat.set_shader_parameter("g_origin", Terrain.ORIGIN)
 	mat.set_shader_parameter("radius", R); mat.set_shader_parameter("unit_m", unit_m)
-	# Earth frame: x through lon 0, y north pole, -z through lon 90E.
-	var la := deg_to_rad(LAT); var lo_ := deg_to_rad(LON)
-	var up := Vector3(cos(la) * cos(lo_), sin(la), -cos(la) * sin(lo_))
-	var east := Vector3(-sin(lo_), 0.0, -cos(lo_))
-	var south := east.cross(up)
-	# Local +X = south (the camera comes in from the south, so north is up on screen), +Z = west.
-	var te := Basis(south, up, -east)
-	mat.set_shader_parameter("to_earth", te)
-	axis = (te.transposed() * Vector3.UP).normalized()   # Earth's north pole in the local frame
+	_set_frame()
 	var mi := MeshInstance3D.new(); mi.mesh = mesh; mi.material_override = mat
 	mi.position = Vector3(0, -R, 0); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.extra_cull_margin = 16000.0
@@ -41,7 +32,18 @@ func _ready() -> void:
 	ai.position = Vector3(0, -R, 0); ai.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ai)
 
+func _set_frame() -> void:
+	var te := Terrain.to_earth_basis(rig.focus_lat, rig.focus_lon)
+	mat.set_shader_parameter("to_earth", te)
+	axis = (te.transposed() * Vector3.UP).normalized()   # Earth's north pole in the local frame
+	# The local terrain patch is drawn only while the field is built round this very focus.
+	mat.set_shader_parameter("g_ready", 1.0 if rig.terrain_ready() else 0.0)
+
+func terrain_moved() -> void:
+	mat.set_shader_parameter("g_grid", Terrain.grid_off_mod()); mat.set_shader_parameter("g_road", Terrain.road_off())
+
 func update(l: float, view_m: float, px_m: float, a: float) -> void:
+	_set_frame()
 	t += get_process_delta_time()
 	mat.set_shader_parameter("view_m", view_m); mat.set_shader_parameter("px_m", px_m)
 	var dt := get_process_delta_time()
@@ -55,5 +57,6 @@ func update(l: float, view_m: float, px_m: float, a: float) -> void:
 	mat.set_shader_parameter("protect", pr); mat.set_shader_parameter("g_protect", pr)
 	mat.set_shader_parameter("alpha", a)
 	mat.set_shader_parameter("outbreak", rig.outbreak); mat.set_shader_parameter("g_outbreak", rig.outbreak)
+	mat.set_shader_parameter("ob_dir", rig.outbreak_dir()); mat.set_shader_parameter("g_ob", Terrain.ground_of(rig.ob_lat, rig.ob_lon))
 	get_child(0).position.y = -R - 40.0 / unit_m * smoothstep(4.9, 4.5, l)
 	atmo.set_shader_parameter("alpha", smoothstep(5.0, 6.0, l))
