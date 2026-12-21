@@ -206,9 +206,18 @@ func _initialize() -> void:
 		if String(bx.name).begins_with("Car") or String(bx.name).begins_with("Wheel_"): boxes_shown += int(bx.visible or not bx.has_meta("keep_hidden"))
 		if not String(bx.name).begins_with("CarBody_"): continue
 		# (headless Godot keeps no MultiMesh data, so the placement is checked at its source)
-		var pk: Array = st.parked_car(bx.position, 0.5); var pd: Color = pk[1]
-		if pd.g == 0.0 and (pk[0] * Vector3(pd.r * pd.a * 400.0, 0, 0)).distance_to(Vector3(bx.position.x, 0, bx.position.z)) < 0.01: parked_ok += 1
-	check(parked_ok == 2 and cmm.instance_count == 6 and boxes_shown == 0, "parked cars stand where the box cars were (%d placed, %d boxes shown)" % [parked_ok, boxes_shown])
+		for pk in st.car_data:
+			var pd: Color = pk[1]
+			if pd.g == 0.0 and (pk[0] * Vector3(pd.r * pd.a * 400.0, 0, 0)).distance_to(Vector3(bx.position.x, 0, bx.position.z)) < 0.01: parked_ok += 1
+	check(parked_ok == 2 and boxes_shown == 0, "parked cars stand where the box cars were (%d placed, %d boxes shown)" % [parked_ok, boxes_shown])
+	# The moving cars drive the street end to end, two each way, and every drawn car has its data.
+	var ways := [0, 0]
+	for mv in st.car_data:
+		var md: Color = mv[1]
+		if md.g == 0.0: continue
+		var m0: Vector3 = mv[0].origin; var m1: Vector3 = mv[0] * Vector3(md.a * 400.0, 0, 0)
+		if absf(m0.x + m1.x) < 0.01 and absf(absf(m1.x) - 24.0) < 0.01 and absf(absf(m0.z) - 1.3) < 0.01: ways[int(m1.x > 0.0)] += 1
+	check(ways == [2, 2] and cmm.instance_count == st.car_data.size() and st.car_data.size() == 6, "two moving cars each way, every drawn car set up (%s of %d)" % [ways, cmm.instance_count])
 	check(n_crown > 0 and n_trunk > 0 and crowns == n_crown and trunks == n_trunk, "street trees wear leaf-card crowns and bark (%d/%d crowns, %d/%d trunks)" % [crowns, n_crown, trunks, n_trunk])
 	var lc_img: Image = (load("res://assets/textures/leaf001_cluster.png") as Texture2D).get_image()
 	check(lc_img.detect_alpha() != Image.ALPHA_NONE and lc_img.has_mipmaps(), "the leaf-cluster image has a cut-out and mipmaps")
