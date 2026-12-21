@@ -9,7 +9,7 @@ var spin := 0.0     # sun angle about the Earth axis: day and night sweep across
 var axis := Vector3.UP
 
 func _ready() -> void:
-	unit_m = 1.0e6; lo = 3.9; hi = 99.0; fade = 0.3; frame = "world"
+	unit_m = 1.0e6; lo = 3.9; hi = 9.8; fade = 0.3; frame = "world"   # space_level draws Earth beyond
 	var mesh := SphereMesh.new(); mesh.radius = R; mesh.height = R * 2.0
 	mesh.radial_segments = 256; mesh.rings = 128
 	mat = ShaderMaterial.new(); mat.shader = load("res://shaders/planet.gdshader")
@@ -51,8 +51,8 @@ func update(l: float, view_m: float, px_m: float, a: float) -> void:
 	var dt := get_process_delta_time()
 	mat.set_shader_parameter("cloud_shift", t * 0.0011)
 	# Day and night sweep while the whole globe is in view; back to the city's own sun before we land.
-	if l > 6.3: spin = wrapf(spin + dt * 0.07, -PI, PI)
-	else: spin = lerpf(spin, 0.0, 1.0 - exp(-dt * 1.5))
+	if l > 6.3 and l < 8.3: spin = wrapf(spin + dt * 0.07, -PI, PI)
+	else: spin = lerpf(spin, 0.0, 1.0 - exp(-dt * 1.5))   # out in space the sunlight comes from the Sun drawn there
 	var sd: Vector3 = rig.SUN.rotated(axis, spin)
 	mat.set_shader_parameter("sun_dir", sd); atmo.set_shader_parameter("sun_dir", sd)
 	var pr: float = maxf(rig.vax_k, rig.mask_k * 0.6)

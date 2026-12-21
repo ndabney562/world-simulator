@@ -14,10 +14,14 @@ var mask_btn: Button
 var ladder: Control
 var lad_marker: Label
 var flash_t := {}
-const LAD_TOP := 170.0
-const LAD_BOT := 900.0
+const LAD_TOP := 140.0
+const LAD_BOT := 960.0
 ## Familiar things for the scale readout: size in metres, name.
 const THINGS := [
+	[9.0e25, "the cosmic web we have mapped"], [4.9e24, "Laniakea, our supercluster"], [9.5e22, "the Local Group"],
+	[9.5e20, "the Milky Way"], [1.9e19, "the Milky Way's thickness"], [4.0e16, "the way to the nearest star"],
+	[3.0e15, "the Oort cloud"], [9.0e12, "Neptune's orbit"], [3.0e11, "Earth's orbit"], [1.39e9, "the Sun"],
+	[7.7e8, "the Moon's orbit"],
 	[1.2742e7, "Earth's width"], [4.5e6, "the USA, coast to coast"], [1.9e5, "Long Island"],
 	[2.1e4, "Manhattan"], [4.0e3, "Central Park"], [1.8e3, "Brooklyn Bridge"],
 	[110.0, "a football field"], [12.0, "a city bus"], [1.7, "a person"], [0.19, "a hand"],
@@ -26,7 +30,10 @@ const THINGS := [
 	[2.0e-6, "a bacterium"], [1.0e-7, "a virus"], [1.8e-8, "a virus spike"], [5.0e-9, "a cell membrane's thickness"],
 	[1.0e-9, "a sugar molecule"], [2.8e-10, "a water molecule"], [1.4e-10, "a carbon atom"], [1.0e-11, "a carbon atom's inner shell"],
 ]
-const LAD_NAMES := {7: "10,000 km", 6: "1,000 km", 5: "100 km", 4: "10 km", 3: "1 km", 2: "100 m",
+const LAD_NAMES := {26: "10 billion ly", 25: "1 billion ly", 24: "100 million ly", 23: "10 million ly",
+	22: "1 million ly", 21: "100,000 ly", 20: "10,000 ly", 19: "1,000 ly", 18: "100 ly", 17: "10 ly", 16: "1 ly",
+	15: "0.1 ly", 14: "700 AU", 13: "70 AU", 12: "7 AU", 11: "100M km", 10: "10M km", 9: "1M km", 8: "100,000 km",
+	7: "10,000 km", 6: "1,000 km", 5: "100 km", 4: "10 km", 3: "1 km", 2: "100 m",
 	1: "10 m", 0: "1 m", -1: "10 cm", -2: "1 cm", -3: "1 mm", -4: "100 µm", -5: "10 µm", -6: "1 µm",
 	-7: "100 nm", -8: "10 nm", -9: "1 nm", -10: "100 pm", -11: "10 pm"}
 var lad_top_note: Label
@@ -38,6 +45,14 @@ const CREDITS := "Earth, night, cloud and Milky Way textures: Solar System Scope
 ## Bands from far to near: lower bound of L, name, caption, with masks on, with the vaccine on ("" = same).
 ## "{trend}" becomes what the front is doing now (from R).
 const BANDS := [
+	[22.8, "The cosmic web", "Each dot is a galaxy. They gather in threads and knots round empty voids. Generated, except the Virgo Cluster.", "Masks and vaccines act on people; from here nothing they do can be seen.", "Masks and vaccines act on people; from here nothing they do can be seen."],
+	[21.6, "Our Local Group", "The Milky Way, Andromeda and dozens of small galaxies, held together by gravity.", "Masks and vaccines act on people; from here nothing they do can be seen.", "Masks and vaccines act on people; from here nothing they do can be seen."],
+	[19.4, "The Milky Way", "About 200 billion stars in a slowly turning spiral. The Sun is out in one arm.", "Masks and vaccines act on people; from here nothing they do can be seen.", "Masks and vaccines act on people; from here nothing they do can be seen."],
+	[16.3, "Nearby stars", "The nearest and brightest stars, at their real places and colours.", "Masks and vaccines act on people; from here nothing they do can be seen.", "Masks and vaccines act on people; from here nothing they do can be seen."],
+	[14.3, "The Oort cloud", "A shell of icy comets round the Sun, more than a light-year across.", "Masks and vaccines act on people; from here nothing they do can be seen.", "Masks and vaccines act on people; from here nothing they do can be seen."],
+	[11.3, "The solar system", "Eight planets circle the Sun, at their places for today. Dots are enlarged so you can see them.", "Masks and vaccines act on people; from here nothing they do can be seen.", "Masks and vaccines act on people; from here nothing they do can be seen."],
+	[10.6, "Inner planets", "Mercury, Venus, Earth and Mars circle the Sun. Time runs faster out here.", "Masks and vaccines act on people; from here nothing they do can be seen.", "Masks and vaccines act on people; from here nothing they do can be seen."],
+	[9.0, "Earth and Moon", "The Moon circles Earth once a month, 384,000 km away.", "Masks and vaccines act on people; from here nothing they do can be seen.", "Masks and vaccines act on people; from here nothing they do can be seen."],
 	[6.4, "Earth", "Red glow: places the virus has reached.", "Masks: fewer new places turn red. {trend}", "Blue: protected places. {trend}"],
 	[5.0, "US East Coast", "The outbreak follows the cities, lit at night.", "Masks and distance slow it. {trend}", "Blue: protected places. {trend}"],
 	[3.9, "New York City", "Each red patch is a neighbourhood with cases.", "Fewer neighbourhoods catch it. {trend}", "Blue patches: people protected. {trend}"],
@@ -131,7 +146,7 @@ func _toggle(root: Control, text: String, side: int, col: Color) -> Button:
 	root.add_child(b)
 	return b
 
-## Powers of ten from Earth to an atom, with a marker at the current view height.
+## Powers of ten from the cosmic web to an atom, with a marker at the current view height.
 func _build_ladder(root: Control) -> void:
 	ladder = Control.new(); ladder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ladder.anchor_left = 1.0; ladder.anchor_right = 1.0
@@ -146,12 +161,13 @@ func _build_ladder(root: Control) -> void:
 		var tick := ColorRect.new(); tick.color = Color(1, 1, 1, 0.6)
 		tick.position = Vector2(88, y - 1); tick.size = Vector2(11, 2); tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		ladder.add_child(tick)
-		var l := _label(ladder, 14, Vector2(0, y - 10)); l.text = LAD_NAMES[k]
+		var l := _label(ladder, 12, Vector2(0, y - 9)); l.text = LAD_NAMES[k]
 		l.size = Vector2(84, 20); l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		l.modulate = Color(1, 1, 1, 0.7)
 	# The ladder spans the finished scales; the rest of the range is named, not faked.
 	lad_top_note = _label(ladder, 13, Vector2(-6, LAD_TOP - 68))
 	lad_top_note.text = "▲ %d more\npowers of ten:\nnot built yet" % Scales.unbuilt_above()
+	lad_top_note.visible = Scales.unbuilt_above() > 0
 	lad_bot_note = _label(ladder, 13, Vector2(-6, LAD_BOT + 20))
 	lad_bot_note.text = "▼ %d more\npowers of ten:\nnot built yet" % Scales.unbuilt_below()
 	for n in [lad_top_note, lad_bot_note]:
@@ -161,7 +177,7 @@ func _build_ladder(root: Control) -> void:
 	lad_marker.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
 
 func _lad_y(l: float) -> float:
-	return lerpf(LAD_TOP, LAD_BOT, (7.0 - clampf(l, Scales.BUILT_MIN, 7.0)) / (7.0 - Scales.BUILT_MIN))
+	return lerpf(LAD_TOP, LAD_BOT, (Scales.BUILT_MAX - clampf(l, Scales.BUILT_MIN, Scales.BUILT_MAX)) / (Scales.BUILT_MAX - Scales.BUILT_MIN))
 
 ## Briefly highlights the control the demo is using, so a viewer sees what was tapped.
 func flash(act: String) -> void:

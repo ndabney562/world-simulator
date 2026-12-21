@@ -61,6 +61,8 @@ var focus_lon := Terrain.LON
 const RECENTRE_M := 20000.0
 const GLOBE_L := 4.6           # above this one-finger drags turn the globe
 const GLOBE_HOLD_L := 4.8      # the view waits above the city here while a new field builds
+const SPACE_L := 9.6           # above this one-finger drags orbit the view (the globe is a dot)
+var tilt := 0.0                # extra camera pitch (radians) set by dragging at space scales
 var _ter_task := -1
 var _ter_out := {}
 const CELL_REACH := 0.1        # metres you can travel through the cells from where you entered (the lattice streams)
@@ -110,7 +112,7 @@ func _ready() -> void:
 	env.fog_light_color = Color(0.62, 0.72, 0.84); env.fog_sun_scatter = 0.15; env.fog_sky_affect = 0.0
 	we.environment = env; add_child(we)
 
-	for script_path in ["planet_level", "city_level", "street_level", "skin_level", "cell_level", "molecule_level"]:
+	for script_path in ["space_level", "planet_level", "city_level", "street_level", "skin_level", "cell_level", "molecule_level"]:
 		var path := "res://scripts/%s.gd" % script_path
 		if ResourceLoader.exists(path):
 			var lv: ZoomLevel = load(path).new()
@@ -202,6 +204,10 @@ func _drag(pos: Vector2, rel: Vector2) -> void:
 	if walking(L):
 		walk(rel)
 		return
+	if L >= SPACE_L:
+		yaw -= rel.x * 0.006
+		tilt = clampf(tilt + rel.y * 0.004, -1.25, 0.35)
+		return
 	var fr := pan_frame(L)
 	if fr == "" and L >= GLOBE_L:
 		_globe_drag(pos, rel)
@@ -268,6 +274,7 @@ func zoom_at(p: Vector2, dl: float) -> void:
 	var l0 := L_target
 	L_target = clampf(L_target + dl, L_MIN, L_MAX)
 	dl = L_target - l0
+	if L >= SPACE_L: return   # out in space the zoom is centred: there is no ground to keep under the finger
 	var fr := pan_frame(L_target)
 	if L >= GLOBE_L and (fr == "" or pan_frame(L) != fr):
 		# Globe on screen (also when this step takes the zoom below it): turn the touched place
@@ -463,7 +470,7 @@ func _pinch_dist() -> float:
 ## Camera pitch above the horizon for a given L (degrees).
 func pitch_for(l: float) -> float:
 	# Steep (>= 40 deg) until the camera is inside the street canyon, so the near row never blocks the view.
-	var keys := [[-3.2, 50.0], [-1.9, 40.0], [-0.8, 0.0], [0.2, 5.0], [0.6, 16.0], [1.05, 40.0], [2.2, 42.0], [3.6, 48.0], [5.0, 62.0], [6.6, 78.0]]
+	var keys := [[-3.2, 50.0], [-1.9, 40.0], [-0.8, 0.0], [0.2, 5.0], [0.6, 16.0], [1.05, 40.0], [2.2, 42.0], [3.6, 48.0], [5.0, 62.0], [6.6, 78.0], [9.4, 78.0], [11.0, 58.0], [19.6, 58.0], [21.0, 48.0]]
 	if l <= keys[0][0]: return keys[0][1]
 	for i in range(1, keys.size()):
 		if l <= keys[i][0]:
@@ -499,7 +506,8 @@ func _process(dt: float) -> void:
 	if free >= 1.0: yaw = wrapf(yaw, -PI, PI)
 	var a := yaw * free
 	if free < 0.001: yaw = 0.0
-	var p := deg_to_rad(pitch_for(L))
+	if L < SPACE_L - 0.2: tilt = lerpf(tilt, 0.0, 1.0 - exp(-dt * 3.0))
+	var p := clampf(deg_to_rad(pitch_for(L)) + tilt * smoothstep(SPACE_L - 0.2, SPACE_L, L), -1.45, 1.45)
 	var dir := Vector3(cos(p) * cos(a), sin(p), cos(p) * sin(a))
 	cam.position = dir * CAM_DIST
 	var up := Vector3.UP if p < 1.5 else Vector3(-cos(a), 0, -sin(a))
@@ -507,6 +515,7 @@ func _process(dt: float) -> void:
 	sky_mat.set_shader_parameter("day", smoothstep(5.3, 4.3, L))
 	sky_mat.set_shader_parameter("micro", smoothstep(-3.6, -3.9, L))
 	sky_mat.set_shader_parameter("atom", smoothstep(-8.2, -9.2, L))
+	sky_mat.set_shader_parameter("deep", smoothstep(18.8, 20.2, L))
 	sun.shadow_enabled = L < 3.0 and L > -1.5
 	env.fog_enabled = L < 4.6 and L > -1.0
 	# Fog is set per metre, so a street-sized view gets almost none and a city-sized one gets haze.
