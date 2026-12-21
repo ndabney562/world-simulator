@@ -134,10 +134,11 @@ static func decode(b: PackedByteArray, want: Array = LAYERS) -> Dictionary:
 			match f:
 				2:
 					var fend := _end(b, p)
-					var ft := {"type": 0, "tags": PackedInt64Array(), "geom": PackedInt64Array()}
+					var ft := {"id": -1, "type": 0, "tags": PackedInt64Array(), "geom": PackedInt64Array()}
 					while p[0] < fend:
 						var fk := _varint(b, p)
 						match fk >> 3:
+							1: ft["id"] = _varint(b, p)
 							2: ft["tags"] = _packed(b, p)
 							3: ft["type"] = _varint(b, p)
 							4: ft["geom"] = _packed(b, p)
@@ -152,7 +153,7 @@ static func decode(b: PackedByteArray, want: Array = LAYERS) -> Dictionary:
 			var tags := {}; var tg: PackedInt64Array = ft["tags"]
 			for ti in range(0, tg.size() - 1, 2):
 				if tg[ti] < keys.size() and tg[ti + 1] < vals.size(): tags[keys[tg[ti]]] = vals[tg[ti + 1]]
-			fo.append({"type": ft["type"], "tags": tags, "geom": _geom(ft["geom"])})
+			fo.append({"id": ft["id"], "type": ft["type"], "tags": tags, "geom": _geom(ft["geom"])})
 		out[name] = {"extent": extent, "features": fo}
 	if p[1] or p[0] > b.size(): return {"error": "truncated"}
 	return out
@@ -223,25 +224,14 @@ static func clip_to_tile(pg: Array, ext: float) -> Array:
 		out.append([rings, cuts])
 	return out
 
-## The point a cut building is keyed by (its look and stand-in height): the middle of its first cut
-## edge, which both halves share, so the two halves match. INF for a whole building.
-static func cut_key(rings: Array, cuts: Array) -> Vector2:
-	var best := Vector2.INF
-	for i in cuts.size():
-		var fl: PackedByteArray = cuts[i]; var r: PackedVector2Array = rings[i]
-		for k in fl.size():
-			if fl[k] == 0: continue
-			var m := (r[k] + r[(k + 1) % r.size()]) * 0.5
-			if best == Vector2.INF or m.x < best.x - 1e-3 or (absf(m.x - best.x) <= 1e-3 and m.y < best.y): best = m
-	return best
-
 ## Decoded tile -> features in ground metres of the current field (Terrain.ground_of):
-## {"buildings": [[rings, h, min_h, cuts, key]], "roads": [[line, class, own pieces]], "water": [rings], "park": [rings]},
+## {"buildings": [[rings, h, min_h, cuts, id]], "roads": [[line, class, own pieces]], "water": [rings], "park": [rings]},
 ## where rings[0] is the outline and the rest are holes (courtyards, islands).
 static func to_ground(t: Vector2i, d: Dictionary) -> Dictionary:
 	var a := lat_lon_of(t, 0.0, 0.0); var b := lat_lon_of(t, 1.0, 1.0)
 	var nw := Terrain.ground_of(a.x, a.y); var se := Terrain.ground_of(b.x, b.y)
-	var out := {"buildings": [], "roads": [], "water": [], "park": []}
+	var out := {"buildings": [], "roads": [], "water": [], "park": [], "square": PackedVector2Array([nw, Vector2(se.x, nw.y), se, Vector2(nw.x, se.y)]),
+		"has_data": d.values().any(func(l): return l is Dictionary and not l.get("features", []).is_empty())}
 	var conv := func(r: PackedVector2Array, ext: float) -> PackedVector2Array:
 		var o := PackedVector2Array(); o.resize(r.size())
 		var k := (se - nw) / ext
@@ -257,8 +247,10 @@ static func to_ground(t: Vector2i, d: Dictionary) -> Dictionary:
 					var rr := []
 					for r in part[0]: rr.append(conv.call(r, ext))
 					if into == "buildings":
-						var hm := building_h(f["tags"]); var key := cut_key(part[0], part[1])
-						out[into].append([rr, hm.x, hm.y, part[1], key if key == Vector2.INF else conv.call(PackedVector2Array([key]), ext)[0]])
+						# A building cut by tile seams is keyed (look, stand-in height) by its map id, which
+						# every tile's piece shares; a whole building by where it stands.
+						var hm := building_h(f["tags"])
+						out[into].append([rr, hm.x, hm.y, part[1], int(f.get("id", -1)) if not part[1].is_empty() else -1])
 					else: out[into].append(rr)
 	polys.call("building", func(tg): return not tg.get("hide_3d", false), "buildings")
 	polys.call("water", func(_tg): return true, "water")
@@ -286,13 +278,14 @@ static func to_ground(t: Vector2i, d: Dictionary) -> Dictionary:
 static func raster(c: Vector2, half: float, n: int, grounds: Array) -> Image:
 	var s := 2.0 * half / n
 	var o := c - Vector2(half, half)
-	var px := PackedByteArray(); px.resize(n * n * 3)
+	var px := PackedByteArray(); px.resize(n * n * 4)
 	for g in grounds:
+		if g.get("has_data", true): _fill(px, n, 3, o, s, [g["square"]])   # a: where map data covers (an empty tile leaves the coast as it was)
 		for rr in g["water"]: _fill(px, n, 2, o, s, rr)
 		for rr in g["park"]: _fill(px, n, 1, o, s, rr)
 	for g in grounds:
 		for rd in g["roads"]: _stroke(px, n, 0, o, s, rd[0], road_half_w(rd[1]))
-	var img := Image.create_from_data(n, n, false, Image.FORMAT_RGB8, px)
+	var img := Image.create_from_data(n, n, false, Image.FORMAT_RGBA8, px)
 	img.generate_mipmaps()
 	return img
 
@@ -320,10 +313,10 @@ static func _fill(px: PackedByteArray, n: int, ch: int, o: Vector2, s: float, ri
 		var xs: Array = rows[k]
 		if xs.size() < 2: continue
 		xs.sort()
-		var base := (j0 + k) * n * 3 + ch
+		var base := (j0 + k) * n * 4 + ch
 		for m in range(0, xs.size() - 1, 2):
 			for i in range(maxi(0, ceili(xs[m] - 0.5)), mini(n - 1, ceili(xs[m + 1] - 0.5) - 1) + 1):
-				px[base + i * 3] = 255
+				px[base + i * 4] = 255
 
 ## Draws a line hw metres either side of its centre into channel ch, softened over one pixel.
 static func _stroke(px: PackedByteArray, n: int, ch: int, o: Vector2, s: float, line: PackedVector2Array, hw: float) -> void:
@@ -338,7 +331,7 @@ static func _stroke(px: PackedByteArray, n: int, ch: int, o: Vector2, s: float, 
 				var p := Vector2(k + 0.5, j + 0.5)
 				var t := clampf((p - a).dot(ab) / l2, 0.0, 1.0)
 				var v := int(clampf(w + 0.5 - p.distance_to(a + ab * t), 0.0, 1.0) * 255.0)
-				var at := (j * n + k) * 3 + ch
+				var at := (j * n + k) * 4 + ch
 				if v > px[at]: px[at] = v
 
 ## Road half-width in metres by OpenMapTiles class.

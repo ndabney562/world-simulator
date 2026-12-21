@@ -393,12 +393,12 @@ func settle_anchor(f: Vector2, reach: float) -> bool:
 	# A street the player is already on is never moved.
 	var map_due: bool = wants_map and not _osm_off and not built_osm and not Terrain.at_home(f) and not (rig != null and rig.L < 3.05)
 	if f.distance_to(built_anchor) <= reach and built_street and not map_due: return true
-	var c := _search_centre(f, nearest_street(f))
-	if c == Vector2.INF: return false
-	if map_due and not _tiles_in(focus_q(f)):
+	if map_due and not _tiles_in(focus_q(f)):   # before any refusal: the map may hold a road the town lacks
 		if _dive_since < 0: _dive_since = Time.get_ticks_msec(); _dive_f = f
 		if _dive_waiting(): settle_waiting = true; return false
 	else: _dive_since = -1
+	var c := _search_centre(f, nearest_street(f))
+	if c == Vector2.INF: return false
 	if map_due and f.distance_to(built_anchor) <= reach and built_street and c == built_req: return true
 	if c == built_anchor or c == built_req: return built_street   # the map may have found no street here
 	if osm_need(c).all(func(t): return osm.has(t)):
@@ -446,7 +446,8 @@ func _finish_task() -> void:
 	# A settle build is for a zoom still held above the street; once the player has gone on (into
 	# the drawn street, or back out), it is no longer wanted.
 	var unwanted: bool = settling and rig != null and rig._resume_L == INF
-	if moves and rig and ((rig.L < 3.05 and (streamed or on_street)) or unwanted):
+	var held: bool = settling and rig != null and rig._resume_L < INF   # a dive is waiting for this very build
+	if moves and rig and not held and ((rig.L < 3.05 and (streamed or on_street)) or unwanted):
 		_result = {}; _searched_f = Vector2.INF; return
 	_apply(_result)
 
@@ -671,12 +672,14 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 			for q in outer: bb = bb.expand(q)
 			if hole.grow(2.0).intersects(bb): continue
 			var cuts: Array = bl[3] if bl.size() > 3 else []
-			var key: Vector2 = bl[4] if bl.size() > 4 else Vector2.INF
-			var bl_ll := Terrain.lat_lon(outer[0] if key == Vector2.INF else key)   # halves of a cut building match
-			var rng := RandomNumberGenerator.new(); rng.seed = hash(Vector2i(roundi(bl_ll.x * 1e5), roundi(bl_ll.y * 1e5)))
+			var fid: int = bl[4] if bl.size() > 4 else -1
+			var cut := not cuts.is_empty()
+			var bl_ll := Terrain.lat_lon(outer[0])
+			var rng := RandomNumberGenerator.new()
+			rng.seed = hash(fid) if cut and fid >= 0 else hash(Vector2i(roundi(bl_ll.x * 1e5), roundi(bl_ll.y * 1e5)))   # pieces of a cut building match
 			var h: float = bl[1]; var mn: float = bl[2]
 			# No height in the data (the tiles' 5 m stand-in): the local style's, except for sheds.
-			if _stand_in_h(h, key != Vector2.INF, absf(OsmTiles.ring_area(outer))): h = rng.randf_range(hr.x, hr.y)
+			if _stand_in_h(h, cut, absf(OsmTiles.ring_area(outer))): h = rng.randf_range(hr.x, hr.y)
 			var t: Color = tints[rng.randi() % tints.size()]
 			t = t.lightened(rng.randf_range(0.0, 0.12)); t.a = rng.randf()
 			_osm_building(v, nrm, uv, uv2, col, rings, h, mn, t, st, unit_m, cuts)

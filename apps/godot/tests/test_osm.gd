@@ -167,13 +167,12 @@ func _initialize() -> void:
 	var east := [PackedVector2Array([Vector2(-64, 100), Vector2(116, 100), Vector2(116, 300), Vector2(-64, 300)]),
 		PackedVector2Array([Vector2(-36, 160), Vector2(-36, 240), Vector2(34, 240), Vector2(34, 160)])]
 	var st0: Dictionary = load("res://scripts/building_style.gd").STYLES.values()[0]
-	var roof_a := 0.0; var seam_walls := 0; var in_court := 0; var keys := []
+	var roof_a := 0.0; var seam_walls := 0; var in_court := 0
 	for side in 2:
 		var cp: Array = west if side == 0 else east
 		var seam_x := 4096.0 if side == 0 else 0.0
 		var shift := 0.0 if side == 0 else 4096.0
 		for sp in OsmTiles.clip_to_tile(cp, 4096.0):
-			var k: Vector2 = OsmTiles.cut_key(sp[0], sp[1]); keys.append(k + Vector2(shift, 0.0))
 			var sv := PackedVector3Array(); var sn_ := PackedVector3Array(); var su := PackedVector2Array(); var su2 := PackedVector2Array(); var sc := PackedColorArray()
 			City2._osm_building(sv, sn_, su, su2, sc, sp[0], 12.0, 0.0, Color.WHITE, st0, 1.0, sp[1])
 			for ti in range(0, sv.size(), 3):
@@ -185,12 +184,27 @@ func _initialize() -> void:
 				elif absf(p0.z + seam_x) < 0.01 and absf(p1.z + seam_x) < 0.01 and absf(p2.z + seam_x) < 0.01: seam_walls += 1
 	check(absf(roof_a - (232.0 * 200.0 - 70.0 * 80.0)) < 2.0, "a seam building's two halves roof it once (%.0f m2)" % roof_a)
 	check(seam_walls == 0 and in_court == 0, "no wall along the seam, the courtyard open (%d walls, %d in yard)" % [seam_walls, in_court])
-	check(keys.size() == 2 and keys[0].distance_to(keys[1]) < 0.01, "the two halves share their key (one look, one height) %s" % [keys])
+	# A building over a four-tile corner: every tile's piece carries the same map id (one look, one height).
+	var ids := []
+	for q in 4:
+		var dx := 0.0 if q % 2 == 0 else -4096.0; var dy := 0.0 if q < 2 else -4096.0
+		var sq4 := PackedVector2Array([Vector2(4000 + dx, 4000 + dy), Vector2(4200 + dx, 4000 + dy), Vector2(4200 + dx, 4200 + dy), Vector2(4000 + dx, 4200 + dy)])
+		var fk := {"building": {"extent": 4096.0, "features": [{"id": 777, "type": 3, "tags": {}, "geom": [sq4]}]}}
+		for bl in OsmTiles.to_ground(t + Vector2i(q % 2, q / 2), fk)["buildings"]: ids.append(bl[4])
+	check(ids == [777, 777, 777, 777], "a building's pieces round a tile corner share one key %s" % [ids])
 	# Walking keeps to the mapped street: a 120 m road gives about 60 m each way from its middle.
 	var short_rd := {"roads": [[PackedVector2Array([Vector2(-60, 0), Vector2(60, 0)]), "minor"]]}
 	var sn: Array = City2._osm_snap(Vector2.ZERO - City2.ROAD_C, [short_rd])
 	var lim: Vector2 = sn[1]
 	check(lim.x < 70.0 and lim.y < 70.0 and lim.x + lim.y > 60.0, "walking stops where the mapped street ends (%s)" % lim)
+	# An empty tile (no data sent) leaves the coast alone; a tile with data marks what it covers.
+	var g_empty: Dictionary = OsmTiles.to_ground(t, {})
+	var g_full: Dictionary = OsmTiles.to_ground(t, d)
+	var ctr: Vector2 = (g_full["square"][0] + g_full["square"][2]) / 2.0
+	var img_e := OsmTiles.raster(ctr, 300.0, 64, [g_empty]); var img_f := OsmTiles.raster(ctr, 300.0, 64, [g_full])
+	check(not g_empty["has_data"] and img_e.get_pixel(32, 32).a < 0.01 and img_f.get_pixel(32, 32).a > 0.99, "an empty map tile does not turn water into land")
+	# The bundled tile's features carry their map ids.
+	check(d["building"]["features"][0]["id"] > 0, "map features keep their ids")
 	# A straight street mapped in short pieces still takes the street.
 	var pieces := PackedVector2Array()
 	for k in 7: pieces.append(Vector2(-60.0 + 20.0 * k, 3.0))
@@ -293,16 +307,18 @@ func _initialize() -> void:
 	rig.world_e = fq.x; rig.world_n = -fq.y
 	# Zooming onto a street that needs a map build holds the zoom while the worker builds it, then
 	# carries on to the zoom asked for.
-	city.built_anchor = fg2 + Vector2(3000.0, 0.0); city.built_req = city.built_anchor; city.built_street = false
+	city.built_anchor = fg2 + Vector2(3000.0, 0.0); city.built_req = city.built_anchor; city.built_street = true   # an old street, far off
 	rig.anchor_g = city.built_anchor; rig.anchor_ok = false
 	rig.focus_lat = Terrain.lat; rig.focus_lon = Terrain.lon
 	if not rig.levels.has(city): rig.levels.append(city)
 	rig.world_e_t = fq.x; rig.world_n_t = -fq.y; rig.L_target = 1.0
 	rig._clamp_targets()
 	check(city._task >= 0 and rig.L_target == rig.HOLD_L, "a map build for the street runs on the worker while the zoom holds")
+	rig.L = rig.HOLD_L   # the camera reaches the hold before the build lands
 	for i in 600:
 		await process_frame
 		if WorkerThreadPool.is_task_completed(city._task): break
+	city._finish_task()   # landing from the city's own frame, while the zoom is still held
 	rig._clamp_targets()
 	check(city._task < 0 and city.built_req == city._search_centre(fq, City2.nearest_street(fq)), "the held build lands (task %d, req %s, want %s, fg2 %s)" % [city._task, city.built_req, city._search_centre(fq, City2.nearest_street(fq)), fg2])
 	check(rig.L_target == (1.0 if city.built_street else rig.HOLD_L), "the zoom carries on once the street is built (L %.3f, street %s)" % [rig.L_target, city.built_street])
@@ -322,6 +338,12 @@ func _initialize() -> void:
 	check(not city.pending(), "the wait for map data is bounded")
 	rig.L = 2.0
 	check(city.settle_anchor(far_f, 50.0), "a street the player is already on is not held or moved")
+	city.wants_map = false; city._dive_since = -1
+	# A dive over a place with no generated street (a road only the map knows) waits for the map too.
+	city.wants_map = true; city._dive_since = -1; rig.L = 3.6; city.built_osm = false
+	var sea_f: Vector2 = sea
+	for nt in City2.osm_need(City2.focus_q(sea_f)): city.osm.erase(nt); city.osm_bad.erase(nt)
+	check(not city.settle_anchor(sea_f, 50.0) and city.settle_waiting, "a dive where only the map may have a road waits for it")
 	city.wants_map = false; city._dive_since = -1
 	# Decoded tiles are capped as they come in; tiles round the drawn city stay.
 	for k in 40: city.osm[Vector2i(100000 + k, 0)] = {}

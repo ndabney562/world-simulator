@@ -20,7 +20,7 @@ uniform vec2 g_origin = vec2(0.0);     // ground-space position of a road crossi
 uniform vec2 g_grid = vec2(0.0);       // the field's centre in blocks from home (mod 4096): keeps block looks fixed when it moves
 uniform float g_outbreak = 0.0;        // 0..1: infected blocks spread from where it started
 uniform vec2 g_ob = vec2(0.0);
-uniform sampler2D g_osm : filter_linear_mipmap, repeat_disable; // the real map round the street (OsmTiles.raster): r road, g green, b water
+uniform sampler2D g_osm : filter_linear_mipmap, repeat_disable; // the real map round the street (OsmTiles.raster): r road, g green, b water, a covered by map data
 uniform vec4 g_osm_rect = vec4(0.0, 0.0, 1.0, 0.0);  // xy: ground point of its north-west corner, z: its size in m, w: 1 when drawn
 uniform vec2 g_road = vec2(0.0);       // block offset modulo the country-road periods (4, 9)         // ground point where the outbreak started
 uniform float g_protect = 0.0;         // 0..1: share of sick blocks shown protected (blue)
@@ -93,7 +93,7 @@ vec4 g_ground(vec2 p, float fw) {
 	vec2 ou = (p - g_osm_rect.xy) / g_osm_rect.z;
 	float ow = g_osm_rect.w * smoothstep(0.0, 0.06, min(min(ou.x, 1.0 - ou.x), min(ou.y, 1.0 - ou.y)));
 	if (ow > 0.0) {
-		vec3 om = texture(g_osm, ou).rgb;
+		vec4 om4 = texture(g_osm, ou); vec3 om = om4.rgb;
 		vec3 lot = vec3(0.12, 0.112, 0.10) * (0.85 + 0.3 * g_fbm(p / 40.0));    // yards, courts and pavements
 		vec3 real = mix(lot, park, om.g);
 		real = mix(real, asphalt * 1.6, om.r);
@@ -102,7 +102,7 @@ vec4 g_ground(vec2 p, float fw) {
 		float osick = mix(step(g_hash(gcell + 3.7), 0.4 * reach) * step(0.0005, g_outbreak), sick_avg, smoothstep(30.0, 400.0, fw));
 		real = mix(real, mix(vec3(0.42, 0.035, 0.02), vec3(0.06, 0.22, 0.62), prot), osick * 0.6 * (1.0 - om.r));
 		ground = mix(ground, real, ow);
-		land = mix(land, 1.0 - om.b, ow);
+		land = mix(land, 1.0 - om.b, ow * om4.a);   // no map data (an empty tile): the coast stays as it was
 	}
 	return vec4(mix(water, ground, land), 1.0 - land);
 }
