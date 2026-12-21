@@ -22,7 +22,7 @@ void vertex() { lpos = VERTEX; }
 vec2 equirect(vec3 e) { return vec2(atan(-e.z, e.x) / TAU + 0.5, 0.5 - asin(clamp(e.y, -1.0, 1.0)) / PI); }
 
 void fragment() {
-	vec3 n = normalize(lpos + vec3(0.0, radius, 0.0));
+	vec3 n = normalize(lpos);   // the sphere mesh is centred, so its local position is the normal
 	vec3 e = to_earth * n;
 	vec2 uv = equirect(e);
 	vec3 day = texture(day_tex, uv).rgb;
@@ -59,9 +59,11 @@ void fragment() {
 	float r = length(pm);
 	float edge = r * (0.8 + 0.4 * g_fbm(pm / 20000.0));
 	float patch = (1.0 - smoothstep(18000.0, 42000.0, edge)) * smoothstep(6.4, 5.5, lv);
-	vec4 g = g_ground(pm, px_m);
-	day = mix(day, g.rgb, patch);
-	ocean = mix(ocean, g.a, patch);
+	if (patch > 0.0) {   // local terrain costs texture reads and noise: only where it shows
+		vec4 g = g_ground(pm, px_m);
+		day = mix(day, g.rgb, patch);
+		ocean = mix(ocean, g.a, patch);
+	}
 
 	float ndl = dot(n, normalize(sun_dir));
 	float lit = smoothstep(-0.12, 0.25, ndl);

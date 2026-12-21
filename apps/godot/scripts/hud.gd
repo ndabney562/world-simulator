@@ -7,6 +7,10 @@ var scale_lbl: Label
 var caption: Label
 var button: Button
 var status: Label
+var credits: Label
+
+## Third-party assets bundled in this build (CC BY 4.0 asks for credit where the work is shown).
+const CREDITS := "Earth, night and cloud textures: Solar System Scope (solarsystemscope.com/textures), based on NASA data, resized and recoloured.\n\nPeople: derived from HSRD-100 scans by Digital Reality Lab (humanscanrepository.com), retopologised and re-textured.\n\nBoth licensed CC BY 4.0: creativecommons.org/licenses/by/4.0\n\nTap to close."
 
 ## Bands from far to near: lower bound of L, name, caption.
 const BANDS := [
@@ -49,6 +53,23 @@ func _ready() -> void:
 	status.offset_top = -140; status.offset_bottom = -90
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	status.visible = false
+
+	var cb := Button.new(); cb.text = "Credits"; cb.flat = true
+	cb.anchor_left = 1.0; cb.anchor_right = 1.0
+	cb.offset_left = -130; cb.offset_right = -16; cb.offset_top = 52; cb.offset_bottom = 92
+	cb.add_theme_font_size_override("font_size", 18)
+	cb.add_theme_color_override("font_color", Color(1, 1, 1, 0.75))
+	root.add_child(cb)
+	credits = _label(root, 20, Vector2(0, 0))
+	credits.set_anchors_preset(Control.PRESET_FULL_RECT)
+	credits.offset_left = 36; credits.offset_right = -36; credits.offset_top = 160; credits.offset_bottom = -300
+	credits.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	credits.text = CREDITS; credits.visible = false
+	var bg := StyleBoxFlat.new(); bg.bg_color = Color(0, 0, 0, 0.8); bg.set_corner_radius_all(16); bg.set_content_margin_all(20)
+	credits.add_theme_stylebox_override("normal", bg)
+	credits.mouse_filter = Control.MOUSE_FILTER_STOP
+	credits.gui_input.connect(func(ev): if ev is InputEventMouseButton and ev.pressed: credits.visible = false)
+	cb.pressed.connect(func(): credits.visible = not credits.visible)
 
 func _label(parent: Control, size: int, pos: Vector2) -> Label:
 	var l := Label.new(); l.position = pos

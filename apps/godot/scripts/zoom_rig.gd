@@ -144,9 +144,9 @@ func _process(dt: float) -> void:
 		if demo_t > DEMO_KEYS[-1][0]: get_tree().quit()
 	else:
 		L = lerpf(L, L_target, 1.0 - exp(-dt * 7.0))
-	frame_ms.append(dt * 1000.0)
+	if demo or bench: frame_ms.append(dt * 1000.0)   # samples only when they are printed
 	if bench and frame_ms.size() > 330: demo = true; get_tree().quit()
-	frame_l.append(L)
+	if demo or bench: frame_l.append(L)
 	var view_m := pow(10.0, L)
 	var m_per_unit := view_m / VIEW_UNITS
 	# Free orbit at large scales; locks onto the skin normal (+X) as we close in.

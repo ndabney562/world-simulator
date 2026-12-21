@@ -1,4 +1,5 @@
 shader_type spatial;
+render_mode depth_prepass_alpha;   // ALPHA puts it in the transparent pass; keep correct depth
 uniform float px_m = 1.0;
 uniform float alpha = 1.0;
 uniform float outbreak = 0.0;

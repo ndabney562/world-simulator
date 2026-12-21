@@ -6,7 +6,7 @@ uniform float alpha = 1.0;
 varying vec3 lpos;
 void vertex() { lpos = VERTEX; }
 void fragment() {
-	vec3 n = normalize(lpos + vec3(0.0, radius, 0.0));
+	vec3 n = normalize(lpos);   // the sphere mesh is centred, so its local position is the normal
 	float ndl = dot(n, normalize(sun_dir));
 	vec3 v = normalize(-VERTEX);
 	float f = pow(max(dot(-normalize(NORMAL), v), 0.0), 3.5);
