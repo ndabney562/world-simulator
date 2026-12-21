@@ -112,7 +112,7 @@ func _ready() -> void:
 	env.fog_light_color = Color(0.62, 0.72, 0.84); env.fog_sun_scatter = 0.15; env.fog_sky_affect = 0.0
 	we.environment = env; add_child(we)
 
-	for script_path in ["space_level", "planet_level", "city_level", "street_level", "skin_level", "cell_level", "molecule_level"]:
+	for script_path in ["space_level", "planet_level", "city_level", "street_level", "skin_level", "cell_level", "molecule_level", "subatomic_level"]:
 		var path := "res://scripts/%s.gd" % script_path
 		if ResourceLoader.exists(path):
 			var lv: ZoomLevel = load(path).new()
@@ -540,6 +540,7 @@ func _process(dt: float) -> void:
 		if lv.has_method("poll"): lv.poll()
 	for lv in levels:
 		lv.apply(L, view_m, m_per_unit, px_m)
+		if not lv.visible: continue   # far from its band a level's offset in render units overflows a float
 		# Travel: the level slides under the fixed camera by the focus offset, in render units.
 		if lv.frame == "world": lv.position = (Vector3(world_n, 0.0, world_e) + lv.anchor_m) / m_per_unit
 		elif lv.frame == "cell": lv.position = -Vector3(0.0, micro_y - cell_oy, micro_z - cell_oz) / m_per_unit

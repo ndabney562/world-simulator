@@ -29,13 +29,16 @@ const THINGS := [
 	[7.0e-5, "a hair's width"], [3.0e-5, "a skin cell"], [8.0e-6, "a red blood cell"],
 	[2.0e-6, "a bacterium"], [1.0e-7, "a virus"], [1.8e-8, "a virus spike"], [5.0e-9, "a cell membrane's thickness"],
 	[1.0e-9, "a sugar molecule"], [2.8e-10, "a water molecule"], [1.4e-10, "a carbon atom"], [1.0e-11, "a carbon atom's inner shell"],
+	[5.0e-15, "a carbon nucleus"], [1.7e-15, "a proton"], [1.0e-19, "the smallest size probed"],
+	[1.6e-35, "the Planck length"],
 ]
 const LAD_NAMES := {26: "10 billion ly", 25: "1 billion ly", 24: "100 million ly", 23: "10 million ly",
 	22: "1 million ly", 21: "100,000 ly", 20: "10,000 ly", 19: "1,000 ly", 18: "100 ly", 17: "10 ly", 16: "1 ly",
 	15: "0.1 ly", 14: "700 AU", 13: "70 AU", 12: "7 AU", 11: "100M km", 10: "10M km", 9: "1M km", 8: "100,000 km",
 	7: "10,000 km", 6: "1,000 km", 5: "100 km", 4: "10 km", 3: "1 km", 2: "100 m",
 	1: "10 m", 0: "1 m", -1: "10 cm", -2: "1 cm", -3: "1 mm", -4: "100 µm", -5: "10 µm", -6: "1 µm",
-	-7: "100 nm", -8: "10 nm", -9: "1 nm", -10: "100 pm", -11: "10 pm"}
+	-7: "100 nm", -8: "10 nm", -9: "1 nm", -10: "100 pm", -11: "10 pm",
+	-12: "1 pm", -13: "100 fm", -14: "10 fm", -15: "1 fm", -16: "0.1 fm", -17: "10 am", -18: "1 am"}
 var lad_top_note: Label
 var lad_bot_note: Label
 
@@ -69,7 +72,13 @@ const BANDS := [
 	[-8.3, "Spike meets receptor", "The cell's receptor protein. In an outbreak a virus spike's tip grips it here.", "Masks change nothing down here: they stop droplets, a million times bigger.", "An antibody covers the spike's tip, so it cannot grip the receptor."],
 	[-9.2, "Atoms", "Grey carbon, red oxygen, blue nitrogen, white hydrogen. Water jostles. Yellow dashes: hydrogen bonds.", "Masks change nothing down here: they stop droplets, a million times bigger.", "The antibody (gold carbons) holds the tip: no bonds reach the receptor."],
 	[-10.2, "One carbon atom", "Six electrons, drawn as a cloud: brighter where one is more likely to be.", "Vaccines and masks act on whole viruses; nothing they do changes one atom.", "Vaccines and masks act on whole viruses; nothing they do changes one atom."],
-	[-99.0, "Inside the atom", "Two inner electrons crowd round the nucleus, still 10,000 times smaller than this view.", "Vaccines and masks act on whole viruses; nothing they do changes one atom.", "Vaccines and masks act on whole viruses; nothing they do changes one atom."],
+	[-11.6, "Inside the atom", "Two inner electrons crowd round the nucleus, still 10,000 times smaller than this view.", "Vaccines and masks act on whole viruses; nothing they do changes one atom.", "Vaccines and masks act on whole viruses; nothing they do changes one atom."],
+	[-13.2, "The nucleus", "The bright point is the nucleus: 30,000 times smaller than the atom, yet almost all of its mass.", "Vaccines and masks act on whole viruses; nothing they do reaches inside an atom.", "Vaccines and masks act on whole viruses; nothing they do reaches inside an atom."],
+	[-14.6, "A carbon nucleus", "Six protons (red) and six neutrons (blue), held by the strong force and jostling all the time. Their arrangement here is a sketch.", "Vaccines and masks act on whole viruses; nothing they do reaches inside an atom.", "Vaccines and masks act on whole viruses; nothing they do reaches inside an atom."],
+	[-15.5, "Inside a proton", "Two up quarks and a down quark, tied by flickering gluon strings. Quark pairs flash in and out.", "Vaccines and masks act on whole viruses; nothing they do reaches inside an atom.", "Vaccines and masks act on whole viruses; nothing they do reaches inside an atom."],
+	[-19.4, "One quark", "No size has been measured: down to 10^-19 m a quark still looks like a point.", "Vaccines and masks act on whole viruses; nothing they do reaches inside an atom.", "Vaccines and masks act on whole viruses; nothing they do reaches inside an atom."],
+	[-32.6, "Nothing observed here", "No experiment has seen anything at these sizes. This stretch is left empty on purpose.", "Vaccines and masks act on whole viruses; nothing they do reaches inside an atom.", "Vaccines and masks act on whole viruses; nothing they do reaches inside an atom."],
+	[-99.0, "Spacetime foam: THEORETICAL", "An idea, not an observation: near the Planck length, space itself may churn. Nothing has tested it.", "Vaccines and masks act on whole viruses; nothing they do reaches inside an atom.", "Vaccines and masks act on whole viruses; nothing they do reaches inside an atom."],
 ]
 
 func _ready() -> void:
@@ -161,15 +170,27 @@ func _build_ladder(root: Control) -> void:
 		var tick := ColorRect.new(); tick.color = Color(1, 1, 1, 0.6)
 		tick.position = Vector2(88, y - 1); tick.size = Vector2(11, 2); tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		ladder.add_child(tick)
+		if k % 2 != 0: continue   # 60 powers of ten share the bar: name every other one
 		var l := _label(ladder, 12, Vector2(0, y - 9)); l.text = LAD_NAMES[k]
 		l.size = Vector2(84, 20); l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		l.modulate = Color(1, 1, 1, 0.7)
+	for k in range(-20, -35, -4):
+		var y := _lad_y(float(k))
+		var tk := ColorRect.new(); tk.color = Color(1, 1, 1, 0.3)
+		tk.position = Vector2(90, y - 1); tk.size = Vector2(9, 2); tk.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ladder.add_child(tk)
+		var lk := _label(ladder, 12, Vector2(0, y - 9)); lk.text = "10^%d m" % k
+		lk.size = Vector2(84, 20); lk.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		lk.modulate = Color(1, 1, 1, 0.5)
+	var pl := _label(ladder, 12, Vector2(0, _lad_y(Scales.PLANCK_L) - 9)); pl.text = "Planck"
+	pl.size = Vector2(84, 20); pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; pl.modulate = Color(1, 1, 1, 0.7)
 	# The ladder spans the finished scales; the rest of the range is named, not faked.
 	lad_top_note = _label(ladder, 13, Vector2(-6, LAD_TOP - 68))
 	lad_top_note.text = "▲ %d more\npowers of ten:\nnot built yet" % Scales.unbuilt_above()
 	lad_top_note.visible = Scales.unbuilt_above() > 0
 	lad_bot_note = _label(ladder, 13, Vector2(-6, LAD_BOT + 20))
 	lad_bot_note.text = "▼ %d more\npowers of ten:\nnot built yet" % Scales.unbuilt_below()
+	lad_bot_note.visible = Scales.unbuilt_below() > 0
 	for n in [lad_top_note, lad_bot_note]:
 		n.size = Vector2(108, 48); n.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		n.modulate = Color(1, 1, 1, 0.55)
@@ -189,7 +210,7 @@ static func compare_text(view_m: float) -> String:
 	for t in THINGS:
 		if view_m >= t[0] * 0.95:
 			var r: float = view_m / t[0]
-			var n := "%.1f" % r if r < 9.95 else "%d" % int(round(r))
+			var n := "%.1f" % r if r < 9.95 else ("%d" % int(round(r)) if r < 1.0e4 else "10^%d" % int(round(log(r) / log(10.0))))
 			if n == "1.0": return "Screen ≈ %s" % t[1]
 			return "Screen ≈ %s × %s" % [n, t[1]]
 	return "Screen ≈ %s × %s" % ["%.1f" % (view_m / THINGS[-1][0]), THINGS[-1][1]]
