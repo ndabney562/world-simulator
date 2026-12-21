@@ -19,7 +19,7 @@ var ab_rel: Array[Transform3D] = []   # antibody pose relative to its virus (uni
 var clock := 0.0
 const DOCK_T := 8.0                   # seconds for one dock-and-enter cycle
 func _ready() -> void:
-	unit_m = 1.0e-5; lo = -99.0; hi = -2.9; fade = 0.35
+	unit_m = 1.0e-5; lo = -99.0; hi = -2.9; fade = 0.35; frame = "cell"
 	dir = Vector3(cos(deg_to_rad(PITCH)), sin(deg_to_rad(PITCH)), 0.0)
 	var pm := PlaneMesh.new(); pm.size = Vector2(400, 400)
 	smat = ShaderMaterial.new(); smat.shader = load("res://shaders/stratum.gdshader")
@@ -192,6 +192,8 @@ func update(l: float, view_m: float, px_m: float, a: float) -> void:
 	# The dead outer layer thins away as the camera reaches it.
 	var cam_u := 1.374 * view_m / unit_m
 	smat.set_shader_parameter("px_mm", px_m * 1000.0)
+	# The outer layer's pattern continues the skin above: it starts where the lattice origin is.
+	smat.set_shader_parameter("offset_mm", Vector2(-rig.cell_oy, rig.cell_oz) * 1000.0)
 	smat.set_shader_parameter("outbreak", rig.outbreak)
 	smat.set_shader_parameter("alpha", a * smoothstep(SURF / dir.x * 1.05, SURF / dir.x * 2.2, cam_u))
 	surface.visible = cam_u > SURF / dir.x * 1.05

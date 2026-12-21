@@ -10,7 +10,7 @@ var spin := 0.0     # sun angle about the Earth axis: day and night sweep across
 var axis := Vector3.UP
 
 func _ready() -> void:
-	unit_m = 1.0e6; lo = 3.9; hi = 99.0; fade = 0.3
+	unit_m = 1.0e6; lo = 3.9; hi = 99.0; fade = 0.3; frame = "world"
 	var mesh := SphereMesh.new(); mesh.radius = R; mesh.height = R * 2.0
 	mesh.radial_segments = 256; mesh.rings = 128
 	mat = ShaderMaterial.new(); mat.shader = load("res://shaders/planet.gdshader")
