@@ -395,7 +395,7 @@ func settle_anchor(f: Vector2, reach: float) -> bool:
 	var map_due: bool = can_wait and not built_osm   # the street in reach was drawn without map data
 	if f.distance_to(built_anchor) <= reach and built_street and not map_due: return true
 	if can_wait and not _tiles_in(focus_q(f)):   # before any refusal: the map may hold a road the town lacks
-		if _dive_since < 0: _dive_since = Time.get_ticks_msec(); _dive_f = f
+		if _dive_since < 0 or focus_q(f) != focus_q(_dive_f): _dive_since = Time.get_ticks_msec(); _dive_f = f   # a new spot: wait for its map
 		if _dive_waiting(): settle_waiting = true; return false
 	else: _dive_since = -1
 	var c := _search_centre(f, nearest_street(f))
@@ -848,14 +848,19 @@ func _osm_pump(l: float) -> void:
 	var need := osm_need(built_anchor)
 	for t in osm_need(focus_q(Vector2(rig.world_e, -rig.world_n))):
 		if not need.has(t): need.append(t)
+	_osm_queue(need)
+
+## Queues the first cached tile of need for the decoder, or starts downloading the first missing one
+## (while a download is in flight, cached tiles further on still go to the decoder).
+func _osm_queue(need: Array) -> void:
 	for t in need:
 		if osm.has(t) or osm_bad.has(t) or t == _http_tile or _dec_queue.any(func(e): return e[0] == t): continue
 		var path := OsmTiles.cache_path(t)
 		if FileAccess.file_exists(path):
 			_dec_queue.append([t, FileAccess.get_file_as_bytes(path)]); return
 		if _osm_off: continue   # no map service this run: cached tiles only
-		if _http_tile == Vector2i(-2, -2): _fetch(t)
-		return
+		if _http_tile == Vector2i(-2, -2): _fetch(t); return
+		# a download is in flight: keep looking for cached tiles further on
 
 ## Keeps the decoded tiles the drawn city and the focus need, plus at most OSM_SPARE others (the
 ## disk cache keeps the rest for a revisit). The two windows bound the total (a few dozen tiles even

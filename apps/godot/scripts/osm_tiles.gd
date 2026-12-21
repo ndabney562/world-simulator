@@ -69,6 +69,10 @@ static func _end(b: PackedByteArray, p: Array) -> int:
 	if e > b.size() or e < p[0]: p[1] = true; return b.size()
 	return e
 
+## A submessage read past its own end (a truncated value inside it) marks the tile bad.
+static func _inside(p: Array, end: int) -> void:
+	if p[0] > end: p[0] = end; p[1] = true
+
 static func _packed(b: PackedByteArray, p: Array) -> PackedInt64Array:
 	var end := _end(b, p)
 	var out := PackedInt64Array()
@@ -82,12 +86,13 @@ static func _value(b: PackedByteArray, p: Array) -> Variant:
 		var k := _varint(b, p); var f := k >> 3; var wt := k & 7
 		match f:
 			1: var e := _end(b, p); v = b.slice(p[0], e).get_string_from_utf8(); p[0] = e
-			2: v = b.decode_float(p[0]) if p[0] + 4 <= b.size() else 0.0; p[0] += 4
-			3: v = b.decode_double(p[0]) if p[0] + 8 <= b.size() else 0.0; p[0] += 8
+			2: v = b.decode_float(p[0]) if p[0] + 4 <= end else 0.0; p[0] += 4
+			3: v = b.decode_double(p[0]) if p[0] + 8 <= end else 0.0; p[0] += 8
 			4, 5: v = _varint(b, p)
 			6: var z := _varint(b, p); v = (z >> 1) ^ -(z & 1)
 			7: v = _varint(b, p) != 0
 			_: _skip(b, p, wt)
+	_inside(p, end)
 	return v
 
 ## Geometry commands -> rings / lines in tile units (0..extent).
@@ -143,11 +148,13 @@ static func decode(b: PackedByteArray, want: Array = LAYERS) -> Dictionary:
 							3: ft["type"] = _varint(b, p)
 							4: ft["geom"] = _packed(b, p)
 							_: _skip(b, p, fk & 7)
+					_inside(p, fend)
 					feats.append(ft)
 				3: var e := _end(b, p); keys.append(b.slice(p[0], e).get_string_from_utf8()); p[0] = e
 				4: vals.append(_value(b, p))
 				5: extent = _varint(b, p)
 				_: _skip(b, p, lk & 7)
+		_inside(p, end)
 		var fo: Array = []
 		for ft in feats:
 			var tags := {}; var tg: PackedInt64Array = ft["tags"]

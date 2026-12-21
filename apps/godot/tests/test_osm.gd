@@ -35,6 +35,12 @@ func _initialize() -> void:
 	var ext0 := PackedByteArray([0x0a, 8]); ext0.append_array("building".to_utf8_buffer()); ext0.append_array(PackedByteArray([0x28, 0x00]))
 	var ext0l := PackedByteArray([0x1a, ext0.size()]); ext0l.append_array(ext0)
 	check(OsmTiles.decode(ext0l).has("error"), "a layer with extent 0 is refused")
+	# A value whose float runs past its own entry (into the next field) marks the tile bad.
+	var val := PackedByteArray([0x15, 0, 0])   # float field with only 2 of its 4 bytes
+	var lay := PackedByteArray([0x0a, 8]); lay.append_array("building".to_utf8_buffer()); lay.append_array(PackedByteArray([0x22, val.size()])); lay.append_array(val)
+	lay.append_array(PackedByteArray([0x28, 0x05, 0x28, 0x80, 0x20]))   # two whole fields after: an overshoot would read on cleanly
+	var layl := PackedByteArray([0x1a, lay.size()]); layl.append_array(lay)
+	check(OsmTiles.decode(layl).has("error"), "a value cut short inside its entry is refused")
 	var ms := Time.get_ticks_msec() - t0
 	print("  decode: %d ms, layers %s" % [ms, d.keys()])
 	var rings := 0
@@ -376,6 +382,29 @@ func _initialize() -> void:
 	check(rig.L_target == rig.HOLD_L, "a held zoom waits for a new field before resuming")
 	rig.focus_lat = keep_lat; rig._resume_L = INF; rig.L_target = 3.6
 	city.wants_map = false; city._dive_since = -1
+	# A held dive that moves to another spot waits for the new spot's map, not the old one's.
+	city.wants_map = true; city._dive_since = -1; city.built_osm = false; rig.L = 3.6
+	var spot2: Vector2 = sea_f + Vector2(5000.0, 0.0)
+	for nt in City2.osm_need(City2.focus_q(spot2)): city.osm.erase(nt); city.osm_bad.erase(nt)
+	city.settle_anchor(sea_f, 50.0)
+	for nt in City2.osm_need(City2.focus_q(sea_f)): city.osm[nt] = {}   # the first spot's tiles land
+	check(not city.settle_anchor(spot2, 50.0) and city.settle_waiting and city._dive_f == spot2, "a dive moved to a new spot waits for that spot's map")
+	city.wants_map = false; city._dive_since = -1
+	# While a download is in flight, cached tiles further down the list still go to the decoder.
+	var was_off: bool = city._osm_off; var was_ba: Vector2 = city.built_anchor
+	city._osm_off = false; city.built_anchor = sea_f; rig.world_e = sea_f.x; rig.world_n = -sea_f.y
+	var nd: Array = City2.osm_need(sea_f)
+	for nt in nd: city.osm.erase(nt); city.osm_bad.erase(nt)
+	var cached_t: Vector2i = nd[nd.size() - 1]; var cpath := ProjectSettings.globalize_path(OsmTiles.cache_path(cached_t))
+	var had_file := FileAccess.file_exists(cpath)
+	DirAccess.make_dir_recursive_absolute(cpath.get_base_dir())
+	if not had_file: var fw := FileAccess.open(cpath, FileAccess.WRITE); fw.store_buffer(PackedByteArray([0])); fw.close()
+	for nt in nd: if nt != cached_t and FileAccess.file_exists(ProjectSettings.globalize_path(OsmTiles.cache_path(nt))): city.osm[nt] = {}
+	city._dec_queue.clear(); city._http_tile = Vector2i(-1, -1)   # the TileJSON is still loading
+	city._osm_queue(nd)
+	check(city._dec_queue.any(func(e): return e[0] == cached_t), "a cached tile is decoded while a download is in flight")
+	if not had_file: DirAccess.remove_absolute(cpath)
+	city._dec_queue.clear(); city._http_tile = Vector2i(-2, -2); city._osm_off = was_off; city.built_anchor = was_ba
 	# Decoded tiles are capped as they come in; tiles round the drawn city stay.
 	for k in 40: city.osm[Vector2i(100000 + k, 0)] = {}
 	for nt in City2.osm_need(city.built_anchor): city.osm[nt] = {}
