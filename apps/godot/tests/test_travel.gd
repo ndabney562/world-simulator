@@ -680,17 +680,19 @@ func _run() -> void:
 	for k in [["M_BRICK", "brick"], ["M_WBRICK", "wbrick"], ["M_PLASTER", "plaster"], ["M_ROOF", "roof"]]:
 		var im: Image = (city_p.bmat.get_shader_parameter("t_" + k[1]) as Texture2D).get_image()
 		im = im.duplicate(); if im.is_compressed(): im.decompress()
-		im.clear_mipmaps(); im.resize(64, 64, Image.INTERPOLATE_BILINEAR)
-		var m := Vector3.ZERO
-		for y in 64:
-			for x in 64:
-				var c := im.get_pixel(x, y).srgb_to_linear(); m += Vector3(c.r, c.g, c.b)
-		m /= 4096.0
+		im.clear_mipmaps()
+		# Linear mean over the full-size map (every other pixel: unbiased, no resampling).
+		var m := Vector3.ZERO; var n := 0
+		for y in range(0, im.get_height(), 2):
+			for x in range(0, im.get_width(), 2):
+				var c := im.get_pixel(x, y).srgb_to_linear(); m += Vector3(c.r, c.g, c.b); n += 1
+		m /= float(n)
 		var nm0: String = k[0]
 		var i0: int = code.find(nm0 + " = vec3(") + nm0.length() + 8
 		var parts := code.substr(i0, code.find(")", i0) - i0).split(",")
-		var g := float(parts[0])
-		check(absf(m.x / g - 1.0) < 0.12, "%s divisor %.3f matches the map's linear mean %.3f" % [k[0], g, m.x])
+		for ch in 3:
+			var g := float(parts[mini(ch, parts.size() - 1)])
+			check(absf(m[ch] / g - 1.0) < 0.12, "%s channel %d divisor %.3f matches the map's linear mean %.3f" % [k[0], ch, g, m[ch]])
 	city_p.free()
 	# Real coasts (Natural Earth): straits, lagoons and open ocean are water; city centres are land.
 	for c in [[41.085, 29.056, false, "the Bosporus"], [45.42, 12.29, false, "the Venice lagoon"],

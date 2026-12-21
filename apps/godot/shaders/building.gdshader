@@ -49,14 +49,18 @@ void fragment() {
 	float redness = wall.r - wall.b;
 	int kind = roof > 0.5 ? 0 : (redness > 0.12 ? 1 : (fract(COLOR.a * 3.91) < 0.4 ? 2 : 3));
 	float sc = kind == 3 ? 2.5 : 1.5;
-	vec2 tuv = roof > 0.5 ? lp.xz * unit_m / 4.0 : vec2(UV.x, -UV.y) / sc;
-	// Derivatives taken once, outside the branches, so mip choice stays sound at roof/wall edges.
-	vec2 gx = dFdx(tuv); vec2 gy = dFdy(tuv);
+	// Derivatives of the continuous inputs, taken once outside the branches, then picked: mip choice
+	// stays sound where a roof meets a wall or one surface meets another.
+	vec2 ruv = lp.xz * unit_m / 4.0; vec2 wuv = vec2(UV.x, -UV.y);
+	vec2 rgx = dFdx(ruv); vec2 rgy = dFdy(ruv); vec2 wgx = dFdx(wuv); vec2 wgy = dFdy(wuv);
+	vec2 tuv = roof > 0.5 ? ruv : wuv / sc;
+	vec2 gx = roof > 0.5 ? rgx : wgx / sc; vec2 gy = roof > 0.5 ? rgy : wgy / sc;
 	// Tangent frame from the screen-space derivatives (works for any wall winding, and roofs).
 	vec3 dp1 = dFdx(VERTEX); vec3 dp2 = dFdy(VERTEX);
 	vec3 dp2p = cross(dp2, NORMAL); vec3 dp1p = cross(NORMAL, dp1);
 	vec3 tg = dp2p * gx.x + dp1p * gy.x; vec3 bn = dp2p * gx.y + dp1p * gy.y;
-	float inv = inversesqrt(max(max(dot(tg, tg), dot(bn, bn)), 1e-20));
+	// The sign keeps the frame right-handed whichever way the renderer's screen y runs.
+	float inv = inversesqrt(max(max(dot(tg, tg), dot(bn, bn)), 1e-20)) * (dot(cross(dp1, dp2), NORMAL) < 0.0 ? -1.0 : 1.0);
 	TANGENT = tg * inv; BINORMAL = bn * inv;
 	vec3 surf; vec3 nm;
 	if (kind == 0) {
