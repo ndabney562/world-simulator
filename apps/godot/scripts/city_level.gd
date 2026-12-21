@@ -29,6 +29,7 @@ var _searched_f := Vector2.INF   # the last focus a rebuild search ran for
 var _task := -1
 var _result: Dictionary
 var _task_anchor := Vector2.ZERO
+var built_req := Vector2.ZERO   # where the drawn build was asked for (before its street moved onto a road)
 var _mesh_off := Vector3.ZERO
 var _stale := false   # the drawn buildings, trees and cars are another place's (a globe jump is rebuilding)   # how far the drawn city is moved while a re-centred field rebuilds it
 var builds := 0
@@ -309,7 +310,7 @@ func _apply(r: Dictionary) -> void:
 	buildings.mesh = m
 	trees.multimesh = _multimesh(tree_mesh, r["txf"], func(i): return Color(r["trnd"][i], 0, 0, 0))
 	cars.multimesh = _multimesh(cmesh, r["cxf"], func(i): return r["cd"][i])
-	built_anchor = r["anchor"]
+	built_anchor = r["anchor"]; built_req = r.get("req", built_anchor)
 	_mesh_off = Vector3.ZERO; _stale = false
 	for n in [buildings, trees, cars]: n.position = Vector3.ZERO
 	built_osm = r.get("osm", false)
@@ -385,10 +386,11 @@ func settle_anchor(f: Vector2, reach: float) -> bool:
 func _finish_task() -> void:
 	if _task < 0: return
 	WorkerThreadPool.wait_for_task_completion(_task); _task = -1
-	var was_refresh := _refresh; _refresh = false
-	# A refresh that moved the street, landing after the player zoomed onto it: drop it; the next
-	# frame rebuilds in place instead.
-	if was_refresh and rig and rig.L < 3.05 and _result.get("anchor", built_anchor) != built_anchor: _result = {}; return
+	_refresh = false
+	# A build that moved the street onto a road, landing after the player zoomed onto the street:
+	# drop it (a map-data refresh is redone in place next frame).
+	var moved: bool = _result.get("anchor", built_anchor) != _result.get("req", _result.get("anchor", built_anchor))
+	if rig and rig.L < 3.05 and moved and _result.get("anchor") != built_anchor: _result = {}; return
 	_apply(_result)
 
 func _exit_tree() -> void:
@@ -415,7 +417,7 @@ func _stream(l: float) -> void:
 	if f.distance_to(_searched_f) < 100.0: return   # searched here already and found nothing new
 	_searched_f = f
 	var c := anchor_for(f, built_anchor)
-	if c == built_anchor: return
+	if c == built_anchor or c == built_req: return   # the drawn build already answers this request
 	_task_anchor = c
 	var um := unit_m; var tl := osm.duplicate()
 	_task = WorkerThreadPool.add_task(func(): _result = generate(_task_anchor, um, tl))
@@ -435,7 +437,7 @@ func _tree_mesh() -> ArrayMesh:
 func update(l: float, _view_m: float, px_m: float, a: float) -> void:
 	_osm_pump(l)
 	_stream(l)
-	OsmTiles.drawn = built_osm and visible and l < 4.4 and not _stale
+	if built_osm and visible and not _stale: OsmTiles.drawn_frame = Engine.get_process_frames()
 	ground.set_shader_parameter("px_m", px_m); ground.set_shader_parameter("g_outbreak", rig.outbreak); ground.set_shader_parameter("alpha", smoothstep(hi, hi - 0.35, l))
 	bmat.set_shader_parameter("px_m", px_m); bmat.set_shader_parameter("outbreak", rig.outbreak)
 	var ob := Terrain.far_ground_of(rig.ob_lat, rig.ob_lon)
@@ -537,10 +539,11 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 	# At home the street is the modelled one, in place. Elsewhere it goes onto a real street; with
 	# none near (open water, a field), the usual land check decides whether the street can be visited.
 	var street := Terrain.at_home(c)
+	var req := c
 	if not street and snap:
 		var s2 := _osm_anchor(c, grounds)
 		street = s2 != c; c = s2
-	var out := {"anchor": c, "osm": true, "street": street or street_ok(c), "snap_owed": not snap and not Terrain.at_home(c)}
+	var out := {"anchor": c, "req": req, "osm": true, "street": street or street_ok(c), "snap_owed": not snap and not Terrain.at_home(c)}
 	var ll := Terrain.lat_lon(c)
 	out["style"] = BuildingStyle.name_for(ll.x, ll.y)
 	var st: Dictionary = BuildingStyle.STYLES[out["style"]]

@@ -175,6 +175,14 @@ func _initialize() -> void:
 	rig.L = 3.6
 	await _settle(city, 3.6)
 	check(city.built_anchor != c1 and not city._snap_owed, "after zooming out the street moves onto a real street")
+	# A still view whose street snapped onto a road 200 m off settles: the search finds the place
+	# the drawn build was asked for and starts no new build.
+	var fq := Vector2(rig.world_e, -rig.world_n)
+	city.built_req = City2.anchor_for(fq, city.built_anchor)
+	city.built_anchor = city.built_req + Vector2(200.0, 0.0); city._searched_f = Vector2.INF
+	city._stream(3.2)
+	check(city._task < 0, "a still view does not rebuild a build it already has")
+	check(OsmTiles.drawn() == false, "no map credit while nothing draws the map")
 	city.free(); rig.cam.free(); rig.free()
 	print("osm_tests: ", "PASS" if fails == 0 else "%d FAILED" % fails)
 	quit(1 if fails else 0)

@@ -262,7 +262,8 @@ static func scale_text(view_m: float) -> String:
 	return "%s tall" % Scales.length_text(view_m)
 
 func update(l: float, view_m: float) -> void:
-	if map_credit.visible != OsmTiles.drawn: map_credit.visible = OsmTiles.drawn
+	var md := OsmTiles.drawn()
+	if map_credit.visible != md: map_credit.visible = md
 	for b in BANDS:
 		if l >= b[0]:
 			title.text = place_title(b[1], rig.anchor_g, Vector2(rig.world_e, rig.world_n), _near())

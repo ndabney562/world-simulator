@@ -11,7 +11,8 @@ const HEADERS := ["User-Agent: WorldSimulator/0.1 (open-source zoom app, Godot)"
 const CACHE := "user://osm"
 const CREDIT := "© OpenStreetMap contributors · © OpenMapTiles · OpenFreeMap"
 const LAYERS := ["building", "transportation", "water", "park", "landcover", "landuse"]
-static var drawn := false   # map data is on screen (the HUD shows the credit)
+static var drawn_frame := -10   # the last frame map data was on screen (the HUD shows the credit)
+static func drawn() -> bool: return Engine.get_process_frames() - drawn_frame <= 1
 const LEVEL_M := 3.2        # storey height when a building only has levels
 const DEFAULT_H := 9.0      # a building with no height in the data
 
