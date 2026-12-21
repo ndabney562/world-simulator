@@ -47,6 +47,16 @@ var anchor_g := Vector2.ZERO
 ## Region and city travel stays on the region's terrain map (Terrain.EXTENT, 100 km square).
 const REGION_REACH := 40000.0
 var cell_oz := 0.0
+## Where on Earth the focus is. The terrain field (Terrain, 100 km) is built round it; a globe drag
+## moves it and rebuilds the field on a worker thread, and region travel past RECENTRE_M re-centres
+## the field a whole number of blocks along so the ground carries on.
+var focus_lat := Terrain.LAT
+var focus_lon := Terrain.LON
+const RECENTRE_M := 20000.0
+const GLOBE_L := 4.6           # above this one-finger drags turn the globe
+const GLOBE_HOLD_L := 4.8      # the view waits above the city here while a new field builds
+var _ter_task := -1
+var _ter_out := {}
 const CELL_REACH := 0.1        # metres you can travel through the cells from where you entered (the lattice streams)
 const MICRO_REACH := 0.1       # metres of skin you can travel over the back of the hand
 var cam: Camera3D
@@ -107,6 +117,11 @@ func _ready() -> void:
 		elif a == "--demo": demo = true
 		elif a.begins_with("--outbreak="): outbreak = float(a.trim_prefix("--outbreak=")); outbreak_on = outbreak > 0.0
 		elif a == "--nohud": nohud = true
+		elif a.begins_with("--globe="):
+			var ll := a.trim_prefix("--globe=").split(",")
+			move_globe(float(ll[0]), float(ll[1]))
+			Terrain.load_images(); var d := Terrain.build(focus_lat, focus_lon, Terrain.offset_of(focus_lat, focus_lon).x, Terrain.offset_of(focus_lat, focus_lon).y)
+			d["kind"] = "globe"; _use_terrain(d)
 		elif a == "--vax": vaccine = true; vax_k = 1.0
 		elif a == "--masks": masks = true; mask_k = 1.0
 		elif a.begins_with("--hide="): hide_parts = a.trim_prefix("--hide=").split(",")
@@ -136,6 +151,11 @@ func _run_shots() -> void:
 		L = s; L_target = s
 		_update_focus(30.0)   # a still frame: the focus settles at once instead of easing
 		for i in 6: await get_tree().process_frame
+		# After the first shot, a terrain build already running finishes first, so a repeated L
+		# shows the same view before and after a re-centre.
+		if s != shots[0]:
+			while _ter_task >= 0: await get_tree().process_frame
+			for i in 3: await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s/L%+.2f.png" % [shot_dir, s])
 	get_tree().quit()
@@ -171,6 +191,9 @@ func _unhandled_input(ev: InputEvent) -> void:
 ## travelled; elsewhere it turns the view.
 func _drag(pos: Vector2, rel: Vector2) -> void:
 	var fr := pan_frame(L)
+	if fr == "" and L >= GLOBE_L:
+		_globe_drag(pos, rel)
+		return
 	if fr == "":
 		yaw -= rel.x * 0.006
 		return
@@ -215,6 +238,13 @@ func zoom_at(p: Vector2, dl: float) -> void:
 	L_target = clampf(L_target + dl, L_MIN, L_MAX)
 	dl = L_target - l0
 	var fr := pan_frame(L_target)
+	if fr == "" and L >= GLOBE_L and L_target >= GLOBE_L:
+		# Globe: turn the touched place toward the focus by the share the zoom closes in.
+		var g = globe_lat_lon(p)
+		if g == null: return
+		var f := 1.0 - pow(10.0, L_target - L)
+		move_globe(focus_lat + ((g as Vector2).x - focus_lat) * f, focus_lon + wrapf((g as Vector2).y - focus_lon, -180.0, 180.0) * f)
+		return
 	if fr == "" or pan_frame(L) != fr: return
 	var h = _hit(p, fr)
 	if h == null: return
@@ -249,7 +279,8 @@ static func _clamp_k(a: float, b: float, r: float) -> float:
 	return 1.0 if len <= r or len == 0.0 else r / len
 
 func _clamp_targets() -> void:
-	if L_target <= 3.0 and not _settle_anchor(): L_target = 3.0 + 1.0e-3   # no street here: stay above the streets
+	# No street here: stay above the streets. (While a new field builds, the check waits for it.)
+	if L_target <= 3.0 and terrain_ready() and not _settle_anchor(): L_target = 3.0 + 1.0e-3
 	var ae := anchor_g.x if L_target <= 3.0 else 0.0
 	var an := -anchor_g.y if L_target <= 3.0 else 0.0
 	var k := _clamp_k(world_e_t - ae, world_n_t - an, world_reach(L_target))
@@ -274,6 +305,72 @@ func _settle_anchor() -> bool:
 	return ok
 
 ## Eases the focus toward its target and keeps it inside what this L has built.
+## The point of the globe under screen position p, as (lat, lon) degrees, or null off the globe.
+## Exact ray-sphere hit in 64-bit floats (the sphere is up to ~1e5 units across here).
+func globe_lat_lon(p: Vector2) -> Variant:
+	var s := 1.0e6 / (pow(10.0, L) / VIEW_UNITS)      # render units per planet unit (planet_level.unit_m)
+	var r := 6.371 * s
+	var o := cam.project_ray_origin(p); var d := cam.project_ray_normal(p)
+	var ox := float(o.x); var oy := float(o.y) + r; var oz := float(o.z)   # relative to the centre (0, -r, 0)
+	var b := ox * d.x + oy * d.y + oz * d.z
+	var c := ox * ox + oy * oy + oz * oz - r * r
+	var disc := b * b - c
+	if disc < 0.0: return null
+	var t := -b - sqrt(disc)
+	if t <= 0.0: return null
+	var n := Vector3((ox + d.x * t) / r, (oy + d.y * t) / r, (oz + d.z * t) / r)
+	var e := Terrain.to_earth_basis(focus_lat, focus_lon) * n
+	return Vector2(rad_to_deg(asin(clampf(e.y, -1.0, 1.0))), rad_to_deg(atan2(-e.z, e.x)))
+
+## One finger on the globe: the place under the finger stays under it.
+func _globe_drag(pos: Vector2, rel: Vector2) -> void:
+	var a = globe_lat_lon(pos - rel); var b = globe_lat_lon(pos)
+	if a == null or b == null: return
+	move_globe(focus_lat + (a as Vector2).x - (b as Vector2).x, focus_lon + wrapf((a as Vector2).y - (b as Vector2).y, -180.0, 180.0))
+
+## Moves the focus to (la, lon) on the globe. The field rebuilds there (_pump_terrain).
+func move_globe(la: float, lo: float) -> void:
+	focus_lat = clampf(la, -80.0, 80.0); focus_lon = wrapf(lo, -180.0, 180.0)
+	world_e = 0.0; world_n = 0.0; world_e_t = 0.0; world_n_t = 0.0
+
+## Whether the terrain field is built round the focus.
+func terrain_ready() -> bool:
+	return Terrain.lat == focus_lat and Terrain.lon == focus_lon
+
+## Starts and collects terrain builds: round a new globe focus, or a whole number of blocks along
+## once region travel nears the field's edge. A result the focus has since left is dropped.
+func _pump_terrain() -> void:
+	if _ter_task >= 0:
+		if not WorkerThreadPool.is_task_completed(_ter_task): return
+		WorkerThreadPool.wait_for_task_completion(_ter_task); _ter_task = -1
+		var d := _ter_out; _ter_out = {}
+		if d["kind"] == "globe" and d["lat"] == focus_lat and d["lon"] == focus_lon: _use_terrain(d)
+		elif d["kind"] == "shift" and terrain_ready() and d["from"] == Vector2(Terrain.ox, Terrain.oy): _use_terrain(d)
+		return
+	var la := focus_lat; var lo := focus_lon; var o := Terrain.offset_of(la, lo)
+	var req := {"kind": "globe"}
+	if terrain_ready():
+		var s := Vector2(world_e, -world_n)
+		if L <= 3.05 or s.length() < RECENTRE_M: return
+		var B := Terrain.BLOCK
+		s = Vector2(roundf(s.x / B.x) * B.x, roundf(s.y / B.y) * B.y)
+		var ll := Terrain.lat_lon(s); la = ll.x; lo = ll.y
+		o = Vector2(Terrain.ox, Terrain.oy) + s
+		req = {"kind": "shift", "shift": s, "from": Vector2(Terrain.ox, Terrain.oy)}
+	Terrain.load_images()
+	_ter_task = WorkerThreadPool.add_task(func() -> void:
+		var d := Terrain.build(la, lo, o.x, o.y); d.merge(req); _ter_out = d)
+
+func _use_terrain(d: Dictionary) -> void:
+	Terrain.use(d)
+	focus_lat = Terrain.lat; focus_lon = Terrain.lon
+	var s: Vector2 = d.get("shift", Vector2.ZERO)
+	print_verbose("terrain: field at %.4f, %.4f, shifted %s" % [Terrain.lat, Terrain.lon, s])
+	world_e -= s.x; world_e_t -= s.x; world_n += s.y; world_n_t += s.y
+	anchor_g -= s
+	for lv in levels:
+		if lv.has_method("terrain_moved"): lv.terrain_moved()
+
 func _update_focus(dt: float) -> void:
 	_clamp_targets()
 	# Zooming in past the street returns to the person the body scales are built around; zooming
@@ -329,6 +426,8 @@ func _process(dt: float) -> void:
 		if demo_t > DEMO_KEYS[-1][0]: get_tree().quit()
 	else:
 		L = lerpf(L, L_target, 1.0 - exp(-dt * 7.0))
+		_pump_terrain()
+		if not terrain_ready(): L = maxf(L, GLOBE_HOLD_L)   # wait above the city for the new field
 	if demo or bench: frame_ms.append(dt * 1000.0)   # samples only when they are printed
 	if bench and frame_ms.size() > 330: demo = true; get_tree().quit()
 	if demo or bench: frame_l.append(L)
@@ -394,6 +493,7 @@ func start_outbreak() -> void:
 	outbreak = maxf(outbreak, 0.001)
 
 func _exit_tree() -> void:
+	if _ter_task >= 0: WorkerThreadPool.wait_for_task_completion(_ter_task)
 	if demo and frame_ms.size() > 30:
 		var s := frame_ms.slice(10); s.sort()
 		var slow := {}

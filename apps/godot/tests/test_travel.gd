@@ -160,9 +160,23 @@ func _run() -> void:
 		check(rig2.L_target > 3.0 and rig2.anchor_g == a0 and Vector2(rig2.world_e_t, -rig2.world_n_t) == sea, "no street over open water: the zoom holds and the focus stays")
 		City._misses.clear()
 		var tw := Time.get_ticks_usec(); City.nearest_street(sea); var miss_ms := (Time.get_ticks_usec() - tw) / 1000.0
-		tw = Time.get_ticks_usec(); City.nearest_street(sea + Vector2(300, 0)); var again_ms := (Time.get_ticks_usec() - tw) / 1000.0
-		print("  open-water search: %.1f ms, again nearby: %.3f ms" % [miss_ms, again_ms])
-		check(again_ms < 1.0, "a nearby miss is reused (%.3f ms)" % again_ms)
+		var same_w: Vector2 = (Vector2(roundf(sea.x / City.B.x), roundf(sea.y / City.B.y)) + Vector2(0.2, -0.2)) * City.B
+		tw = Time.get_ticks_usec(); City.nearest_street(same_w); var again_ms := (Time.get_ticks_usec() - tw) / 1000.0
+		print("  open-water search: %.1f ms, again in the same window: %.3f ms" % [miss_ms, again_ms])
+		check(again_ms < 1.0, "a miss is reused for the same search window (%.3f ms)" % again_ms)
+		# A cached miss never hides a street that a moved window reaches: walk from the sea toward
+		# land one block at a time; the first window with a street finds it although the last missed.
+		var step: Vector2 = Vector2(-signf(sea.x) * City.B.x, 0.0) if absf(sea.x) > absf(sea.y) else Vector2(0.0, -signf(sea.y) * City.B.y)
+		var hits: Array[int] = []
+		for pass_i in 2:   # pass 0 with misses cached as it goes, pass 1 from an empty cache each step
+			var walk := sea; var hit_k := -1
+			for k in 400:
+				walk += step
+				if pass_i == 1: City._misses.clear()
+				if City.nearest_street(walk) != Vector2.INF: hit_k = k; break
+			hits.append(hit_k)
+			City._misses.clear(); City.nearest_street(sea)
+		check(hits[0] >= 0 and hits[0] == hits[1], "a cached miss never hides a street a moved window reaches (steps %s)" % [hits])
 	# On land, zooming in deep between block corners still lands on the street (reach 0 at L 1.0).
 	rig2.world_e_t = 6100.0; rig2.world_n_t = 3050.0; rig2.L_target = 1.0; rig2._clamp_targets()
 	check(rig2.L_target == 1.0 and Vector2(rig2.world_e_t, -rig2.world_n_t) == rig2.anchor_g, "deep zoom on land lands on the street")
@@ -185,5 +199,53 @@ func _run() -> void:
 	for c in far_c["cd"]: if c.g > 0.3: n_inf += 1
 	check(n_inf > 0, "infected patches far from the target cell (%d)" % n_inf)
 	cl.queue_free(); rig2.free()
+	# Globe travel. The globe pick ray finds the focus where it is drawn, and a drag keeps the
+	# place under the finger: dragging down brings the land to the north toward the focus.
+	var rig3 = Rig.new(); rig3.cam = cam
+	cam.position = Vector3(cos(deg_to_rad(70.0)), sin(deg_to_rad(70.0)), 0.0) * 10.0
+	cam.look_at(Vector3.ZERO, Vector3.UP)
+	rig3.L = 6.0; rig3.L_target = 6.0
+	var at = rig3.globe_lat_lon(cam.unproject_position(Vector3.ZERO))
+	check(at != null and absf(at.x - Terrain.LAT) < 0.05 and absf(at.y - Terrain.LON) < 0.05, "globe pick at the focus (%s)" % [at])
+	var c0: Vector2 = cam.unproject_position(Vector3.ZERO)
+	rig3._globe_drag(c0 + Vector2(0, 40), Vector2(0, 40))
+	check(rig3.focus_lat > Terrain.LAT + 0.1 and absf(rig3.focus_lon - Terrain.LON) < 0.05, "drag down moves the focus north (%.3f, %.3f)" % [rig3.focus_lat, rig3.focus_lon])
+	rig3._globe_drag(c0 + Vector2(40, 0), Vector2(40, 0))
+	check(rig3.focus_lon < Terrain.LON - 0.1, "drag right moves the focus west (%.3f)" % rig3.focus_lon)
+	# A new focus rebuilds the field on a worker; until it is ready the view waits above the city.
+	rig3.move_globe(48.857, 2.352)
+	check(not rig3.terrain_ready(), "a globe move waits for its field")
+	rig3._pump_terrain()
+	check(rig3._ter_task >= 0, "the field builds on a worker")
+	WorkerThreadPool.wait_for_task_completion(rig3._ter_task)
+	var task: int = rig3._ter_task; rig3._ter_task = -1
+	var d_paris: Dictionary = rig3._ter_out; rig3._ter_out = {}
+	rig3._use_terrain(d_paris)
+	check(rig3.terrain_ready() and Terrain.lat == 48.857, "the field is built round Paris (task %d)" % task)
+	check(Terrain.land(Vector2.ZERO) > 0.0 and Terrain.urban(Vector2.ZERO) > 0.45, "Paris is land and town (%.0f, %.2f)" % [Terrain.land(Vector2.ZERO), Terrain.urban(Vector2.ZERO)])
+	var hud_near: Array = Places.nearest(48.857, 2.352)
+	check(not hud_near.is_empty() and hud_near[0] == "Paris" and hud_near[1] == "France", "nearest place is Paris (%s)" % [hud_near])
+	check(Hud.place_title("US East Coast", Vector2.ZERO, Vector2.ZERO, hud_near) == "Near Paris, France" \
+		and Hud.place_title("New York City", Vector2.ZERO, Vector2.ZERO, hud_near) == "Paris area", "titles name the place travelled to")
+	# Countryside: the middle of Kansas is fields, not town.
+	var ks_o: Vector2 = Terrain.offset_of(38.5, -98.5)
+	Terrain.use(Terrain.build(38.5, -98.5, ks_o.x, ks_o.y))
+	check(Terrain.urban(Vector2.ZERO) < 0.45 and not City.town_block(0, 0), "rural Kansas is countryside (%.2f)" % Terrain.urban(Vector2.ZERO))
+	# Re-centring a whole number of blocks along keeps the ground and the block seeds.
+	Terrain.use(Terrain.build(Terrain.LAT, Terrain.LON, 0.0, 0.0))
+	var probe := Vector2(21000.0, -7000.0)
+	var land0 := Terrain.land(probe); var park0 := Terrain.park(probe)
+	var r0: int = City._block_rng(80, -83, 7).randi()
+	var sh := Vector2(80.0 * Terrain.BLOCK.x, -83.0 * Terrain.BLOCK.y)
+	var ll: Vector2 = Terrain.lat_lon(sh)
+	Terrain.use(Terrain.build(ll.x, ll.y, sh.x, sh.y))
+	check(Terrain.grid_off == Vector2i(80, -83), "grid offset follows the shift (%s)" % Terrain.grid_off)
+	check(absf(Terrain.land(probe - sh) - land0) < 60.0 and absf(Terrain.park(probe - sh) - park0) < 0.06, \
+		"ground carries on across a re-centre (land %.0f vs %.0f, park %.3f vs %.3f; the field grid is 195 m)" % [Terrain.land(probe - sh), land0, Terrain.park(probe - sh), park0])
+	check(City._block_rng(0, 0, 7).randi() == r0, "block seeds carry on across a re-centre")
+	# Home is unchanged by the field rebuild code: the start block is still its own street.
+	Terrain.use(Terrain.build(Terrain.LAT, Terrain.LON, 0.0, 0.0))
+	check(Terrain.grid_off == Vector2i.ZERO and City.anchor_for(Vector2.ZERO, Vector2(1, 1)) == Vector2.ZERO, "home field restored")
+	rig3.free()
 	print("tests: %s" % ("PASS" if fails == 0 else "%d FAILED" % fails))
 	quit(1 if fails > 0 else 0)
