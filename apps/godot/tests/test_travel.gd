@@ -223,12 +223,12 @@ func _run() -> void:
 	check(rig2.anchor_g == anc and city.builds == nb and rig2.world_e_t == we, "after a walk the anchor, the city and the walk stay put")
 	rig2.world_e = rig2.world_e_t; rig2.L = 0.7
 	rig2.L_target = 0.3; rig2._update_focus(0.016)
-	check(rig2.L >= Rig.WALK_LO, "zooming in from a walk holds at the street until the view is back on her (L %.2f)" % rig2.L)
+	check(rig2.L > Rig.WALK_LO, "zooming in from a walk holds at the street until the view is back on her (L %.2f)" % rig2.L)
 	check(Vector2(rig2.world_e_t, -rig2.world_n_t) == rig2.anchor_g and rig2.walk_e == 0.0, "zooming in to the person walks back to her")
 	rig2.world_e = rig2.world_e_t + 0.3; rig2.world_n = rig2.world_n_t; rig2.L = 0.5; rig2._update_focus(0.0)
-	check(rig2.L >= Rig.WALK_LO, "still 0.3 m off her: the hold keeps the street (L %.2f)" % rig2.L)
+	check(rig2.L > Rig.WALK_LO, "still 0.3 m off her: the hold keeps the street (L %.2f)" % rig2.L)
 	rig2.world_e = rig2.world_e_t; rig2.world_n = rig2.world_n_t + 2.0; rig2.L = 0.5; rig2._update_focus(0.0)
-	check(rig2.L >= Rig.WALK_LO, "off her to the north only: the hold keeps the street (L %.2f)" % rig2.L)
+	check(rig2.L > Rig.WALK_LO, "off her to the north only: the hold keeps the street (L %.2f)" % rig2.L)
 	rig2.world_e = rig2.world_e_t; rig2.world_n = rig2.world_n_t; rig2.L = 0.5; rig2._update_focus(0.0)
 	check(rig2.L == 0.5, "back on her: the zoom carries on in")
 	rig2.L_target = 1.2; rig2._clamp_targets()
@@ -360,11 +360,12 @@ func _run() -> void:
 	sp_top._web_task = WorkerThreadPool.add_task(func(): gate.wait(); sp_top._web_result = Space.web_data(gb_t, eb_t))
 	# A watchdog lets the worker go after 2 s, so an update() that joins it fails the check below
 	# (the mesh would be there) instead of hanging the suite.
-	var watchdog := WorkerThreadPool.add_task(func(): OS.delay_msec(2000); gate.post())
+	var watchdog := Thread.new()   # its own thread: a one-slot pool is busy with the held worker
+	watchdog.start(func(): OS.delay_msec(2000); gate.post())
 	rs.L = 25.9; sp_top.visible = true
 	sp_top.update(25.9, 10.0 ** 25.9, 10.0 ** 25.9 / 1278.0, 1.0)
 	check(sp_top.web == null and sp_top.shot_wait(), "a direct start at the top renders without waiting for the cosmic web; still frames wait for it")
-	WorkerThreadPool.wait_for_task_completion(watchdog)
+	watchdog.wait_to_finish()
 	for wt in 10000:   # bounded (~10 s); a task already collected has id -1
 		if sp_top._web_task < 0 or WorkerThreadPool.is_task_completed(sp_top._web_task): break
 		OS.delay_msec(1)
@@ -384,8 +385,8 @@ func _run() -> void:
 	check(sp.web.visible and sp.web_out.visible and not sp.planet_nodes[4].visible and not sp.stars.visible, "top of the zoom: the cosmic web alone")
 	# Back near Earth after a long stay out: the Moon is lit from the globe's Sun while both show,
 	# and the date does not rewind (which spun the Moon round its orbit).
-	sp.d_off = 4000.0; rs.L = 9.0
-	sp.update(9.0, 1e9, 1e9 / 1278.0, 1.0)
+	sp.d_off = 4000.0; rs.L = 11.0; sp.update(11.0, 1e11, 1e11 / 1278.0, 1.0)   # coming down past the blend
+	rs.L = 9.0; sp.update(9.0, 1e9, 1e9 / 1278.0, 1.0)
 	var mld: Vector3 = sp.moon_mat.get_shader_parameter("light_dir")
 	var gsun: Vector3 = (sp.content.basis * (Rig.SUN as Vector3)).normalized()
 	check(sp.moon.visible and mld.normalized().dot(gsun) > 0.999, "near Earth the Moon and the globe share one Sun (%.4f)" % mld.normalized().dot(gsun))
@@ -584,6 +585,18 @@ func _run() -> void:
 		if fi > 0: fl_max = maxf(fl_max, rad_to_deg(fl_prev.angle_to(fd)))
 		fl_prev = fd
 	check(fl_max < 15.0, "the alignment does not flip as the date passes the half-turn (largest step %.1f deg)" % fl_max)
+	# A long pause inside the blend (ten years of date at L 10.3), then on toward Earth: bounded.
+	mv_sp.d_off = 4000.0; mv_rig.L = 11.0; mv_sp.update(11.0, 1e11, 1e11 / 1278.0, 0.0)
+	mv_sp.d_off = 4000.0 + 3652.0; mv_rig.L = 10.3; mv_sp.update(10.3, pow(10.0, 10.3), pow(10.0, 10.3) / 1278.0, 0.0)
+	var pz_turn: float = absf(deg_to_rad(float(Space.PLANETS[2][4])) * mv_sp.d_off + mv_sp._turn_wraps * TAU)
+	var pz_prev := Vector3.ZERO; var pz_max := 0.0
+	for pi_ in 41:
+		var pz_l := 10.3 - pi_ * 0.0125
+		mv_rig.L = pz_l; mv_sp.update(pz_l, pow(10.0, pz_l), pow(10.0, pz_l) / 1278.0, 0.0)
+		var pzd: Vector3 = (mv_sp.moon.position - mv_sp.moon_orbit.position).normalized()
+		if pi_ > 0: pz_max = maxf(pz_max, rad_to_deg(pz_prev.angle_to(pzd)))
+		pz_prev = pzd
+	check(pz_turn <= Space.TURN_MAX + 0.05 and pz_max < 15.0, "a long pause inside the blend keeps the alignment bounded (%.2f rad; largest step %.1f deg)" % [pz_turn, pz_max])
 	# Down to Earth (the date resets with its alignment), then a second ascent: no stale turns.
 	mv_rig.L = 8.0; mv_sp.visible = false; mv_sp.visible = true
 	check(mv_sp.d_off == 0.0 and mv_sp._turn_wraps == 0.0, "a visit home resets the date and its alignment together")

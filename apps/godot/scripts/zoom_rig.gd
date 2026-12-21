@@ -244,6 +244,7 @@ func _drag(pos: Vector2, rel: Vector2) -> void:
 ## to WALK_REACH either way (the road runs east-west through the anchor). Below WALK_LO it goes back
 ## to the person, whose hand the body scales are built round.
 const WALK_LO := 0.6
+const WALK_HOLD_L := WALK_LO + 0.05   # where a zoom in from a walk waits for the view to reach her
 const WALK_HOLD_M := 0.1   # how close (m) the view must be back on her before zooming in past the street
 const WALK_REACH := 250.0
 const WALK_STEP := 5.0   # metres between the road-end checks
@@ -501,7 +502,8 @@ func _update_focus(dt: float) -> void:
 	# Zooming in from a walk: hold at the street until the view is back on the person, so the body
 	# scales open on her hand and not on an empty stretch of road.
 	# Held until she is centred on both axes (a re-centred walk can leave a north offset too).
-	if L_target < WALK_LO and Vector2(world_e - world_e_t, world_n - world_n_t).length() > WALK_HOLD_M: L = maxf(L, WALK_LO)
+	# Held just above WALK_LO: the generated street (CityLevel's lower edge is WALK_LO, exclusive) stays drawn.
+	if L_target < WALK_LO and Vector2(world_e - world_e_t, world_n - world_n_t).length() > WALK_HOLD_M: L = maxf(L, WALK_HOLD_L)
 	if L_target > -1.8: micro_y_t = 0.0; micro_z_t = 0.0
 	var k := 1.0 - exp(-dt * 7.0)
 	world_e = lerpf(world_e, world_e_t, k); world_n = lerpf(world_n, world_n_t, k)

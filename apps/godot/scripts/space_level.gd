@@ -401,6 +401,7 @@ func _start_web() -> void:
 
 ## Turns the worker's points into meshes once it has finished; never waits for it, so a direct
 ## start at the top of the zoom (or a fast zoom out) keeps rendering while the web is worked out.
+const TURN_MAX := 1.5 * PI   # the most the near-Earth alignment turns, either way
 var _turn_wraps := 0.0   # whole turns taken off the near-Earth alignment (see update)
 
 func _finish_web() -> bool:
@@ -483,6 +484,10 @@ func update(l: float, view_m: float, px_m: float, _a: float) -> void:
 	var mpu: float = view_m / rig.VIEW_UNITS
 	var px_u := px_m / mpu   # render units per pixel
 	d_off += day_rate(l) * dt
+	# Inside the blend the whole turns are fixed (below), so the date may run on at most three
+	# quarters of an orbit past them: a long pause there keeps the correction bounded, and zooming
+	# on toward Earth never sweeps the Moon round.
+	if l < 10.8: d_off = minf(d_off, (TURN_MAX - _turn_wraps * TAU) / deg_to_rad(PLANETS[2][4]))
 	var day := DAYS_J2000 + d_off
 	var earth_h := helio(2, day) * AU
 	# Near Earth the solar system is turned round Earth so the Sun sits where the globe's light comes
