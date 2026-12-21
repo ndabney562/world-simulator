@@ -165,13 +165,15 @@ static func arc_m(la1: float, lo1: float, la2: float, lo2: float) -> float:
 	var h := sin(dp * 0.5) * sin(dp * 0.5) + cos(p1) * cos(p2) * sin(dl * 0.5) * sin(dl * 0.5)
 	return 2.0 * 6371000.0 * asin(sqrt(clampf(h, 0.0, 1.0)))
 
-## ground_of for a place that may be far away: the same bearing, at its great-circle distance from
-## the field's centre, so distances measured on the ground agree with the globe's (the flat
-## projection stretches with distance).
+## ground_of for a place that may be far away. Within 150 km it is ground_of itself (the point the
+## street measures from); past 600 km it is the same bearing at the great-circle distance from the
+## field's centre, so distances on the ground agree with the globe's (the flat projection stretches
+## with distance); in between it blends.
 static func far_ground_of(la: float, lo: float) -> Vector2:
 	var g := ground_of(la, lo)
-	if g.length() < 1.0: return g
-	return g.normalized() * arc_m(lat, lon, la, lo)
+	var flat := g.length()
+	if flat < 150000.0: return g
+	return g / flat * lerpf(flat, arc_m(lat, lon, la, lo), smoothstep(150000.0, 600000.0, flat))
 
 static func lat_lon(g: Vector2) -> Vector2:
 	return Vector2(lat - g.y / 111320.0, wrapf(lon + g.x / (111320.0 * cos(deg_to_rad(lat))), -180.0, 180.0))

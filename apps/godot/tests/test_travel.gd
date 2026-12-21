@@ -257,11 +257,21 @@ func _run() -> void:
 		"ground distance to the outbreak is the great-circle one (%.0f km; flat map %.0f km)" % [arc / 1000.0, flat / 1000.0])
 	var ang := acos(clampf(Terrain.earth_dir(48.857, 2.352).dot(Terrain.earth_dir(rig3.ob_lat, rig3.ob_lon)), -1.0, 1.0))
 	check(absf(arc - ang * 6371000.0) < 2000.0, "the globe's angle and the ground's distance agree")
-	# Off the centre too: the street's outbreak uses the point's own great circle.
+	# Off the centre too: the street's outbreak uses the point's own great circle. With a front
+	# reaching Paris, the old flat measure gives a different, nonzero share.
+	var ob_was: float = rig3.outbreak; rig3.outbreak = 0.92
 	var off := Vector2(0.0, 20000.0)
 	var off_ll := Terrain.lat_lon(off)
-	var want: float = rig3.outbreak * (1.0 - smoothstep(0.0, 1.0, Terrain.arc_m(off_ll.x, off_ll.y, rig3.ob_lat, rig3.ob_lon) / Rig.front_m(rig3.outbreak)))
-	check(is_equal_approx(rig3.outbreak_at(off), want), "the outbreak 20 km off the centre is measured along its own great circle")
+	var fr: float = Rig.front_m(rig3.outbreak)
+	var want: float = rig3.outbreak * (1.0 - smoothstep(0.0, 1.0, Terrain.arc_m(off_ll.x, off_ll.y, rig3.ob_lat, rig3.ob_lon) / fr))
+	var old: float = rig3.outbreak * (1.0 - smoothstep(0.0, 1.0, off.distance_to(Terrain.far_ground_of(rig3.ob_lat, rig3.ob_lon)) / fr))
+	check(want > 0.001 and is_equal_approx(rig3.outbreak_at(off), want) and absf(want - old) > 1e-4, \
+		"the outbreak 20 km off the centre is measured along its own great circle (%.4f; flat %.4f)" % [want, old])
+	rig3.outbreak = ob_was
+	# A nearby source stays where it started on the ground and roofs too.
+	var near_src := Vector2(35000.0, -19000.0)
+	var nll := Terrain.lat_lon(near_src)
+	check(Terrain.far_ground_of(nll.x, nll.y).distance_to(near_src) < 1.0, "a source 40 km away is drawn where it started")
 	# Near the centre the distance keeps its metres: a source 500 m north stays 500 m north.
 	var near_g := Terrain.far_ground_of(48.857 + 500.0 / 111320.0, 2.352)
 	check(absf(near_g.y + 500.0) < 2.0 and absf(near_g.x) < 1.0, "an outbreak 500 m off the centre is drawn there (%s)" % near_g)
