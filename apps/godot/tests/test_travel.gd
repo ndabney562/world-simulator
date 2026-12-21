@@ -146,6 +146,19 @@ func _run() -> void:
 		city._stream(3.6)
 		if city._task < 0: break
 	check(city.builds == 3 and city.built_anchor == rig2.anchor_g, "worker build applied (%d builds)" % city.builds)
-	city.queue_free(); rig2.free()
+	city.queue_free()
+	# Cells: when the origin re-bases while they are hidden, the lattice is rebuilt for the new
+	# origin on the way back in, even if the old build sat at the same offset from the old origin.
+	var cl = Cell.new(); cl.rig = rig2; root.add_child(cl)
+	rig2.cell_oy = 0.0; rig2.micro_y = 0.0; cl._stream(-4.4)
+	var b0: Transform3D = cl.cells.multimesh.get_instance_transform(1)
+	rig2.cell_oy = 0.003; rig2.micro_y = 0.003   # re-based 3 mm along the skin while hidden
+	var t0 := Time.get_ticks_usec()
+	cl._stream(-4.4)
+	var ms := (Time.get_ticks_usec() - t0) / 1000.0
+	check(cl._o_seen == Vector2(0.003, 0.0) and cl.built_at == Vector2.ZERO, "cells rebuilt for the new origin")
+	check(ms < 50.0, "cell rebuild on re-base is quick (%.1f ms)" % ms)
+	check(b0 == cl.cells.multimesh.get_instance_transform(1), "same local lattice round the new origin")
+	cl.queue_free(); rig2.free()
 	print("tests: %s" % ("PASS" if fails == 0 else "%d FAILED" % fails))
 	quit(1 if fails > 0 else 0)

@@ -110,12 +110,13 @@ func _to_multimesh(r: Dictionary) -> MultiMesh:
 func _stream(l: float) -> void:
 	var at := Vector2(rig.micro_y - rig.cell_oy, rig.micro_z - rig.cell_oz) / unit_m
 	# The origin re-bases while the cells are hidden (zoom_rig, L > -2.9). On the way back in, a
-	# lattice built for an older origin would sit in the wrong place, so it is rebuilt at once.
+	# lattice built for an older origin would sit in the wrong place (built_at was measured from that
+	# origin, so it cannot be compared with at), so it is rebuilt at once.
 	var o := Vector2(rig.cell_oy, rig.cell_oz)
 	if l <= -2.9 and o != _o_seen:
 		_o_seen = o
 		if _task >= 0: WorkerThreadPool.wait_for_task_completion(_task); _task = -1
-		if at.distance_to(built_at) >= REBUILD: cells.multimesh = _to_multimesh(generate(at, dir))
+		cells.multimesh = _to_multimesh(generate(at, dir))
 		return
 	if _task >= 0:
 		if WorkerThreadPool.is_task_completed(_task):
