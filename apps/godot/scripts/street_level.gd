@@ -8,13 +8,13 @@ const SPOT := Vector3(2.0, 0.16, -6.2)      # where she stands, in street-model 
 const TURN := PI / 2.0
 var street: Node3D
 var person: Node3D
-## The person whose hand is the focus differs from place to place: one of the two scans (who stand
-## and shift their weight) or the rigged figure in one of a few outfits (who strolls along the
-## sidewalk while the street is in view, and stands still as the camera dives to the hand).
+## The person whose hand is the focus differs from place to place: the scan (who stands and shifts
+## her weight) or one of the textured rigged people (who stroll along the sidewalk while the street
+## is in view, and stand still as the camera dives to the hand).
 ## (person-a, arms crossed, has no hand in view: he stays in the crowd.)
-const CAST := ["b", "m0", "m1", "m2"]
-const OUTFIT := {"m0": [Color(0.12, 0.2, 0.42), Color(0.55, 0.36, 0.26)], "m1": [Color(0.62, 0.16, 0.12), Color(0.36, 0.22, 0.15)],
-	"m2": [Color(0.86, 0.82, 0.7), Color(0.72, 0.52, 0.4)]}
+const CAST := ["b", "r0", "r1", "r2", "r3", "r4"]
+## Rigged people (Microsoft Rocketbox, MIT), all on the same Bip01 skeleton: rN is RIGS[N].
+const RIGS := ["female-adult-01", "male-adult-01", "female-adult-03", "male-adult-03", "female-adult-05"]
 var cast := ""                    # who stands at the focus now
 var hand_m := Vector3.ZERO        # the hand's point in the person's own model space, standing
 var focus_sk: Skeleton3D = null   # the rigged figure's skeleton (null for a scan)
@@ -49,9 +49,8 @@ var masks: Array[Node3D] = []      # one face mask per person (including her), s
 var walkers: Array = []            # [node, skeleton, bone ids, x, z, dir, speed, phase]
 var cars: MultiMeshInstance3D
 var clock := 0.0
-## People walking along the sidewalks, in street-model space: x start, z, direction, speed m/s, shirt.
-const WALK := [[-14.0, -5.6, 1.0, 1.35, Color(0.12, 0.2, 0.42)], [9.0, -5.1, -1.0, 1.2, Color(0.5, 0.12, 0.1)],
-	[-4.0, 5.7, -1.0, 1.4, Color(0.2, 0.32, 0.18)], [15.0, 6.3, 1.0, 1.25, Color(0.55, 0.5, 0.42)]]
+## People walking along the sidewalks, in street-model space: x start, z, direction, speed m/s (each one of RIGS).
+const WALK := [[-14.0, -5.6, 1.0, 1.35], [9.0, -5.1, -1.0, 1.2], [-4.0, 5.7, -1.0, 1.4], [15.0, 6.3, 1.0, 1.25]]
 ## Meshes of the street model that are Bay Ridge's own (its row houses and shops): shown only on
 ## the modelled block. Anywhere else the street keeps its road, sidewalks, lamps and trees, and the
 ## city's buildings (the real ones where map data is in) line it.
@@ -118,11 +117,10 @@ func set_focus(k: String) -> void:
 		hand_m = HAND
 		focus_mask = _mask(person, scn)
 	else:
-		person = load("res://assets/people/ped-male-01.glb").instantiate()
+		person = rig_model(int(k.substr(1)))
 		focus_sk = person.find_children("*", "Skeleton3D", true, false)[0]
 		for b in BONES: focus_ids[b] = focus_sk.find_bone("Bip01 " + b)
 		hand_bone = focus_sk.find_bone("Bip01 R Hand")
-		_dress(person, OUTFIT[k][0], OUTFIT[k][1])
 		focus_mask = _rig_mask(person)
 	add_child(person)
 	masks.insert(0, focus_mask)
@@ -148,35 +146,19 @@ func _to_person(n: Node3D) -> Transform3D:
 
 ## Clothes on the rigged figure (its model is untextured): painted per vertex in its T-pose, so the
 ## hands are skin, the top a shirt, the legs trousers and the feet shoes; the hair cards go dark.
-static func _dress(n: Node3D, shirt: Color, skin: Color, trousers := Color(0.16, 0.17, 0.21)) -> void:
+## Rigged person i, ready to show: the hair and lash cards are cut by their alpha and drawn on both
+## sides (a cut, not a blend, so they sort with the body and cost no extra pass on the iPhone).
+static func rig_model(i: int) -> Node3D:
+	var n: Node3D = load("res://assets/people/%s.glb" % RIGS[posmod(i, RIGS.size())]).instantiate()
 	var mi := _first_mesh(n)
-	var src: Mesh = mi.mesh
-	var am := ArrayMesh.new()
-	for i in src.get_surface_count():
-		var a: Array = src.surface_get_arrays(i)
-		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
-		var col := PackedColorArray(); col.resize(v.size())
-		var nm: String = src.surface_get_material(i).resource_name if src.surface_get_material(i) else ""
-		for k in v.size(): col[k] = cloth_at(v[k], nm, shirt, skin, trousers)
-		a[Mesh.ARRAY_COLOR] = col
-		# The arrays come back uncompressed: let Godot derive the format, keeping only the 8-weight flag.
-		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, src.surface_get_format(i) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
-		var m := StandardMaterial3D.new(); m.vertex_color_use_as_albedo = true; m.vertex_color_is_srgb = true; m.roughness = 0.85
-		var om := src.surface_get_material(i) as BaseMaterial3D
-		if om != null:   # the hair cards keep their alpha cut and show both sides
-			m.transparency = om.transparency; m.alpha_scissor_threshold = om.alpha_scissor_threshold; m.cull_mode = om.cull_mode
-			m.albedo_texture = om.albedo_texture
-		am.surface_set_material(i, m)
-	mi.mesh = am
-
-## The colour of the rigged figure at T-pose point q of surface nm.
-static func cloth_at(q: Vector3, nm: String, shirt: Color, skin: Color, trousers: Color) -> Color:
-	if nm.ends_with("opacity"): return Color(0.09, 0.07, 0.06)   # hair and brows
-	if nm.ends_with("head"): return skin
-	if absf(q.x) > 0.56: return skin          # hands, past the wrists
-	if q.y < 0.07: return Color(0.08, 0.08, 0.09)   # shoes
-	if q.y < 0.93: return trousers
-	return shirt
+	for si in mi.mesh.get_surface_count():
+		var m := mi.mesh.surface_get_material(si) as BaseMaterial3D
+		if m == null or not m.resource_name.ends_with("opacity"): continue
+		var c := m.duplicate() as BaseMaterial3D
+		c.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR; c.alpha_scissor_threshold = 0.5
+		c.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mi.set_surface_override_material(si, c)
+	return n
 
 ## The rigged figure's mask follows its head bone.
 func _rig_mask(p: Node3D) -> Node3D:
@@ -277,15 +259,13 @@ static func _first_mesh(n: Node) -> MeshInstance3D:
 const BONES := ["Pelvis", "Spine", "Spine1", "L Thigh", "R Thigh", "L Calf", "R Calf", "L Foot", "R Foot",
 	"L UpperArm", "R UpperArm", "L Forearm", "R Forearm"]
 func _add_walkers() -> void:
-	var scn: PackedScene = load("res://assets/people/ped-male-01.glb")
-	for w in WALK:
-		var n: Node3D = scn.instantiate()
+	for wi in WALK.size():
+		var w: Array = WALK[wi]
+		var n: Node3D = rig_model(wi + 2)   # people other than the first focus rigs, so a walker rarely twins her
 		street.add_child(n)
 		var sk: Skeleton3D = n.find_children("*", "Skeleton3D", true, false)[0]
 		var ids := {}
 		for b in BONES: ids[b] = sk.find_bone("Bip01 " + b)
-		# Untextured model: give each walker a shirt colour and a skin tone.
-		_dress(n, w[4], Color(0.55, 0.36, 0.26) * (0.75 + 0.3 * randf()))
 		walkers.append([n, sk, ids, w[0], w[1], w[2], w[3], randf() * TAU])
 
 ## Procedural walk on the Bip01 rig (angles as in the web prototype's person-figure.js).
