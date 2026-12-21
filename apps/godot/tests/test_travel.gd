@@ -148,6 +148,7 @@ func _run() -> void:
 	# A rebuild on the worker thread lands on the next frames and moves the anchor.
 	rig2.world_e = 6000.0 + 1500.0; rig2.world_e_t = rig2.world_e
 	check(City.anchor_for(Vector2(rig2.world_e, -rig2.world_n), city.built_anchor) != city.built_anchor, "precondition: a new anchor 1.5 km on")
+	rig2.L = 3.6; rig2.L_target = 3.6   # the city-scale pan this stream call stands for
 	city._stream(3.6)
 	check(city._task >= 0, "travel past the rebuild distance starts a worker build")
 	for i in 600:

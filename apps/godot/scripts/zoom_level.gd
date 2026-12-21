@@ -37,7 +37,7 @@ static func set_tree_alpha(n: Node, a: float) -> void:
 static func _fade(n: Node, a: float) -> void:
 	if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
 		var mi: MeshInstance3D = n
-		mi.visible = a > 0.0
+		mi.visible = a > 0.0 and not mi.has_meta("keep_hidden")   # parts a level hides for now stay hidden
 		if not mi.has_meta("fade_orig"):
 			var orig := []; var copies := []
 			for i in mi.mesh.get_surface_count():
@@ -77,7 +77,7 @@ static func _fade(n: Node, a: float) -> void:
 				var sm: Material = mi.material_override if mi.material_override != null else mi.get_active_material(i)
 				if sm is ShaderMaterial: (sm as ShaderMaterial).set_shader_parameter("fade", a)
 	elif n is GeometryInstance3D:
-		(n as GeometryInstance3D).visible = a > 0.0
+		(n as GeometryInstance3D).visible = a > 0.0 and not n.has_meta("keep_hidden")
 	for c in n.get_children(): _fade(c, a)
 
 ## Adds a primitive's triangles with one vertex colour (SurfaceTool.append_from would copy the

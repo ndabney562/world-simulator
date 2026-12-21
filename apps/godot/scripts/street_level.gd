@@ -32,6 +32,12 @@ var clock := 0.0
 ## People walking along the sidewalks, in street-model space: x start, z, direction, speed m/s, shirt.
 const WALK := [[-14.0, -5.6, 1.0, 1.35, Color(0.12, 0.2, 0.42)], [9.0, -5.1, -1.0, 1.2, Color(0.5, 0.12, 0.1)],
 	[-4.0, 5.7, -1.0, 1.4, Color(0.2, 0.32, 0.18)], [15.0, 6.3, 1.0, 1.25, Color(0.55, 0.5, 0.42)]]
+## Meshes of the street model that are Bay Ridge's own (its row houses and shops): shown only on
+## the modelled block. Anywhere else the street keeps its road, sidewalks, lamps and trees, and the
+## city's buildings (the real ones where map data is in) line it.
+const LOCAL := ["Bldg", "Cornice", "Stoop", "StoreFrame", "StoreGlass", "Awning", "Belt", "HVAC", "WinPane", "WinSill"]
+var local_parts: Array[Node3D] = []
+var home_shown := true
 const WALK_X := 21.0   # they walk to the end of the hand-built street, fade, and come back on
 
 static func turn(v: Vector3) -> Vector3: return Vector3(v.z, v.y, -v.x)
@@ -44,6 +50,8 @@ func _ready() -> void:
 	add_child(street)
 	_restyle(street)
 	_find_near(street)
+	for n in street.find_children("*", "MeshInstance3D", true, false):
+		if LOCAL.any(func(k): return String(n.name).begins_with(k + "_")): local_parts.append(n)
 	person = load("res://assets/people/person-b.glb").instantiate()
 	person.rotation.y = TURN
 	person.position = -turn(HAND)
@@ -223,6 +231,13 @@ func _cough(at: Vector3, facing: float) -> CPUParticles3D:
 
 func update(l: float, _view_m: float, _px_m: float, a: float) -> void:
 	anchor_m = Terrain.to_local(rig.anchor_g)
+	var home := Terrain.at_home(rig.anchor_g)
+	if home != home_shown:
+		home_shown = home
+		for n in local_parts:
+			if home: n.remove_meta("keep_hidden")
+			else: n.set_meta("keep_hidden", true)
+			n.visible = home and is_visible_in_tree()
 	var dt := get_process_delta_time(); clock += dt
 	var sa := smoothstep(hi, hi - fade, l) * smoothstep(-0.9, -0.3, l)
 	if sa > 0.0:
@@ -251,7 +266,7 @@ func update(l: float, _view_m: float, _px_m: float, a: float) -> void:
 	set_tree_alpha(crowd, sa)
 	if asphalt != null and street.is_inside_tree():
 		asphalt.set_shader_parameter("to_model", Projection(street.global_transform.affine_inverse()))
-	for m in near: m.visible = l > 1.75
+	for m in near: m.visible = l > 1.75 and not m.has_meta("keep_hidden")
 	set_tree_alpha(person, smoothstep(hi, hi - fade, l) * smoothstep(lo, lo + fade, l))
 	rim.set_shader_parameter("strength", rig.outbreak_local * smoothstep(hi, hi - fade, l) * smoothstep(-0.9, -0.3, l))
 	for cp in coughs: cp.emitting = rig.outbreak_local > 0.05 and l > -0.6

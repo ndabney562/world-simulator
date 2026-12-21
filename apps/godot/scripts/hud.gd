@@ -8,6 +8,7 @@ var caption: Label
 var button: Button
 var status: Label
 var credits: Label
+var map_credit: Label
 var compare: Label
 var vax_btn: Button
 var mask_btn: Button
@@ -43,7 +44,7 @@ var lad_top_note: Label
 var lad_bot_note: Label
 
 ## Third-party assets bundled in this build (CC BY 4.0 asks for credit where the work is shown).
-const CREDITS := "Earth, night, cloud and Milky Way textures: Solar System Scope (solarsystemscope.com/textures), based on NASA data, resized and recoloured.\n\nPeople: derived from HSRD-100 scans by Digital Reality Lab (humanscanrepository.com), converted and reduced for this app.\n\nBoth licensed CC BY 4.0: creativecommons.org/licenses/by/4.0\n\nWalkers: Microsoft Rocketbox avatar library, MIT licence (github.com/microsoft/Microsoft-Rocketbox).\n\nTap to close."
+const CREDITS := "Earth, night, cloud and Milky Way textures: Solar System Scope (solarsystemscope.com/textures), based on NASA data, resized and recoloured.\n\nPeople: derived from HSRD-100 scans by Digital Reality Lab (humanscanrepository.com), converted and reduced for this app.\n\nBoth licensed CC BY 4.0: creativecommons.org/licenses/by/4.0\n\nWalkers: Microsoft Rocketbox avatar library, MIT licence (github.com/microsoft/Microsoft-Rocketbox).\n\nStreets, buildings, water and parks: © OpenStreetMap contributors, ODbL (openstreetmap.org/copyright), as vector tiles © OpenMapTiles, served by OpenFreeMap.\n\nTap to close."
 
 ## Bands from far to near: lower bound of L, name, caption, with masks on, with the vaccine on ("" = same).
 ## "{trend}" becomes what the front is doing now (from R).
@@ -133,6 +134,12 @@ func _ready() -> void:
 	credits.mouse_filter = Control.MOUSE_FILTER_STOP
 	credits.gui_input.connect(func(ev): if ev is InputEventMouseButton and ev.pressed: credits.visible = false)
 	cb.pressed.connect(func(): credits.visible = not credits.visible)
+	# Map data asks for its credit wherever it is shown.
+	map_credit = _label(root, 13, Vector2(0, 0))
+	map_credit.anchor_left = 1.0; map_credit.anchor_right = 1.0
+	map_credit.offset_left = -330; map_credit.offset_right = -16; map_credit.offset_top = 92; map_credit.offset_bottom = 112
+	map_credit.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	map_credit.text = OsmTiles.CREDIT; map_credit.modulate = Color(1, 1, 1, 0.7); map_credit.visible = false
 
 ## A pill toggle at the bottom: side -1 left, +1 right. Lit when on.
 func _toggle(root: Control, text: String, side: int, col: Color) -> Button:
@@ -231,7 +238,8 @@ func _label(parent: Control, size: int, pos: Vector2) -> Label:
 ## the block it was modelled on, and the city is "Bay Ridge" within 2 km of the start. Away from
 ## New York (`near` = [name, country, km] of the nearest place) the region titles name that place.
 static func place_title(t: String, anchor: Vector2, focus_en: Vector2, near: Array = []) -> String:
-	if t.begins_with("One block") and anchor != Vector2.ZERO: return "One block"
+	if t.begins_with("One block") and not Terrain.at_home(anchor):
+		return ("A street near %s" % near[0]) if not near.is_empty() and near[2] < 25.0 else "One block"
 	if not near.is_empty():
 		if t == "US East Coast": return "Near %s, %s" % [near[0], near[1]] if near[2] < 300.0 else "Far from any city"
 		if t == "New York City": return ("%s area" % near[0]) if near[2] < 25.0 else "Countryside near %s" % near[0]
@@ -254,6 +262,8 @@ static func scale_text(view_m: float) -> String:
 	return "%s tall" % Scales.length_text(view_m)
 
 func update(l: float, view_m: float) -> void:
+	var md := OsmTiles.drawn()
+	if map_credit.visible != md: map_credit.visible = md
 	for b in BANDS:
 		if l >= b[0]:
 			title.text = place_title(b[1], rig.anchor_g, Vector2(rig.world_e, rig.world_n), _near())
