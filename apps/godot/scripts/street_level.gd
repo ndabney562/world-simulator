@@ -37,7 +37,7 @@ const WALK_X := 21.0   # they walk to the end of the hand-built street, fade, an
 static func turn(v: Vector3) -> Vector3: return Vector3(v.z, v.y, -v.x)
 
 func _ready() -> void:
-	unit_m = 1.0; lo = -1.6; hi = 3.0; fade = 0.3
+	unit_m = 1.0; lo = -1.6; hi = 3.0; fade = 0.3; frame = "world"
 	street = load("res://assets/street/bay-ridge-72nd.glb").instantiate()
 	street.rotation.y = TURN
 	street.position = -turn(HAND + SPOT)

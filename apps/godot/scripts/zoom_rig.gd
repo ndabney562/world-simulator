@@ -3,8 +3,9 @@ extends Node3D
 ## Every level is authored around the same focus point (the origin) in its own
 ## unit, and is rescaled each frame so the camera never moves: only the world does.
 
-const L_MAX := 7.72
-const L_MIN := -6.0
+## The zoom is clamped to the scales this build has finished (scales.gd holds the whole ladder).
+const L_MAX := Scales.BUILT_MAX
+const L_MIN := Scales.BUILT_MIN
 const CAM_DIST := 10.0
 const FOV := 40.0
 const VIEW_UNITS := 2.0 * CAM_DIST * 0.36397  # tan(20 deg): view height at the focus, in units
@@ -24,6 +25,25 @@ const R0 := 2.6          # reproduction number with no interventions
 var yaw := 0.0
 var touches := {}   # touch index -> position, for two-finger pinch on iPhone
 var pinch_d := 0.0
+var pinch_a := 0.0   # angle between two fingers: twisting turns the view
+## Where the player is. World frame (planet, city, street): metres east and north of the start
+## point, as 64-bit floats (Vector3 is 32-bit and would lose millimetres). Micro frame (skin and
+## cells): metres along the skin plane (+Y, +Z; the skin's normal is +X). *_t is the input target;
+## the view eases toward it at the same rate as L, so zooming at a point and panning stay smooth.
+var world_e := 0.0
+var world_n := 0.0
+var world_e_t := 0.0
+var world_n_t := 0.0
+var micro_y := 0.0
+var micro_z := 0.0
+var micro_y_t := 0.0
+var micro_z_t := 0.0
+## The cell lattice is finite, so the cell level keeps its own origin: re-based to the current
+## skin position whenever the cells are out of view, and only the local part moves the lattice.
+var cell_oy := 0.0
+var cell_oz := 0.0
+const CELL_REACH := 6.0e-5     # metres the lattice reaches from its origin
+const MICRO_REACH := 0.1       # metres of skin you can travel over the back of the hand
 var cam: Camera3D
 var env: Environment
 var sky_mat: ShaderMaterial
@@ -87,6 +107,13 @@ func _ready() -> void:
 		elif a.begins_with("--hide="): hide_parts = a.trim_prefix("--hide=").split(",")
 		elif a == "--bench": bench = true
 		elif a.begins_with("--L="): L = float(a.trim_prefix("--L=")); L_target = L
+		elif a.begins_with("--world="):   # metres east,north of the start point
+			var v := a.trim_prefix("--world=").split(",")
+			world_e = float(v[0]); world_n = float(v[1]); world_e_t = world_e; world_n_t = world_n
+		elif a.begins_with("--micro="):   # metres along the skin, y,z
+			var v := a.trim_prefix("--micro=").split(",")
+			micro_y = float(v[0]); micro_z = float(v[1]); micro_y_t = micro_y; micro_z_t = micro_z
+		elif a.begins_with("--yaw="): yaw = float(a.trim_prefix("--yaw="))
 	if not nohud:
 		hud = load("res://scripts/hud.gd").new(); hud.rig = self; add_child(hud)
 	for h in hide_parts:
@@ -108,30 +135,143 @@ func _unhandled_input(ev: InputEvent) -> void:
 	if ev is InputEventScreenTouch:
 		if ev.pressed: touches[ev.index] = ev.position
 		else: touches.erase(ev.index)
-		pinch_d = _pinch_dist()
+		pinch_d = _pinch_dist(); pinch_a = _pinch_angle()
 		return
 	if ev is InputEventScreenDrag:
 		touches[ev.index] = ev.position
 		if touches.size() >= 2:
-			# Two fingers: spreading them zooms in by the change in log distance.
-			var d := _pinch_dist()
-			if pinch_d > 1.0 and d > 1.0: L_target -= log(d / pinch_d) / log(10.0) * 1.6
-			pinch_d = d
-			L_target = clampf(L_target, L_MIN, L_MAX)
+			# Two fingers: spreading zooms in at the point between them; twisting turns the view.
+			var d := _pinch_dist(); var an := _pinch_angle()
+			if pinch_d > 1.0 and d > 1.0: zoom_at(_pinch_mid(), -log(d / pinch_d) / log(10.0) * 1.6)
+			if pinch_d > 1.0: yaw += wrapf(an - pinch_a, -PI, PI)
+			pinch_d = d; pinch_a = an
 			return
+		_drag(ev.position, ev.relative)
+		return
 	if ev is InputEventMouseButton and ev.pressed:
-		if ev.button_index == MOUSE_BUTTON_WHEEL_UP: L_target -= 0.12
-		elif ev.button_index == MOUSE_BUTTON_WHEEL_DOWN: L_target += 0.12
-	elif ev is InputEventMagnifyGesture: L_target -= log(ev.factor) / log(10.0) * 1.6
-	elif ev is InputEventPanGesture: L_target += ev.delta.y * 0.02
-	# Mouse motion copied from touches is ignored while a finger is down; touch orbits via ScreenDrag.
-	elif ev is InputEventScreenDrag or (ev is InputEventMouseMotion and touches.is_empty() and ev.button_mask & MOUSE_BUTTON_MASK_LEFT):
-		yaw -= ev.relative.x * 0.006
-	L_target = clampf(L_target, L_MIN, L_MAX)
+		if ev.button_index == MOUSE_BUTTON_WHEEL_UP: zoom_at(ev.position, -0.12)
+		elif ev.button_index == MOUSE_BUTTON_WHEEL_DOWN: zoom_at(ev.position, 0.12)
+	elif ev is InputEventMagnifyGesture: zoom_at(ev.position, -log(ev.factor) / log(10.0) * 1.6)
+	elif ev is InputEventPanGesture: zoom_at(ev.position, ev.delta.y * 0.02)
+	# Mouse motion copied from touches is ignored while a finger is down.
+	elif ev is InputEventMouseMotion and touches.is_empty():
+		if ev.button_mask & MOUSE_BUTTON_MASK_RIGHT: yaw -= ev.relative.x * 0.006
+		elif ev.button_mask & MOUSE_BUTTON_MASK_LEFT: _drag(ev.position, ev.relative)
+
+## One finger (or the left mouse button): moves the ground with the finger where this scale can be
+## travelled; elsewhere it turns the view.
+func _drag(pos: Vector2, rel: Vector2) -> void:
+	var fr := pan_frame(L)
+	if fr == "":
+		yaw -= rel.x * 0.006
+		return
+	var h0 = _hit(pos - rel, fr); var h1 = _hit(pos, fr)
+	if h0 == null or h1 == null: return
+	move_focus(fr, (h0 as Vector3) - (h1 as Vector3), pow(10.0, L) / VIEW_UNITS)
+
+## Which frame one-finger drags travel in at this L: "world" over the region, city and street,
+## "micro" over the skin and through the cells, "" where a drag turns the view (the whole globe,
+## and the body, which is reached from the person you zoomed in on).
+static func pan_frame(l: float) -> String:
+	if l >= 1.8 and l <= 4.6: return "world"
+	if l <= -1.8: return "micro"
+	return ""
+
+## Where a screen point's ray meets the ground of a frame, in render units around the focus.
+## World ground is the plane y = 0; the skin is the plane x = 0. Null past the horizon.
+func _hit(p: Vector2, fr: String):
+	var o := cam.project_ray_origin(p); var d := cam.project_ray_normal(p)
+	var t: float
+	if fr == "world":
+		if d.y > -0.02: return null
+		t = -o.y / d.y
+	else:
+		if d.x > -0.02: return null
+		t = -o.x / d.x
+	if t <= 0.0 or t > CAM_DIST * 8.0: return null
+	return o + d * t
+
+## Moves the focus target by a render-space step (focus-relative units) at m_per_unit metres each.
+func move_focus(fr: String, step: Vector3, m_per_unit: float) -> void:
+	if fr == "world":
+		# Local +X is south, +Z is west (planet_level.gd).
+		world_n_t -= step.x * m_per_unit; world_e_t -= step.z * m_per_unit
+	else:
+		micro_y_t += step.y * m_per_unit; micro_z_t += step.z * m_per_unit
+	_clamp_targets()
+
+## Zooms by dl (negative = in) keeping the point under p where it is on screen.
+func zoom_at(p: Vector2, dl: float) -> void:
+	var l0 := L_target
+	L_target = clampf(L_target + dl, L_MIN, L_MAX)
+	dl = L_target - l0
+	var fr := pan_frame(L_target)
+	if fr == "" or pan_frame(L) != fr: return
+	var h = _hit(p, fr)
+	if h == null: return
+	# The point under p is d metres from the focus as drawn now (current L and focus). For it to
+	# stay under p once the zoom settles, the settled focus is focus_now + d * (1 - 10^(L_target - L)).
+	# Measured from the current state, not the old target, so zooming again mid-ease stays exact.
+	var d: Vector3 = (h as Vector3) * (pow(10.0, L) / VIEW_UNITS)
+	var f := 1.0 - pow(10.0, L_target - L)
+	if fr == "world":
+		world_n_t = world_n - d.x * f; world_e_t = world_e - d.z * f
+	else:
+		micro_y_t = micro_y + d.y * f; micro_z_t = micro_z + d.z * f
+	_clamp_targets()
+
+## How far from the start point the world focus may go at this L: the hand-built street, the
+## generated city around it (1.5 km), the region's terrain map. The street is one hand-built
+## block, so below L 1.8 the focus stays on it. Step 2 of the plan streams content in everywhere
+## and removes this limit.
+static func world_reach(l: float) -> float:
+	var keys := [[1.8, 0.0], [2.4, 300.0], [3.0, 900.0], [3.9, 1200.0], [4.6, 20000.0]]
+	if l <= keys[0][0]: return 0.0
+	for i in range(1, keys.size()):
+		if l <= keys[i][0]:
+			var t: float = (l - keys[i - 1][0]) / (keys[i][0] - keys[i - 1][0])
+			return lerpf(keys[i - 1][1], keys[i][1], t * t * (3.0 - 2.0 * t))
+	return keys[-1][1]
+
+## Scale factor that brings (a, b) within radius r. Plain floats: Vector2 is 32-bit and would
+## round the 64-bit focus.
+static func _clamp_k(a: float, b: float, r: float) -> float:
+	var len := sqrt(a * a + b * b)
+	return 1.0 if len <= r or len == 0.0 else r / len
+
+func _clamp_targets() -> void:
+	var k := _clamp_k(world_e_t, world_n_t, world_reach(L_target))
+	world_e_t *= k; world_n_t *= k
+	var cells := L_target <= -2.9
+	var oy := cell_oy if cells else 0.0
+	var oz := cell_oz if cells else 0.0
+	k = _clamp_k(micro_y_t - oy, micro_z_t - oz, CELL_REACH if cells else MICRO_REACH)
+	micro_y_t = oy + (micro_y_t - oy) * k; micro_z_t = oz + (micro_z_t - oz) * k
+
+## Eases the focus toward its target and keeps it inside what this L has built.
+func _update_focus(dt: float) -> void:
+	_clamp_targets()
+	# Zooming in past the street returns to the person the body scales are built around; zooming
+	# out of the skin returns to the spot on her hand the person view shows.
+	if L_target < 1.8: world_e_t = 0.0; world_n_t = 0.0
+	if L_target > -1.8: micro_y_t = 0.0; micro_z_t = 0.0
+	var k := 1.0 - exp(-dt * 7.0)
+	world_e = lerpf(world_e, world_e_t, k); world_n = lerpf(world_n, world_n_t, k)
+	micro_y = lerpf(micro_y, micro_y_t, k); micro_z = lerpf(micro_z, micro_z_t, k)
+	if L > -2.9: cell_oy = micro_y; cell_oz = micro_z
 
 static func _no_render(n: Node) -> void:
 	if n is VisualInstance3D: n.layers = 0
 	for c in n.get_children(): _no_render(c)
+
+func _pinch_mid() -> Vector2:
+	var k := touches.keys()
+	return ((touches[k[0]] as Vector2) + (touches[k[1]] as Vector2)) * 0.5
+
+func _pinch_angle() -> float:
+	if touches.size() < 2: return 0.0
+	var k := touches.keys()
+	return ((touches[k[1]] as Vector2) - (touches[k[0]] as Vector2)).angle()
 
 func _pinch_dist() -> float:
 	if touches.size() < 2: return 0.0
@@ -199,8 +339,12 @@ func _process(dt: float) -> void:
 		env.fog_light_color = Color(0.32, 0.07, 0.09)
 	else:
 		env.fog_light_color = Color(0.62, 0.72, 0.84)
+	if not demo: _update_focus(dt)
 	for lv in levels:
 		lv.apply(L, view_m, m_per_unit, px_m)
+		# Travel: the level slides under the fixed camera by the focus offset, in render units.
+		if lv.frame == "world": lv.position = Vector3(world_n, 0.0, world_e) / m_per_unit
+		elif lv.frame == "cell": lv.position = -Vector3(0.0, micro_y - cell_oy, micro_z - cell_oz) / m_per_unit
 	if hud: hud.update(L, view_m)
 
 func demo_l(t: float) -> float:

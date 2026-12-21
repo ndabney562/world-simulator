@@ -27,6 +27,8 @@ const THINGS := [
 ]
 const LAD_NAMES := {7: "10,000 km", 6: "1,000 km", 5: "100 km", 4: "10 km", 3: "1 km", 2: "100 m",
 	1: "10 m", 0: "1 m", -1: "10 cm", -2: "1 cm", -3: "1 mm", -4: "100 µm", -5: "10 µm", -6: "1 µm"}
+var lad_top_note: Label
+var lad_bot_note: Label
 
 ## Third-party assets bundled in this build (CC BY 4.0 asks for credit where the work is shown).
 const CREDITS := "Earth, night, cloud and Milky Way textures: Solar System Scope (solarsystemscope.com/textures), based on NASA data, resized and recoloured.\n\nPeople: derived from HSRD-100 scans by Digital Reality Lab (humanscanrepository.com), converted and reduced for this app.\n\nBoth licensed CC BY 4.0: creativecommons.org/licenses/by/4.0\n\nWalkers: Microsoft Rocketbox avatar library, MIT licence (github.com/microsoft/Microsoft-Rocketbox).\n\nTap to close."
@@ -140,6 +142,14 @@ func _build_ladder(root: Control) -> void:
 		var l := _label(ladder, 14, Vector2(0, y - 10)); l.text = LAD_NAMES[k]
 		l.size = Vector2(84, 20); l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		l.modulate = Color(1, 1, 1, 0.7)
+	# The ladder spans the finished scales; the rest of the range is named, not faked.
+	lad_top_note = _label(ladder, 13, Vector2(-6, LAD_TOP - 68))
+	lad_top_note.text = "▲ %d more\npowers of ten:\nnot built yet" % Scales.unbuilt_above()
+	lad_bot_note = _label(ladder, 13, Vector2(-6, LAD_BOT + 10))
+	lad_bot_note.text = "▼ %d more\npowers of ten:\nnot built yet" % Scales.unbuilt_below()
+	for n in [lad_top_note, lad_bot_note]:
+		n.size = Vector2(108, 48); n.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		n.modulate = Color(1, 1, 1, 0.55)
 	lad_marker = _label(ladder, 22, Vector2(96, 0)); lad_marker.text = "◀"
 	lad_marker.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
 
@@ -172,15 +182,7 @@ func _label(parent: Control, size: int, pos: Vector2) -> Label:
 	return l
 
 static func scale_text(view_m: float) -> String:
-	if view_m >= 1000.0: return "%s km tall" % _num(view_m / 1000.0)
-	if view_m >= 1.0: return "%s m tall" % _num(view_m)
-	if view_m >= 1.0e-3: return "%s mm tall" % _num(view_m * 1000.0)
-	return "%s µm tall" % _num(view_m * 1.0e6)
-
-static func _num(v: float) -> String:
-	if v >= 100.0: return "%d" % int(round(v / pow(10.0, floor(log(v) / log(10.0)) - 1)) * pow(10.0, floor(log(v) / log(10.0)) - 1))
-	if v >= 10.0: return "%d" % int(round(v))
-	return "%.1f" % v
+	return "%s tall" % Scales.length_text(view_m)
 
 func update(l: float, view_m: float) -> void:
 	for b in BANDS:

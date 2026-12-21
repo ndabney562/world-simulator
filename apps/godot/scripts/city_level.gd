@@ -12,7 +12,7 @@ var cars: MultiMeshInstance3D
 var carmat: ShaderMaterial
 
 func _ready() -> void:
-	unit_m = 10.0; lo = 0.6; hi = 4.75; fade = 0.3
+	unit_m = 10.0; lo = 0.6; hi = 4.75; fade = 0.3; frame = "world"
 	var pm := PlaneMesh.new(); pm.size = Vector2(9000, 9000); pm.subdivide_width = 8; pm.subdivide_depth = 8
 	ground = ShaderMaterial.new(); ground.shader = load("res://shaders/city_ground.gdshader")
 	ground.set_shader_parameter("g_mask", Terrain.mask()); ground.set_shader_parameter("g_origin", Terrain.ORIGIN)

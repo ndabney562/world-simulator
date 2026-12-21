@@ -6,9 +6,11 @@ uniform float alpha = 1.0;
 uniform float radius_mm = 30.0; // visible disk, fades into the hand around it
 uniform float outbreak = 0.0;   // 0..1: virus specks on the skin
 uniform float mm_per_unit = 1.0;
+uniform vec2 offset_mm = vec2(0.0);   // how far the player has travelled over the skin
 varying vec2 p_mm;
+varying vec2 p_disk;   // position on the plane itself, for the visible disk around the focus
 
-void vertex() { p_mm = VERTEX.xz * mm_per_unit; }   // plane is authored in XZ, then turned so its normal is +X
+void vertex() { p_disk = VERTEX.xz * mm_per_unit; p_mm = p_disk + offset_mm; }   // plane is authored in XZ, then turned so its normal is +X
 
 vec2 hash2(vec2 p) {
 	p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
@@ -156,6 +158,6 @@ void fragment() {
 	ROUGHNESS = mix(0.55, 0.35, hr.x);
 	SPECULAR = 0.35;
 	BACKLIGHT = vec3(0.35, 0.10, 0.06);
-	float r = length(p_mm);
+	float r = length(p_disk);
 	ALPHA = alpha * (1.0 - smoothstep(radius_mm * 0.55, radius_mm, r));
 }

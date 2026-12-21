@@ -15,6 +15,9 @@ func _ready() -> void:
 func update(l: float, view_m: float, px_m: float, a: float) -> void:
 	mat.set_shader_parameter("px_mm", px_m * 1000.0)
 	mat.set_shader_parameter("alpha", a)
+	# Travel over the skin: the pattern slides; the plane itself stays under the camera.
+	# The plane is turned -90 degrees about Z, so its pattern x runs along world -Y.
+	mat.set_shader_parameter("offset_mm", Vector2(-rig.micro_y, rig.micro_z) * 1000.0)
 	# A 3 cm disk blends into the hand at first, then fills the screen.
 	mat.set_shader_parameter("radius_mm", lerpf(28.0, 120.0, smoothstep(-1.2, -1.8, l)))
 	mat.set_shader_parameter("outbreak", rig.outbreak)
