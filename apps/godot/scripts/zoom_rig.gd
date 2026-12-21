@@ -186,7 +186,7 @@ func _run_shots() -> void:
 		for i in 6: await get_tree().process_frame
 		# Builds already running finish first (a start-up globe jump's city; after a re-centre, so a
 		# repeated L shows the same view before and after it).
-		while _ter_task >= 0 or levels.any(func(lv): return lv.has_method("busy") and lv.busy()): await get_tree().process_frame
+		while _ter_task >= 0 or levels.any(func(lv): return (lv.has_method("busy") and lv.busy()) or (lv.has_method("shot_wait") and lv.shot_wait())): await get_tree().process_frame
 		for i in 3: await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s/L%+.2f.png" % [shot_dir, s])
@@ -244,11 +244,28 @@ func _drag(pos: Vector2, rel: Vector2) -> void:
 ## to WALK_REACH either way (the road runs east-west through the anchor). Below WALK_LO it goes back
 ## to the person, whose hand the body scales are built round.
 const WALK_LO := 0.6
+const WALK_HOLD_L := WALK_LO + 0.05   # where a zoom in from a walk waits for the view to reach her
+const WALK_HOLD_M := 0.1   # how close (m) the view must be back on her before zooming in past the street
 const WALK_REACH := 250.0
+const WALK_STEP := 5.0   # metres between the road-end checks
 const WALK_PACE := 2.0   # metres walked per metre of view a drag crosses
 var walk_e := 0.0   # metres walked east of the person along the road; back to 0 off the street scales
 var walk_applied := 0.0   # the walk added to world_e_t last time, taken out before the anchor is checked
 static func walking(l: float) -> bool: return l >= WALK_LO and l < 1.8
+
+## How far (m) the road runs west (x) and east (y) of anchor a, up to WALK_REACH: it ends where the
+## land does (water) or a park starts, the same test that keeps buildings off the ground there.
+static func walk_ends(a: Vector2) -> Vector2:
+	var out := Vector2.ZERO
+	for side in 2:
+		var s := -1.0 if side == 0 else 1.0
+		var d := 0.0
+		while d < WALK_REACH:
+			var p := a + Vector2(s * (d + WALK_STEP), 0.0)
+			if Terrain.land(p) < 45.0 or Terrain.park(p) > -0.03: break
+			d += WALK_STEP
+		out[side] = minf(d, WALK_REACH)
+	return out
 
 ## A drag at street scale walks along the road: sideways drags move with the finger, and up
 ## drags walk forward when the view looks along the street. A two-finger twist turns the view.
@@ -317,11 +334,10 @@ func zoom_at(p: Vector2, dl: float) -> void:
 	if fr == "micro" and L <= -6.5 and L_target <= -6.5:
 		# Among molecules the membrane under the fingers is what has to stay put (molecule_level).
 		for lv in levels:
-			if lv.visible and lv.has_method("membrane_delta"):
-				var md = lv.membrane_delta(p)
-				if md == null: return
-				var fm := 1.0 - pow(10.0, L_target - L)
-				micro_y_t = micro_y + (md as Vector2).x * fm; micro_z_t = micro_z + (md as Vector2).y * fm
+			if lv.visible and lv.has_method("membrane_zoom_delta"):
+				var md = lv.membrane_zoom_delta(p, L_target)
+				if md == null: return   # off the membrane (over empty space): zoom about the centre
+				micro_y_t = micro_y + (md as Vector2).x; micro_z_t = micro_z + (md as Vector2).y
 				_clamp_targets()
 				return
 	var h = _hit(p, fr)
@@ -366,7 +382,10 @@ func _clamp_targets() -> void:
 	var an := -anchor_g.y if L_target <= 3.0 else 0.0
 	var k := _clamp_k(world_e_t - ae, world_n_t - an, world_reach(L_target))
 	world_e_t = ae + (world_e_t - ae) * k; world_n_t = an + (world_n_t - an) * k
-	walk_e = clampf(walk_e, -WALK_REACH, WALK_REACH) if walking(L_target) else 0.0
+	if walking(L_target):
+		var ends := walk_ends(anchor_g)
+		walk_e = clampf(walk_e, -ends.x, ends.y)
+	else: walk_e = 0.0
 	world_e_t += walk_e; walk_applied = walk_e   # below L 1.8 the reach is 0: the person plus the walk
 	var cells := L_target <= -2.9
 	var oy := cell_oy if cells else 0.0
@@ -482,7 +501,9 @@ func _update_focus(dt: float) -> void:
 	if L_target < 1.8: world_e_t = anchor_g.x + walk_e; world_n_t = -anchor_g.y
 	# Zooming in from a walk: hold at the street until the view is back on the person, so the body
 	# scales open on her hand and not on an empty stretch of road.
-	if L_target < WALK_LO and absf(world_e - world_e_t) > 0.5: L = maxf(L, WALK_LO)
+	# Held until she is centred on both axes (a re-centred walk can leave a north offset too).
+	# Held just above WALK_LO: the generated street (CityLevel's lower edge is WALK_LO, exclusive) stays drawn.
+	if L_target < WALK_LO and Vector2(world_e - world_e_t, world_n - world_n_t).length() > WALK_HOLD_M: L = maxf(L, WALK_HOLD_L)
 	if L_target > -1.8: micro_y_t = 0.0; micro_z_t = 0.0
 	var k := 1.0 - exp(-dt * 7.0)
 	world_e = lerpf(world_e, world_e_t, k); world_n = lerpf(world_n, world_n_t, k)
@@ -535,6 +556,9 @@ func _process(dt: float) -> void:
 		L = lerpf(L, L_target, 1.0 - exp(-dt * 7.0))
 		_pump_terrain()
 		if not terrain_ready(): L = maxf(L, GLOBE_HOLD_L)   # wait above the city for the new field
+		# The focus (and the hold at the street) settles before the camera and the render scale are
+		# worked out from L, so no frame is drawn below the hold.
+		_update_focus(dt)
 	if demo or bench: frame_ms.append(dt * 1000.0)   # samples only when they are printed
 	if bench and frame_ms.size() > 330: demo = true; get_tree().quit()
 	if demo or bench: frame_l.append(L)
@@ -575,7 +599,6 @@ func _process(dt: float) -> void:
 		env.fog_light_color = Color(0.32, 0.07, 0.09).lerp(Color(0.03, 0.04, 0.09), smoothstep(-8.2, -9.2, L))
 	else:
 		env.fog_light_color = Color(0.62, 0.72, 0.84)
-	if not demo: _update_focus(dt)
 	for lv in levels:
 		if lv.has_method("poll"): lv.poll()
 	for lv in levels:

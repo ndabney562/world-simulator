@@ -390,13 +390,23 @@ static func web_data(gal_b: Basis, ecl_b: Basis) -> Dictionary:
 				pos.append(p); col.append(_gal_col(rng, 0.45)); uv.append(Vector2(1.5, rng.randf()))
 	return {"virgo": virgo, "inner": inner, "outer": [pos, col, uv]}
 
+## Still frames (--shots) wait for this: the cosmic web is the subject at these scales.
+func shot_wait() -> bool:
+	return visible and rig != null and rig.L >= 21.0 and web == null
+
 func _start_web() -> void:
 	if _web_task >= 0 or web != null: return
 	var gb := gal_basis; var eb := ecl_basis
 	_web_task = WorkerThreadPool.add_task(func(): _web_result = web_data(gb, eb))
 
-func _finish_web() -> void:
+## Turns the worker's points into meshes once it has finished; never waits for it, so a direct
+## start at the top of the zoom (or a fast zoom out) keeps rendering while the web is worked out.
+const TURN_MAX := 1.5 * PI   # the most the near-Earth alignment turns, either way
+var _turn_wraps := 0.0   # whole turns taken off the near-Earth alignment (see update)
+
+func _finish_web() -> bool:
 	_start_web()
+	if not WorkerThreadPool.is_task_completed(_web_task): return false
 	WorkerThreadPool.wait_for_task_completion(_web_task); _web_task = -1
 	var d := _web_result; _web_result = {}
 	virgo_mly = d["virgo"]
@@ -406,6 +416,7 @@ func _finish_web() -> void:
 	web_out = _mi(_points(d["outer"][0], d["outer"][1], d["outer"][2]), web_out_mat)
 	_label("Virgo Cluster", "virgo", 0, Color(0.9, 0.92, 1.0))
 	_label("Milky Way", "mw_far", 0, Color(1.0, 0.85, 0.4))
+	return true
 
 func _exit_tree() -> void:
 	if _web_task >= 0: WorkerThreadPool.wait_for_task_completion(_web_task); _web_task = -1
@@ -413,7 +424,8 @@ func _exit_tree() -> void:
 func _notification(what: int) -> void:
 	# Leaving space downward (back to Earth): the date returns to today, so the Moon's phase and the
 	# globe's sunlight agree again. (update() stops below L 8, so its own easing cannot finish.)
-	if what == NOTIFICATION_VISIBILITY_CHANGED and not visible and rig and rig.L < 9.0: d_off = 0.0
+	if what == NOTIFICATION_VISIBILITY_CHANGED and not visible and rig and rig.L < 9.0:
+		d_off = 0.0; _turn_wraps = 0.0   # the date and its alignment go back to today together
 
 
 func _rect(lab: Label3D) -> Rect2:
@@ -471,11 +483,25 @@ func update(l: float, view_m: float, px_m: float, _a: float) -> void:
 	t += dt
 	var mpu: float = view_m / rig.VIEW_UNITS
 	var px_u := px_m / mpu   # render units per pixel
-	if l < 9.6: d_off = move_toward(d_off, 0.0, maxf(absf(d_off), 1.0) * dt * 2.0)   # back to today before the globe shows
-	else: d_off += day_rate(l) * dt
+	d_off += day_rate(l) * dt
+	# Inside the blend the whole turns are fixed (below), so the date may run on at most three
+	# quarters of an orbit past them: a long pause there keeps the correction bounded, and zooming
+	# on toward Earth never sweeps the Moon round.
+	if l < 10.8: d_off = minf(d_off, (TURN_MAX - _turn_wraps * TAU) / deg_to_rad(PLANETS[2][4]))
 	var day := DAYS_J2000 + d_off
 	var earth_h := helio(2, day) * AU
-	var sun_m := ecl_basis * (-earth_h)
+	# Near Earth the solar system is turned round Earth so the Sun sits where the globe's light comes
+	# from, whatever date the orbits have run to: Moon and globe share one Sun without the date
+	# rewinding (which would spin the Moon round its orbit). A rigid turn, so phases are unchanged.
+	var e_lon := func(d: float) -> float: return deg_to_rad(PLANETS[2][3] + PLANETS[2][4] * d)
+	# The shortest turn (at most about half a revolution), so a long stay out never spins it round on
+	# the way back. Whole turns are counted once, before the blend starts, so the turn stays
+	# continuous while the date runs on inside the blend.
+	var raw: float = e_lon.call(DAYS_J2000) - e_lon.call(day)
+	if l >= 10.8: _turn_wraps = roundf(raw / TAU)
+	var turn: float = (raw - _turn_wraps * TAU) * (1.0 - smoothstep(9.8, 10.8, l))
+	var eb := ecl_basis * Basis(Vector3(0, 0, 1), turn)
+	var sun_m := eb * (-earth_h)
 	var c := centre_m(l, sun_m)
 	var q := turn_at(l)
 	if l < 21.4: lg_yaw = rig.yaw
@@ -495,14 +521,14 @@ func update(l: float, view_m: float, px_m: float, _a: float) -> void:
 	# once round Earth in 27.3 days.
 	var mk := band(l, 8.4, 8.8, 10.8, 11.3)
 	var ma := deg_to_rad(fposmod(218.316 + 13.176396 * day, 360.0))
-	var moon_m := ecl_basis * (Vector3(cos(ma), sin(ma), 0.0) * MOON_D)
+	var moon_m := eb * (Vector3(cos(ma), sin(ma), 0.0) * MOON_D)
 	moon.visible = mk > 0.0
 	moon.position = (moon_m - c) / mpu
 	moon.scale = Vector3.ONE * maxf(1.737e6 / mpu, 2.5 * px_u)
 	moon_mat.set_shader_parameter("light_dir", to_sun_light.call(moon_m)); moon_mat.set_shader_parameter("fade", mk)
 	moon_orbit.visible = band(l, 8.3, 8.7, 10.3, 10.8) > 0.0
 	moon_orbit.position = -c / mpu
-	moon_orbit.basis = ecl_basis * Basis.from_scale(Vector3.ONE * MOON_D / mpu)
+	moon_orbit.basis = eb * Basis.from_scale(Vector3.ONE * MOON_D / mpu)
 
 	# Sun: true size with a glow, a bright point when far away.
 	var sk := band(l, 8.6, 9.2, 19.0, 19.8)
@@ -519,7 +545,7 @@ func update(l: float, view_m: float, px_m: float, _a: float) -> void:
 	line_mat.set_shader_parameter("fade", 0.55 * band(l, 8.3, 8.7, 14.4, 15.0))
 	for i in PLANETS.size():
 		var p: Array = PLANETS[i]
-		var pm := ecl_basis * (helio(i, day) * AU - earth_h)
+		var pm := eb * (helio(i, day) * AU - earth_h)
 		var n := planet_nodes[i]
 		var small: bool = float(p[1]) < 2.0 and l > 13.0   # inner planets merge into the Sun's glow
 		n.visible = pk > 0.0 and not small and (i != 2 or l > 9.6)
@@ -529,23 +555,23 @@ func update(l: float, view_m: float, px_m: float, _a: float) -> void:
 		var o := orbits[i]
 		o.visible = pk > 0.0 and not small and l > 9.4
 		o.position = (sun_m - c) / mpu
-		o.basis = ecl_basis * Basis.from_scale(Vector3.ONE * float(p[1]) * AU / mpu)
+		o.basis = eb * Basis.from_scale(Vector3.ONE * float(p[1]) * AU / mpu)
 		if i == 5:
 			ring.visible = n.visible
 			ring.position = n.position
-			ring.basis = ecl_basis * Basis(Vector3.RIGHT, deg_to_rad(64.0)) * Basis.from_scale(n.scale)
+			ring.basis = eb * Basis(Vector3.RIGHT, deg_to_rad(64.0)) * Basis.from_scale(n.scale)
 			# Still a ring round the enlarged dot when Saturn is drawn at its minimum size.
 			ring_mat.set_shader_parameter("fade", pk * lerpf(0.7, 1.0, smoothstep(3.0 * px_u, 9.0 * px_u, n.scale.x)))
 	# Belts and the Oort cloud, round the Sun in AU.
 	var bk := band(l, 11.2, 11.8, 15.0, 15.6)
 	belts.visible = bk > 0.0
 	belts.position = (sun_m - c) / mpu
-	belts.basis = ecl_basis * Basis(Vector3(0, 0, 1), d_off * 0.0011) * Basis.from_scale(Vector3.ONE * AU / mpu)
+	belts.basis = eb * Basis(Vector3(0, 0, 1), d_off * 0.0011) * Basis.from_scale(Vector3.ONE * AU / mpu)
 	belt_mat.set_shader_parameter("fade", bk); belt_mat.set_shader_parameter("gain", 1.0 - 0.6 * smoothstep(12.5, 14.5, l))
 	var ok := band(l, 14.0, 14.7, 17.2, 17.9)
 	oort.visible = ok > 0.0
 	oort.position = belts.position
-	oort.basis = ecl_basis * Basis.from_scale(Vector3.ONE * AU / mpu)
+	oort.basis = eb * Basis.from_scale(Vector3.ONE * AU / mpu)
 	oort_mat.set_shader_parameter("fade", ok); oort_mat.set_shader_parameter("gain", 1.0 - 0.5 * smoothstep(16.0, 17.5, l))
 
 	# Stars round the Sun, ly.
@@ -578,10 +604,9 @@ func update(l: float, view_m: float, px_m: float, _a: float) -> void:
 	# The cosmic web, Mly round the Milky Way: built the first time the view nears it.
 	if web == null:
 		if l > 16.0: _start_web()   # built in the background well before it shows
-		if l < 21.0:
+		if l < 21.0 or not _finish_web():
 			_place_labels(l, sun_m, c, mpu, px_m, pk, stk)
 			return
-		_finish_web()
 	var wk := smoothstep(22.6, 23.6, l)
 	web.visible = wk > 0.0
 	web.position = galaxy.position
