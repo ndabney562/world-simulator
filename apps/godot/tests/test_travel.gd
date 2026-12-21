@@ -283,6 +283,10 @@ func _run() -> void:
 	check(sb.foam.visible and sb.theory_label.visible and sb.theory_label.text == "THEORETICAL" and not sb.empty_label.visible, "Planck scale: the foam, marked THEORETICAL")
 	check(Rig.L_MIN == Scales.PLANCK_L, "the zoom reaches the Planck length")
 	sb.queue_free(); rb.free()
+	var plan: Array = Rig.tour_plan()
+	var tk: Array = plan[0]; var ordered := true
+	for i in range(1, tk.size()): ordered = ordered and tk[i][0] >= tk[i - 1][0]
+	check(ordered and tk[0][1] == Scales.BUILT_MAX and tk[-1][1] < -34.0 and plan[1].size() == 3, "the tour runs top to bottom with the three actions")
 	# Globe travel. The globe pick ray finds the focus where it is drawn, and a drag keeps the
 	# place under the finger: dragging down brings the land to the north toward the focus.
 	var rig3 = Rig.new(); rig3.cam = cam

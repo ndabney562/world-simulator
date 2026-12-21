@@ -89,6 +89,25 @@ const DEMO_KEYS := [[0.0, 7.6], [9.0, 7.6], [14.0, 6.0], [17.0, 6.0], [21.0, 4.6
 	[72.0, -5.0], [75.5, -5.0], [79.0, -5.95], [88.0, -5.95], [96.0, 7.0], [103.0, 7.0]]
 ## Demo actions: [seconds, action].
 const DEMO_ACTS := [[1.5, "outbreak"], [35.5, "masks"], [81.0, "vaccine"]]
+## The full tour (--tour): from the cosmic web to the Planck length, holding at each scale.
+const TOUR_STOPS := [26.0, 24.4, 22.0, 20.4, 17.4, 14.6, 12.2, 10.2, 9.0, 7.4, 5.2, 3.2, 1.0, -1.0, -3.2, -5.6,
+	-7.6, -9.4, -10.4, -12.4, -13.8, -14.65, -17.0, -25.0, -34.3]
+var demo_keys: Array = DEMO_KEYS
+var demo_acts: Array = DEMO_ACTS
+
+## Keys and actions for the tour: hold 2.6 s at each stop, travel 2 s (3 s across the long empty runs).
+static func tour_plan() -> Array:
+	var keys := [[0.0, TOUR_STOPS[0]]]; var acts := [[0.8, "outbreak"]]
+	var t := 0.0
+	for i in TOUR_STOPS.size():
+		if i > 0:
+			t += 2.0 if absf(TOUR_STOPS[i] - TOUR_STOPS[i - 1]) < 4.0 else 3.0
+			keys.append([t, TOUR_STOPS[i]])
+		if TOUR_STOPS[i] == 1.0: acts.append([t + 0.6, "masks"])
+		if TOUR_STOPS[i] == -7.6: acts.append([t + 0.4, "vaccine"])
+		t += 2.6
+		keys.append([t, TOUR_STOPS[i]])
+	return [keys, acts]
 var demo_act := 0
 
 func _ready() -> void:
@@ -123,6 +142,8 @@ func _ready() -> void:
 			for s in a.trim_prefix("--shots=").split(","): shots.append(float(s))
 		elif a.begins_with("--out="): shot_dir = a.trim_prefix("--out=")
 		elif a == "--demo": demo = true
+		elif a == "--tour":
+			demo = true; var plan := tour_plan(); demo_keys = plan[0]; demo_acts = plan[1]
 		elif a.begins_with("--outbreak="): outbreak = float(a.trim_prefix("--outbreak=")); outbreak_on = outbreak > 0.0
 		elif a == "--nohud": nohud = true
 		elif a.begins_with("--globe="):
@@ -482,15 +503,15 @@ func pitch_for(l: float) -> float:
 func _process(dt: float) -> void:
 	if demo:
 		demo_t += dt
-		while demo_act < DEMO_ACTS.size() and demo_t >= DEMO_ACTS[demo_act][0]:
-			var act: String = DEMO_ACTS[demo_act][1]
+		while demo_act < demo_acts.size() and demo_t >= demo_acts[demo_act][0]:
+			var act: String = demo_acts[demo_act][1]
 			if act == "outbreak": start_outbreak()
 			elif act == "masks": set_masks(true)
 			elif act == "vaccine": set_vaccine(true)
 			if hud: hud.flash(act)
 			demo_act += 1
 		L_target = demo_l(demo_t); L = L_target
-		if demo_t > DEMO_KEYS[-1][0]: get_tree().quit()
+		if demo_t > demo_keys[-1][0]: get_tree().quit()
 	else:
 		L = lerpf(L, L_target, 1.0 - exp(-dt * 7.0))
 		_pump_terrain()
@@ -547,13 +568,13 @@ func _process(dt: float) -> void:
 	if hud: hud.update(L, view_m)
 
 func demo_l(t: float) -> float:
-	for i in range(1, DEMO_KEYS.size()):
-		if t <= DEMO_KEYS[i][0]:
-			var u: float = (t - DEMO_KEYS[i - 1][0]) / (DEMO_KEYS[i][0] - DEMO_KEYS[i - 1][0])
+	for i in range(1, demo_keys.size()):
+		if t <= demo_keys[i][0]:
+			var u: float = (t - demo_keys[i - 1][0]) / (demo_keys[i][0] - demo_keys[i - 1][0])
 			# Mostly linear in L with soft ends, so the zoom never stops dead between keys.
 			u = lerpf(u, u * u * (3.0 - 2.0 * u), 0.5)
-			return lerpf(DEMO_KEYS[i - 1][1], DEMO_KEYS[i][1], u)
-	return DEMO_KEYS[-1][1]
+			return lerpf(demo_keys[i - 1][1], demo_keys[i][1], u)
+	return demo_keys[-1][1]
 
 ## How far the outbreak has reached at ground point g of the current field (0 outside the front).
 ## The same front the ground and building shaders draw (ground.gdshaderinc).

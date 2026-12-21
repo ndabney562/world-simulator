@@ -94,6 +94,7 @@ func _ready() -> void:
 	caption.anchor_top = 1.0; caption.anchor_bottom = 1.0; caption.anchor_right = 1.0
 	caption.offset_left = 28; caption.offset_right = -28; caption.offset_top = -250; caption.offset_bottom = -146
 	caption.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	caption.grow_vertical = Control.GROW_DIRECTION_BEGIN   # a long caption grows up, clear of the status line
 
 	button = Button.new(); button.text = "Start outbreak"
 	button.anchor_left = 0.5; button.anchor_right = 0.5; button.anchor_top = 1.0; button.anchor_bottom = 1.0
@@ -259,6 +260,8 @@ func update(l: float, view_m: float) -> void:
 			if rig.mask_k > 0.3 and b[3] != "": parts.append(b[3])
 			if rig.vax_k > 0.3 and b[4] != "" and not parts.has(b[4]): parts.append(b[4])
 			var txt: String = b[2] if parts.is_empty() else " ".join(parts)
+			# Where an intervention changes nothing, keep what the view shows and add why.
+			if parts.size() == 1 and parts[0].contains("nothing they do"): txt = b[2] + " Masks and vaccines change nothing at this scale."
 			var r: float = rig.r_now()
 			var trend := "It is still spreading, more slowly." if r > 1.05 else ("The red front is shrinking." if r < 0.95 else "The front has stopped.")
 			# Say the trend once, at the end.

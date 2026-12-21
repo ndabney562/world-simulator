@@ -123,7 +123,7 @@ static func band(l: float, a: float, b: float, c: float, d: float) -> float:
 func quark_at(i: int, l: float) -> Vector3:
 	var w: Vector3 = [Vector3(1.1, 1.7, 1.3), Vector3(1.5, 0.9, 1.9), Vector3(0.8, 1.3, 1.6)][i]
 	var ph := float(i) * 2.09
-	var p := Vector3(sin(t * w.x + ph), sin(t * w.y + ph * 1.3), sin(t * w.z + ph * 0.7)) * 0.28
+	var p := Vector3(sin(t * w.x + ph), sin(t * w.y + ph * 1.3), sin(t * w.z + ph * 0.7)) * 0.2
 	if i == 0: p *= 1.0 - smoothstep(-15.0, -15.8, l)
 	return p
 
@@ -161,9 +161,9 @@ func update(l: float, view_m: float, px_m: float, _a: float) -> void:
 	haze_mat.set_shader_parameter("fade", hk)
 
 	# Quarks and flux tubes.
-	var qk := band(l, -14.3, -14.9, -18.2, -19.6)
-	var tk := band(l, -14.4, -15.0, -15.2, -15.6)
-	var lk := band(l, -14.8, -15.0, -15.2, -15.5)
+	var qk := band(l, -14.3, -14.6, -18.2, -19.6)
+	var tk := band(l, -14.35, -14.6, -15.2, -15.6)
+	var lk := band(l, -14.45, -14.6, -15.2, -15.5)
 	var qp: Array[Vector3] = []
 	for i in 3: qp.append(quark_at(i, l) * u)
 	var junction := (qp[0] + qp[1] + qp[2]) / 3.0
@@ -187,7 +187,7 @@ func update(l: float, view_m: float, px_m: float, _a: float) -> void:
 			tb.transform = Transform3D(Basis(x * r, y * d.length(), y.cross(x) * r), qp[i] + d * 0.5)
 			tube_mats[i].set_shader_parameter("fade", tk)
 	# Sea quarks: pairs born from the gluon field that separate a little and vanish again.
-	var sk := band(l, -14.6, -15.0, -15.2, -15.6)
+	var sk := band(l, -14.4, -14.65, -15.2, -15.6)
 	sea.visible = sk > 0.0
 	if sea.visible:
 		var pos := PackedVector3Array(); var col := PackedColorArray(); var uv := PackedVector2Array()

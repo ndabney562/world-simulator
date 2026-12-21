@@ -21,6 +21,8 @@ The only quality gate is Noah's rating on his iPhone (8/10 before anything is ad
 - Demo and frame times: `godot --path apps/godot -- --demo` (about 103 s: outbreak at 1.5 s, a pause at every power of ten
   (`DEMO_KEYS`), masks switched on at the street, the vaccine at the virus, then back out to the Earth; `DEMO_ACTS`;
   prints median, p95, max and slow frames by L)
+- Full tour: `-- --tour` instead of `--demo` (about 2 minutes, every scale from the cosmic web to the Planck length,
+  a hold at each, outbreak, masks and vaccine switched on along the way; `TOUR_STOPS`)
 - Recording: `godot --path apps/godot --write-movie zoom.avi --fixed-fps 60 -- --demo`, then
   `ffmpeg -i zoom.avi -c:v libx264 -pix_fmt yuv420p -crf 20 zoom.mp4`
 - Other flags: `--outbreak=<0..1>` (start already spread), `--masks`, `--vax` (interventions already on), `--L=<value>` (start zoom),
