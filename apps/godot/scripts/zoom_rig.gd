@@ -382,7 +382,7 @@ func _clamp_targets() -> void:
 	# No street here: stay above the streets. (While a new field builds, the check waits for it.)
 	# A street still being built holds the zoom just above it and carries on to the zoom asked for
 	# once it lands (unless the player has zoomed elsewhere meanwhile).
-	var resumed := _resume_L < INF and L_target == HOLD_L and not _build_pending()
+	var resumed := _resume_L < INF and L_target == HOLD_L and not _build_pending() and terrain_ready()
 	if resumed: L_target = _resume_L
 	elif L_target != HOLD_L: _resume_L = INF   # the player zoomed elsewhere meanwhile
 	if L_target <= 3.0 and terrain_ready() and not _settle_anchor():

@@ -29,6 +29,12 @@ func _initialize() -> void:
 	for cut in [b.size() / 2, b.size() - 3, 7]:   # a cut-off download is refused, never hangs
 		check(OsmTiles.decode(b.slice(0, cut)).has("error"), "a tile cut at %d bytes is refused" % cut)
 	check(OsmTiles.decode(PackedByteArray([0x1a, 0xff, 0xff, 0xff, 0xff, 0x0f])).has("error"), "a layer longer than its tile is refused")
+	var neg := PackedByteArray([0x0a, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01])   # a name of length -1
+	var negl := PackedByteArray([0x1a, neg.size()]); negl.append_array(neg)
+	check(OsmTiles.decode(negl).has("error"), "a negative length is refused, never read backwards")
+	var ext0 := PackedByteArray([0x0a, 8]); ext0.append_array("building".to_utf8_buffer()); ext0.append_array(PackedByteArray([0x28, 0x00]))
+	var ext0l := PackedByteArray([0x1a, ext0.size()]); ext0l.append_array(ext0)
+	check(OsmTiles.decode(ext0l).has("error"), "a layer with extent 0 is refused")
 	var ms := Time.get_ticks_msec() - t0
 	print("  decode: %d ms, layers %s" % [ms, d.keys()])
 	var rings := 0
@@ -351,6 +357,24 @@ func _initialize() -> void:
 	# ... and after panning away from a city already drawn from map data.
 	city._dive_since = -1; city.built_osm = true; city.built_anchor = fq; city.built_street = true
 	check(not city.settle_anchor(sea_f, 50.0) and city.settle_waiting, "after a pan from a mapped city, a dive still waits for the new place's map")
+	# A generated street whose map tiles have all come in is rebuilt from the map on the way down.
+	var rc: Vector2 = City2.focus_q(far_f)   # away from home: home keeps its modelled street
+	for nt in City2.osm_need(rc): city.osm[nt] = {}
+	city._dive_since = -1; city.built_osm = false; city.built_anchor = rc; city.built_req = rc; city.built_street = true; rig.L = 3.6
+	check(not city.settle_anchor(rc, 50.0) and city._task >= 0, "a generated street is rebuilt from the map once its tiles are in")
+	for i in 600:
+		await process_frame
+		if WorkerThreadPool.is_task_completed(city._task): break
+	city._finish_task()
+	check(city.built_osm, "the rebuild is drawn from the map")
+	# A road right where the street was asked for counts as found.
+	var at_c := {"roads": [[PackedVector2Array([Vector2(-100, 0), Vector2(100, 0)]), "minor"]]}
+	check(City2.street_found(City2._osm_snap(Vector2.ZERO - City2.ROAD_C, [at_c])), "a road right at the asked-for spot is a street")
+	# A held zoom does not resume while a new field is still building.
+	rig._resume_L = 1.0; rig.L_target = rig.HOLD_L; var keep_lat: float = rig.focus_lat; rig.focus_lat = keep_lat + 1.0
+	rig._clamp_targets()
+	check(rig.L_target == rig.HOLD_L, "a held zoom waits for a new field before resuming")
+	rig.focus_lat = keep_lat; rig._resume_L = INF; rig.L_target = 3.6
 	city.wants_map = false; city._dive_since = -1
 	# Decoded tiles are capped as they come in; tiles round the drawn city stay.
 	for k in 40: city.osm[Vector2i(100000 + k, 0)] = {}

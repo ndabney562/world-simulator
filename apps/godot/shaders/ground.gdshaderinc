@@ -101,7 +101,7 @@ vec4 g_ground(vec2 p, float fw) {
 		// The outbreak and protection show on the real place too (on lots and parks, not streets).
 		float osick = mix(step(g_hash(gcell + 3.7), 0.4 * reach) * step(0.0005, g_outbreak), sick_avg, smoothstep(30.0, 400.0, fw));
 		real = mix(real, mix(vec3(0.42, 0.035, 0.02), vec3(0.06, 0.22, 0.62), prot), osick * 0.6 * (1.0 - om.r));
-		ground = mix(ground, real, ow);
+		ground = mix(ground, real, ow * om4.a);   // an empty tile keeps the generated ground
 		land = mix(land, land * (1.0 - om4.a) + max(om4.a - om.b, 0.0), ow);   // covered part from the map (a - water), the rest keeps the coast
 	}
 	return vec4(mix(water, ground, land), 1.0 - land);

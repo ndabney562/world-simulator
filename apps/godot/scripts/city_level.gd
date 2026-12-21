@@ -400,8 +400,11 @@ func settle_anchor(f: Vector2, reach: float) -> bool:
 	else: _dive_since = -1
 	var c := _search_centre(f, nearest_street(f))
 	if c == Vector2.INF: return false
-	if map_due and f.distance_to(built_anchor) <= reach and built_street and c == built_req: return true
-	if c == built_anchor or c == built_req: return built_street   # the map may have found no street here
+	# A street drawn without map data whose tiles are now all in is rebuilt from the map.
+	var remap: bool = map_due and osm_need(c).all(func(t): return osm.has(t))
+	if not remap:
+		if map_due and f.distance_to(built_anchor) <= reach and built_street and c == built_req: return true
+		if c == built_anchor or c == built_req: return built_street   # the map may have found no street here
 	if osm_need(c).all(func(t): return osm.has(t)):
 		# A build from map data takes long enough to stall the zoom: it runs on the worker and the
 		# zoom holds above the street until it lands.
@@ -585,6 +588,9 @@ static func piece_seed(p: Vector2, cut: bool) -> int:
 static func _stand_in_h(h: float, cut: bool, area: float) -> bool:
 	return absf(h - OsmTiles.PLACEHOLDER_H) < 0.01 and (cut or area > 80.0)
 
+## Whether _osm_snap found a fitting road (it may be right at the anchor asked for).
+static func street_found(sn: Array) -> bool: return sn[1].x < INF
+
 ## Whether p lies on one of the lines (within 1 cm).
 static func _on_lines(p: Vector2, lines: Array) -> bool:
 	for ln: PackedVector2Array in lines:
@@ -657,7 +663,7 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 	var walk_lim := Vector2(INF, INF)
 	if not street and snap:
 		var sn := _osm_snap(c, grounds)
-		street = sn[0] != c; c = sn[0]; walk_lim = sn[1]
+		street = street_found(sn); c = sn[0]; walk_lim = sn[1]
 	# With the map in, a street is visited only on a mapped street (or at home); an in-place build
 	# (street in view, snap owed) keeps the land check until the move.
 	var out := {"anchor": c, "req": req, "osm": true, "street": street or (not snap and street_ok(c)), "snap_owed": not snap and not Terrain.at_home(c), "walk_lim": walk_lim}

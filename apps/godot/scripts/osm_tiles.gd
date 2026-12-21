@@ -58,7 +58,7 @@ static func _skip(b: PackedByteArray, p: Array, wt: int) -> void:
 	match wt:
 		0: _varint(b, p)
 		1: p[0] += 8
-		2: p[0] += _varint(b, p)
+		2: p[0] = _end(b, p)   # never backwards on a bad length
 		5: p[0] += 4
 		_: p[0] = b.size(); p[1] = true   # groups and unknown wire types: not in vector tiles
 	if p[0] > b.size(): p[0] = b.size(); p[1] = true
@@ -81,7 +81,7 @@ static func _value(b: PackedByteArray, p: Array) -> Variant:
 	while p[0] < end:
 		var k := _varint(b, p); var f := k >> 3; var wt := k & 7
 		match f:
-			1: var n := _varint(b, p); v = b.slice(p[0], p[0] + n).get_string_from_utf8(); p[0] += n
+			1: var e := _end(b, p); v = b.slice(p[0], e).get_string_from_utf8(); p[0] = e
 			2: v = b.decode_float(p[0]) if p[0] + 4 <= b.size() else 0.0; p[0] += 4
 			3: v = b.decode_double(p[0]) if p[0] + 8 <= b.size() else 0.0; p[0] += 8
 			4, 5: v = _varint(b, p)
@@ -124,7 +124,7 @@ static func decode(b: PackedByteArray, want: Array = LAYERS) -> Dictionary:
 		while p[0] < end:
 			var lk := _varint(b, p)
 			if lk >> 3 == 1:
-				var n := _varint(b, p); name = b.slice(p[0], p[0] + n).get_string_from_utf8(); p[0] += n; break
+				var e := _end(b, p); name = b.slice(p[0], e).get_string_from_utf8(); p[0] = e; break
 			_skip(b, p, lk & 7)
 		if not want.has(name): p[0] = end; continue
 		p[0] = start
@@ -144,7 +144,7 @@ static func decode(b: PackedByteArray, want: Array = LAYERS) -> Dictionary:
 							4: ft["geom"] = _packed(b, p)
 							_: _skip(b, p, fk & 7)
 					feats.append(ft)
-				3: var n := _varint(b, p); keys.append(b.slice(p[0], p[0] + n).get_string_from_utf8()); p[0] += n
+				3: var e := _end(b, p); keys.append(b.slice(p[0], e).get_string_from_utf8()); p[0] = e
 				4: vals.append(_value(b, p))
 				5: extent = _varint(b, p)
 				_: _skip(b, p, lk & 7)
@@ -152,8 +152,9 @@ static func decode(b: PackedByteArray, want: Array = LAYERS) -> Dictionary:
 		for ft in feats:
 			var tags := {}; var tg: PackedInt64Array = ft["tags"]
 			for ti in range(0, tg.size() - 1, 2):
-				if tg[ti] < keys.size() and tg[ti + 1] < vals.size(): tags[keys[tg[ti]]] = vals[tg[ti + 1]]
+				if tg[ti] >= 0 and tg[ti + 1] >= 0 and tg[ti] < keys.size() and tg[ti + 1] < vals.size(): tags[keys[tg[ti]]] = vals[tg[ti + 1]]
 			fo.append({"id": ft["id"], "type": ft["type"], "tags": tags, "geom": _geom(ft["geom"])})
+		if extent <= 0: return {"error": "bad extent"}
 		out[name] = {"extent": extent, "features": fo}
 	if p[1] or p[0] > b.size(): return {"error": "truncated"}
 	return out
