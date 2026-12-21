@@ -37,7 +37,7 @@ const CROWD := [
 var rim: ShaderMaterial
 var asphalt: ShaderMaterial
 var plaster := {}   # model material name -> its plastered replacement
-var leaves: StandardMaterial3D   # the street trees' crowns and trunks
+var leaves: ShaderMaterial   # the street trees' crowns and trunks
 var bark: StandardMaterial3D
 var crowd: Node3D
 var coughs: Array[CPUParticles3D] = []
@@ -354,16 +354,9 @@ static func leaf_canopy(size: Vector3, centre: Vector3, seed_i: int) -> ArrayMes
 	st.commit(m)
 	return m
 
-static func leaf_material() -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_texture = load("res://assets/textures/leaf001_cluster.png")
-	m.albedo_color = Color(0.85, 0.92, 0.8)
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR; m.alpha_scissor_threshold = 0.5
-	m.alpha_antialiasing_mode = BaseMaterial3D.ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.backlight_enabled = true; m.backlight = Color(0.25, 0.32, 0.1)   # sun through the leaves
-	m.roughness = 0.8
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+static func leaf_material() -> ShaderMaterial:
+	var m := ShaderMaterial.new(); m.shader = load("res://shaders/leaf.gdshader")
+	m.set_shader_parameter("leaf_tex", load("res://assets/textures/leaf001_cluster.png"))
 	m.resource_name = "Foliage"
 	return m
 
@@ -387,7 +380,8 @@ func _restyle(n: Node) -> void:
 		elif mi.name == "GroundSkirt":
 			mi.position.y -= 0.03
 		elif mi.name.begins_with("Crown"):
-			var ab := mi.get_aabb()
+			if not mi.has_meta("crown_box"): mi.set_meta("crown_box", mi.get_aabb())   # the model's crown, kept so a second pass does not grow it
+			var ab: AABB = mi.get_meta("crown_box")
 			mi.mesh = leaf_canopy(ab.size, ab.get_center(), hash(String(mi.name)))
 			if leaves == null: leaves = leaf_material()
 			mi.material_override = leaves

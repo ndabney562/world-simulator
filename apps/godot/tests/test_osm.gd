@@ -175,19 +175,28 @@ func _initialize() -> void:
 	check(plastered >= 8 and bare == 0, "every brownstone and limestone surface is plastered (%d, %d bare)" % [plastered, bare])
 	# Street trees: crowns of photographed leaf cards (alpha-cut, two-sided) filling the model's crown
 	# box, trunks in photographed bark.
-	var crowns := 0; var trunks := 0
+	var crowns := 0; var trunks := 0; var n_crown := 0; var n_trunk := 0
 	for tmi in st.find_children("*", "MeshInstance3D", true, false):
 		if tmi.name.begins_with("Crown"):
-			var lm := tmi.material_override as StandardMaterial3D
-			var ca: AABB = tmi.get_aabb()
+			n_crown += 1
+			var lm := tmi.material_override as ShaderMaterial
+			var ca: AABB = tmi.get_aabb(); var src: AABB = tmi.get_meta("crown_box", AABB())
 			var cuv: PackedVector2Array = tmi.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]
-			if lm != null and lm.albedo_texture != null and lm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR and lm.cull_mode == BaseMaterial3D.CULL_DISABLED \
-					and tmi.mesh.get_faces().size() >= 46 * 2 * 2 * 3 and cuv.size() > 0 and ca.size.x > 2.0 and ca.size.y > 1.5 and ca.size.x < 5.5:
+			# cards reach at most their own size (0.5 * 0.55 * |box|) past the crown box on each side
+			var reach: float = src.size.length() * 0.28
+			if lm != null and lm.get_shader_parameter("leaf_tex") != null and tmi.mesh.get_faces().size() >= 46 * 2 * 2 * 3 and cuv.size() > 0 \
+					and src.size.x > 1.0 and ca.size.x < src.size.x + 2.0 * reach and ca.size.x > src.size.x * 0.5:
 				crowns += 1
 		elif tmi.name.begins_with("Trunk"):
+			n_trunk += 1
 			var bkm := tmi.material_override as StandardMaterial3D
 			if bkm != null and bkm.albedo_texture != null and bkm.normal_texture != null and bkm.uv1_triplanar and not bkm.uv1_world_triplanar: trunks += 1
-	check(crowns == 12 and trunks == 4, "street trees wear leaf-card crowns and bark (%d crowns, %d trunks)" % [crowns, trunks])
+	var lcode: String = load("res://shaders/leaf.gdshader").code
+	check(lcode.contains("cull_disabled") and lcode.contains("ALPHA_SCISSOR_THRESHOLD") and lcode.contains("if (!FRONT_FACING) NORMAL = -NORMAL;"), "street leaves cut out, two-sided, and keep their outward normals on back faces")
+	var ctest: MeshInstance3D = st.find_children("Crown*", "MeshInstance3D", true, false)[0]
+	var cbox: AABB = ctest.get_meta("crown_box"); st._restyle(ctest)
+	check(ctest.get_meta("crown_box") == cbox and ctest.get_aabb().size.x < cbox.size.x + cbox.size.length() * 0.56, "restyling a crown twice does not grow it")
+	check(n_crown > 0 and n_trunk > 0 and crowns == n_crown and trunks == n_trunk, "street trees wear leaf-card crowns and bark (%d/%d crowns, %d/%d trunks)" % [crowns, n_crown, trunks, n_trunk])
 	var lc_img: Image = (load("res://assets/textures/leaf001_cluster.png") as Texture2D).get_image()
 	check(lc_img.detect_alpha() != Image.ALPHA_NONE and lc_img.has_mipmaps(), "the leaf-cluster image has a cut-out and mipmaps")
 	var bm: ShaderMaterial = ShaderMaterial.new(); bm.shader = load("res://shaders/building.gdshader")

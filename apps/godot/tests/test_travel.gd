@@ -727,7 +727,7 @@ func _run() -> void:
 	check(crown_uv > 30 * 4, "city tree crowns are UV-mapped leaf cards (%d)" % crown_uv)
 	check(tm.get_aabb().size.y > 6.0 and tm.get_aabb().size.y < 8.5, "a city tree stands about 7 m tall")
 	var tcode: String = city_p.tmat.shader.code
-	check(city_p.tmat.get_shader_parameter("leaf_tex") != null and tcode.contains("cull_disabled") and tcode.contains("ALPHA_SCISSOR_THRESHOLD") and tcode.contains("ALPHA = mix(1.0, lt.a, crown)"), "city tree leaves cut out of the leaf image, seen from both sides")
+	check(city_p.tmat.get_shader_parameter("leaf_tex") != null and tcode.contains("cull_disabled") and tcode.contains("ALPHA_SCISSOR_THRESHOLD") and tcode.contains("ALPHA = mix(1.0, lt.a, crown)") and tcode.contains("if (!FRONT_FACING && crown > 0.5) NORMAL = -NORMAL;"), "city tree leaves cut out of the leaf image, seen from both sides")
 	# Painted-on shop fronts, awnings, doors and trim carry no brick relief.
 	var bcode: String = city_p.bmat.shader.code
 	var fp := bcode.find("float flat_part = ")

@@ -18,6 +18,7 @@ void vertex() {
 void fragment() {
 	float crown = step(0.5, COLOR.g);
 	vec4 lt = texture(leaf_tex, UV);
+	if (!FRONT_FACING && crown > 0.5) NORMAL = -NORMAL;   // crown normals point out of the crown on both faces
 	// each tree its own shade of green, around the photographed leaf's
 	vec3 leaf = lt.rgb * mix(vec3(0.75, 0.85, 0.7), vec3(1.0, 1.05, 0.85), v_rnd);
 	ALBEDO = mix(vec3(0.10, 0.075, 0.05), leaf, crown);
