@@ -15,6 +15,8 @@ var L_target := 7.6
 var outbreak := 0.0      # 0..1, how far the outbreak has spread (one user action starts it)
 var outbreak_on := false
 var yaw := 0.0
+var touches := {}   # touch index -> position, for two-finger pinch on iPhone
+var pinch_d := 0.0
 var cam: Camera3D
 var env: Environment
 var sky_mat: ShaderMaterial
@@ -76,7 +78,8 @@ func _ready() -> void:
 	for h in hide_parts:
 		for lv in levels:
 			for c in lv.get_children():
-				if c.get_class() == h or c.name == h: c.queue_free()
+				# Detach rather than free, so level scripts that still touch the node stay valid.
+				if c.get_class() == h or c.name == h: lv.remove_child(c)
 	if shots.size() > 0: _run_shots()
 
 func _run_shots() -> void:
@@ -88,14 +91,34 @@ func _run_shots() -> void:
 	get_tree().quit()
 
 func _unhandled_input(ev: InputEvent) -> void:
+	if ev is InputEventScreenTouch:
+		if ev.pressed: touches[ev.index] = ev.position
+		else: touches.erase(ev.index)
+		pinch_d = _pinch_dist()
+		return
+	if ev is InputEventScreenDrag:
+		touches[ev.index] = ev.position
+		if touches.size() >= 2:
+			# Two fingers: spreading them zooms in by the change in log distance.
+			var d := _pinch_dist()
+			if pinch_d > 1.0 and d > 1.0: L_target -= log(d / pinch_d) / log(10.0) * 1.6
+			pinch_d = d
+			L_target = clampf(L_target, L_MIN, L_MAX)
+			return
 	if ev is InputEventMouseButton and ev.pressed:
 		if ev.button_index == MOUSE_BUTTON_WHEEL_UP: L_target -= 0.12
 		elif ev.button_index == MOUSE_BUTTON_WHEEL_DOWN: L_target += 0.12
 	elif ev is InputEventMagnifyGesture: L_target -= log(ev.factor) / log(10.0) * 1.6
 	elif ev is InputEventPanGesture: L_target += ev.delta.y * 0.02
-	elif ev is InputEventScreenDrag or (ev is InputEventMouseMotion and ev.button_mask & MOUSE_BUTTON_MASK_LEFT):
+	# Mouse motion copied from touches is ignored while a finger is down; touch orbits via ScreenDrag.
+	elif ev is InputEventScreenDrag or (ev is InputEventMouseMotion and touches.is_empty() and ev.button_mask & MOUSE_BUTTON_MASK_LEFT):
 		yaw -= ev.relative.x * 0.006
 	L_target = clampf(L_target, L_MIN, L_MAX)
+
+func _pinch_dist() -> float:
+	if touches.size() < 2: return 0.0
+	var k := touches.keys()
+	return (touches[k[0]] as Vector2).distance_to(touches[k[1]])
 
 ## Camera pitch above the horizon for a given L (degrees).
 func pitch_for(l: float) -> float:
@@ -124,6 +147,7 @@ func _process(dt: float) -> void:
 	var m_per_unit := view_m / VIEW_UNITS
 	# Free orbit at large scales; locks onto the skin normal (+X) as we close in.
 	var free := smoothstep(-0.5, 1.5, L)
+	yaw = wrapf(yaw, -PI, PI)   # so zooming back in turns the short way to the street approach
 	var a := yaw * free
 	if free < 0.001: yaw = 0.0
 	var p := deg_to_rad(pitch_for(L))

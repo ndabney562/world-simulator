@@ -61,10 +61,10 @@ func _label(parent: Control, size: int, pos: Vector2) -> Label:
 	return l
 
 static func scale_text(view_m: float) -> String:
-	if view_m >= 1000.0: return "%s km across" % _num(view_m / 1000.0)
-	if view_m >= 1.0: return "%s m across" % _num(view_m)
-	if view_m >= 1.0e-3: return "%s mm across" % _num(view_m * 1000.0)
-	return "%s µm across" % _num(view_m * 1.0e6)
+	if view_m >= 1000.0: return "%s km tall" % _num(view_m / 1000.0)
+	if view_m >= 1.0: return "%s m tall" % _num(view_m)
+	if view_m >= 1.0e-3: return "%s mm tall" % _num(view_m * 1000.0)
+	return "%s µm tall" % _num(view_m * 1.0e6)
 
 static func _num(v: float) -> String:
 	if v >= 100.0: return "%d" % int(round(v / pow(10.0, floor(log(v) / log(10.0)) - 1)) * pow(10.0, floor(log(v) / log(10.0)) - 1))

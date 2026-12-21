@@ -53,3 +53,5 @@ Open:
 2. L -3.0 to -4.2: some stair-stepping on the surface cells' edges (screen-space normals).
 3. Skin creases at L -1.5 read a little like a regular grid.
 4. Not linked to the Rust core yet: the outbreak is a presentation curve, not `ws-sim` output.
+5. `GeometryInstance3D.transparency` is ignored by the Mobile renderer, so the street, crowd and person stay opaque until their level hides (a clean cut on the recording). A material fade would make it a true cross-fade.
+6. Touch: one finger orbits, two fingers pinch to zoom (tested in code only; first device run is the iPhone gate).
