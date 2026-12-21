@@ -389,6 +389,15 @@ func update(l: float, _view_m: float, px_m: float, a: float) -> void:
 	var tg := smoothstep(3.5, 3.0, l)
 	trees.visible = tg > 0.0 and not _stale
 	tmat.set_shader_parameter("grow", tg)
+	tmat.set_shader_parameter("near_cut", smoothstep(2.0, 1.6, l))
+	# Buildings between the camera and a walker on the street are left out (not while a re-centred
+	# field is being rebuilt round a moved mesh: the focus would be in the wrong frame).
+	var walk := rig != null and l < 1.8 and _mesh_off == Vector3.ZERO
+	bmat.set_shader_parameter("near_cut", 1.0 if walk else 0.0)
+	if walk:
+		var yw: float = rig.yaw * smoothstep(-0.5, 1.5, l)
+		bmat.set_shader_parameter("focus_g", Vector2(rig.world_e, -rig.world_n))
+		bmat.set_shader_parameter("cam_g", Vector2(-sin(yw), cos(yw)))
 	var cg := smoothstep(3.3, 2.8, l)
 	cars.visible = cg > 0.0 and not _stale
 	carmat.set_shader_parameter("grow", cg)

@@ -180,6 +180,19 @@ func _run() -> void:
 	# On land, zooming in deep between block corners still lands on the street (reach 0 at L 1.0).
 	rig2.world_e_t = 6100.0; rig2.world_n_t = 3050.0; rig2.L_target = 1.0; rig2._clamp_targets()
 	check(rig2.L_target == 1.0 and Vector2(rig2.world_e_t, -rig2.world_n_t) == rig2.anchor_g, "deep zoom on land lands on the street")
+	# Walking: at street scale a drag walks along the road, up to WALK_REACH; zooming in to the
+	# person or out to the city brings the focus back to her.
+	check(Rig.walking(1.2) and not Rig.walking(0.5) and not Rig.walking(1.9), "walking band")
+	rig2.yaw = 0.0; rig2.L = 1.2; rig2.L_target = 1.2
+	rig2.walk(Vector2(-200.0, 0.0))   # drag left: the street slides left, so you walk east
+	var walked: float = rig2.world_e_t - rig2.anchor_g.x
+	check(walked > 1.0 and rig2.world_n_t == -rig2.anchor_g.y, "a sideways drag walks east along the road (%.1f m)" % walked)
+	for i in 400: rig2.walk(Vector2(-400.0, 0.0))
+	check(is_equal_approx(rig2.world_e_t - rig2.anchor_g.x, Rig.WALK_REACH), "walking stops at the end of the reach (%.1f m)" % (rig2.world_e_t - rig2.anchor_g.x))
+	rig2.L_target = 0.3; rig2._update_focus(0.016)
+	check(Vector2(rig2.world_e_t, -rig2.world_n_t) == rig2.anchor_g and rig2.walk_e == 0.0, "zooming in to the person walks back to her")
+	rig2.L_target = 1.2; rig2._clamp_targets()
+	check(rig2.world_e_t == rig2.anchor_g.x, "zooming back out to the street starts at her again")
 	city.queue_free()
 	# Cells: when the origin re-bases while they are hidden, the lattice is rebuilt for the new
 	# origin on the way back in, even if the old build sat at the same offset from the old origin.
