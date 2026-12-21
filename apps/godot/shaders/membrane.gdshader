@@ -38,5 +38,5 @@ void fragment() {
 	// Lipid heads as little domes in the normal.
 	vec2 e = vec2(0.05, 0.0); float i2;
 	float bx = heads((p + e.xy) / 0.8, i2) - d; float bz = heads((p + e.yx) / 0.8, i2) - d;
-	NORMAL = normalize(mix(NORMAL, (VIEW_MATRIX * vec4(normalize(vec3(bx, 0.12, bz)), 0.0)).xyz, 0.6 * sharp));
+	NORMAL = normalize(mix(NORMAL, (VIEW_MATRIX * vec4(MODEL_NORMAL_MATRIX * normalize(vec3(bx, 0.12, bz)), 0.0)).xyz, 0.6 * sharp));
 }

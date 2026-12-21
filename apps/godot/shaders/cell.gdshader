@@ -3,6 +3,7 @@ shader_type spatial;
 // through an analytic nucleus inside, so no transparency sorting is needed.
 // INSTANCE_CUSTOM: x random, y infection 0..1, z = 1 for a cell that is dividing, w = 1 for the
 // target cell the virus docks on.
+uniform float fade = 1.0;      // the level fade (dithered)
 uniform float outbreak = 0.0;
 uniform float protect = 0.0;     // vaccine: most cells stay uninfected
 uniform float px_u = 0.01;       // cell units (10 um) per pixel at the focus
@@ -57,6 +58,7 @@ void vertex() {
 }
 
 void fragment() {
+	if (fade < 1.0 && fract(sin(dot(FRAGCOORD.xy, vec2(12.9898, 78.233))) * 43758.5453) > fade) discard;
 	vec3 rd = normalize(v_obj - v_cam_obj);
 	// Nucleus: sphere of radius 0.42 slightly off centre.
 	vec3 nc = vec3(0.08, -0.05, 0.04) * (v_rnd - 0.5) * 2.0;

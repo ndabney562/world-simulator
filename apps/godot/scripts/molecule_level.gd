@@ -63,7 +63,8 @@ var seam_bonds := 0                      # tip-to-receptor hydrogen bonds drawn 
 var ab_bonds := 0                        # antibody-to-tip hydrogen bonds drawn this frame
 var arrive := 0.0                        # 0: no virus about, 1: down on the receptor
 var gap := GAP_BLOCKED
-var mol_o := Vector2.ZERO                # the skin offset (rig.micro_y, micro_z) where you came down to these scales
+var mol_oy := 0.0   # the skin offset (rig.micro_y, micro_z) where you came down to these scales, in 64-bit floats:
+var mol_oz := 0.0   # a Vector2 would round a 5 cm offset to ~4 nm, more than the atomic patch's reach
 const DRAG_GAIN := 3.0                   # the membrane is seen nearly edge-on: up drags travel further across it
 
 ## How far (nm) you can travel from the receptor at this L: across the membrane at molecular
@@ -77,6 +78,17 @@ static func travel(d: Vector2, l: float) -> Vector3:
 	var r := reach(l)
 	if o.length() > r: o = o.normalized() * r
 	return o
+
+## Keeps the drag target inside what travel() can show at this L, so drags never pile up past the
+## edge (reversing then moves the view at once). Called by the rig after its own clamp.
+func clamp_micro(l_target: float) -> void:
+	if l_target > -6.5: return
+	var dy: float = rig.micro_y_t - mol_oy; var dz: float = rig.micro_z_t - mol_oz
+	var ox := DRAG_GAIN * dy * 1e9; var oz := dz * 1e9
+	var len := sqrt(ox * ox + oz * oz); var r := reach(l_target)
+	if len <= r: return
+	var k := r / len
+	rig.micro_y_t = mol_oy + dy * k; rig.micro_z_t = mol_oz + dz * k
 
 func _ready() -> void:
 	unit_m = 1.0e-9; lo = -11.2; hi = -6.2; fade = 0.35; frame = ""
@@ -365,9 +377,8 @@ func update(l: float, view_m: float, px_m: float, a: float) -> void:
 	var vk: float = rig.vax_k
 	var ob: float = rig.outbreak_local
 	# Travel: one-finger drags move the skin offset; the scene slides under the camera with it.
-	var mo := Vector2(rig.micro_y, rig.micro_z)
-	if l > -6.5: mol_o = mo
-	pivot.position = pivot.basis * travel(mo - mol_o, l)
+	if l > -6.5: mol_oy = rig.micro_y; mol_oz = rig.micro_z
+	pivot.position = pivot.basis * travel(Vector2(rig.micro_y - mol_oy, rig.micro_z - mol_oz), l)
 	# The virus comes down as the outbreak reaches here; the vaccine's antibody holds its tip off.
 	var want := 1.0 if ob > 0.02 else 0.0
 	arrive = want if clock <= dt else move_toward(arrive, want, dt / 4.0)   # first frame: start where it is

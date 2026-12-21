@@ -20,6 +20,7 @@ var clock := 0.0
 var cells: MultiMeshInstance3D
 var focus_cell: MultiMeshInstance3D   # the cell under the focus once you travel away from the target cell
 var cell_mesh: SphereMesh
+var ab_mat: StandardMaterial3D
 var built_at := Vector2.ZERO          # (y, z) in units round which the lattice was last built
 var _task := -1
 var _result: Dictionary
@@ -56,6 +57,8 @@ func _ready() -> void:
 	var ai := MultiMeshInstance3D.new(); ai.multimesh = _antibodies()
 	var am := StandardMaterial3D.new(); am.albedo_color = Color(0.95, 0.88, 0.5); am.roughness = 0.5
 	am.emission_enabled = true; am.emission = Color(0.9, 0.8, 0.35); am.emission_energy_multiplier = 0.35
+	am.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_HASH   # dithers out with the level fade, like the cells
+	ab_mat = am
 	ai.material_override = am; ai.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ai)
 
@@ -238,6 +241,8 @@ func update(l: float, view_m: float, px_m: float, a: float) -> void:
 	var px_u := px_m / unit_m
 	cmat.set_shader_parameter("px_u", px_u)
 	cmat.set_shader_parameter("outbreak", rig.outbreak_local)
+	# The level fade dithers the cells, viruses and antibodies out too, not only the skin plane.
+	cmat.set_shader_parameter("fade", a); vmat.set_shader_parameter("fade", a); ab_mat.albedo_color.a = a
 	vmat.set_shader_parameter("outbreak", rig.outbreak_local)
 	vmat.set_shader_parameter("vax", rig.vax_k)
 	cmat.set_shader_parameter("protect", rig.vax_k)

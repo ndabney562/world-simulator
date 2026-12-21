@@ -235,6 +235,15 @@ func _run() -> void:
 	check(Mol.reach(-7.0) == 500.0 and Mol.reach(-9.5) == 0.0 and Mol.travel(Vector2(1e-6, 0.0), -7.0).length() == 500.0, "molecular travel reach")
 	rig2.micro_y = 1e-7; ml.update(-7.0, 1e-7, 1e-10, 1.0)
 	check(ml.pivot.position.length() > 100.0, "a drag slides the membrane under you")
+	# After travelling 5 cm through the tissue, a 0.1 nm drag in the atomic patch still moves the
+	# view (a 32-bit origin rounds in ~4 nm steps), and drags never pile up past the patch's edge.
+	rig2.micro_y = 0.05; rig2.micro_z = 0.0; ml.update(-6.4, 4e-7, 1e-9, 1.0)
+	rig2.micro_y = 0.05 + 1e-10; ml.update(-8.6, 2.5e-9, 2e-12, 1.0)
+	var want_nm: float = Mol.travel(Vector2(1e-10, 0.0), -8.6).length()
+	check(want_nm > 0.1 and absf(ml.pivot.position.length() - want_nm) < 0.05, "a 0.1 nm drag after 5 cm of travel moves the atoms (%.3f of %.3f nm)" % [ml.pivot.position.length(), want_nm])
+	rig2.micro_y_t = 0.05 + 1e-3; rig2.micro_z_t = 0.0; ml.clamp_micro(-8.6)
+	var ox: float = Mol.DRAG_GAIN * (rig2.micro_y_t - ml.mol_oy) * 1e9
+	check(absf(ox - Mol.reach(-8.6)) < 0.01, "a long drag stops at the edge of the atomic patch (%.3f nm)" % ox)
 	ml.queue_free(); rig2.free()
 	# Globe travel. The globe pick ray finds the focus where it is drawn, and a drag keeps the
 	# place under the finger: dragging down brings the land to the north toward the focus.

@@ -335,6 +335,8 @@ func _clamp_targets() -> void:
 	var oz := cell_oz if cells else 0.0
 	k = _clamp_k(micro_y_t - oy, micro_z_t - oz, CELL_REACH if cells else MICRO_REACH)
 	micro_y_t = oy + (micro_y_t - oy) * k; micro_z_t = oz + (micro_z_t - oz) * k
+	for lv in levels:
+		if lv.has_method("clamp_micro"): lv.clamp_micro(L_target)
 
 ## Below L 3.0 the world reach closes in on the street anchor. If a fast zoom from far away gets
 ## there before the city has rebuilt round the focus, the city builds at once (city_level), so the
