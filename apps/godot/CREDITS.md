@@ -5,6 +5,6 @@ Third-party assets bundled in `apps/godot/assets/`. The same text ships in the a
 | Files | Source | Licence | Changes |
 |---|---|---|---|
 | `assets/earth/earth-day.jpg`, `earth-night.jpg`, `earth-clouds.jpg`, `sky-milky-way.jpg` | [Solar System Scope textures](https://www.solarsystemscope.com/textures/), based on NASA data | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Resized and re-encoded; recoloured in the planet shader |
-| `assets/people/*.glb` and their images | Derived from [HSRD-100](https://huggingface.co/datasets/digitalrealitylab/HSRD-100) scans by Digital Reality Lab ([humanscanrepository.com](https://humanscanrepository.com/)) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Retopologised, re-textured and rigged |
+| `assets/people/*.glb` and their images | Derived from [HSRD-100](https://huggingface.co/datasets/digitalrealitylab/HSRD-100) scans by Digital Reality Lab ([humanscanrepository.com](https://humanscanrepository.com/)) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Converted and reduced for the app |
 
 Original code and the procedural city, skin and cell art are Noah's (MIT, see `LICENSE`).
