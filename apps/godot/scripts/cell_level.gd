@@ -186,7 +186,7 @@ func update(l: float, view_m: float, px_m: float, a: float) -> void:
 		var arrive := smoothstep(float(k % 7) / 7.0 * 0.6, float(k % 7) / 7.0 * 0.6 + 0.4, vk)
 		var rel := ab_rel[k]
 		rel.origin *= 1.0 + 2.5 * (1.0 - arrive)   # they come in from further out
-		var t := now[ab_of[k]] * rel
+		var t := now[ab_of[k]] * rel.scaled(Vector3.ONE * maxf(rig.outbreak, 0.0001))   # the virus mesh scales with outbreak
 		t.basis = t.basis * maxf(arrive, 0.0001)
 		abs_mm.set_instance_transform(k, t)
 	# The dead outer layer thins away as the camera reaches it.

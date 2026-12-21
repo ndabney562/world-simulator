@@ -31,20 +31,21 @@ const LAD_NAMES := {7: "10,000 km", 6: "1,000 km", 5: "100 km", 4: "10 km", 3: "
 ## Third-party assets bundled in this build (CC BY 4.0 asks for credit where the work is shown).
 const CREDITS := "Earth, night, cloud and Milky Way textures: Solar System Scope (solarsystemscope.com/textures), based on NASA data, resized and recoloured.\n\nPeople: derived from HSRD-100 scans by Digital Reality Lab (humanscanrepository.com), converted and reduced for this app.\n\nBoth licensed CC BY 4.0: creativecommons.org/licenses/by/4.0\n\nWalkers: Microsoft Rocketbox avatar library, MIT licence (github.com/microsoft/Microsoft-Rocketbox).\n\nTap to close."
 
-## Bands from far to near: lower bound of L, name, caption, caption once an intervention is on.
+## Bands from far to near: lower bound of L, name, caption, with masks on, with the vaccine on ("" = same).
+## "{trend}" becomes what the front is doing now (from R).
 const BANDS := [
-	[6.4, "Earth", "Red glow: places the virus has reached.", "Blue: protected places. The red front has stopped growing."],
-	[5.0, "US East Coast", "The outbreak follows the cities, lit at night.", "Spread slows: fewer new places turn red."],
-	[3.9, "New York City", "Each red patch is a neighbourhood with cases.", "Blue patches: people protected."],
-	[2.4, "Bay Ridge, Brooklyn", "Red roofs: buildings with someone sick inside. Cars keep moving.", "Fewer red roofs as spread slows."],
-	[1.0, "One block, 72nd St", "A red outline means that person is infected.", "Masks on, people keep apart, fewer droplets reach others."],
-	[-0.3, "One person", "Infected people cough droplets. Some land on her hand.", "Masks on: hers stops most of the droplets. People step apart."],
-	[-1.6, "Her hand", "Skin rises and falls with her pulse.", "Skin rises and falls with her pulse."],
-	[-2.6, "Her skin", "Fine hairs and creases. A virus is still 100,000 times smaller.", "Fine hairs and creases. A virus is still 100,000 times smaller."],
-	[-3.5, "Skin surface", "Flat, dead cells, like roof tiles. Viruses slip between them.", "Flat, dead cells, like roof tiles. Viruses slip between them."],
-	[-4.6, "Under the skin", "Living cells, each with a dark nucleus. Some are dividing.", "Living cells, each with a dark nucleus. Some are dividing."],
-	[-5.5, "Living skin cells", "Red cells are infected. Spiked dots are virus particles.", "Fewer red cells: antibodies catch viruses before they get in."],
-	[-99.0, "One virus", "Its spikes grab the cell, then it slips inside.", "Y-shaped antibodies cover its spikes, so it cannot grab the cell."],
+	[6.4, "Earth", "Red glow: places the virus has reached.", "Masks: fewer new places turn red. {trend}", "Blue: protected places. {trend}"],
+	[5.0, "US East Coast", "The outbreak follows the cities, lit at night.", "Masks and distance slow it. {trend}", "Blue: protected places. {trend}"],
+	[3.9, "New York City", "Each red patch is a neighbourhood with cases.", "Fewer neighbourhoods catch it. {trend}", "Blue patches: people protected. {trend}"],
+	[2.4, "Bay Ridge, Brooklyn", "Red roofs: buildings with someone sick inside. Cars keep moving.", "Fewer red roofs as spread slows.", "Blue roofs: everyone inside protected."],
+	[1.0, "One block, 72nd St", "A red outline means that person is infected.", "Masks on, people keep apart, fewer droplets reach others.", "Green outline: vaccinated."],
+	[-0.3, "One person", "Infected people cough droplets. Some land on her hand.", "Masks on: they stop most of the droplets. People step apart.", "Green outline: she is vaccinated."],
+	[-1.6, "Her hand", "Skin rises and falls with her pulse.", "", ""],
+	[-2.6, "Her skin", "Fine hairs and creases. A virus is still 100,000 times smaller.", "", ""],
+	[-3.5, "Skin surface", "Flat, dead cells, like roof tiles. Viruses slip between them.", "Masks: fewer viruses land here.", ""],
+	[-4.6, "Under the skin", "Living cells, each with a dark nucleus. Some are dividing.", "", ""],
+	[-5.5, "Living skin cells", "Red cells are infected. Spiked dots are virus particles.", "Masks: fewer viruses reach the cells.", "Fewer red cells: antibodies catch viruses before they get in."],
+	[-99.0, "One virus", "Its spikes grab the cell, then it slips inside.", "", "Y-shaped antibodies cover its spikes, so it cannot grab the cell."],
 ]
 
 func _ready() -> void:
@@ -184,9 +185,17 @@ static func _num(v: float) -> String:
 func update(l: float, view_m: float) -> void:
 	for b in BANDS:
 		if l >= b[0]:
-			var on: bool = rig.vax_k > 0.3 if l < -5.0 else (rig.vax_k > 0.3 or rig.mask_k > 0.3)
-			title.text = b[1]; caption.text = b[3] if on else b[2]
-			if on and rig.vax_k > 0.3 and l > -1.6 and l < 2.4: caption.text += " Green outline: vaccinated."
+			title.text = b[1]
+			var parts: Array[String] = []
+			if rig.mask_k > 0.3 and b[3] != "": parts.append(b[3])
+			if rig.vax_k > 0.3 and b[4] != "": parts.append(b[4])
+			var txt: String = b[2] if parts.is_empty() else " ".join(parts)
+			var r: float = rig.r_now()
+			var trend := "It is still spreading, more slowly." if r > 1.05 else ("The red front is shrinking." if r < 0.95 else "The front has stopped.")
+			# Say the trend once, at the end.
+			txt = txt.replace(" {trend}", "")
+			if b[2] != txt and b[3].contains("{trend}"): txt += " " + trend
+			caption.text = txt
 			break
 	scale_lbl.text = "View: " + scale_text(view_m)
 	compare.text = compare_text(view_m)

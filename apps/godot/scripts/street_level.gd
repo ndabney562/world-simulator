@@ -24,6 +24,7 @@ var near: Array[GeometryInstance3D] = []
 var vrim: ShaderMaterial          # green outline on healthy people once vaccinated
 var crowd_base: Array[Vector3] = []
 var crowd_nodes: Array[Node3D] = []
+var cough_of: Array[int] = []      # crowd index of each cough emitter
 var masks: Array[Node3D] = []      # one face mask per person (including her), scaled in with the masks toggle
 var walkers: Array = []            # [node, skeleton, bone ids, x, z, dir, speed, phase]
 var cars: MultiMeshInstance3D
@@ -63,6 +64,7 @@ func _ready() -> void:
 		_set_overlay(p, rim if c[4] else vrim)
 		if c[4]:
 			coughs.append(_cough(p.position + Vector3(0, 1.6, 0), p.rotation.y))
+			cough_of.append(crowd_nodes.size() - 1)
 	_set_overlay(person, vrim)
 	_add_walkers()
 	_add_cars()
@@ -152,7 +154,7 @@ func _walk(w: Array, dt: float) -> void:
 func _add_cars() -> void:
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true
 	mm.mesh = car_mesh()
-	var lanes := [[-1.3, 1.0, 0.1, 0.42, 0.05], [-1.3, 1.0, 0.6, 0.38, 0.62], [1.3, -1.0, 0.3, 0.45, 0.4], [1.3, -1.0, 0.85, 0.4, 0.75]]
+	var lanes := [[-1.3, 1.0, 0.1, 0.42, 0.05], [-1.3, 1.0, 0.6, 0.42, 0.62], [1.3, -1.0, 0.3, 0.45, 0.4], [1.3, -1.0, 0.85, 0.45, 0.75]]   # one speed per lane: no overlaps
 	mm.instance_count = lanes.size()
 	for i in lanes.size():
 		var l: Array = lanes[i]
@@ -229,11 +231,14 @@ func update(l: float, _view_m: float, _px_m: float, a: float) -> void:
 	for i in crowd_nodes.size():
 		var b := crowd_base[i]
 		var c := street.position
-		crowd_nodes[i].position = b + (b - c) * Vector3(0.22, 0.0, 0.22) * mk
+		# Only along the sidewalk (street-model x is parent -z), so nobody walks into a shop or the road.
+		crowd_nodes[i].position = b + (b - c) * Vector3(0.0, 0.0, 0.22) * mk
 	var ms := smoothstep(0.0, 1.0, mk)
 	for m in masks:
 		m.scale = Vector3(0.17, 0.11, 0.06) * maxf(ms, 0.0001)
-	for cp in coughs:
+	for k in coughs.size():
+		var cp: CPUParticles3D = coughs[k]
+		cp.position = crowd_nodes[cough_of[k]].position + Vector3(0, 1.6, 0)
 		cp.initial_velocity_max = lerpf(0.6, 0.08, mk); cp.initial_velocity_min = lerpf(0.15, 0.02, mk)
 		cp.lifetime = lerpf(4.0, 1.5, mk)
 	vrim.set_shader_parameter("strength", rig.vax_k * 0.45 * smoothstep(hi, hi - fade, l) * smoothstep(-0.9, -0.3, l))

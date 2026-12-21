@@ -37,14 +37,27 @@ static func _fade(n: Node, a: float) -> void:
 				var o: Material = mi.get_surface_override_material(i)
 				orig.append(o)
 				var m: Material = o if o != null else mi.mesh.surface_get_material(i)
-				if mi.material_override != null: m = mi.material_override
+				if mi.material_override != null: m = null   # handled below as one node-level copy
 				if m is BaseMaterial3D:
 					var c: BaseMaterial3D = m.duplicate()
 					c.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_HASH
 					copies.append(c)
 				else: copies.append(null)
 			mi.set_meta("fade_orig", orig); mi.set_meta("fade_copies", copies)
+			var mo: Material = mi.material_override
+			mi.set_meta("fade_mo", mo)
+			if mo is BaseMaterial3D:
+				var mc: BaseMaterial3D = mo.duplicate()
+				mc.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_HASH
+				mi.set_meta("fade_mo_copy", mc)
 		var orig: Array = mi.get_meta("fade_orig"); var copies: Array = mi.get_meta("fade_copies")
+		if mi.has_meta("fade_mo_copy"):
+			var mo: BaseMaterial3D = mi.get_meta("fade_mo")
+			var mc: BaseMaterial3D = mi.get_meta("fade_mo_copy")
+			if a >= 0.999: mi.material_override = mo
+			else:
+				mc.albedo_color.a = a * mo.albedo_color.a
+				mi.material_override = mc
 		for i in copies.size():
 			var c = copies[i]
 			if c is BaseMaterial3D:
