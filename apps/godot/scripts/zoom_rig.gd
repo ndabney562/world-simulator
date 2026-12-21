@@ -209,8 +209,16 @@ func zoom_at(p: Vector2, dl: float) -> void:
 	if fr == "" or pan_frame(L) != fr: return
 	var h = _hit(p, fr)
 	if h == null: return
-	# The view shrinks by 10^dl; the focus moves toward the point by (1 - 10^dl) of the way.
-	move_focus(fr, (h as Vector3) * (1.0 - pow(10.0, dl)), pow(10.0, L) / VIEW_UNITS)
+	# The point under p is d metres from the focus as drawn now (current L and focus). For it to
+	# stay under p once the zoom settles, the settled focus is focus_now + d * (1 - 10^(L_target - L)).
+	# Measured from the current state, not the old target, so zooming again mid-ease stays exact.
+	var d: Vector3 = (h as Vector3) * (pow(10.0, L) / VIEW_UNITS)
+	var f := 1.0 - pow(10.0, L_target - L)
+	if fr == "world":
+		world_n_t = world_n - d.x * f; world_e_t = world_e - d.z * f
+	else:
+		micro_y_t = micro_y + d.y * f; micro_z_t = micro_z + d.z * f
+	_clamp_targets()
 
 ## How far from the start point the world focus may go at this L: the hand-built street, the
 ## generated city around it (1.5 km), the region's terrain map. The street is one hand-built
@@ -225,16 +233,20 @@ static func world_reach(l: float) -> float:
 			return lerpf(keys[i - 1][1], keys[i][1], t * t * (3.0 - 2.0 * t))
 	return keys[-1][1]
 
-static func _clamp2(a: float, b: float, r: float) -> Vector2:
+## Scale factor that brings (a, b) within radius r. Plain floats: Vector2 is 32-bit and would
+## round the 64-bit focus.
+static func _clamp_k(a: float, b: float, r: float) -> float:
 	var len := sqrt(a * a + b * b)
-	if len <= r or len == 0.0: return Vector2(a, b)
-	return Vector2(a, b) * (r / len)
+	return 1.0 if len <= r or len == 0.0 else r / len
 
 func _clamp_targets() -> void:
-	var w := _clamp2(world_e_t, world_n_t, world_reach(L_target)); world_e_t = w.x; world_n_t = w.y
-	var r := MICRO_REACH if L_target > -2.9 else CELL_REACH
-	var m := _clamp2(micro_y_t - (0.0 if L_target > -2.9 else cell_oy), micro_z_t - (0.0 if L_target > -2.9 else cell_oz), r)
-	micro_y_t = m.x + (0.0 if L_target > -2.9 else cell_oy); micro_z_t = m.y + (0.0 if L_target > -2.9 else cell_oz)
+	var k := _clamp_k(world_e_t, world_n_t, world_reach(L_target))
+	world_e_t *= k; world_n_t *= k
+	var cells := L_target <= -2.9
+	var oy := cell_oy if cells else 0.0
+	var oz := cell_oz if cells else 0.0
+	k = _clamp_k(micro_y_t - oy, micro_z_t - oz, CELL_REACH if cells else MICRO_REACH)
+	micro_y_t = oy + (micro_y_t - oy) * k; micro_z_t = oz + (micro_z_t - oz) * k
 
 ## Eases the focus toward its target and keeps it inside what this L has built.
 func _update_focus(dt: float) -> void:

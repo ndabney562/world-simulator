@@ -53,7 +53,39 @@ func _run() -> void:
 	check(rig.world_e_t > 0.0, "zoom at a point right of centre -> east (%f)" % rig.world_e_t)
 	# Reach: the focus target never leaves what the scale has built.
 	rig.world_e_t = 5000.0; rig._clamp_targets()
-	check(rig.world_e_t <= 900.01, "city reach clamps (%f)" % rig.world_e_t)
+	check(absf(rig.world_e_t - Rig.world_reach(rig.L_target)) < 0.01, "city reach clamps (%f)" % rig.world_e_t)
+	# Zooming twice before the view settles still lands the point under the cursor: the second
+	# shift is measured from the current focus, not from the first target.
+	rig.world_e = 0.0; rig.world_n = 0.0; rig.world_e_t = 0.0; rig.world_n_t = 0.0
+	rig.L = 3.2; rig.L_target = 3.2
+	rig.zoom_at(mid + Vector2(100, 0), -0.1); var e1: float = rig.world_e_t
+	rig.zoom_at(mid + Vector2(100, 0), -0.1)
+	check(rig.world_e_t > e1 * 1.5 and rig.world_e_t < e1 * 2.5, "two quick zooms add up (%f then %f)" % [e1, rig.world_e_t])
+	# Micro frame (skin and cells): the camera looks along -X at these scales.
+	cam.position = Vector3(cos(deg_to_rad(50.0)), sin(deg_to_rad(50.0)), 0.0) * 10.0
+	cam.look_at(Vector3.ZERO, Vector3(-1, 0, 0))
+	rig.world_e_t = 0.0; rig.world_n_t = 0.0; rig.world_e = 0.0; rig.world_n = 0.0
+	rig.L = -2.2; rig.L_target = -2.2
+	rig._drag(mid, Vector2(40, 0))
+	var dz: float = rig.micro_z_t; var dy: float = rig.micro_y_t
+	check(absf(dz) + absf(dy) > 0.0, "micro drag moves the skin focus")
+	# Dragging right then left by the same amount returns (the step is a pure function of the drag).
+	rig._drag(mid, Vector2(-40, 0))
+	check(absf(rig.micro_z_t) < 1e-6 and absf(rig.micro_y_t) < 1e-6, "micro drag is reversible (%.7f, %.7f)" % [rig.micro_y_t, rig.micro_z_t])
+	# Skin reach, then cell reach around the re-based origin.
+	rig.micro_y_t = 1.0; rig._clamp_targets()
+	check(absf(rig.micro_y_t - rig.MICRO_REACH) < 1e-9, "skin reach clamps (%.7f)" % rig.micro_y_t)
+	rig.micro_y_t = 0.004; rig.micro_z_t = 0.0; rig.micro_y = 0.004; rig.micro_z = 0.0
+	rig._update_focus(0.016)   # L -2.2: cells out of view, so their origin follows the skin spot
+	check(is_equal_approx(rig.cell_oy, rig.micro_y), "cell origin re-bases while cells are hidden")
+	rig.L = -4.4; rig.L_target = -4.4
+	rig.micro_y_t = 0.004 + 1.0e-3; rig._clamp_targets()
+	check(absf(rig.micro_y_t - (rig.cell_oy + rig.CELL_REACH)) < 1e-9, "cell reach clamps around its origin (%.7f)" % rig.micro_y_t)
+	# Zooming back out returns each frame to the spot its outer scale is built around.
+	rig.L_target = 0.0; rig._update_focus(0.016)
+	check(rig.micro_y_t == 0.0 and rig.world_e_t == 0.0, "zooming out past the body resets the skin focus")
+	rig.world_e_t = 500.0; rig.L_target = 1.0; rig._update_focus(0.016)
+	check(rig.world_e_t == 0.0, "zooming into the street returns to the person")
 	rig.free()
 	print("tests: %s" % ("PASS" if fails == 0 else "%d FAILED" % fails))
 	quit(1 if fails > 0 else 0)
