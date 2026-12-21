@@ -251,6 +251,32 @@ func _run() -> void:
 	rig2.micro_y = 0.07; rig2.micro_z = 0.0; rig2.micro_y_t = 0.07; rig2.micro_z_t = 0.0
 	rig2._clamp_targets()
 	check(rig2.micro_y_t == 0.07 and ml.mol_oy == 0.07, "a fast zoom keeps the spot you zoomed into (%.9f)" % rig2.micro_y_t)
+	# Coming back down somewhere healthy after docking at an infected spot: no virus, not one
+	# retreating from the last visit.
+	ml.clock = 5.0; ml.arrive = 1.0; rig2.outbreak_local = 0.0
+	ml.visible = false; ml.visible = true
+	ml.update(-8.6, 2.5e-9, 2e-12, 1.0)
+	check(ml.arrive == 0.0 and not ml.bug.visible, "back down on healthy tissue: no virus from the last visit")
+	check(Mol.handoff(-6.3) == 0.0 and Mol.handoff(-6.7) == 1.0, "one docking virus: the cell's hands over to the molecule's")
+	# A pinch among molecules keeps the membrane under the fingers: the change membrane_delta
+	# gives brings that lipid to the centre of the view.
+	cam.position = Vector3(cos(deg_to_rad(50.0)), sin(deg_to_rad(50.0)), 0.0) * Rig.CAM_DIST
+	cam.look_at(Vector3.ZERO, Vector3.UP)
+	rig2.L = -7.6; rig2.L_target = -7.6; rig2.micro_y = ml.mol_oy; rig2.micro_z = ml.mol_oz
+	var vm := pow(10.0, -7.6); ml.apply(-7.6, vm, vm / Rig.VIEW_UNITS, vm / 1278.0)
+	var mid2: Vector2 = root.get_visible_rect().size * 0.5
+	var pp := mid2 + Vector2(120.0, 90.0)
+	var q0 = ml.membrane_point(cam.project_ray_origin(pp), cam.project_ray_normal(pp))
+	var md = ml.membrane_delta(pp)
+	check(q0 != null and md != null, "the pinch point is on the membrane")
+	rig2.micro_y += md.x; rig2.micro_z += md.y; ml.apply(-7.6, vm, vm / Rig.VIEW_UNITS, vm / 1278.0)
+	var mc1 = ml.membrane_point(cam.global_position, -cam.global_position.normalized())
+	check((mc1 - q0).length() < 0.5, "the lipid under the pinch comes to the centre (%.2f nm off)" % (mc1 - q0).length())
+	rig2.micro_y -= md.x; rig2.micro_z -= md.y; rig2.micro_y_t = rig2.micro_y; rig2.micro_z_t = rig2.micro_z
+	ml.apply(-7.6, vm, vm / Rig.VIEW_UNITS, vm / 1278.0)
+	rig2.zoom_at(pp, -0.2)
+	var fz := 1.0 - pow(10.0, -0.2)
+	check(absf((rig2.micro_y_t - rig2.micro_y) - md.x * fz) < 1e-12, "a pinch among molecules moves the focus toward the membrane under it")
 	ml.queue_free(); rig2.free()
 	# Globe travel. The globe pick ray finds the focus where it is drawn, and a drag keeps the
 	# place under the finger: dragging down brings the land to the north toward the focus.

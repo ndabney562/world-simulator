@@ -28,6 +28,7 @@ var _task_at := Vector2.ZERO
 var _o_seen := Vector2.INF            # the lattice origin (rig.cell_oy, cell_oz) the cells were built for
 const SP := 1.22                      # lattice pitch (units)
 const REBUILD := 3.0                  # rebuild once the focus is this far (units) from built_at
+const MolLevel := preload("res://scripts/molecule_level.gd")
 const DOCK_T := 8.0                   # seconds for one dock-and-enter cycle
 func _ready() -> void:
 	unit_m = 1.0e-5; lo = -6.9; hi = -2.9; fade = 0.35; frame = "cell"
@@ -215,6 +216,7 @@ func _virus_now(i: int) -> Transform3D:
 		var enter := smoothstep(0.6, 0.9, c) * (1.0 - v)
 		var pos := dir * (VIRUS_R * 1.25 + gap - VIRUS_R * 2.6 * enter)
 		var s := 1.0 - smoothstep(0.82, 0.95, c) * (1.0 - v)
+		s *= 1.0 - MolLevel.handoff(rig.L) + 1e-4   # hands over to the molecular scale's virus
 		return Transform3D(t.basis.rotated(dir, clock * 0.3) * s, pos)
 	if i > 26:
 		var off := Vector3(sin(clock * 0.4 + r * 30.0), cos(clock * 0.33 + r * 17.0), sin(clock * 0.37 + r * 9.0)) * VIRUS_R * 3.0

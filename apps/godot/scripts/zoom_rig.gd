@@ -286,6 +286,16 @@ func zoom_at(p: Vector2, dl: float) -> void:
 		move_globe(v.x + ((g as Vector2).x - v.x) * f, v.y + wrapf((g as Vector2).y - v.y, -180.0, 180.0) * f)
 		return
 	if fr == "" or pan_frame(L) != fr: return
+	if fr == "micro" and L <= -6.5 and L_target <= -6.5:
+		# Among molecules the membrane under the fingers is what has to stay put (molecule_level).
+		for lv in levels:
+			if lv.visible and lv.has_method("membrane_delta"):
+				var md = lv.membrane_delta(p)
+				if md == null: return
+				var fm := 1.0 - pow(10.0, L_target - L)
+				micro_y_t = micro_y + (md as Vector2).x * fm; micro_z_t = micro_z + (md as Vector2).y * fm
+				_clamp_targets()
+				return
 	var h = _hit(p, fr)
 	if h == null: return
 	# The point under p is d metres from the focus as drawn now (current L and focus). For it to
