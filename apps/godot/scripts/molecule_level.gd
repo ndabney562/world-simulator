@@ -83,6 +83,9 @@ static func travel(d: Vector2, l: float) -> Vector3:
 ## edge (reversing then moves the view at once). Called by the rig after its own clamp.
 func clamp_micro(l_target: float) -> void:
 	if l_target > -6.5: return
+	# The view has not reached these scales yet (a fast zoom): the origin is where you are now,
+	# as update() will set it, never one left from an earlier visit.
+	if rig.L > -6.5: mol_oy = rig.micro_y; mol_oz = rig.micro_z
 	var dy: float = rig.micro_y_t - mol_oy; var dz: float = rig.micro_z_t - mol_oz
 	var ox := DRAG_GAIN * dy * 1e9; var oz := dz * 1e9
 	var len := sqrt(ox * ox + oz * oz); var r := reach(l_target)

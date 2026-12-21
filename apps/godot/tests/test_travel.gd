@@ -244,6 +244,13 @@ func _run() -> void:
 	rig2.micro_y_t = 0.05 + 1e-3; rig2.micro_z_t = 0.0; ml.clamp_micro(-8.6)
 	var ox: float = Mol.DRAG_GAIN * (rig2.micro_y_t - ml.mol_oy) * 1e9
 	check(absf(ox - Mol.reach(-8.6)) < 0.01, "a long drag stops at the edge of the atomic patch (%.3f nm)" % ox)
+	# A fast zoom from somewhere new: the target crosses into these scales before the view does,
+	# and the clamp must not pull the focus back to the last visit's spot.
+	rig2.levels.append(ml)
+	rig2.L = -5.0; rig2.L_target = -8.6
+	rig2.micro_y = 0.07; rig2.micro_z = 0.0; rig2.micro_y_t = 0.07; rig2.micro_z_t = 0.0
+	rig2._clamp_targets()
+	check(rig2.micro_y_t == 0.07 and ml.mol_oy == 0.07, "a fast zoom keeps the spot you zoomed into (%.9f)" % rig2.micro_y_t)
 	ml.queue_free(); rig2.free()
 	# Globe travel. The globe pick ray finds the focus where it is drawn, and a drag keeps the
 	# place under the finger: dragging down brings the land to the north toward the focus.
