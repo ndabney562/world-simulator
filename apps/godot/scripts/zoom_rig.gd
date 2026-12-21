@@ -78,8 +78,8 @@ func _ready() -> void:
 	for h in hide_parts:
 		for lv in levels:
 			for c in lv.get_children():
-				# Detach rather than free, so level scripts that still touch the node stay valid.
-				if c.get_class() == h or c.name == h: lv.remove_child(c)
+				# Stop rendering it but keep it in the tree, so level scripts that touch it stay valid.
+				if c.get_class() == h or c.name == h: _no_render(c)
 	if shots.size() > 0: _run_shots()
 
 func _run_shots() -> void:
@@ -115,6 +115,10 @@ func _unhandled_input(ev: InputEvent) -> void:
 		yaw -= ev.relative.x * 0.006
 	L_target = clampf(L_target, L_MIN, L_MAX)
 
+static func _no_render(n: Node) -> void:
+	if n is VisualInstance3D: n.layers = 0
+	for c in n.get_children(): _no_render(c)
+
 func _pinch_dist() -> float:
 	if touches.size() < 2: return 0.0
 	var k := touches.keys()
@@ -147,7 +151,8 @@ func _process(dt: float) -> void:
 	var m_per_unit := view_m / VIEW_UNITS
 	# Free orbit at large scales; locks onto the skin normal (+X) as we close in.
 	var free := smoothstep(-0.5, 1.5, L)
-	yaw = wrapf(yaw, -PI, PI)   # so zooming back in turns the short way to the street approach
+	# Wrap only while the orbit is fully free (same view), so zooming in turns the short way home without a jump.
+	if free >= 1.0: yaw = wrapf(yaw, -PI, PI)
 	var a := yaw * free
 	if free < 0.001: yaw = 0.0
 	var p := deg_to_rad(pitch_for(L))
