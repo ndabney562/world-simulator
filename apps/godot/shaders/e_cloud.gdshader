@@ -2,6 +2,7 @@ shader_type spatial;
 // Electron clouds: the density of an atom's electrons, integrated along each view ray through a
 // sphere round the atom. Slater orbitals: 1s, and the n = 2 (or n = 3) valence shell.
 // INSTANCE_CUSTOM = (zeta of the inner shell /nm, electrons in it, valence zeta /nm, valence electrons).
+// A negative electron count marks a neighbour atom: it is drawn with half the samples.
 render_mode unshaded, cull_front, depth_draw_never, fog_disabled;   // fog would use the far back face
 uniform float fade = 1.0;
 uniform float r_nm = 0.35;    // sphere radius, nm (mesh radius 1)
@@ -14,13 +15,6 @@ void vertex() {
 	v_c = (MODELVIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 	v_rv = length(MODELVIEW_MATRIX[0].xyz);
 }
-float rho(float r) {
-	float z1 = v_z.x; float z2 = v_z.z;
-	float a1 = 2.0 * z1; float a2 = 2.0 * z2;
-	float inner = v_z.y * a1 * a1 * a1 / (8.0 * PI) * exp(-a1 * r);
-	float val = v_z.w * pow(a2, 5.0) / (96.0 * PI) * r * r * exp(-a2 * r);
-	return inner + val;
-}
 void fragment() {
 	vec3 c = v_c;
 	float rv = v_rv;
@@ -32,17 +26,23 @@ void fragment() {
 	float half_c = sqrt(h);
 	// Samples crowd round the ray's closest approach to the nucleus (t = b), so the small inner
 	// shell is never stepped over: t = b + half_c * u^3.
-	const int N = 48;
+	// 24 samples, 12 for neighbours (u^3 keeps them dense at the nucleus); the shell constants are
+	// worked out once and the inner shell's exponential is shared by the density and the core tint.
+	int N = v_z.y < 0.0 ? 12 : 24;
 	float col_d = 0.0; float core = 0.0;
-	float a1 = 2.0 * v_z.x;
+	float a1 = 2.0 * v_z.x; float a2 = 2.0 * v_z.z;
+	float k1 = abs(v_z.y) * a1 * a1 * a1 / (8.0 * PI);
+	float a2s = a2 * a2; float k2 = v_z.w * a2s * a2s * a2 / (96.0 * PI);
+	float step_w = 3.0 * half_c * (2.0 / float(N));
 	for (int i = 0; i < N; i++) {
 		float u = -1.0 + 2.0 * (float(i) + 0.5) / float(N);
 		float t = b + half_c * u * u * u;
 		if (t < 0.0) continue;                   // behind the camera
-		float w = 3.0 * half_c * u * u * (2.0 / float(N));
+		float w = step_w * u * u;
 		float r = length(d * t - c) / upn;
-		col_d += rho(r) * w;
-		core += v_z.y * a1 * a1 * a1 / (8.0 * PI) * exp(-a1 * r) * w;
+		float inner = k1 * exp(-a1 * r) * w;
+		col_d += inner + k2 * r * r * exp(-a2 * r) * w;
+		core += inner;
 	}
 	col_d /= upn; core /= upn;         // electrons per nm^2 along the ray
 	float x = col_d / ref_col;

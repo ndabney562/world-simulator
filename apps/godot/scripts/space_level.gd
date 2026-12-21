@@ -94,6 +94,7 @@ var galaxy: MeshInstance3D; var gal_mat: ShaderMaterial
 var local_grp: MeshInstance3D; var lg_mat: ShaderMaterial
 var web: MeshInstance3D; var web_mat: ShaderMaterial
 var web_out: MeshInstance3D; var web_out_mat: ShaderMaterial
+var _web_task := -1; var _web_result := {}
 var lg_yaw := 0.0         # camera yaw kept from when the view passed into the Local Group
 var labels: Array = []     # [Label3D, kind, index]
 var andromeda_ly := Vector3.ZERO
@@ -325,14 +326,16 @@ func _build_galaxy() -> void:
 	_label("Andromeda", "andromeda", 0, Color(0.9, 0.92, 1.0))
 	_label("Magellanic Clouds", "lmc", 0, Color(0.9, 0.92, 1.0))
 
-func _build_web() -> void:
+## The cosmic web's points, worked out on a worker thread (web_data) and turned into meshes on the
+## main thread (_finish_web), so the first zoom past L 21 never stalls.
+static func web_data(gal_b: Basis, ecl_b: Basis) -> Dictionary:
 	# The cosmic web, in Mly round the Milky Way: cluster knots joined to their nearest neighbours by
 	# filaments of galaxies, with empty voids between. Generated (seeded); the Virgo Cluster sits at
 	# its real direction and distance (54 Mly), with the Milky Way on a filament leading to it.
 	var rng := RandomNumberGenerator.new(); rng.seed = 47
-	var to_local := gal_basis.inverse() * ecl_basis
-	virgo_mly = to_local * (eq_to_ecl(12.45, 12.72) * 54.0)
-	var nodes: Array[Vector3] = [Vector3.ZERO, virgo_mly]
+	var to_local := gal_b.inverse() * ecl_b
+	var virgo: Vector3 = to_local * (eq_to_ecl(12.45, 12.72) * 54.0)
+	var nodes: Array[Vector3] = [Vector3.ZERO, virgo]
 	var mass: Array[float] = [0.3, 3.0]
 	while nodes.size() < 320:
 		var p := Vector3(rng.randfn(), rng.randfn(), rng.randfn()).normalized() * 1400.0 * pow(rng.randf(), 1.0 / 3.0)
@@ -361,8 +364,7 @@ func _build_web() -> void:
 		for k in int(40.0 * mass[i]):
 			var p := nodes[i] + Vector3(rng.randfn(), rng.randfn(), rng.randfn()) * (4.0 + 3.0 * mass[i])
 			pos.append(p); col.append(_gal_col(rng, 0.6)); uv.append(Vector2(2.0, rng.randf()))
-	web_mat = _mat("res://shaders/space_points.gdshader")
-	web = _mi(_points(pos, col, uv), web_mat)
+	var inner := [pos, col, uv]
 	pos = PackedVector3Array(); col = PackedColorArray(); uv = PackedVector2Array()
 	# Beyond 1.4 billion ly the same web continues to the edge of the view at the top of the zoom:
 	# knots on a jittered 800 Mly grid, each tied to a few of its grid neighbours.
@@ -386,10 +388,33 @@ func _build_web() -> void:
 			for k in int(a.distance_to(b) / 32.0):
 				var p := a.lerp(b, rng.randf()) + Vector3(rng.randfn(), rng.randfn(), rng.randfn()) * 18.0
 				pos.append(p); col.append(_gal_col(rng, 0.45)); uv.append(Vector2(1.5, rng.randf()))
+	return {"virgo": virgo, "inner": inner, "outer": [pos, col, uv]}
+
+func _start_web() -> void:
+	if _web_task >= 0 or web != null: return
+	var gb := gal_basis; var eb := ecl_basis
+	_web_task = WorkerThreadPool.add_task(func(): _web_result = web_data(gb, eb))
+
+func _finish_web() -> void:
+	_start_web()
+	WorkerThreadPool.wait_for_task_completion(_web_task); _web_task = -1
+	var d := _web_result; _web_result = {}
+	virgo_mly = d["virgo"]
+	web_mat = _mat("res://shaders/space_points.gdshader")
+	web = _mi(_points(d["inner"][0], d["inner"][1], d["inner"][2]), web_mat)
 	web_out_mat = _mat("res://shaders/space_points.gdshader")
-	web_out = _mi(_points(pos, col, uv), web_out_mat)
+	web_out = _mi(_points(d["outer"][0], d["outer"][1], d["outer"][2]), web_out_mat)
 	_label("Virgo Cluster", "virgo", 0, Color(0.9, 0.92, 1.0))
 	_label("Milky Way", "mw_far", 0, Color(1.0, 0.85, 0.4))
+
+func _exit_tree() -> void:
+	if _web_task >= 0: WorkerThreadPool.wait_for_task_completion(_web_task); _web_task = -1
+
+func _notification(what: int) -> void:
+	# Leaving space downward (back to Earth): the date returns to today, so the Moon's phase and the
+	# globe's sunlight agree again. (update() stops below L 8, so its own easing cannot finish.)
+	if what == NOTIFICATION_VISIBILITY_CHANGED and not visible and rig and rig.L < 9.0: d_off = 0.0
+
 
 func _rect(lab: Label3D) -> Rect2:
 	var cam := get_viewport().get_camera_3d()
@@ -446,7 +471,7 @@ func update(l: float, view_m: float, px_m: float, _a: float) -> void:
 	t += dt
 	var mpu: float = view_m / rig.VIEW_UNITS
 	var px_u := px_m / mpu   # render units per pixel
-	if l < 7.6: d_off = move_toward(d_off, 0.0, maxf(absf(d_off), 1.0) * dt * 2.0)
+	if l < 9.6: d_off = move_toward(d_off, 0.0, maxf(absf(d_off), 1.0) * dt * 2.0)   # back to today before the globe shows
 	else: d_off += day_rate(l) * dt
 	var day := DAYS_J2000 + d_off
 	var earth_h := helio(2, day) * AU
@@ -509,7 +534,8 @@ func update(l: float, view_m: float, px_m: float, _a: float) -> void:
 			ring.visible = n.visible
 			ring.position = n.position
 			ring.basis = ecl_basis * Basis(Vector3.RIGHT, deg_to_rad(64.0)) * Basis.from_scale(n.scale)
-			ring_mat.set_shader_parameter("fade", pk * smoothstep(3.0 * px_u, 9.0 * px_u, n.scale.x))
+			# Still a ring round the enlarged dot when Saturn is drawn at its minimum size.
+			ring_mat.set_shader_parameter("fade", pk * lerpf(0.7, 1.0, smoothstep(3.0 * px_u, 9.0 * px_u, n.scale.x)))
 	# Belts and the Oort cloud, round the Sun in AU.
 	var bk := band(l, 11.2, 11.8, 15.0, 15.6)
 	belts.visible = bk > 0.0
@@ -551,10 +577,11 @@ func update(l: float, view_m: float, px_m: float, _a: float) -> void:
 	lg_mat.set_shader_parameter("gain", clampf(pow(10.0, -0.6 * (l - 22.3)), 0.15, 1.0))
 	# The cosmic web, Mly round the Milky Way: built the first time the view nears it.
 	if web == null:
+		if l > 16.0: _start_web()   # built in the background well before it shows
 		if l < 21.0:
 			_place_labels(l, sun_m, c, mpu, px_m, pk, stk)
 			return
-		_build_web()
+		_finish_web()
 	var wk := smoothstep(22.6, 23.6, l)
 	web.visible = wk > 0.0
 	web.position = galaxy.position
@@ -595,7 +622,7 @@ func _place_labels(l: float, sun_m: Vector3, c: Vector3, mpu: float, px_m: float
 			"andromeda": k = band(l, 22.1, 22.5, 23.3, 23.6); p = local_grp.position + local_grp.basis * andromeda_ly
 			"lmc": k = band(l, 21.3, 21.6, 21.8, 22.0); p = local_grp.position + local_grp.basis * lmc_ly
 			"virgo": k = band(l, 23.4, 23.9, 24.8, 25.1); p = web.position + web.basis * virgo_mly
-			"mw_far": k = band(l, 23.4, 23.7, 25.2, 25.7); p = web.position
+			"mw_far": k = smoothstep(23.4, 23.7, l); p = web.position   # home stays marked to the top of the zoom
 		lab.position = p
 		lab.visible = k > 0.02 and not _crowded(lab, placed)
 		lab.modulate.a = k
