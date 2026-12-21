@@ -146,6 +146,18 @@ func update(l: float, view_m: float, px_m: float, _a: float) -> void:
 		var zt := clampi(int(log(TAU * EarthTiles.R_KM * 1000.0 / (pow(10.0, maxf(rig.L_target, LO)) * 0.6)) / log(2.0)), 3, EarthTiles.zoom_max(la, lon))
 		for z in range(3, zt + 1):
 			var t2 := OsmTiles.tile_of(la, lon, z); _ask(Vector3i(t2.x, t2.y, z), 40.0 - z)
+	# While zooming in, the whole view about a second from now is fetched at its full sharpness,
+	# ahead of the coarser steps between.
+	if rig.L_target < l - 0.05 and l < HI + 0.6:
+		var ahead := pow(10.0, maxf(maxf(rig.L_target, l - 0.55), LO))
+		var za := clampi(int(ceil(log(TAU * EarthTiles.R_KM * 1000.0 * cos(deg_to_rad(la)) / (ahead * 0.23 * texel / 1.15)) / log(2.0))), 3, EarthTiles.zoom_max(la, lon))
+		for z in [za, za - 2]:
+			if z < 3: continue
+			var t3 := OsmTiles.tile_of(la, lon, z)
+			for dy in range(-3, 3):
+				for dx in range(-1, 2):
+					var q := Vector3i(posmod(t3.x + dx, 1 << z), t3.y + dy, z)
+					if q.y >= 0 and q.y < 1 << z: _ask(q, 400.0 / (1.0 + absi(dx) + absi(dy)))
 	# Every scale round the focus stays ready, so zooming out is as sharp as zooming in. The nearest
 	# scales come first, and only once the view itself has what it needs.
 	if not _busy and not _gaps:

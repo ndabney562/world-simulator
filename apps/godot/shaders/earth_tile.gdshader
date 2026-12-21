@@ -28,6 +28,7 @@ void vertex() {
 	vec2 g = vec2(-w.z, w.x) + earth_focus.xy;
 	float k = earth_flat.w * (1.0 - smoothstep(1700.0, 3200.0, distance(g, earth_flat.xy)));
 	w.y -= (UV2.x - earth_flat.z) * k;
+	if (earth_focus.z < 5.0) w.y -= 4.0 * (1.0 - earth_alpha) * earth_flat.w;   // out of the way of the streets fading in over it
 	gp = vec3(-w.z, w.x, w.y); hm = UV2.x;
 	VERTEX = (VIEW_MATRIX * vec4(w / earth_unit, 1.0)).xyz;   // view space for lighting (skip_vertex_transform)
 	vec2 m = (tile.xy + UV) / tile.z;
@@ -42,7 +43,9 @@ float fine(sampler2D s, vec2 uv, float lod) {
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 
 void fragment() {
-	if (earth_alpha < 0.999 && ign(FRAGCOORD.xy) >= earth_alpha) discard;
+	// High up, the globe itself fades out on top of the ground (planet.gdshader): a true blend. Only
+	// in open country does the ground give way pixel by pixel; in a town the painted streets fade in over it.
+	if (earth_focus.z < 5.0 && earth_flat.w < 0.5 && earth_alpha < 0.999 && ign(FRAGCOORD.xy) >= earth_alpha) discard;
 	vec3 col;
 	if (base_uv.w > 0.5) {
 		col = texture(base, base_uv.xy + UV * base_uv.z).rgb;

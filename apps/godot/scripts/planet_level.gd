@@ -64,5 +64,7 @@ func update(l: float, view_m: float, px_m: float, a: float) -> void:
 	atmo.set_shader_parameter("alpha", smoothstep(5.0, 6.0, l))
 	# Under the real ground the globe sinks out of its way, then stops being drawn.
 	var rc: float = rig.earth_covers(l)
-	if rc > 0.0: get_child(0).position.y -= 0.012 * rc
+	if l < 5.0 and rc > 0.0: get_child(0).position.y -= 0.012 * rc
+	mat.set_shader_parameter("over", 1.0 if rc > 0.0 and l >= 5.0 else 0.0)
+	if l >= 5.0: mat.set_shader_parameter("alpha", a * (1.0 - rc))
 	get_child(0).visible = rc < 1.0

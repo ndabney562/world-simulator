@@ -9,6 +9,10 @@ const RADIUS_M := 1500.0
 const TREE_R := 900.0
 const CAR_R := 1000.0
 const TOWN := 40   # fewer mapped buildings than this is open country: the real ground keeps its shape there
+## Above this height (m) a building is a tower: glass, concrete or pale stone in any city, not the local house style.
+const TOWER := 42.0
+const TOWER_TINTS := [Color(0.20, 0.27, 0.34), Color(0.27, 0.33, 0.38), Color(0.13, 0.18, 0.23), Color(0.24, 0.31, 0.33),
+	Color(0.55, 0.54, 0.52), Color(0.63, 0.59, 0.53), Color(0.46, 0.45, 0.44), Color(0.55, 0.47, 0.40)]
 const BuildingStyle := preload("res://scripts/building_style.gd")
 const B := Terrain.BLOCK   # block pitch in ground metres (east, south)
 const STREET_RECT := Rect2(-24.6, -7.4, 44.6, 26.8)  # ground-space hole for the hand-built street, at anchor (0, 0)
@@ -549,9 +553,8 @@ func update(l: float, _view_m: float, px_m: float, a: float) -> void:
 	tmat.set_shader_parameter("near_cut", smoothstep(2.0, 1.6, l))
 	# Buildings between the camera and a walker on the street are left out (not while a re-centred
 	# field is being rebuilt round a moved mesh: the focus would be in the wrong frame).
-	var walk := rig != null and l < 1.8 and _mesh_off == Vector3.ZERO
-	bmat.set_shader_parameter("near_cut", 1.0 if walk else 0.0)
-	if walk:
+	bmat.set_shader_parameter("near_cut", smoothstep(2.95, 2.45, l) if rig and _mesh_off == Vector3.ZERO else 0.0)
+	if rig and l < 3.0 and _mesh_off == Vector3.ZERO:
 		var yw: float = rig.yaw * smoothstep(-0.5, 1.5, l)
 		bmat.set_shader_parameter("focus_g", Vector2(rig.world_e, -rig.world_n))
 		bmat.set_shader_parameter("cam_g", Vector2(-sin(yw), cos(yw)))
@@ -729,6 +732,7 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 			# No height in the data (the tiles' 5 m stand-in): the local style's, except for sheds.
 			if _stand_in_h(h, cut, absf(OsmTiles.ring_area(outer))): h = rng.randf_range(hr.x, hr.y)
 			var t: Color = tints[rng.randi() % tints.size()]
+			if h > TOWER: t = TOWER_TINTS[rng.randi() % TOWER_TINTS.size()]
 			t = t.lightened(rng.randf_range(0.0, 0.12)); t.a = rng.randf()
 			_osm_building(v, nrm, uv, uv2, col, rings, h, mn, t, st, unit_m, cuts)
 			for cj in range(maxi(0, floori((bb.position.y - o0.y) / 4.0)), mini(cells, ceili((bb.end.y - o0.y) / 4.0))):

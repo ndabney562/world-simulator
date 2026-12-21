@@ -129,7 +129,9 @@ static func make_env(sky_m: ShaderMaterial) -> Environment:
 	var sky := Sky.new(); sky.sky_material = sky_m; sky.process_mode = Sky.PROCESS_MODE_REALTIME
 	e.background_mode = Environment.BG_SKY; e.sky = sky
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	e.ambient_light_energy = 0.6   # shadows stay readable but darker than the sunlit side
+	# Shade is lit by the sky and by light bounced off ground and walls: sky alone turns it deep blue.
+	e.ambient_light_color = Color(0.86, 0.84, 0.82); e.ambient_light_sky_contribution = 0.35
+	e.ambient_light_energy = 0.75   # shadows stay readable but darker than the sunlit side
 	e.tonemap_mode = Environment.TONE_MAPPER_AGX; e.tonemap_exposure = 0.85
 	e.adjustment_enabled = true; e.adjustment_contrast = 1.15; e.adjustment_saturation = 1.1
 	e.glow_enabled = true; e.glow_intensity = 0.35; e.glow_hdr_threshold = 1.1

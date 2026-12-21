@@ -20,7 +20,14 @@ uniform float protect = 0.0;    // 0..1: interventions on: reached places turn p
 
 varying vec3 lpos;
 
-void vertex() { lpos = VERTEX; }
+uniform float over = 0.0;       // 1 while it fades out on top of the real ground
+
+void vertex() {
+	lpos = VERTEX;
+	// The sphere never overlaps itself on screen, so while it fades it can sit in front of the ground.
+	POSITION = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+	if (over > 0.5) POSITION.z = POSITION.w * 0.9;
+}
 
 vec2 equirect(vec3 e) { return vec2(atan(-e.z, e.x) / TAU + 0.5, 0.5 - asin(clamp(e.y, -1.0, 1.0)) / PI); }
 

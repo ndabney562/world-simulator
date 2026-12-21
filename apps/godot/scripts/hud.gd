@@ -248,10 +248,10 @@ static func place_title(t: String, anchor: Vector2, focus_en: Vector2, near: Arr
 
 var _near_at := Vector2.INF
 var _near_cache: Array = []
-## The nearest named place once the focus is over 40 km from Bay Ridge, else [] (titles stay New York's).
+## The nearest named place once the focus is over 2 km from Bay Ridge, else [].
 func _near() -> Array:
 	var g := Terrain.lat_lon(Vector2(rig.world_e, -rig.world_n))
-	if Places.km(g.x, g.y, Terrain.LAT, Terrain.LON) < 40.0: return []
+	if Places.km(g.x, g.y, Terrain.LAT, Terrain.LON) < 2.0: return []
 	if g.distance_to(_near_at) > 0.05:   # about 5 km: search again
 		_near_at = g; _near_cache = Places.nearest(g.x, g.y)
 	return _near_cache

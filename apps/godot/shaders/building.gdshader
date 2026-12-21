@@ -28,6 +28,12 @@ varying vec3 lp;
 global uniform vec4 earth_flat;      // xy: the mapped town's centre, w: 0..1 it stands on the real ground
 void vertex() {
 	lp = VERTEX;
+	if (near_cut > 0.0) {
+		vec2 r = vec2(UV2.x, UV2.y - step(5.0e6, UV2.y) * 1.0e7) - focus_g;
+		float t = dot(r, cam_g);
+		float side = length(r - cam_g * t);
+		VERTEX.y *= 1.0 - near_cut * smoothstep(4.0, 9.0, t) * (1.0 - smoothstep(0.8, 1.0, side / (34.0 + 0.45 * t)));
+	}
 }
 // UV: metres along the wall, metres up. UV2: the building's ground centre, y + 1e7 on roofs. COLOR: wall tint, a = random.
 void fragment() {
@@ -38,15 +44,16 @@ void fragment() {
 	// hand-built block fades its near row the same way).
 	// Toward the edge of the mapped town the buildings thin out into the photo instead of ending in a ring.
 	if (earth_flat.w > 0.0 && COLOR.a * 0.98 + 0.01 < smoothstep(950.0, 1480.0, distance(centre, earth_flat.xy)) * earth_flat.w) discard;
-	vec2 rel = centre - focus_g;
-	float t = dot(rel, cam_g);
-	if (near_cut > 0.5 && t > 6.0 && length(rel - cam_g * t) < 30.0 + 0.4 * t) discard;
 	vec2 w = vec2(fract(UV.x / 2.6), fract(UV.y / 3.3));
 	float pane = step(0.22, w.x) * step(w.x, 0.78) * step(0.28, w.y) * step(w.y, 0.80);
 	float ground_floor = step(UV.y, 3.3);
 	float detail = 1.0 - smoothstep(0.25, 1.6, px_m);
 	pane *= detail * (1.0 - roof);
 	float rnd = fract(sin(dot(floor(vec2(UV.x / 2.6, UV.y / 3.3)) + COLOR.a * 91.0, vec2(12.9898, 78.233))) * 43758.5453);
+	// Glass towers (bluish tint): floor-to-floor panes between thin mullions, and the sky in them.
+	float curtain = step(0.03, wall.b - wall.r) * (1.0 - roof);
+	float cw = step(0.05, fract(UV.x / 1.5)) * step(0.16, w.y);
+	pane = mix(pane, cw * detail, curtain);
 	vec3 glass = mix(vec3(0.03, 0.05, 0.08), vec3(0.20, 0.30, 0.42), rnd * rnd);
 	// The wall's surface: red brick on reddish styles, else white brick or stucco by building.
 	float redness = wall.r - wall.b;
