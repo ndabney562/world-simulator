@@ -110,7 +110,7 @@ func _ready() -> void:
 	env.fog_light_color = Color(0.62, 0.72, 0.84); env.fog_sun_scatter = 0.15; env.fog_sky_affect = 0.0
 	we.environment = env; add_child(we)
 
-	for script_path in ["planet_level", "city_level", "street_level", "skin_level", "cell_level"]:
+	for script_path in ["planet_level", "city_level", "street_level", "skin_level", "cell_level", "molecule_level"]:
 		var path := "res://scripts/%s.gd" % script_path
 		if ResourceLoader.exists(path):
 			var lv: ZoomLevel = load(path).new()
@@ -506,6 +506,7 @@ func _process(dt: float) -> void:
 	cam.look_at(Vector3.ZERO, up)
 	sky_mat.set_shader_parameter("day", smoothstep(5.3, 4.3, L))
 	sky_mat.set_shader_parameter("micro", smoothstep(-3.6, -3.9, L))
+	sky_mat.set_shader_parameter("atom", smoothstep(-8.2, -9.2, L))
 	sun.shadow_enabled = L < 3.0 and L > -1.5
 	env.fog_enabled = L < 4.6 and L > -1.0
 	# Fog is set per metre, so a street-sized view gets almost none and a city-sized one gets haze.
@@ -521,7 +522,8 @@ func _process(dt: float) -> void:
 	outbreak_local = outbreak_at(anchor_g)
 	if L < -3.3:
 		env.fog_enabled = true; env.fog_density = 0.03 * smoothstep(-3.3, -3.8, L)
-		env.fog_light_color = Color(0.32, 0.07, 0.09)
+		# Inside the body the fog is dark red; among atoms it goes dark blue, so the electron clouds read.
+		env.fog_light_color = Color(0.32, 0.07, 0.09).lerp(Color(0.03, 0.04, 0.09), smoothstep(-8.2, -9.2, L))
 	else:
 		env.fog_light_color = Color(0.62, 0.72, 0.84)
 	if not demo: _update_focus(dt)

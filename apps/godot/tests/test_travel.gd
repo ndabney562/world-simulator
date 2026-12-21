@@ -29,7 +29,7 @@ func _run() -> void:
 		check(is_equal_approx(b[1], prev_lo), "ladder gap at " + b[2]); prev_lo = b[0]
 	check(is_equal_approx(prev_lo, Scales.PLANCK_L), "ladder ends at the Planck length")
 	check(Scales.band_at(0.0)[2] == "Street" and Scales.band_at(-30.0)[2] == "Below 10^-18 m", "band_at")
-	check(Scales.unbuilt_above() == 18 and Scales.unbuilt_below() == 29, "unbuilt counts %d %d" % [Scales.unbuilt_above(), Scales.unbuilt_below()])
+	check(Scales.unbuilt_above() == 18 and Scales.unbuilt_below() == 24, "unbuilt counts %d %d" % [Scales.unbuilt_above(), Scales.unbuilt_below()])
 	# Travel frames and reach.
 	var Rig = load("res://scripts/zoom_rig.gd")
 	check(Rig.pan_frame(3.0) == "world" and Rig.pan_frame(-3.0) == "micro" and Rig.pan_frame(7.0) == "" and Rig.pan_frame(0.0) == "", "pan_frame")
@@ -211,7 +211,26 @@ func _run() -> void:
 	var n_inf := 0
 	for c in far_c["cd"]: if c.g > 0.3: n_inf += 1
 	check(n_inf > 0, "infected patches far from the target cell (%d)" % n_inf)
-	cl.queue_free(); rig2.free()
+	cl.queue_free()
+	# Molecules: the outbreak brings a virus spike down onto the receptor and hydrogen bonds hold
+	# it; the vaccine's antibody holds the tip off (no bonds across the seam, its own bonds instead).
+	var Mol = load("res://scripts/molecule_level.gd")
+	var ml = Mol.new(); ml.rig = rig2; root.add_child(ml)
+	rig2.micro_y = 0.0; rig2.micro_z = 0.0
+	rig2.outbreak_local = 0.6; rig2.vax_k = 0.0
+	ml.update(-6.4, 4e-7, 1e-9, 1.0); ml.update(-8.6, 2.5e-9, 2e-12, 1.0)
+	check(ml.arrive == 1.0 and is_equal_approx(ml.gap, Mol.GAP_BOUND) and ml.bug.visible, "outbreak: the spike is down on the receptor")
+	check(ml.seam_bonds > 0 and ml.ab_bonds == 0, "outbreak: hydrogen bonds hold the tip (%d)" % ml.seam_bonds)
+	rig2.vax_k = 1.0; ml.update(-8.6, 2.5e-9, 2e-12, 1.0)
+	check(is_equal_approx(ml.gap, Mol.GAP_BLOCKED) and ml.seam_bonds == 0 and ml.ab_bonds > 0, "vaccine: the antibody holds the tip off (%d antibody bonds)" % ml.ab_bonds)
+	rig2.outbreak_local = 0.0; rig2.vax_k = 0.0; ml.clock = -1.0; ml.update(-8.6, 2.5e-9, 2e-12, 1.0)
+	check(not ml.bug.visible and ml.seam_bonds == 0, "no outbreak: no virus")
+	ml.update(-9.9, 1.3e-10, 1e-13, 1.0)
+	check(ml.clouds.visible and not ml.mem_node.visible and not ml.rec_atoms.visible, "one atom: its electron cloud, nothing else")
+	check(Mol.reach(-7.0) == 500.0 and Mol.reach(-9.5) == 0.0 and Mol.travel(Vector2(1e-6, 0.0), -7.0).length() == 500.0, "molecular travel reach")
+	rig2.micro_y = 1e-7; ml.update(-7.0, 1e-7, 1e-10, 1.0)
+	check(ml.pivot.position.length() > 100.0, "a drag slides the membrane under you")
+	ml.queue_free(); rig2.free()
 	# Globe travel. The globe pick ray finds the focus where it is drawn, and a drag keeps the
 	# place under the finger: dragging down brings the land to the north toward the focus.
 	var rig3 = Rig.new(); rig3.cam = cam

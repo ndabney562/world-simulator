@@ -29,7 +29,7 @@ const SP := 1.22                      # lattice pitch (units)
 const REBUILD := 3.0                  # rebuild once the focus is this far (units) from built_at
 const DOCK_T := 8.0                   # seconds for one dock-and-enter cycle
 func _ready() -> void:
-	unit_m = 1.0e-5; lo = -99.0; hi = -2.9; fade = 0.35; frame = "cell"
+	unit_m = 1.0e-5; lo = -6.9; hi = -2.9; fade = 0.35; frame = "cell"
 	dir = Vector3(cos(deg_to_rad(PITCH)), sin(deg_to_rad(PITCH)), 0.0)
 	# The dead outer layer (4 mm): it follows the focus and slides its pattern back (update).
 	var pm := PlaneMesh.new(); pm.size = Vector2(400, 400)
