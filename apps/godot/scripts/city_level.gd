@@ -45,6 +45,8 @@ var _dec_tile := Vector2i.ZERO
 var _dec_in := PackedByteArray()
 var _dec_out := {}
 var _dec_queue: Array = []  # [tile, bytes] waiting to be decoded
+var _grown := 1.0          # 0..1: buildings, trees and cars rise once they are the real place's
+var built_houses := 0       # mapped buildings in the drawn city
 var built_osm := false      # the drawn city is built from map data
 var built_street := true    # the drawn street can be visited (on land, or on a real street)
 var _snap_owed := false     # map city built with the street in view: move it onto a real street later
@@ -330,11 +332,14 @@ func _apply(r: Dictionary) -> void:
 	_mesh_off = Vector3.ZERO; _stale = false
 	for n in [buildings, trees, cars]: n.position = Vector3.ZERO
 	built_osm = r.get("osm", false)
+	built_houses = (r["bv"] as PackedVector3Array).size() / 20 if built_osm else 0
 	built_street = r.get("street", street_ok(built_anchor))
 	_snap_owed = r.get("snap_owed", false)
 	_osm_rect = r.get("osm_rect", Vector4(0.0, 0.0, 1.0, 0.0))
-	if r.has("osm_img"): ground.set_shader_parameter("g_osm", ImageTexture.create_from_image(r["osm_img"]))
+	var st: Texture2D = ImageTexture.create_from_image(r["osm_img"]) if r.has("osm_img") else null
+	if st: ground.set_shader_parameter("g_osm", st)
 	ground.set_shader_parameter("g_osm_rect", _osm_rect)
+	if rig and rig.earth: rig.earth.set_streets(st, _osm_rect)
 	if rig: rig.anchor_g = built_anchor; rig.anchor_ok = built_street; rig.walk_lim = r.get("walk_lim", Vector2(INF, INF))
 	builds += 1
 
@@ -376,6 +381,7 @@ func terrain_moved() -> void:
 	_osm_rect.x -= s.x; _osm_rect.y -= s.y
 	if _stale: _osm_rect.w = 0.0
 	ground.set_shader_parameter("g_osm_rect", _osm_rect)
+	if rig.earth: rig.earth.set_streets(null, _osm_rect)
 	# The street search and the build run on a worker, off the frame that swapped the field.
 	var f := Vector2(rig.world_e, -rig.world_n); var keep := built_anchor; var um := unit_m; var tl := osm.duplicate()
 	_task = WorkerThreadPool.add_task(func(): var c := anchor_for(f, keep); _task_anchor = c; _result = generate(c, um, tl))
@@ -508,16 +514,22 @@ func update(l: float, _view_m: float, px_m: float, a: float) -> void:
 	_stream(l)
 	if rig and rig._resume_L == INF and rig.L_target > 3.0: _dive_since = -1   # the dive was given up: a new one waits afresh
 	if built_osm and visible and not _stale: OsmTiles.drawn_frame = Engine.get_process_frames()
-	ground.set_shader_parameter("px_m", px_m); ground.set_shader_parameter("g_outbreak", rig.outbreak); ground.set_shader_parameter("alpha", smoothstep(hi, hi - 0.35, l))
+	ground.set_shader_parameter("px_m", px_m); ground.set_shader_parameter("g_outbreak", rig.outbreak)
+	# Real ground (earth_level) replaces the painted plate down to the streets, and only what is
+	# really there stands on it: the generated city never shows first and then swaps for the mapped one.
+	var real: float = rig.earth_covers(l) if rig else 0.0
+	var pa := smoothstep(hi, hi - 0.35, l) * (1.0 - real * smoothstep(2.3, 2.65, l))
+	ground.set_shader_parameter("alpha", pa); get_child(0).visible = pa > 0.0
+	_grown = move_toward(_grown, 1.0 if real < 0.5 or built_houses > 0 else 0.0, get_process_delta_time() * 1.6)
 	bmat.set_shader_parameter("px_m", px_m); bmat.set_shader_parameter("outbreak", rig.outbreak)
 	var ob := Terrain.far_ground_of(rig.ob_lat, rig.ob_lon)
 	ground.set_shader_parameter("g_ob", ob); bmat.set_shader_parameter("ob_g", ob)
 	var pr: float = maxf(rig.vax_k, rig.mask_k * 0.6)
 	bmat.set_shader_parameter("protect", pr); ground.set_shader_parameter("g_protect", pr)
-	var ba := smoothstep(4.2, 3.7, l)
+	var ba := smoothstep(4.2, 3.7, l) * _grown
 	buildings.visible = ba > 0.0 and not _stale
 	bmat.set_shader_parameter("alpha", ba)
-	var tg := smoothstep(3.5, 3.0, l)
+	var tg := smoothstep(3.5, 3.0, l) * _grown
 	trees.visible = tg > 0.0 and not _stale
 	tmat.set_shader_parameter("grow", tg)
 	tmat.set_shader_parameter("near_cut", smoothstep(2.0, 1.6, l))
@@ -529,7 +541,7 @@ func update(l: float, _view_m: float, px_m: float, a: float) -> void:
 		var yw: float = rig.yaw * smoothstep(-0.5, 1.5, l)
 		bmat.set_shader_parameter("focus_g", Vector2(rig.world_e, -rig.world_n))
 		bmat.set_shader_parameter("cam_g", Vector2(-sin(yw), cos(yw)))
-	var cg := smoothstep(3.3, 2.8, l)
+	var cg := smoothstep(3.3, 2.8, l) * _grown
 	cars.visible = cg > 0.0 and not _stale
 	carmat.set_shader_parameter("grow", cg)
 	trees.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if l < 2.4 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -914,6 +926,7 @@ func _on_http(result: int, code: int, _headers: PackedStringArray, body: PackedB
 
 ## Shots wait (up to OSM_WAIT_MS) for the map data the street's build needs.
 func shot_wait() -> bool:
+	if visible and _grown > 0.0 and _grown < 1.0: return true   # still rising
 	if not visible or built_osm or not osm_enabled() or (rig and rig.L > 4.6): _wait_since = -1; return false
 	if osm_need(built_anchor).any(func(t): return osm_bad.has(t) or (_osm_off and not osm.has(t) and not FileAccess.file_exists(OsmTiles.cache_path(t)))): return false
 	if _wait_since < 0: _wait_since = Time.get_ticks_msec()

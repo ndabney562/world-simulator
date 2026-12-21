@@ -79,6 +79,8 @@ var demo_t := 0.0
 var frame_ms: PackedFloat32Array = []
 var frame_l: PackedFloat32Array = []
 var hud: CanvasLayer
+var earth: ZoomLevel   # real ground (earth_level.gd)
+var city: ZoomLevel
 var nohud := false
 var bench := false   # hold L for 300 frames, print frame times
 var hide_parts: PackedStringArray = []
@@ -147,11 +149,13 @@ func _ready() -> void:
 	env = make_env(sky_mat)
 	we.environment = env; add_child(we)
 
-	for script_path in ["space_level", "planet_level", "city_level", "street_level", "skin_level", "cell_level", "molecule_level", "subatomic_level"]:
+	for script_path in ["space_level", "planet_level", "earth_level", "city_level", "street_level", "skin_level", "cell_level", "molecule_level", "subatomic_level"]:
 		var path := "res://scripts/%s.gd" % script_path
 		if ResourceLoader.exists(path):
 			var lv: ZoomLevel = load(path).new()
 			lv.rig = self; add_child(lv); levels.append(lv)
+			if script_path == "earth_level": earth = lv
+			elif script_path == "city_level": city = lv
 
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shots="):
@@ -490,6 +494,10 @@ func terrain_building() -> bool:
 ## Whether the terrain field is built round the focus.
 func terrain_ready() -> bool:
 	return Terrain.lat == focus_lat and Terrain.lon == focus_lon
+
+## 0..1: how far the real ground has taken over from the painted one at zoom l.
+func earth_covers(l: float) -> float:
+	return earth.covers(l) if earth else 0.0
 
 ## Starts and collects terrain builds: round a new globe focus, or a whole number of blocks along
 ## once region travel nears the field's edge. A result the focus has since left is dropped.

@@ -7,13 +7,11 @@ func check(ok: bool, what: String) -> void:
 ## Runs the city's stream at zoom l until a started build has landed.
 func _settle(city, l: float) -> void:
 	city._stream(l)
-	for i in 600:
-		await process_frame
-		if city._task < 0: break
+	var t0 := Time.get_ticks_msec()   # by the clock, not by frames: a busy computer builds slowly
+	while city._task >= 0 and Time.get_ticks_msec() - t0 < 60000: await process_frame
 	city._stream(l)
-	for i in 600:
-		await process_frame
-		if city._task < 0: break
+	t0 = Time.get_ticks_msec()
+	while city._task >= 0 and Time.get_ticks_msec() - t0 < 60000: await process_frame
 
 func _initialize() -> void:
 	var t := OsmTiles.tile_of(40.627, -74.03)
