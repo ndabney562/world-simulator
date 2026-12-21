@@ -8,6 +8,27 @@ const SPOT := Vector3(2.0, 0.16, -6.2)      # where she stands, in street-model 
 const TURN := PI / 2.0
 var street: Node3D
 var person: Node3D
+## The person whose hand is the focus differs from place to place: one of the two scans (who stand
+## and shift their weight) or the rigged figure in one of a few outfits (who strolls along the
+## sidewalk while the street is in view, and stands still as the camera dives to the hand).
+## (person-a, arms crossed, has no hand in view: he stays in the crowd.)
+const CAST := ["b", "m0", "m1", "m2"]
+const FACE := {}
+const OUTFIT := {"m0": [Color(0.12, 0.2, 0.42), Color(0.55, 0.36, 0.26)], "m1": [Color(0.62, 0.16, 0.12), Color(0.36, 0.22, 0.15)],
+	"m2": [Color(0.86, 0.82, 0.7), Color(0.72, 0.52, 0.4)]}
+var cast := ""                    # who stands at the focus now
+var hand_m := Vector3.ZERO        # the hand's point in the person's own model space, standing
+var focus_sk: Skeleton3D = null   # the rigged figure's skeleton (null for a scan)
+var focus_ids := {}
+var hand_bone := -1
+var focus_mask: Node3D
+var stroll := 0.0                 # how far along the sidewalk she has walked (street-model x)
+var stroll_t := 0.0               # time into the stroll's walk-stand-walk-stand loop
+var stroll_ph := 0.0              # gait phase
+var yaw := 0.0                    # extra turn of the body about the hand
+const STROLL_T := [7.0, 4.0, 7.0, 4.0]   # walk on, stand, walk back, stand (seconds)
+const STROLL_V := 1.1                    # m/s
+var street_base := Vector3.ZERO
 ## Other people on the block, in street-model space: x, z, facing (deg), model, infected.
 const CROWD := [
 	[-9.0, -5.4, 90.0, "a", true], [-15.5, 6.2, -80.0, "a", false], [12.0, 5.6, -100.0, "a", true],
@@ -42,24 +63,24 @@ const WALK_X := 21.0   # they walk to the end of the hand-built street, fade, an
 
 static func turn(v: Vector3) -> Vector3: return Vector3(v.z, v.y, -v.x)
 
+var _force := ""   # --focus=<cast key>: always this person (shots)
 func _ready() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--focus=") and CAST.has(arg.substr(8)): _force = arg.substr(8)
 	unit_m = 1.0; lo = -1.6; hi = 3.0; fade = 0.3; frame = "world"
 	street = load("res://assets/street/bay-ridge-72nd.glb").instantiate()
 	street.rotation.y = TURN
 	street.position = -turn(HAND + SPOT)
+	street_base = street.position
 	add_child(street)
 	_restyle(street)
 	_find_near(street)
 	for n in street.find_children("*", "MeshInstance3D", true, false):
 		if LOCAL.any(func(k): return String(n.name).begins_with(k + "_")): local_parts.append(n)
-	person = load("res://assets/people/person-b.glb").instantiate()
-	person.rotation.y = TURN
-	person.position = -turn(HAND)
-	add_child(person)
 	rim = ShaderMaterial.new(); rim.shader = load("res://shaders/sick_rim.gdshader")
 	vrim = ShaderMaterial.new(); vrim.shader = load("res://shaders/sick_rim.gdshader")
 	vrim.set_shader_parameter("tint", Color(0.15, 1.0, 0.45)); vrim.set_shader_parameter("pulse_amt", 0.0)
-	masks.append(_mask(person, load("res://assets/people/person-b.glb")))
+	set_focus("b")
 	var models := {"a": load("res://assets/people/person-a.glb"), "b": load("res://assets/people/person-b.glb")}
 	crowd = Node3D.new(); add_child(crowd)
 	for c in CROWD:
@@ -73,9 +94,140 @@ func _ready() -> void:
 		if c[4]:
 			coughs.append(_cough(p.position + Vector3(0, 1.6, 0), p.rotation.y))
 			cough_of.append(crowd_nodes.size() - 1)
-	_set_overlay(person, vrim)
 	_add_walkers()
 	_add_cars()
+
+## Which of CAST stands at the focus round ground point g: the same person each visit to a place.
+static func focus_pick(g: Vector2) -> String:
+	var ll := Terrain.lat_lon(g)
+	return CAST[posmod(hash(Vector2i(roundi(ll.x * 2e3), roundi(ll.y * 2e3))), CAST.size())]
+
+## Puts person k at the focus (a new place, a new person).
+func set_focus(k: String) -> void:
+	if k == cast: return
+	cast = k
+	if person != null:
+		masks.erase(focus_mask); person.queue_free()
+	focus_sk = null; focus_ids = {}; hand_bone = -1
+	stroll = 0.0; stroll_t = 0.0; yaw = 0.0
+	if k == "b":
+		var scn: PackedScene = load("res://assets/people/person-b.glb")
+		person = scn.instantiate()
+		hand_m = HAND
+		focus_mask = _mask(person, scn)
+	else:
+		person = load("res://assets/people/ped-male-01.glb").instantiate()
+		focus_sk = person.find_children("*", "Skeleton3D", true, false)[0]
+		for b in BONES: focus_ids[b] = focus_sk.find_bone("Bip01 " + b)
+		hand_bone = focus_sk.find_bone("Bip01 R Hand")
+		_dress(person, OUTFIT[k][0], OUTFIT[k][1])
+		focus_mask = _rig_mask(person)
+	add_child(person)
+	masks.insert(0, focus_mask)
+	_set_overlay(person, vrim)
+	if focus_sk != null:
+		_pose(focus_sk, focus_ids, 0.0, 0.0)
+		hand_m = _live_hand()
+	_place(0.0)
+
+## The rigged figure's right hand in its own model space, as posed now.
+func _live_hand() -> Vector3:
+	var hb := focus_sk.get_bone_global_pose(hand_bone).origin
+	var rel := _to_person(focus_sk) * hb
+	return rel
+
+func _to_person(n: Node3D) -> Transform3D:
+	var t := Transform3D.IDENTITY
+	var x: Node = n
+	while x != person and x is Node3D:
+		t = (x as Node3D).transform * t
+		x = x.get_parent()
+	return t
+
+## Clothes on the rigged figure (its model is untextured): painted per vertex in its T-pose, so the
+## hands are skin, the top a shirt, the legs trousers and the feet shoes; the hair cards go dark.
+static func _dress(n: Node3D, shirt: Color, skin: Color, trousers := Color(0.16, 0.17, 0.21)) -> void:
+	var mi := _first_mesh(n)
+	var src: Mesh = mi.mesh
+	var am := ArrayMesh.new()
+	for i in src.get_surface_count():
+		var a: Array = src.surface_get_arrays(i)
+		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var col := PackedColorArray(); col.resize(v.size())
+		var nm: String = src.surface_get_material(i).resource_name if src.surface_get_material(i) else ""
+		for k in v.size(): col[k] = cloth_at(v[k], nm, shirt, skin, trousers)
+		a[Mesh.ARRAY_COLOR] = col
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, src.surface_get_format(i) & ~Mesh.ARRAY_FORMAT_COLOR | Mesh.ARRAY_FORMAT_COLOR)
+		var m := StandardMaterial3D.new(); m.vertex_color_use_as_albedo = true; m.vertex_color_is_srgb = true; m.roughness = 0.85
+		am.surface_set_material(i, m)
+	mi.mesh = am
+
+## The colour of the rigged figure at T-pose point q of surface nm.
+static func cloth_at(q: Vector3, nm: String, shirt: Color, skin: Color, trousers: Color) -> Color:
+	if nm.ends_with("opacity"): return Color(0.09, 0.07, 0.06)   # hair and brows
+	if nm.ends_with("head"): return skin
+	if absf(q.x) > 0.56: return skin          # hands, past the wrists
+	if q.y < 0.07: return Color(0.08, 0.08, 0.09)   # shoes
+	if q.y < 0.93: return trousers
+	return shirt
+
+## The rigged figure's mask follows its head bone.
+func _rig_mask(p: Node3D) -> Node3D:
+	var m := MeshInstance3D.new()
+	var sm := SphereMesh.new(); sm.radius = 0.5; sm.height = 1.0; sm.radial_segments = 16; sm.rings = 8
+	m.mesh = sm
+	var mat := StandardMaterial3D.new(); mat.albedo_color = Color(0.62, 0.8, 0.92); mat.roughness = 0.8
+	m.material_override = mat; m.scale = Vector3.ZERO
+	p.add_child(m)
+	return m
+
+## Turns the body (yaw about the hand) and keeps the hand at the origin. While she walks the hand
+## swings about the origin (pin 0); standing still it sits exactly on it (pin 1).
+func _place(pin: float) -> void:
+	var b := Basis(Vector3.UP, (TURN if focus_sk == null else -TURN) + yaw)
+	var h := hand_m.lerp(_live_hand(), pin) if focus_sk != null else hand_m
+	person.transform = Transform3D(b, -(b * h))
+	if focus_sk != null and focus_mask != null:
+		var hd := focus_sk.find_bone("Bip01 Head")
+		if hd >= 0:
+			var at := _to_person(focus_sk) * focus_sk.get_bone_global_pose(hd).origin
+			focus_mask.position = at + Vector3(0.0, 0.09, 0.1)
+
+## One frame of the focus person: l is the zoom, dt the step.
+func animate_focus(l: float, dt: float) -> void:
+	if focus_sk == null:
+		# A scan shifts her weight: a slow sway about the hand, and breathing.
+		yaw = FACE.get(cast, 0.0) + 0.06 * sin(clock * 0.45)
+		var sy := 1.0 + 0.006 * sin(clock * 1.6)
+		_place(0.0)
+		person.transform.basis = person.transform.basis.scaled(Vector3(1.0, sy, 1.0))
+		person.position = -(person.transform.basis * hand_m)
+		return
+	# The rigged figure strolls while the street is in view and stops as the camera dives.
+	var wk := smoothstep(0.3, 1.0, l)
+	var tot := 0.0
+	for x in STROLL_T: tot += x
+	stroll_t = fmod(stroll_t + dt * wk, tot)
+	var ph := 0; var acc := 0.0
+	while ph < 3 and stroll_t >= acc + STROLL_T[ph]: acc += STROLL_T[ph]; ph += 1
+	var walking := ph == 0 or ph == 2
+	var dir := 1.0 if ph == 0 else -1.0
+	var amp := wk * (1.0 if walking else 0.0)
+	stroll += dir * STROLL_V * dt * amp
+	stroll_ph += dt * STROLL_V * 4.6 * amp
+	# Facing: along the walk, or (standing, or diving) back to the road like the scans.
+	var want := -dir * PI / 2.0 if walking and wk > 0.5 else 0.0   # model +Z along the walk
+	yaw = lerp_angle(yaw, want, clampf(dt * 3.0, 0.0, 1.0))
+	_pose(focus_sk, focus_ids, stroll_ph, amp_s(amp))
+	_place(1.0 - wk)
+	var off := turn(Vector3(stroll, 0.0, 0.0))
+	street.position = street_base - off
+	crowd.position = -off
+
+var _amp := 0.0
+func amp_s(a: float) -> float:
+	_amp = move_toward(_amp, a, 0.05)
+	return _amp
 
 ## A light blue surgical mask over the mouth, placed from the model's own head vertices.
 var _heads := {}
@@ -109,6 +261,8 @@ static func _first_mesh(n: Node) -> MeshInstance3D:
 		if r != null: return r
 	return null
 
+const BONES := ["Pelvis", "Spine", "Spine1", "L Thigh", "R Thigh", "L Calf", "R Calf", "L Foot", "R Foot",
+	"L UpperArm", "R UpperArm", "L Forearm", "R Forearm"]
 func _add_walkers() -> void:
 	var scn: PackedScene = load("res://assets/people/ped-male-01.glb")
 	for w in WALK:
@@ -116,18 +270,9 @@ func _add_walkers() -> void:
 		street.add_child(n)
 		var sk: Skeleton3D = n.find_children("*", "Skeleton3D", true, false)[0]
 		var ids := {}
-		for b in ["Pelvis", "Spine", "Spine1", "L Thigh", "R Thigh", "L Calf", "R Calf", "L Foot", "R Foot",
-				"L UpperArm", "R UpperArm", "L Forearm", "R Forearm"]:
-			ids[b] = sk.find_bone("Bip01 " + b)
+		for b in BONES: ids[b] = sk.find_bone("Bip01 " + b)
 		# Untextured model: give each walker a shirt colour and a skin tone.
-		var mi := _first_mesh(n)
-		for i in mi.mesh.get_surface_count():
-			var m: Material = mi.mesh.surface_get_material(i)
-			if m is BaseMaterial3D:
-				var c: BaseMaterial3D = m.duplicate()
-				if m.resource_name.ends_with("head"): c.albedo_color = Color(0.55, 0.36, 0.26) * (0.75 + 0.3 * randf())
-				elif m.resource_name.ends_with("body"): c.albedo_color = w[4]
-				mi.set_surface_override_material(i, c)
+		_dress(n, w[4], Color(0.55, 0.36, 0.26) * (0.75 + 0.3 * randf()))
 		walkers.append([n, sk, ids, w[0], w[1], w[2], w[3], randf() * TAU])
 
 ## Procedural walk on the Bip01 rig (angles as in the web prototype's person-figure.js).
@@ -140,22 +285,27 @@ func _walk(w: Array, dt: float) -> void:
 	var edge := smoothstep(WALK_X, WALK_X - 2.0, absf(w[3]))
 	n.scale = Vector3.ONE * maxf(edge, 0.001)
 	w[7] += dt * w[6] * 4.6
-	var ph: float = w[7]; var sp := sin(ph); var cp := cos(ph)
+	_pose(sk, ids, w[7], 1.0)
+
+## A walking pose at gait phase ph; amp 0 is standing, arms at the sides.
+static func _pose(sk: Skeleton3D, ids: Dictionary, ph: float, amp: float) -> void:
+	var sp := sin(ph) * amp; var cp := cos(ph)
+	var s2 := sin(ph * 2.0) * amp
 	var rot := func(b: String, axis: Vector3, ang: float, pre := Quaternion.IDENTITY) -> void:
 		var i: int = ids[b]
 		if i < 0: return
 		sk.set_bone_pose_rotation(i, sk.get_bone_rest(i).basis.get_rotation_quaternion() * pre * Quaternion(axis, ang))
 	var Z := Vector3(0, 0, 1)
-	rot.call("L Thigh", Z, 0.48 * sp + 0.06 * sin(ph * 2.0))
-	rot.call("R Thigh", Z, -0.48 * sp - 0.06 * sin(ph * 2.0))
-	rot.call("L Calf", Z, -(0.78 * pow(maxf(0.0, -cp), 1.35) + 0.14 * maxf(0.0, sp)))
-	rot.call("R Calf", Z, -(0.78 * pow(maxf(0.0, cp), 1.35) + 0.14 * maxf(0.0, -sp)))
-	rot.call("L Foot", Z, 0.24 * maxf(0.0, cp) - 0.28 * maxf(0.0, -sp))
-	rot.call("R Foot", Z, 0.24 * maxf(0.0, -cp) - 0.28 * maxf(0.0, sp))
+	rot.call("L Thigh", Z, 0.48 * sp + 0.06 * s2)
+	rot.call("R Thigh", Z, -0.48 * sp - 0.06 * s2)
+	rot.call("L Calf", Z, -(0.78 * pow(maxf(0.0, -cp), 1.35) * amp + 0.14 * maxf(0.0, sp)))
+	rot.call("R Calf", Z, -(0.78 * pow(maxf(0.0, cp), 1.35) * amp + 0.14 * maxf(0.0, -sp)))
+	rot.call("L Foot", Z, 0.24 * maxf(0.0, cp) * amp - 0.28 * maxf(0.0, -sp))
+	rot.call("R Foot", Z, 0.24 * maxf(0.0, -cp) * amp - 0.28 * maxf(0.0, sp))
 	rot.call("L UpperArm", Z, -0.07 + 0.34 * sp, Quaternion(Vector3(0, 1, 0), 0.66))
 	rot.call("R UpperArm", Z, -0.07 - 0.34 * sp, Quaternion(Vector3(0, 1, 0), -0.66))
 	rot.call("L Forearm", Z, -(-0.04 + 0.18 * maxf(0.0, -sp)))
-	rot.call("R Forearm", Z, -(-0.04 + 0.18 * maxf(0.0, sp)))
+	rot.call("R Forearm", Z, -(-0.04 + 0.18 * maxf(0.0, sp)))   # standing: the same slight bend
 	rot.call("Spine1", Vector3(1, 0, 0), -0.04 * sp)
 
 ## Cars along 72nd St, both directions, in street-model space (x along the road, lanes at z = +-1.3).
@@ -246,7 +396,7 @@ func update(l: float, _view_m: float, _px_m: float, a: float) -> void:
 	var mk: float = rig.mask_k
 	for i in crowd_nodes.size():
 		var b := crowd_base[i]
-		var c := street.position
+		var c := street_base
 		# Only along the sidewalk (street-model x is parent -z), so nobody walks into a shop or the road.
 		crowd_nodes[i].position = b + (b - c) * Vector3(0.0, 0.0, 0.22) * mk
 	var ms := smoothstep(0.0, 1.0, mk)
@@ -258,10 +408,8 @@ func update(l: float, _view_m: float, _px_m: float, a: float) -> void:
 		cp.initial_velocity_max = lerpf(0.6, 0.08, mk); cp.initial_velocity_min = lerpf(0.15, 0.02, mk)
 		cp.lifetime = lerpf(4.0, 1.5, mk)
 	vrim.set_shader_parameter("strength", rig.vax_k * 0.45 * smoothstep(hi, hi - fade, l) * smoothstep(-0.9, -0.3, l))
-	# Breathing: her chest rises and falls about the hand, so the focus never moves.
-	var sy := 1.0 + 0.006 * sin(clock * 1.6)
-	person.scale = Vector3(1.0, sy, 1.0)
-	person.position = -turn(HAND) * Vector3(1.0, sy, 1.0)
+	set_focus(_force if _force != "" else focus_pick(rig.anchor_g))
+	animate_focus(l, dt)
 	set_tree_alpha(street, sa)
 	set_tree_alpha(crowd, sa)
 	if asphalt != null and street.is_inside_tree():

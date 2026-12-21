@@ -10,7 +10,7 @@ The only quality gate is Noah's rating on his iPhone (8/10 before anything is ad
 - Play: `godot --path apps/godot` (tap "Start outbreak"). Controls, touch first:
   - one finger drags the ground with it where the scale can be travelled (region, city, skin, cells),
     walks along the road at street scale (L 0.6 to 1.8, up to 250 m either way of the person; zooming in
-    to her or out to the city walks back), and turns the view elsewhere (whole Earth, body);
+    to them or out to the city walks back), and turns the view elsewhere (whole Earth, body);
   - two fingers pinch to zoom at the point between them, and twist to turn the view;
   - mouse: left drag as one finger, right drag turns, wheel zooms at the cursor.
 - Test: `godot --headless --path apps/godot -s tests/test_travel.gd` (exit 0 = pass: units from gigaparsecs to the
@@ -27,7 +27,7 @@ The only quality gate is Noah's rating on his iPhone (8/10 before anything is ad
   a hold at each, outbreak, masks and vaccine switched on along the way; `TOUR_STOPS`)
 - Recording: `godot --path apps/godot --write-movie zoom.avi --fixed-fps 60 -- --demo`, then
   `ffmpeg -i zoom.avi -c:v libx264 -pix_fmt yuv420p -crf 20 zoom.mp4`
-- Other flags: `--outbreak=<0..1>` (start already spread), `--masks`, `--vax` (interventions already on), `--L=<value>` (start zoom),
+- Other flags: `--focus=<b|m0|m1|m2>` (always this person at the focus; otherwise each place picks one), `--outbreak=<0..1>` (start already spread), `--masks`, `--vax` (interventions already on), `--L=<value>` (start zoom),
   `--world=<east>,<north>` (metres from the start point), `--micro=<y>,<z>` (metres along the skin), `--yaw=<radians>`, `--nohud`,
   `--bench` (hold L for 300 frames and print frame times), `--hide=<node class or name>` (drop parts, to find costs)
 

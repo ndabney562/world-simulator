@@ -159,6 +159,39 @@ func _initialize() -> void:
 	check(st.local_parts.all(func(n): return not n.visible and n.has_meta("keep_hidden")), "away from home every Bay Ridge part is hidden")
 	rig0.anchor_g = Terrain.ground_of(Terrain.LAT, Terrain.LON); st.update(0.0, 1.0, 1.0, 1.0)
 	check(st.local_parts.all(func(n): return not n.has_meta("keep_hidden")), "at home they come back")
+	# The person at the focus differs from place to place, and is the same person on a revisit.
+	var Street = load("res://scripts/street_level.gd")
+	var picks := {}
+	for i in 40:
+		var pg := Vector2(i * 1700.0, -i * 900.0)
+		var k: String = Street.focus_pick(pg)
+		check(Street.CAST.has(k) and Street.focus_pick(pg) == k, "a place picks one person, every time (%s)" % k)
+		picks[k] = true
+	check(picks.size() >= 3, "different places, different people (%s)" % [picks.keys()])
+	# Every person keeps the hand on the focus once the camera is down at the hand.
+	for k in Street.CAST:
+		st.set_focus(k)
+		for i in 30: st.animate_focus(-0.5, 0.1)
+		var hand_now: Vector3 = st.person.transform * (st._live_hand() if st.focus_sk != null else st.hand_m)
+		check(st.cast == k and hand_now.length() < 0.01, "%s: the hand sits on the focus (%s)" % [k, hand_now])
+	# The rigged figure strolls along the sidewalk while the street is in view: the street slides
+	# past her, the crowd with it, and she comes back round.
+	st.set_focus("m0")
+	var base: Vector3 = st.street_base
+	for i in 50: st.animate_focus(1.5, 0.1)
+	var moved: Vector3 = st.street.position - base
+	check(moved.length() > 3.0 and moved.is_equal_approx(st.crowd.position) and absf(moved.y) < 1e-4, "she walks: the street slides by %s" % moved)
+	check(st._amp > 0.5, "her legs swing while she walks")
+	var far_s: float = absf(st.stroll)
+	for i in 170: st.animate_focus(1.5, 0.1)
+	check(absf(st.stroll) < far_s and absf(st.stroll) <= 7.0 * 1.1 + 0.01, "she turns back within her stretch (%.2f)" % st.stroll)
+	# Diving to the hand, she stops and stands.
+	var at_s: float = st.stroll
+	for i in 40: st.animate_focus(-0.5, 0.1)
+	check(absf(st.stroll - at_s) < 0.2 and st._amp < 0.01, "she stands still while the camera is at her hand")
+	# Clothes: hands are skin, legs trousers.
+	var sk_c := Color(0.5, 0.3, 0.2); var sh_c := Color(0, 0, 1); var tr_c := Color(0.1, 0.1, 0.1)
+	check(Street.cloth_at(Vector3(0.62, 1.4, 0.0), "m002_body", sh_c, sk_c, tr_c) == sk_c and Street.cloth_at(Vector3(0.1, 0.5, 0.0), "m002_body", sh_c, sk_c, tr_c) == tr_c and Street.cloth_at(Vector3(0.1, 1.3, 0.0), "m002_body", sh_c, sk_c, tr_c) == sh_c, "the rigged figure's hands are skin, its top a shirt, its legs trousers")
 	st.queue_free(); rig0.free()
 	# A roof with a courtyard: the pieces cover the ring minus the courtyard, never the courtyard.
 	var City2 = load("res://scripts/city_level.gd")
