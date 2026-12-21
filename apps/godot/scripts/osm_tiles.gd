@@ -41,9 +41,11 @@ static func cache_path(t: Vector2i) -> String:
 
 # --- Mapbox Vector Tile (protobuf) decoding -------------------------------------------------------
 
+## p is [cursor, truncated]: a read past the end stops at the end and marks the tile truncated.
 static func _varint(b: PackedByteArray, p: Array) -> int:
 	var v := 0; var s := 0
 	while true:
+		if p[0] >= b.size() or s > 63: p[0] = b.size(); p[1] = true; return 0
 		var c := b[p[0]]; p[0] += 1
 		v |= (c & 0x7f) << s
 		if c < 0x80: return v
@@ -56,22 +58,30 @@ static func _skip(b: PackedByteArray, p: Array, wt: int) -> void:
 		1: p[0] += 8
 		2: p[0] += _varint(b, p)
 		5: p[0] += 4
+		_: p[0] = b.size(); p[1] = true   # groups and unknown wire types: not in vector tiles
+	if p[0] > b.size(): p[0] = b.size(); p[1] = true
+
+## The end of a length-delimited field, never past the buffer.
+static func _end(b: PackedByteArray, p: Array) -> int:
+	var e: int = _varint(b, p) + p[0]
+	if e > b.size() or e < p[0]: p[1] = true; return b.size()
+	return e
 
 static func _packed(b: PackedByteArray, p: Array) -> PackedInt64Array:
-	var end: int = _varint(b, p) + p[0]
+	var end := _end(b, p)
 	var out := PackedInt64Array()
 	while p[0] < end: out.append(_varint(b, p))
 	return out
 
 static func _value(b: PackedByteArray, p: Array) -> Variant:
-	var end: int = _varint(b, p) + p[0]
+	var end := _end(b, p)
 	var v: Variant = null
 	while p[0] < end:
 		var k := _varint(b, p); var f := k >> 3; var wt := k & 7
 		match f:
 			1: var n := _varint(b, p); v = b.slice(p[0], p[0] + n).get_string_from_utf8(); p[0] += n
-			2: v = b.decode_float(p[0]); p[0] += 4
-			3: v = b.decode_double(p[0]); p[0] += 8
+			2: v = b.decode_float(p[0]) if p[0] + 4 <= b.size() else 0.0; p[0] += 4
+			3: v = b.decode_double(p[0]) if p[0] + 8 <= b.size() else 0.0; p[0] += 8
 			4, 5: v = _varint(b, p)
 			6: var z := _varint(b, p); v = (z >> 1) ^ -(z & 1)
 			7: v = _varint(b, p) != 0
@@ -89,7 +99,7 @@ static func _geom(cmds: PackedInt64Array) -> Array[PackedVector2Array]:
 			if cur.size() > 0: out.append(cur); cur = PackedVector2Array()
 			continue
 		for k in cnt:
-			if i + 1 >= cmds.size() + 1: break
+			if i + 1 >= cmds.size(): i = cmds.size(); break
 			var dx := cmds[i]; var dy := cmds[i + 1]; i += 2
 			x += (dx >> 1) ^ -(dx & 1); y += (dy >> 1) ^ -(dy & 1)
 			if id == 1 and cur.size() > 0: out.append(cur); cur = PackedVector2Array()
@@ -98,13 +108,14 @@ static func _geom(cmds: PackedInt64Array) -> Array[PackedVector2Array]:
 	return out
 
 ## Decodes the layers in `want` -> {layer: {"extent": e, "features": [{type, tags, geom}]}}.
+## A truncated or broken tile gives {"error": "truncated"}.
 static func decode(b: PackedByteArray, want: Array = LAYERS) -> Dictionary:
 	var out := {}
-	var p := [0]
+	var p := [0, false]
 	while p[0] < b.size():
 		var k := _varint(b, p)
 		if k >> 3 != 3 or k & 7 != 2: _skip(b, p, k & 7); continue
-		var end: int = _varint(b, p) + p[0]
+		var end := _end(b, p)
 		var start: int = p[0]
 		# First pass: the name, so unwanted layers are skipped whole.
 		var name := ""
@@ -120,7 +131,7 @@ static func decode(b: PackedByteArray, want: Array = LAYERS) -> Dictionary:
 			var lk := _varint(b, p); var f := lk >> 3
 			match f:
 				2:
-					var fend: int = _varint(b, p) + p[0]
+					var fend := _end(b, p)
 					var ft := {"type": 0, "tags": PackedInt64Array(), "geom": PackedInt64Array()}
 					while p[0] < fend:
 						var fk := _varint(b, p)
@@ -141,6 +152,7 @@ static func decode(b: PackedByteArray, want: Array = LAYERS) -> Dictionary:
 				if tg[ti] < keys.size() and tg[ti + 1] < vals.size(): tags[keys[tg[ti]]] = vals[tg[ti + 1]]
 			fo.append({"type": ft["type"], "tags": tags, "geom": _geom(ft["geom"])})
 		out[name] = {"extent": extent, "features": fo}
+	if p[1] or p[0] > b.size(): return {"error": "truncated"}
 	return out
 
 ## Signed area of a ring in tile units (y down): positive for the outer rings of polygons.

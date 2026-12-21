@@ -248,6 +248,7 @@ const WALK_HOLD_L := WALK_LO + 0.05   # where a zoom in from a walk waits for th
 const WALK_HOLD_M := 0.1   # how close (m) the view must be back on her before zooming in past the street
 const WALK_REACH := 250.0
 const WALK_STEP := 5.0   # metres between the road-end checks
+var walk_lim := Vector2(INF, INF)   # west/east walk limits from the city's mapped street (INF: none)
 const WALK_PACE := 2.0   # metres walked per metre of view a drag crosses
 var walk_e := 0.0   # metres walked east of the person along the road; back to 0 off the street scales
 var walk_applied := 0.0   # the walk added to world_e_t last time, taken out before the anchor is checked
@@ -383,7 +384,7 @@ func _clamp_targets() -> void:
 	var k := _clamp_k(world_e_t - ae, world_n_t - an, world_reach(L_target))
 	world_e_t = ae + (world_e_t - ae) * k; world_n_t = an + (world_n_t - an) * k
 	if walking(L_target):
-		var ends := walk_ends(anchor_g)
+		var ends := walk_ends(anchor_g).min(walk_lim)   # a mapped street also ends where it ends or turns
 		walk_e = clampf(walk_e, -ends.x, ends.y)
 	else: walk_e = 0.0
 	world_e_t += walk_e; walk_applied = walk_e   # below L 1.8 the reach is 0: the person plus the walk

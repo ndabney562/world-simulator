@@ -49,6 +49,7 @@ var built_osm := false      # the drawn city is built from map data
 var built_street := true    # the drawn street can be visited (on land, or on a real street)
 var _snap_owed := false     # map city built with the street in view: move it onto a real street later
 var _refresh := false       # the running build is the same-anchor map-data refresh
+var _streamed := false      # the running build was started by _stream (it may move the street)
 var _osm_rect := Vector4(0.0, 0.0, 1.0, 0.0)
 var _wait_since := -1
 const OSM_WAIT_MS := 30000  # shots wait this long for the anchor's map data, then go on with the generated city
@@ -319,7 +320,7 @@ func _apply(r: Dictionary) -> void:
 	_osm_rect = r.get("osm_rect", Vector4(0.0, 0.0, 1.0, 0.0))
 	if r.has("osm_img"): ground.set_shader_parameter("g_osm", ImageTexture.create_from_image(r["osm_img"]))
 	ground.set_shader_parameter("g_osm_rect", _osm_rect)
-	if rig: rig.anchor_g = built_anchor; rig.anchor_ok = built_street
+	if rig: rig.anchor_g = built_anchor; rig.anchor_ok = built_street; rig.walk_lim = r.get("walk_lim", Vector2(INF, INF))
 	builds += 1
 
 static func _multimesh(mesh: Mesh, xf: Array[Transform3D], custom: Callable) -> MultiMesh:
@@ -386,11 +387,11 @@ func settle_anchor(f: Vector2, reach: float) -> bool:
 func _finish_task() -> void:
 	if _task < 0: return
 	WorkerThreadPool.wait_for_task_completion(_task); _task = -1
-	_refresh = false
-	# A build that moved the street onto a road, landing after the player zoomed onto the street:
-	# drop it (a map-data refresh is redone in place next frame).
-	var moved: bool = _result.get("anchor", built_anchor) != _result.get("req", _result.get("anchor", built_anchor))
-	if rig and rig.L < 3.05 and moved and _result.get("anchor") != built_anchor: _result = {}; return
+	var streamed := _streamed; _refresh = false; _streamed = false
+	# A streamed build that would move the drawn street, landing after the player zoomed onto it:
+	# drop it. Zooming back out searches again (a map-data refresh is redone in place next frame).
+	if streamed and rig and rig.L < 3.05 and _result.get("anchor", built_anchor) != built_anchor:
+		_result = {}; _searched_f = Vector2.INF; return
 	_apply(_result)
 
 func _exit_tree() -> void:
@@ -406,7 +407,7 @@ func _stream(l: float) -> void:
 	# The map data for the drawn city has come in: rebuild it from the real place, same anchor.
 	# Below L 3.05 the street is in view, so it stays where it is (no snap).
 	if (not built_osm or (_snap_owed and l >= 3.05)) and not _stale and l <= 4.6 and osm_need(built_anchor).all(func(t): return osm.has(t)):
-		_task_anchor = built_anchor; _searched_f = Vector2.INF; _refresh = true
+		_task_anchor = built_anchor; _searched_f = Vector2.INF; _refresh = true; _streamed = true
 		var um0 := unit_m; var tl0 := osm.duplicate(); var sn := l >= 3.05
 		_task = WorkerThreadPool.add_task(func(): _result = generate(_task_anchor, um0, tl0, sn))
 		return
@@ -418,7 +419,7 @@ func _stream(l: float) -> void:
 	_searched_f = f
 	var c := anchor_for(f, built_anchor)
 	if c == built_anchor or c == built_req: return   # the drawn build already answers this request
-	_task_anchor = c
+	_task_anchor = c; _streamed = true
 	var um := unit_m; var tl := osm.duplicate()
 	_task = WorkerThreadPool.add_task(func(): _result = generate(_task_anchor, um, tl))
 
@@ -478,10 +479,12 @@ static func street_hole(c: Vector2) -> Rect2:
 static func osm_need(c: Vector2) -> Array[Vector2i]:
 	var r := RADIUS_M + SNAP_R
 	var x0 := INF; var x1 := -INF; var y0 := INF; var y1 := -INF
+	var llc := Terrain.lat_lon(c); var tc := OsmTiles.tile_of(llc.x, llc.y); var n := 1 << OsmTiles.Z
 	for k in 8:   # the padded square's corners and edge midpoints, in the field's own projection
 		var ll := Terrain.lat_lon(c + Vector2(r, 0.0).rotated(k * PI / 4.0) * (1.4143 if k % 2 == 1 else 1.0))
 		var t := OsmTiles.tile_of(ll.x, ll.y)
-		x0 = minf(x0, t.x); x1 = maxf(x1, t.x); y0 = minf(y0, t.y); y1 = maxf(y1, t.y)
+		var tx := tc.x + wrapi(t.x - tc.x + n / 2, 0, n) - n / 2   # unwrapped across the 180th meridian
+		x0 = minf(x0, tx); x1 = maxf(x1, tx); y0 = minf(y0, t.y); y1 = maxf(y1, t.y)
 	var out: Array[Vector2i] = []
 	for ty in range(int(y0), int(y1) + 1):
 		for tx in range(int(x0), int(x1) + 1): out.append(Vector2i(wrapi(tx, 0, 1 << OsmTiles.Z), ty))
@@ -506,8 +509,13 @@ const SNAP_R := 400.0   # the street is put on a real street within this of wher
 ## The anchor that puts the hand-built road (east-west) on the nearest real street running within
 ## about 20 degrees of east-west and at least 30 m long; c itself if none is within SNAP_R.
 static func _osm_anchor(c: Vector2, grounds: Array) -> Vector2:
+	return _osm_snap(c, grounds)[0]
+
+## [anchor, walk limits]: _osm_anchor's anchor, and how far (m) the mapped street runs straight
+## west (x) and east (y) of it, which the walk keeps to. Limits are INF when nothing snapped.
+static func _osm_snap(c: Vector2, grounds: Array) -> Array:
 	var want := c + ROAD_C
-	var best := Vector2.INF; var best_d := SNAP_R
+	var best := Vector2.INF; var best_d := SNAP_R; var best_ln := PackedVector2Array(); var best_hw := 0.0
 	for g in grounds:
 		for rd in g["roads"]:
 			if not ["minor", "tertiary", "secondary", "primary"].has(rd[1]): continue
@@ -518,8 +526,21 @@ static func _osm_anchor(c: Vector2, grounds: Array) -> Vector2:
 				if len < 30.0 or absf(ab.y) > len * 0.34: continue
 				var q := a + ab * clampf((want - a).dot(ab) / (len * len), 15.0 / len, 1.0 - 15.0 / len)
 				var d := q.distance_to(want)
-				if d < best_d and _fits(ln, q, OsmTiles.road_half_w(rd[1])): best_d = d; best = q
-	return c if best == Vector2.INF else best - ROAD_C
+				if d < best_d and _fits(ln, q, OsmTiles.road_half_w(rd[1])):
+					best_d = d; best = q; best_ln = ln; best_hw = OsmTiles.road_half_w(rd[1])
+	if best == Vector2.INF: return [c, Vector2(INF, INF)]
+	var lim := Vector2.ZERO
+	for side in 2:
+		var sg := -1.0 if side == 0 else 1.0
+		var dd := 0.0
+		while dd < 250.0:
+			var e := best + Vector2(sg * (dd + 5.0), 0.0)
+			var near := INF
+			for i in best_ln.size() - 1: near = minf(near, Geometry2D.get_closest_point_to_segment(e, best_ln[i], best_ln[i + 1]).distance_to(e))
+			if near > best_hw + 2.5: break
+			dd += 5.0
+		lim[side] = dd
+	return [best - ROAD_C, lim]
 
 ## True when the hand-built road (east-west, centred on q) lies on the mapped street ln from end to
 ## end: both ends and the middle within the street's half width (plus 2.5 m) of its centre line.
@@ -540,10 +561,13 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 	# none near (open water, a field), the usual land check decides whether the street can be visited.
 	var street := Terrain.at_home(c)
 	var req := c
+	var walk_lim := Vector2(INF, INF)
 	if not street and snap:
-		var s2 := _osm_anchor(c, grounds)
-		street = s2 != c; c = s2
-	var out := {"anchor": c, "req": req, "osm": true, "street": street or street_ok(c), "snap_owed": not snap and not Terrain.at_home(c)}
+		var sn := _osm_snap(c, grounds)
+		street = sn[0] != c; c = sn[0]; walk_lim = sn[1]
+	# With the map in, a street is visited only on a mapped street (or at home); an in-place build
+	# (street in view, snap owed) keeps the land check until the move.
+	var out := {"anchor": c, "req": req, "osm": true, "street": street or (not snap and street_ok(c)), "snap_owed": not snap and not Terrain.at_home(c), "walk_lim": walk_lim}
 	var ll := Terrain.lat_lon(c)
 	out["style"] = BuildingStyle.name_for(ll.x, ll.y)
 	var st: Dictionary = BuildingStyle.STYLES[out["style"]]
@@ -701,7 +725,10 @@ func _osm_pump(l: float) -> void:
 	if _dec_task >= 0:
 		if not WorkerThreadPool.is_task_completed(_dec_task): return
 		WorkerThreadPool.wait_for_task_completion(_dec_task); _dec_task = -1
-		osm[_dec_tile] = _dec_out; _dec_out = {}; _dec_in = PackedByteArray()
+		if _dec_out.has("error"):   # a broken tile (a cut-off download): fetch it again next run
+			osm_bad[_dec_tile] = true; DirAccess.remove_absolute(ProjectSettings.globalize_path(OsmTiles.cache_path(_dec_tile)))
+		else: osm[_dec_tile] = _dec_out
+		_dec_out = {}; _dec_in = PackedByteArray()
 	if not _dec_queue.is_empty():
 		var nx: Array = _dec_queue.pop_front()
 		_dec_tile = nx[0]; _dec_in = nx[1]

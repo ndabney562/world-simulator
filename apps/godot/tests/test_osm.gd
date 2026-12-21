@@ -19,10 +19,16 @@ func _initialize() -> void:
 	var t := OsmTiles.tile_of(40.627, -74.03)
 	check(t == Vector2i(4822, 6165), "Bay Ridge is in z14 tile 4822/6165 (%s)" % t)
 	var ll := OsmTiles.lat_lon_of(t, 0.5, 0.5)
+	# Near the 180th meridian the needed tiles are a small block on both sides, not a whole row.
+	var am: Array = load("res://scripts/city_level.gd").osm_need(Terrain.ground_of(40.6, 179.9999))
+	check(am.size() <= 16 and am.any(func(x): return x.x == 0) and am.any(func(x): return x.x == (1 << OsmTiles.Z) - 1), "tiles across the 180th meridian stay few (%d)" % am.size())
 	check(OsmTiles.tile_of(ll.x, ll.y) == t, "a tile's centre maps back to the tile")
 	var b := FileAccess.get_file_as_bytes("res://tests/fixtures/osm_14_4822_6165.pbf")
 	var t0 := Time.get_ticks_msec()
 	var d := OsmTiles.decode(b)
+	for cut in [b.size() / 2, b.size() - 3, 7]:   # a cut-off download is refused, never hangs
+		check(OsmTiles.decode(b.slice(0, cut)).has("error"), "a tile cut at %d bytes is refused" % cut)
+	check(OsmTiles.decode(PackedByteArray([0x1a, 0xff, 0xff, 0xff, 0xff, 0x0f])).has("error"), "a layer longer than its tile is refused")
 	var ms := Time.get_ticks_msec() - t0
 	print("  decode: %d ms, layers %s" % [ms, d.keys()])
 	var rings := 0
@@ -153,6 +159,11 @@ func _initialize() -> void:
 	var straight := PackedVector2Array([Vector2(-100, 0), Vector2(100, 0)])
 	var steep := PackedVector2Array([Vector2(-30, -10), Vector2(30, 10)])
 	check(City2._fits(straight, Vector2.ZERO, 4.0) and not City2._fits(steep, Vector2.ZERO, 4.0), "the hand-built road must lie along the mapped road")
+	# Walking keeps to the mapped street: a 120 m road gives about 60 m each way from its middle.
+	var short_rd := {"roads": [[PackedVector2Array([Vector2(-60, 0), Vector2(60, 0)]), "minor"]]}
+	var sn: Array = City2._osm_snap(Vector2.ZERO - City2.ROAD_C, [short_rd])
+	var lim: Vector2 = sn[1]
+	check(lim.x < 70.0 and lim.y < 70.0 and lim.x + lim.y > 60.0, "walking stops where the mapped street ends (%s)" % lim)
 	# A refresh that would move the street, landing after the player zoomed onto it, is redone in place;
 	# the move comes after zooming back out.
 	Terrain.use(Terrain.build(Terrain.LAT, Terrain.LON, 0.0, 0.0))
