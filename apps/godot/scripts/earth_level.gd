@@ -286,6 +286,7 @@ func _decode(t: Vector3i, pp: String, hp: String) -> void:
 	_jobs[t] = [id, out]
 
 func _add(t: Vector3i, o: Dictionary) -> void:
+	if t.z > EarthTiles.Z_WORLD and not tiles.has(EarthTiles.parent(t)): return   # its parent was dropped meanwhile: asked for again if still wanted
 	var mesh := ArrayMesh.new(); mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, o["arrays"])
 	var m := ShaderMaterial.new(); m.shader = _shader
 	var ph := ImageTexture.create_from_image(o["photo"])
@@ -333,7 +334,7 @@ func _on_http(result: int, code: int, _h: PackedStringArray, body: PackedByteArr
 		var f := FileAccess.open(g[1] + ".part", FileAccess.WRITE)
 		if f:
 			f.store_buffer(body); f.close()
-			DirAccess.rename_absolute(ProjectSettings.globalize_path(g[1] + ".part"), ProjectSettings.globalize_path(g[1]))
+			if DirAccess.rename_absolute(ProjectSettings.globalize_path(g[1] + ".part"), ProjectSettings.globalize_path(g[1])) != OK: _off = true
 		else: _off = true
 	elif result == HTTPRequest.RESULT_SUCCESS and code < 500 and code != 429: bad[g[0]] = true   # no such tile here: the coarser one stays
 	else:

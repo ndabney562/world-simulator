@@ -17,6 +17,17 @@ const R_KM := 111.320 * 180.0 / PI   # the radius Terrain's metres per degree st
 const GRID := 32             # quads along a tile's side
 const PX := 256
 
+## Dry land and lakes below sea level: south, north, west, east, and the lowest height (m) drawn there.
+## Everywhere else a height below zero is the sea bed, and the sea's surface is drawn instead.
+const BELOW_SEA := [[35.6, 37.1, -117.4, -116.3, -90.0], [32.4, 33.9, -116.4, -115.2, -75.0], [30.4, 33.2, 35.2, 35.8, -435.0],
+	[36.4, 47.6, 46.6, 55.0, -30.0], [42.2, 43.3, 87.5, 90.5, -155.0], [11.5, 14.8, 40.0, 41.8, -156.0], [28.6, 30.4, 25.8, 29.2, -134.0]]
+
+## The lowest height drawn at a place (m).
+static func floor_m(lat: float, lon: float) -> float:
+	for b in BELOW_SEA:
+		if lat > b[0] and lat < b[1] and lon > b[2] and lon < b[3]: return b[4]
+	return 0.0
+
 static func zoom_max(lat: float, lon: float) -> int:
 	return Z_US if lat > 24.5 and lat < 49.0 and lon > -124.8 and lon < -66.9 else Z_WORLD
 
@@ -42,7 +53,7 @@ static func ecef(lat: float, lon: float, h_m: float) -> PackedFloat64Array:
 static func width_m(t: Vector3i) -> float:
 	return TAU * R_KM * 1000.0 / float(1 << t.z) * cos(deg_to_rad(OsmTiles.lat_lon_of(Vector2i(t.x, t.y), 0.5, 0.5, t.z).x))
 
-## Keeps the newest `keep` files of the cache (about 25 KB each); older ones go.
+## Keeps the newest `keep` downloads of the cache (about 25 KB each); older ones go, and are fetched again when seen.
 static func prune(dir: String, keep: int) -> int:
 	var fs := DirAccess.get_files_at(dir)
 	if fs.size() <= keep: return 0
@@ -70,6 +81,8 @@ static func decode(t: Vector3i, photo: PackedByteArray, height: PackedByteArray)
 	var off := Vector2i(t.x & ((1 << k) - 1), t.y & ((1 << k) - 1)) * cell
 	var w := cell + 2
 	var b := hi.get_data(); var h := PackedFloat32Array(); h.resize(w * w)
+	var mid := OsmTiles.lat_lon_of(Vector2i(t.x, t.y), 0.5, 0.5, t.z)
+	var low := floor_m(mid.x, mid.y) if t.z >= 9 else 0.0
 	var i0 := 1 if off.x == 0 else 0; var i1 := w - 1 if off.x + cell == px else w   # columns inside the picture
 	for y in w:
 		var o := y * w
@@ -77,6 +90,7 @@ static func decode(t: Vector3i, photo: PackedByteArray, height: PackedByteArray)
 		for q in range(o + i0, o + i1):
 			var e := (b[j] << 8) + b[j + 1]
 			if e >= 32768: h[q] = e - 32768 + b[j + 2] * 0.00390625
+			elif low < 0.0: h[q] = maxf(e - 32768 + b[j + 2] * 0.00390625, low)
 			j += 3
 		if i0 == 1: h[o] = h[o + 1]
 		if i1 < w: h[o + i1] = h[o + i1 - 1]
@@ -88,7 +102,6 @@ static func decode(t: Vector3i, photo: PackedByteArray, height: PackedByteArray)
 	hf.generate_mipmaps()
 	# The mesh, in km from the tile's middle along the Earth's axes.
 	var n := GRID + 1
-	var mid := OsmTiles.lat_lon_of(Vector2i(t.x, t.y), 0.5, 0.5, t.z)
 	var hs := PackedFloat32Array(); hs.resize(n * n)
 	for j in n:
 		for i in n: hs[j * n + i] = _bil(h, w, float(cell) * i / GRID + 0.5, float(cell) * j / GRID + 0.5)

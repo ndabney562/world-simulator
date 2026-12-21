@@ -33,6 +33,9 @@ func _initialize() -> void:
 	check(absf(r - EarthTiles.R_KM - 1.0) < 0.002, "a corner 1000 m up is 1 km above the sphere (%.4f)" % (r - EarthTiles.R_KM))
 	var sea := EarthTiles.decode(t, _photo(Color(0, 0, 0.3)), _heights(func(_x, _y): return -4000.0))
 	check(sea["hi"] == 0.0, "the sea bed is drawn as the surface")
+	var dv := OsmTiles.tile_of(36.23, -116.77, 14)
+	var low := EarthTiles.decode(Vector3i(dv.x, dv.y, 14), _photo(Color(0.6, 0.5, 0.4)), _heights(func(_x, _y): return -80.0))
+	check(absf(low["lo"] + 80.0) < 1.0, "Death Valley lies below sea level (%.1f)" % low["lo"])
 	# Slope: rising to the east tips the normal west; flat points up.
 	var e := (d["normal"] as Image).get_pixel(128, 128); var fl := (sea["normal"] as Image).get_pixel(128, 128)
 	check(e.r < 0.49 and fl.b > 0.98 and absf(fl.r - 0.5) < 0.01, "slopes tip the right way (%s, %s)" % [e, fl])
@@ -57,5 +60,12 @@ func _initialize() -> void:
 	# Without tiles (headless, offline) the painted ground stays.
 	var lv = load("res://scripts/earth_level.gd").new(); root.add_child(lv)
 	check(not lv.enabled and lv.covers(4.0) == 0.0 and not lv.shot_wait(), "no tiles: the painted ground is not replaced")
+	lv.tiles[t] = {"heights": d["heights"]}
+	var c := OsmTiles.lat_lon_of(Vector2i(t.x, t.y), 0.5, 0.5, t.z)
+	check(absf(lv.height_at(c.x, c.y) - 1127.5) < 2.0, "the ground height is read between the grid points (%.1f)" % lv.height_at(c.x, c.y))
+	lv.tiles.clear()
+	var City = load("res://scripts/city_level.gd"); var uv := PackedVector2Array()
+	for i in 5: for k in 30: uv.append(Vector2(i * 20, 7.0 + (1.0e7 if k > 23 else 0.0)))   # walls, then roofs
+	check(City._count_houses(uv) == 5, "a building's walls and roof count once (%d)" % City._count_houses(uv))
 	check(lv.wait_ms(1) == 500 and lv.wait_ms(100) == 30000, "a lost connection is tried again, at most 30 s later")
 	print("earth_tests: ", "PASS" if fails == 0 else "%d FAILED" % fails); quit(1 if fails else 0)
