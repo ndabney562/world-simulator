@@ -151,6 +151,15 @@ func _initialize() -> void:
 	ZoomLevel.set_tree_alpha(root3, 0.5); ZoomLevel.set_tree_alpha(root3, 1.0)
 	check(not mi.visible, "a fade does not show a hidden part")
 	root3.free()
+	# Bay Ridge's own buildings and shops show only at home.
+	var Rig0 = load("res://scripts/zoom_rig.gd"); var rig0 = Rig0.new()
+	var st = load("res://scripts/street_level.gd").new(); st.rig = rig0; root.add_child(st); await process_frame
+	check(st.local_parts.size() > 20, "the street finds its Bay Ridge parts (%d)" % st.local_parts.size())
+	rig0.anchor_g = Vector2(900000.0, 0.0); st.update(0.0, 1.0, 1.0, 1.0)
+	check(st.local_parts.all(func(n): return not n.visible and n.has_meta("keep_hidden")), "away from home every Bay Ridge part is hidden")
+	rig0.anchor_g = Terrain.ground_of(Terrain.LAT, Terrain.LON); st.update(0.0, 1.0, 1.0, 1.0)
+	check(st.local_parts.all(func(n): return not n.has_meta("keep_hidden")), "at home they come back")
+	st.queue_free(); rig0.free()
 	# A roof with a courtyard: the pieces cover the ring minus the courtyard, never the courtyard.
 	var City2 = load("res://scripts/city_level.gd")
 	var sq := PackedVector2Array([Vector2(0, 0), Vector2(30, 0), Vector2(30, 30), Vector2(0, 30)])
@@ -382,6 +391,31 @@ func _initialize() -> void:
 	check(rig.L_target == rig.HOLD_L, "a held zoom waits for a new field before resuming")
 	rig.focus_lat = keep_lat; rig._resume_L = INF; rig.L_target = 3.6
 	city.wants_map = false; city._dive_since = -1
+	# Downloads: a tile that arrives is cached and decoded; a 204 (nothing mapped) is cached as empty;
+	# a failed one is marked missing; a TileJSON without tiles turns the map off.
+	var ht := Vector2i(1, 1); var hpath := ProjectSettings.globalize_path(OsmTiles.cache_path(ht))
+	var had_h := FileAccess.file_exists(hpath); var keep_h := FileAccess.get_file_as_bytes(hpath) if had_h else PackedByteArray()
+	city._dec_queue.clear(); city.osm_bad.erase(ht)
+	city._http_tile = ht; city._on_http(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), PackedByteArray([1, 2, 3]))
+	check(city._dec_queue.size() == 1 and city._dec_queue[0][0] == ht and FileAccess.get_file_as_bytes(hpath) == PackedByteArray([1, 2, 3]) and city._http_tile == Vector2i(-2, -2), "a downloaded tile is cached and queued")
+	city._dec_queue.clear()
+	city._http_tile = ht; city._on_http(HTTPRequest.RESULT_SUCCESS, 204, PackedStringArray(), PackedByteArray())
+	check(city._dec_queue.size() == 1 and FileAccess.file_exists(hpath) and FileAccess.get_file_as_bytes(hpath).is_empty(), "a 204 tile is kept as an empty tile")
+	check(OsmTiles.decode(PackedByteArray()).is_empty(), "an empty tile decodes to no layers")
+	city._dec_queue.clear()
+	city._http_tile = ht; city._on_http(HTTPRequest.RESULT_TIMEOUT, 0, PackedStringArray(), PackedByteArray())
+	check(city.osm_bad.has(ht) and city._dec_queue.is_empty(), "a failed download is marked missing")
+	city.osm_bad.erase(ht)
+	if had_h: var fh := FileAccess.open(hpath, FileAccess.WRITE); fh.store_buffer(keep_h); fh.close()
+	else: DirAccess.remove_absolute(hpath)
+	var off0: bool = city._osm_off; var url0: String = city._osm_url
+	city._osm_off = false; city._http_tile = Vector2i(-1, -1); city._on_http(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), "{\"tiles\": []}".to_utf8_buffer())
+	check(city._osm_off, "a TileJSON with no tiles turns the map off")
+	city._osm_off = false; city._http_tile = Vector2i(-1, -1); city._on_http(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), "{\"tiles\": [\"https://t/{z}/{x}/{y}.pbf\"]}".to_utf8_buffer())
+	check(not city._osm_off and city._osm_url == "https://t/{z}/{x}/{y}.pbf", "a TileJSON gives the tile address")
+	city._osm_off = off0; city._osm_url = url0
+	# A big park whose first corner is far off still plants trees at the street inside it.
+	check(City2.park_near(Rect2(Vector2(-3000, -3000), Vector2(6000, 6000)), Vector2.ZERO) and not City2.park_near(Rect2(Vector2(5000, 5000), Vector2(10, 10)), Vector2.ZERO), "a park counts by its whole area")
 	# A held dive that moves to another spot waits for the new spot's map, not the old one's.
 	city.wants_map = true; city._dive_since = -1; city.built_osm = false; rig.L = 3.6
 	var spot2: Vector2 = sea_f + Vector2(5000.0, 0.0)

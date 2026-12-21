@@ -588,6 +588,9 @@ static func piece_seed(p: Vector2, cut: bool) -> int:
 static func _stand_in_h(h: float, cut: bool, area: float) -> bool:
 	return absf(h - OsmTiles.PLACEHOLDER_H) < 0.01 and (cut or area > 80.0)
 
+## Whether a park's box reaches within the trees' radius of c.
+static func park_near(bb: Rect2, c: Vector2) -> bool: return bb.grow(TREE_R).has_point(c)
+
 ## Whether _osm_snap found a fitting road (it may be right at the anchor asked for).
 static func street_found(sn: Array) -> bool: return sn[1].x < INF
 
@@ -727,9 +730,9 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 						x += trng.randf_range(8.0, 12.0)
 		for rr in g["park"]:
 			var outer: PackedVector2Array = rr[0]
-			if outer[0].distance_to(c) > TREE_R + 400.0: continue
 			var bb := Rect2(outer[0], Vector2.ZERO)
 			for q in outer: bb = bb.expand(q)
+			if not park_near(bb, c): continue   # a big park far from its first corner still counts
 			for k in mini(int(bb.get_area() / 300.0), 80):
 				var p := bb.position + Vector2(trng.randf(), trng.randf()) * bb.size
 				if p.distance_to(c) < TREE_R and Geometry2D.is_point_in_polygon(p, outer) and free.call(p): add_tree.call(p)
