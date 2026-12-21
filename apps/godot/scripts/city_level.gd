@@ -7,6 +7,7 @@ extends ZoomLevel
 const RADIUS_M := 1500.0
 const TREE_R := 900.0
 const CAR_R := 1000.0
+const BuildingStyle := preload("res://scripts/building_style.gd")
 const B := Terrain.BLOCK   # block pitch in ground metres (east, south)
 const STREET_RECT := Rect2(-24.6, -7.4, 44.6, 26.8)  # ground-space hole for the hand-built street, at anchor (0, 0)
 const REBUILD_FAR := 300.0    # rebuild once the focus is this far from the anchor (above L 3.3)
@@ -140,25 +141,50 @@ static func _box(v: PackedVector3Array, nrm: PackedVector3Array, uv: PackedVecto
 static func _uv2(roof: float, centre: Vector2) -> Vector2:
 	return Vector2(centre.x, centre.y + 1.0e7 * roof)
 
+const FARM_P := 0.07   # share of countryside blocks with a farmstead
+## A farmstead in a countryside block: a house and a barn set back from the road, in the local
+## style's colours. Seeded by the block, like the town houses.
+static func _farmstead(v: PackedVector3Array, nrm: PackedVector3Array, uv: PackedVector2Array, uv2: PackedVector2Array, col: PackedColorArray,
+		ci: int, cj: int, o: Vector2, hole: Rect2, st: Dictionary, unit_m: float) -> void:
+	var rng := _block_rng(ci, cj, 73)
+	if rng.randf() >= FARM_P: return
+	var x := rng.randf_range(20.0, B.x - 70.0); var y := rng.randf_range(16.0, 30.0)
+	var house: Color = st["house"]; var barn: Color = st["barn"]
+	house = house.lightened(rng.randf_range(0.0, 0.1)); house.a = rng.randf()
+	barn = barn.lightened(rng.randf_range(0.0, 0.1)); barn.a = rng.randf()
+	var parts := [[o + Vector2(x, y), Vector2(11.0, 9.0), rng.randf_range(6.5, 8.0), house],
+		[o + Vector2(x + 22.0, y + rng.randf_range(-4.0, 6.0)), Vector2(rng.randf_range(24.0, 34.0), 14.0), rng.randf_range(8.0, 10.5), barn]]
+	for pt in parts:
+		var g0: Vector2 = pt[0]; var g1: Vector2 = g0 + (pt[1] as Vector2)
+		var m := (g0 + g1) * 0.5
+		if Terrain.land(m) < 45.0 or Terrain.park(m) > -0.03: continue
+		if hole.grow(4.0).intersects(Rect2(g0, g1 - g0)): continue
+		_box(v, nrm, uv, uv2, col, g0, g1, pt[2], pt[3], unit_m)
+
 ## Everything the city draws round anchor c, as plain arrays: runs on a worker thread, so it
 ## touches no nodes. Each block has its own seed (buildings, trees, cars) and so does not depend on
 ## where the build is centred.
 static func generate(c: Vector2, unit_m: float) -> Dictionary:
 	var out := {"anchor": c}
 	var hole := Rect2(STREET_RECT.position + c, STREET_RECT.size)
-	# Buildings.
+	# Buildings, in the local style of where the field is (brick row houses at home).
+	var sname: String = BuildingStyle.name_for(Terrain.lat, Terrain.lon)
+	var st: Dictionary = BuildingStyle.STYLES[sname]
+	out["style"] = sname
 	var v := PackedVector3Array(); var nrm := PackedVector3Array(); var uv := PackedVector2Array()
 	var uv2 := PackedVector2Array(); var col := PackedColorArray()
-	# Linear tints matched to the street model: red brick, brownstone, tan brick, limestone, dark brick.
-	var tints := [Color(0.30, 0.09, 0.05), Color(0.34, 0.21, 0.16), Color(0.42, 0.29, 0.18), Color(0.55, 0.50, 0.42), Color(0.22, 0.08, 0.05), Color(0.36, 0.13, 0.07)]
+	var tints: Array = st["walls"]
+	var hr: Vector2 = st["h"]; var thr: Vector2 = st["tall_h"]; var tall_p: float = st["tall"]
 	var R := RADIUS_M
 	for cj in range(floori((c.y - R - Terrain.ORIGIN.y) / B.y), ceili((c.y + R - Terrain.ORIGIN.y) / B.y)):
 		for ci in range(floori((c.x - R - Terrain.ORIGIN.x) / B.x), ceili((c.x + R - Terrain.ORIGIN.x) / B.x)):
 			var o := Terrain.ORIGIN + Vector2(ci, cj) * B
 			if (o + B * 0.5).distance_to(c) > R: continue
-			if not town_block(ci, cj): continue   # countryside: fields, no buildings
+			if not town_block(ci, cj):
+				_farmstead(v, nrm, uv, uv2, col, ci, cj, o, hole, st, unit_m)
+				continue
 			var rng := _block_rng(ci, cj, 72)
-			var tall_block := rng.randf() < 0.12
+			var tall_block := rng.randf() < tall_p
 			for row in 2:
 				var x := 9.0
 				while x < B.x - 15.0:
@@ -167,7 +193,7 @@ static func generate(c: Vector2, unit_m: float) -> Dictionary:
 					var y0 := 8.0 if row == 0 else B.y - 8.0 - dep
 					var g0 := o + Vector2(x, y0); var g1 := g0 + Vector2(wdt - 0.15, dep)
 					x += wdt
-					var h := rng.randf_range(8.5, 12.5) if not tall_block else rng.randf_range(16.0, 38.0)
+					var h := rng.randf_range(hr.x, hr.y) if not tall_block else rng.randf_range(thr.x, thr.y)
 					var t: Color = tints[rng.randi() % tints.size()]
 					t = t.lightened(rng.randf_range(-0.0, 0.12)); t.a = rng.randf()
 					var m := (g0 + g1) * 0.5
@@ -243,6 +269,9 @@ func _apply(r: Dictionary) -> void:
 	var m := ArrayMesh.new()
 	if (r["bv"] as PackedVector3Array).size() > 0: m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	buildings.mesh = m
+	var st: Dictionary = BuildingStyle.STYLES[r.get("style", "brick")]
+	var rc: Color = st["roof"]
+	bmat.set_shader_parameter("roof_col", Vector3(rc.r, rc.g, rc.b)); bmat.set_shader_parameter("roof_k", st["roof_k"])
 	trees.multimesh = _multimesh(tree_mesh, r["txf"], func(i): return Color(r["trnd"][i], 0, 0, 0))
 	cars.multimesh = _multimesh(cmesh, r["cxf"], func(i): return r["cd"][i])
 	built_anchor = r["anchor"]
@@ -360,6 +389,15 @@ func update(l: float, _view_m: float, px_m: float, a: float) -> void:
 	var tg := smoothstep(3.5, 3.0, l)
 	trees.visible = tg > 0.0 and not _stale
 	tmat.set_shader_parameter("grow", tg)
+	tmat.set_shader_parameter("near_cut", smoothstep(2.0, 1.6, l))
+	# Buildings between the camera and a walker on the street are left out (not while a re-centred
+	# field is being rebuilt round a moved mesh: the focus would be in the wrong frame).
+	var walk := rig != null and l < 1.8 and _mesh_off == Vector3.ZERO
+	bmat.set_shader_parameter("near_cut", 1.0 if walk else 0.0)
+	if walk:
+		var yw: float = rig.yaw * smoothstep(-0.5, 1.5, l)
+		bmat.set_shader_parameter("focus_g", Vector2(rig.world_e, -rig.world_n))
+		bmat.set_shader_parameter("cam_g", Vector2(-sin(yw), cos(yw)))
 	var cg := smoothstep(3.3, 2.8, l)
 	cars.visible = cg > 0.0 and not _stale
 	carmat.set_shader_parameter("grow", cg)

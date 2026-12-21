@@ -180,6 +180,24 @@ func _run() -> void:
 	# On land, zooming in deep between block corners still lands on the street (reach 0 at L 1.0).
 	rig2.world_e_t = 6100.0; rig2.world_n_t = 3050.0; rig2.L_target = 1.0; rig2._clamp_targets()
 	check(rig2.L_target == 1.0 and Vector2(rig2.world_e_t, -rig2.world_n_t) == rig2.anchor_g, "deep zoom on land lands on the street")
+	# Walking: at street scale a drag walks along the road, up to WALK_REACH; zooming in to the
+	# person or out to the city brings the focus back to her.
+	check(Rig.walking(1.2) and not Rig.walking(0.5) and not Rig.walking(1.9), "walking band")
+	rig2.yaw = 0.0; rig2.L = 1.2; rig2.L_target = 1.2
+	rig2.walk(Vector2(-200.0, 0.0))   # drag left: the street slides left, so you walk east
+	var walked: float = rig2.world_e_t - rig2.anchor_g.x
+	check(walked > 1.0 and rig2.world_n_t == -rig2.anchor_g.y, "a sideways drag walks east along the road (%.1f m)" % walked)
+	for i in 400: rig2.walk(Vector2(-400.0, 0.0))
+	check(is_equal_approx(rig2.world_e_t - rig2.anchor_g.x, Rig.WALK_REACH), "walking stops at the end of the reach (%.1f m)" % (rig2.world_e_t - rig2.anchor_g.x))
+	var anc: Vector2 = rig2.anchor_g; var nb: int = city.builds; var we: float = rig2.world_e_t
+	for i in 30: rig2._clamp_targets()
+	check(rig2.anchor_g == anc and city.builds == nb and rig2.world_e_t == we, "after a walk the anchor, the city and the walk stay put")
+	rig2.world_e = rig2.world_e_t; rig2.L = 0.7
+	rig2.L_target = 0.3; rig2._update_focus(0.016)
+	check(rig2.L >= Rig.WALK_LO, "zooming in from a walk holds at the street until the view is back on her (L %.2f)" % rig2.L)
+	check(Vector2(rig2.world_e_t, -rig2.world_n_t) == rig2.anchor_g and rig2.walk_e == 0.0, "zooming in to the person walks back to her")
+	rig2.L_target = 1.2; rig2._clamp_targets()
+	check(rig2.world_e_t == rig2.anchor_g.x, "zooming back out to the street starts at her again")
 	city.queue_free()
 	# Cells: when the origin re-bases while they are hidden, the lattice is rebuilt for the new
 	# origin on the way back in, even if the old build sat at the same offset from the old origin.
@@ -299,6 +317,17 @@ func _run() -> void:
 	var ks_o: Vector2 = Terrain.offset_of(38.5, -98.5)
 	Terrain.use(Terrain.build(38.5, -98.5, ks_o.x, ks_o.y))
 	check(Terrain.urban(Vector2.ZERO) < 0.45 and not City.town_block(0, 0), "rural Kansas is countryside (%.2f)" % Terrain.urban(Vector2.ZERO))
+	# Countryside has farmsteads (a house and a barn on some blocks), in the local style.
+	var ks_city: Dictionary = City.generate(Vector2.ZERO, 10.0)
+	check((ks_city["bv"] as PackedVector3Array).size() > 0 and ks_city["style"] == "brick", "Kansas countryside has farmsteads (%d vertices, %s)" % [(ks_city["bv"] as PackedVector3Array).size(), ks_city["style"]])
+	# Local building styles by where the field is.
+	var BS := preload("res://scripts/building_style.gd")
+	for c in [[Terrain.LAT, Terrain.LON, "brick"], [41.01, 28.98, "mediterranean"], [60.39, 5.32, "nordic"], [35.69, 139.70, "east_asian"],
+			[48.857, 2.352, "european"], [34.05, -118.24, "stucco_west"], [30.04, 31.24, "desert"], [6.52, 3.38, "tropical"], [-33.87, 151.21, "concrete"]]:
+		check(BS.name_for(c[0], c[1]) == c[2], "%.2f, %.2f builds %s (got %s)" % [c[0], c[1], c[2], BS.name_for(c[0], c[1])])
+	for k in BS.STYLES:
+		var st: Dictionary = BS.STYLES[k]
+		check((st["walls"] as Array).size() >= 3 and (st["h"] as Vector2).x < (st["h"] as Vector2).y and (st["tall_h"] as Vector2).x < (st["tall_h"] as Vector2).y, "style %s is complete" % k)
 	# Re-centring a whole number of blocks along keeps the ground and the block seeds.
 	Terrain.use(Terrain.build(Terrain.LAT, Terrain.LON, 0.0, 0.0))
 	var probe := Vector2(21000.0, -7000.0)

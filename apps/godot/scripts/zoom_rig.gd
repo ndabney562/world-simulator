@@ -139,6 +139,7 @@ func _ready() -> void:
 		elif a.begins_with("--micro="):   # metres along the skin, y,z
 			var v := a.trim_prefix("--micro=").split(",")
 			micro_y = float(v[0]); micro_z = float(v[1]); micro_y_t = micro_y; micro_z_t = micro_z
+		elif a.begins_with("--walk="): walk_e = float(a.trim_prefix("--walk="))   # metres along the street
 		elif a.begins_with("--yaw="): yaw = float(a.trim_prefix("--yaw="))
 	if world_e != 0.0 or world_n != 0.0:
 		for lv in levels:
@@ -198,6 +199,9 @@ func _unhandled_input(ev: InputEvent) -> void:
 ## One finger (or the left mouse button): moves the ground with the finger where this scale can be
 ## travelled; elsewhere it turns the view.
 func _drag(pos: Vector2, rel: Vector2) -> void:
+	if walking(L):
+		walk(rel)
+		return
 	var fr := pan_frame(L)
 	if fr == "" and L >= GLOBE_L:
 		_globe_drag(pos, rel)
@@ -208,6 +212,26 @@ func _drag(pos: Vector2, rel: Vector2) -> void:
 	var h0 = _hit(pos - rel, fr); var h1 = _hit(pos, fr)
 	if h0 == null or h1 == null: return
 	move_focus(fr, (h0 as Vector3) - (h1 as Vector3), pow(10.0, L) / VIEW_UNITS)
+
+## Walking: between L 0.6 and 1.8 the focus can leave the person and walk along the street, up
+## to WALK_REACH either way (the road runs east-west through the anchor). Below WALK_LO it goes back
+## to the person, whose hand the body scales are built round.
+const WALK_LO := 0.6
+const WALK_REACH := 250.0
+const WALK_PACE := 2.0   # metres walked per metre of view a drag crosses
+var walk_e := 0.0   # metres walked east of the person along the road; back to 0 off the street scales
+var walk_applied := 0.0   # the walk added to world_e_t last time, taken out before the anchor is checked
+static func walking(l: float) -> bool: return l >= WALK_LO and l < 1.8
+
+## A drag at street scale walks along the road: sideways drags move with the finger, and up
+## drags walk forward when the view looks along the street. A two-finger twist turns the view.
+func walk(rel: Vector2) -> void:
+	var a := yaw * smoothstep(-0.5, 1.5, L)
+	var vp := get_viewport()
+	var h := vp.get_visible_rect().size.y if vp else float(ProjectSettings.get_setting("display/window/size/viewport_height"))
+	var px_m := pow(10.0, L) / h
+	walk_e += (-cos(a) * rel.x - sin(a) * rel.y) * px_m * WALK_PACE
+	_clamp_targets()
 
 ## Which frame one-finger drags travel in at this L: "world" over the region, city and street,
 ## "micro" over the skin and through the cells, "" where a drag turns the view (the whole globe,
@@ -295,12 +319,17 @@ static func _clamp_k(a: float, b: float, r: float) -> float:
 	return 1.0 if len <= r or len == 0.0 else r / len
 
 func _clamp_targets() -> void:
+	# The anchor is chosen from where the person stands, never from where the walk has got to;
+	# otherwise a long walk would pick the next block's anchor and walk on from there.
+	world_e_t -= walk_applied; walk_applied = 0.0
 	# No street here: stay above the streets. (While a new field builds, the check waits for it.)
 	if L_target <= 3.0 and terrain_ready() and not _settle_anchor(): L_target = 3.0 + 1.0e-3
 	var ae := anchor_g.x if L_target <= 3.0 else 0.0
 	var an := -anchor_g.y if L_target <= 3.0 else 0.0
 	var k := _clamp_k(world_e_t - ae, world_n_t - an, world_reach(L_target))
 	world_e_t = ae + (world_e_t - ae) * k; world_n_t = an + (world_n_t - an) * k
+	walk_e = clampf(walk_e, -WALK_REACH, WALK_REACH) if walking(L_target) else 0.0
+	world_e_t += walk_e; walk_applied = walk_e   # below L 1.8 the reach is 0: the person plus the walk
 	var cells := L_target <= -2.9
 	var oy := cell_oy if cells else 0.0
 	var oz := cell_oz if cells else 0.0
@@ -410,7 +439,10 @@ func _update_focus(dt: float) -> void:
 	_clamp_targets()
 	# Zooming in past the street returns to the person the body scales are built around; zooming
 	# out of the skin returns to the spot on her hand the person view shows.
-	if L_target < 1.8: world_e_t = anchor_g.x; world_n_t = -anchor_g.y
+	if L_target < 1.8: world_e_t = anchor_g.x + walk_e; world_n_t = -anchor_g.y
+	# Zooming in from a walk: hold at the street until the view is back on the person, so the body
+	# scales open on her hand and not on an empty stretch of road.
+	if L_target < WALK_LO and absf(world_e - world_e_t) > 0.5: L = maxf(L, WALK_LO)
 	if L_target > -1.8: micro_y_t = 0.0; micro_z_t = 0.0
 	var k := 1.0 - exp(-dt * 7.0)
 	world_e = lerpf(world_e, world_e_t, k); world_n = lerpf(world_n, world_n_t, k)

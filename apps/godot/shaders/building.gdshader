@@ -5,11 +5,21 @@ uniform float alpha = 1.0;
 uniform float outbreak = 0.0;
 uniform float protect = 0.0;
 uniform vec2 ob_g = vec2(0.0);   // ground point where the outbreak started
+uniform vec3 roof_col = vec3(0.1);   // the local style's roof colour (tiles, slate), linear
+uniform float roof_k = 0.0;
+uniform float near_cut = 0.0;        // 0..1 at street scale: buildings between the camera and the focus are left out
+uniform vec2 focus_g = vec2(0.0);    // the focus, ground metres (x east, y south)
+uniform vec2 cam_g = vec2(0.0, 1.0); // unit ground direction from the focus toward the camera          // how much of it covers the roof (0: the wall's own darkened material)
 // UV: metres along the wall, metres up. UV2: the building's ground centre, y + 1e7 on roofs. COLOR: wall tint, a = random.
 void fragment() {
 	vec3 wall = COLOR.rgb;
 	float roof = step(5.0e6, UV2.y);
 	vec2 centre = vec2(UV2.x, UV2.y - roof * 1.0e7);
+	// Walking the street: a building on the camera's side of the road would fill the frame (the
+	// hand-built block fades its near row the same way).
+	vec2 rel = centre - focus_g;
+	float t = dot(rel, cam_g);
+	if (near_cut > 0.5 && t > 6.0 && length(rel - cam_g * t) < 30.0 + 0.4 * t) discard;
 	vec2 w = vec2(fract(UV.x / 2.6), fract(UV.y / 3.3));
 	float pane = step(0.22, w.x) * step(w.x, 0.78) * step(0.28, w.y) * step(w.y, 0.80);
 	float ground_floor = step(UV.y, 3.3);
@@ -21,7 +31,28 @@ void fragment() {
 	float course = (1.0 - smoothstep(0.02, 0.12, px_m)) * (step(0.9, fract(UV.y / 0.075)) * 0.18);
 	vec3 col = wall * (1.0 - course) * mix(1.0, 0.72, ground_floor * (1.0 - roof) * detail * 0.5);
 	col = mix(col, glass, pane);
-	col = mix(col, wall * 0.45 + vec3(0.02), roof);
+	// Street-level detail when you walk past: stone sills and lintels, a dark base course, and on the
+	// ground floor either a shop front (glass, mullions, a coloured awning) or a front door.
+	float close = (1.0 - smoothstep(0.03, 0.15, px_m)) * (1.0 - roof);
+	float upper = 1.0 - ground_floor;
+	float trim = step(0.18, w.x) * step(w.x, 0.82) * (step(0.23, w.y) * step(w.y, 0.28) + step(0.80, w.y) * step(w.y, 0.85));
+	col = mix(col, vec3(0.62, 0.60, 0.55), trim * upper * close);
+	float shop = step(fract(COLOR.a * 5.13), 0.45) * ground_floor * close;
+	float bay = fract(UV.x / 4.0);
+	float shop_glass = step(0.45, UV.y) * step(UV.y, 2.55) * step(0.05, bay) * step(bay, 0.95);
+	vec3 awning = vec3(0.35, 0.05, 0.04) + 0.25 * vec3(fract(COLOR.a * 17.0), fract(COLOR.a * 29.0), fract(COLOR.a * 41.0));
+	float awn = step(2.6, UV.y) * step(UV.y, 3.15);
+	float lit = fract(sin(floor(UV.x / 4.0) * 7.13 + COLOR.a * 53.0) * 4375.5);
+	vec3 window_display = mix(vec3(0.10, 0.11, 0.12), vec3(0.55, 0.48, 0.36), lit * 0.6);
+	col = mix(col, mix(vec3(0.08, 0.08, 0.09), window_display, shop_glass), shop * (shop_glass + step(UV.y, 2.6) * (1.0 - shop_glass) * 0.85));
+	col = mix(col, awning, shop * awn);
+	float house = ground_floor * close * (1.0 - shop / max(close, 1e-4));
+	float dx = fract(UV.x / 6.5);
+	float door = step(0.43, dx) * step(dx, 0.57) * step(UV.y, 2.25);
+	col = mix(col, vec3(0.16, 0.09, 0.05), door * house);
+	col = mix(col, wall * 0.55, step(UV.y, 0.35) * house * (1.0 - door));
+	pane *= 1.0 - (shop + door * house) * close;
+	col = mix(col, mix(wall * 0.45 + vec3(0.02), roof_col * (0.85 + 0.3 * fract(COLOR.a * 13.7)), roof_k), roof);
 	// Outbreak: the same patchy, growing set of sick buildings as the ground shader paints.
 	float reach = 1.0 - smoothstep(0.0, 1.0, length(centre - ob_g) / (300.0 + 200000.0 * outbreak + 7.0e6 * outbreak * outbreak));
 	float sick = step(fract(COLOR.a * 7.31), 0.4 * reach) * step(0.0005, outbreak);
