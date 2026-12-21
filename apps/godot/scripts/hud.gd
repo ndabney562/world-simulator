@@ -23,10 +23,12 @@ const THINGS := [
 	[110.0, "a football field"], [12.0, "a city bus"], [1.7, "a person"], [0.19, "a hand"],
 	[0.024, "a quarter coin"], [0.006, "a grain of rice"], [5.0e-4, "a grain of sand"],
 	[7.0e-5, "a hair's width"], [3.0e-5, "a skin cell"], [8.0e-6, "a red blood cell"],
-	[2.0e-6, "a bacterium"], [1.0e-7, "a virus"],
+	[2.0e-6, "a bacterium"], [1.0e-7, "a virus"], [1.8e-8, "a virus spike"], [5.0e-9, "a cell membrane's thickness"],
+	[1.0e-9, "a sugar molecule"], [2.8e-10, "a water molecule"], [1.4e-10, "a carbon atom"], [1.0e-11, "a carbon atom's inner shell"],
 ]
 const LAD_NAMES := {7: "10,000 km", 6: "1,000 km", 5: "100 km", 4: "10 km", 3: "1 km", 2: "100 m",
-	1: "10 m", 0: "1 m", -1: "10 cm", -2: "1 cm", -3: "1 mm", -4: "100 µm", -5: "10 µm", -6: "1 µm"}
+	1: "10 m", 0: "1 m", -1: "10 cm", -2: "1 cm", -3: "1 mm", -4: "100 µm", -5: "10 µm", -6: "1 µm",
+	-7: "100 nm", -8: "10 nm", -9: "1 nm", -10: "100 pm", -11: "10 pm"}
 var lad_top_note: Label
 var lad_bot_note: Label
 
@@ -47,7 +49,12 @@ const BANDS := [
 	[-3.5, "Skin surface", "Flat, dead cells, like roof tiles. Viruses slip between them.", "Masks: fewer viruses land here.", ""],
 	[-4.6, "Under the skin", "Living cells, each with a dark nucleus. Some are dividing.", "", ""],
 	[-5.5, "Living skin cells", "Red cells are infected. Spiked dots are virus particles.", "Masks: fewer viruses reach the cells.", "Fewer red cells: antibodies catch viruses before they get in."],
-	[-99.0, "One virus", "Its spikes grab the cell, then it slips inside.", "", "Y-shaped antibodies cover its spikes, so it cannot grab the cell."],
+	[-6.6, "One virus", "Its spikes grab the cell, then it slips inside.", "", "Y-shaped antibodies cover its spikes, so it cannot grab the cell."],
+	[-7.4, "Cell membrane", "The cell's fatty skin, two molecules thick. Proteins stand up out of it; a virus grabs one.", "Masks change nothing down here: they stop droplets, a million times bigger.", "Antibodies cover the virus's spikes."],
+	[-8.3, "Spike meets receptor", "The cell's receptor protein. In an outbreak a virus spike's tip grips it here.", "Masks change nothing down here: they stop droplets, a million times bigger.", "An antibody covers the spike's tip, so it cannot grip the receptor."],
+	[-9.2, "Atoms", "Grey carbon, red oxygen, blue nitrogen, white hydrogen. Water jostles. Yellow dashes: hydrogen bonds.", "Masks change nothing down here: they stop droplets, a million times bigger.", "The antibody (gold carbons) holds the tip: no bonds reach the receptor."],
+	[-10.2, "One carbon atom", "Six electrons, drawn as a cloud: brighter where one is more likely to be.", "Vaccines and masks act on whole viruses; nothing they do changes one atom.", "Vaccines and masks act on whole viruses; nothing they do changes one atom."],
+	[-99.0, "Inside the atom", "Two inner electrons crowd round the nucleus, still 10,000 times smaller than this view.", "Vaccines and masks act on whole viruses; nothing they do changes one atom.", "Vaccines and masks act on whole viruses; nothing they do changes one atom."],
 ]
 
 func _ready() -> void:
@@ -124,7 +131,7 @@ func _toggle(root: Control, text: String, side: int, col: Color) -> Button:
 	root.add_child(b)
 	return b
 
-## Powers of ten from Earth to a virus, with a marker at the current view height.
+## Powers of ten from Earth to an atom, with a marker at the current view height.
 func _build_ladder(root: Control) -> void:
 	ladder = Control.new(); ladder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ladder.anchor_left = 1.0; ladder.anchor_right = 1.0
@@ -145,7 +152,7 @@ func _build_ladder(root: Control) -> void:
 	# The ladder spans the finished scales; the rest of the range is named, not faked.
 	lad_top_note = _label(ladder, 13, Vector2(-6, LAD_TOP - 68))
 	lad_top_note.text = "▲ %d more\npowers of ten:\nnot built yet" % Scales.unbuilt_above()
-	lad_bot_note = _label(ladder, 13, Vector2(-6, LAD_BOT + 10))
+	lad_bot_note = _label(ladder, 13, Vector2(-6, LAD_BOT + 20))
 	lad_bot_note.text = "▼ %d more\npowers of ten:\nnot built yet" % Scales.unbuilt_below()
 	for n in [lad_top_note, lad_bot_note]:
 		n.size = Vector2(108, 48); n.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -154,7 +161,7 @@ func _build_ladder(root: Control) -> void:
 	lad_marker.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
 
 func _lad_y(l: float) -> float:
-	return lerpf(LAD_TOP, LAD_BOT, (7.0 - clampf(l, -6.0, 7.0)) / 13.0)
+	return lerpf(LAD_TOP, LAD_BOT, (7.0 - clampf(l, Scales.BUILT_MIN, 7.0)) / (7.0 - Scales.BUILT_MIN))
 
 ## Briefly highlights the control the demo is using, so a viewer sees what was tapped.
 func flash(act: String) -> void:
@@ -169,7 +176,7 @@ static func compare_text(view_m: float) -> String:
 			var n := "%.1f" % r if r < 9.95 else "%d" % int(round(r))
 			if n == "1.0": return "Screen ≈ %s" % t[1]
 			return "Screen ≈ %s × %s" % [n, t[1]]
-	return "Screen ≈ %s × a virus" % ("%.1f" % (view_m / 1.0e-7))
+	return "Screen ≈ %s × %s" % ["%.1f" % (view_m / THINGS[-1][0]), THINGS[-1][1]]
 
 func _label(parent: Control, size: int, pos: Vector2) -> Label:
 	var l := Label.new(); l.position = pos
@@ -213,7 +220,7 @@ func update(l: float, view_m: float) -> void:
 			title.text = place_title(b[1], rig.anchor_g, Vector2(rig.world_e, rig.world_n), _near())
 			var parts: Array[String] = []
 			if rig.mask_k > 0.3 and b[3] != "": parts.append(b[3])
-			if rig.vax_k > 0.3 and b[4] != "": parts.append(b[4])
+			if rig.vax_k > 0.3 and b[4] != "" and not parts.has(b[4]): parts.append(b[4])
 			var txt: String = b[2] if parts.is_empty() else " ".join(parts)
 			var r: float = rig.r_now()
 			var trend := "It is still spreading, more slowly." if r > 1.05 else ("The red front is shrinking." if r < 0.95 else "The front has stopped.")

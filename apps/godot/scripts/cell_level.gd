@@ -20,6 +20,7 @@ var clock := 0.0
 var cells: MultiMeshInstance3D
 var focus_cell: MultiMeshInstance3D   # the cell under the focus once you travel away from the target cell
 var cell_mesh: SphereMesh
+var ab_mat: StandardMaterial3D
 var built_at := Vector2.ZERO          # (y, z) in units round which the lattice was last built
 var _task := -1
 var _result: Dictionary
@@ -27,9 +28,10 @@ var _task_at := Vector2.ZERO
 var _o_seen := Vector2.INF            # the lattice origin (rig.cell_oy, cell_oz) the cells were built for
 const SP := 1.22                      # lattice pitch (units)
 const REBUILD := 3.0                  # rebuild once the focus is this far (units) from built_at
+const MolLevel := preload("res://scripts/molecule_level.gd")
 const DOCK_T := 8.0                   # seconds for one dock-and-enter cycle
 func _ready() -> void:
-	unit_m = 1.0e-5; lo = -99.0; hi = -2.9; fade = 0.35; frame = "cell"
+	unit_m = 1.0e-5; lo = -6.9; hi = -2.9; fade = 0.35; frame = "cell"
 	dir = Vector3(cos(deg_to_rad(PITCH)), sin(deg_to_rad(PITCH)), 0.0)
 	# The dead outer layer (4 mm): it follows the focus and slides its pattern back (update).
 	var pm := PlaneMesh.new(); pm.size = Vector2(400, 400)
@@ -56,6 +58,8 @@ func _ready() -> void:
 	var ai := MultiMeshInstance3D.new(); ai.multimesh = _antibodies()
 	var am := StandardMaterial3D.new(); am.albedo_color = Color(0.95, 0.88, 0.5); am.roughness = 0.5
 	am.emission_enabled = true; am.emission = Color(0.9, 0.8, 0.35); am.emission_energy_multiplier = 0.35
+	am.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_HASH   # dithers out with the level fade, like the cells
+	ab_mat = am
 	ai.material_override = am; ai.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ai)
 
@@ -212,6 +216,7 @@ func _virus_now(i: int) -> Transform3D:
 		var enter := smoothstep(0.6, 0.9, c) * (1.0 - v)
 		var pos := dir * (VIRUS_R * 1.25 + gap - VIRUS_R * 2.6 * enter)
 		var s := 1.0 - smoothstep(0.82, 0.95, c) * (1.0 - v)
+		s *= 1.0 - MolLevel.handoff(rig.L) + 1e-4   # hands over to the molecular scale's virus
 		return Transform3D(t.basis.rotated(dir, clock * 0.3) * s, pos)
 	if i > 26:
 		var off := Vector3(sin(clock * 0.4 + r * 30.0), cos(clock * 0.33 + r * 17.0), sin(clock * 0.37 + r * 9.0)) * VIRUS_R * 3.0
@@ -238,6 +243,8 @@ func update(l: float, view_m: float, px_m: float, a: float) -> void:
 	var px_u := px_m / unit_m
 	cmat.set_shader_parameter("px_u", px_u)
 	cmat.set_shader_parameter("outbreak", rig.outbreak_local)
+	# The level fade dithers the cells, viruses and antibodies out too, not only the skin plane.
+	cmat.set_shader_parameter("fade", a); vmat.set_shader_parameter("fade", a); ab_mat.albedo_color.a = a
 	vmat.set_shader_parameter("outbreak", rig.outbreak_local)
 	vmat.set_shader_parameter("vax", rig.vax_k)
 	cmat.set_shader_parameter("protect", rig.vax_k)

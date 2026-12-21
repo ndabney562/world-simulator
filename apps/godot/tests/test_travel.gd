@@ -29,7 +29,7 @@ func _run() -> void:
 		check(is_equal_approx(b[1], prev_lo), "ladder gap at " + b[2]); prev_lo = b[0]
 	check(is_equal_approx(prev_lo, Scales.PLANCK_L), "ladder ends at the Planck length")
 	check(Scales.band_at(0.0)[2] == "Street" and Scales.band_at(-30.0)[2] == "Below 10^-18 m", "band_at")
-	check(Scales.unbuilt_above() == 18 and Scales.unbuilt_below() == 29, "unbuilt counts %d %d" % [Scales.unbuilt_above(), Scales.unbuilt_below()])
+	check(Scales.unbuilt_above() == 18 and Scales.unbuilt_below() == 24, "unbuilt counts %d %d" % [Scales.unbuilt_above(), Scales.unbuilt_below()])
 	# Travel frames and reach.
 	var Rig = load("res://scripts/zoom_rig.gd")
 	check(Rig.pan_frame(3.0) == "world" and Rig.pan_frame(-3.0) == "micro" and Rig.pan_frame(7.0) == "" and Rig.pan_frame(0.0) == "", "pan_frame")
@@ -216,7 +216,68 @@ func _run() -> void:
 	var n_inf := 0
 	for c in far_c["cd"]: if c.g > 0.3: n_inf += 1
 	check(n_inf > 0, "infected patches far from the target cell (%d)" % n_inf)
-	cl.queue_free(); rig2.free()
+	cl.queue_free()
+	# Molecules: the outbreak brings a virus spike down onto the receptor and hydrogen bonds hold
+	# it; the vaccine's antibody holds the tip off (no bonds across the seam, its own bonds instead).
+	var Mol = load("res://scripts/molecule_level.gd")
+	var ml = Mol.new(); ml.rig = rig2; root.add_child(ml)
+	rig2.micro_y = 0.0; rig2.micro_z = 0.0
+	rig2.outbreak_local = 0.6; rig2.vax_k = 0.0
+	ml.update(-6.4, 4e-7, 1e-9, 1.0); ml.update(-8.6, 2.5e-9, 2e-12, 1.0)
+	check(ml.arrive == 1.0 and is_equal_approx(ml.gap, Mol.GAP_BOUND) and ml.bug.visible, "outbreak: the spike is down on the receptor")
+	check(ml.seam_bonds > 0 and ml.ab_bonds == 0, "outbreak: hydrogen bonds hold the tip (%d)" % ml.seam_bonds)
+	rig2.vax_k = 1.0; ml.update(-8.6, 2.5e-9, 2e-12, 1.0)
+	check(is_equal_approx(ml.gap, Mol.GAP_BLOCKED) and ml.seam_bonds == 0 and ml.ab_bonds > 0, "vaccine: the antibody holds the tip off (%d antibody bonds)" % ml.ab_bonds)
+	rig2.outbreak_local = 0.0; rig2.vax_k = 0.0; ml.clock = -1.0; ml.update(-8.6, 2.5e-9, 2e-12, 1.0)
+	check(not ml.bug.visible and ml.seam_bonds == 0, "no outbreak: no virus")
+	ml.update(-9.9, 1.3e-10, 1e-13, 1.0)
+	check(ml.clouds.visible and not ml.mem_node.visible and not ml.rec_atoms.visible, "one atom: its electron cloud, nothing else")
+	check(Mol.reach(-7.0) == 500.0 and Mol.reach(-9.5) == 0.0 and Mol.travel(Vector2(1e-6, 0.0), -7.0).length() == 500.0, "molecular travel reach")
+	rig2.micro_y = 1e-7; ml.update(-7.0, 1e-7, 1e-10, 1.0)
+	check(ml.pivot.position.length() > 100.0, "a drag slides the membrane under you")
+	# After travelling 5 cm through the tissue, a 0.1 nm drag in the atomic patch still moves the
+	# view (a 32-bit origin rounds in ~4 nm steps), and drags never pile up past the patch's edge.
+	rig2.micro_y = 0.05; rig2.micro_z = 0.0; ml.update(-6.4, 4e-7, 1e-9, 1.0)
+	rig2.micro_y = 0.05 + 1e-10; ml.update(-8.6, 2.5e-9, 2e-12, 1.0)
+	var want_nm: float = Mol.travel(Vector2(1e-10, 0.0), -8.6).length()
+	check(want_nm > 0.1 and absf(ml.pivot.position.length() - want_nm) < 0.05, "a 0.1 nm drag after 5 cm of travel moves the atoms (%.3f of %.3f nm)" % [ml.pivot.position.length(), want_nm])
+	rig2.micro_y_t = 0.05 + 1e-3; rig2.micro_z_t = 0.0; ml.clamp_micro(-8.6)
+	var ox: float = Mol.DRAG_GAIN * (rig2.micro_y_t - ml.mol_oy) * 1e9
+	check(absf(ox - Mol.reach(-8.6)) < 0.01, "a long drag stops at the edge of the atomic patch (%.3f nm)" % ox)
+	# A fast zoom from somewhere new: the target crosses into these scales before the view does,
+	# and the clamp must not pull the focus back to the last visit's spot.
+	rig2.levels.append(ml)
+	rig2.L = -5.0; rig2.L_target = -8.6
+	rig2.micro_y = 0.07; rig2.micro_z = 0.0; rig2.micro_y_t = 0.07; rig2.micro_z_t = 0.0
+	rig2._clamp_targets()
+	check(rig2.micro_y_t == 0.07 and ml.mol_oy == 0.07, "a fast zoom keeps the spot you zoomed into (%.9f)" % rig2.micro_y_t)
+	# Coming back down somewhere healthy after docking at an infected spot: no virus, not one
+	# retreating from the last visit.
+	ml.clock = 5.0; ml.arrive = 1.0; rig2.outbreak_local = 0.0
+	ml.visible = false; ml.visible = true
+	ml.update(-8.6, 2.5e-9, 2e-12, 1.0)
+	check(ml.arrive == 0.0 and not ml.bug.visible, "back down on healthy tissue: no virus from the last visit")
+	check(Mol.handoff(-6.3) == 0.0 and Mol.handoff(-6.7) == 1.0, "one docking virus: the cell's hands over to the molecule's")
+	# A pinch among molecules keeps the membrane under the fingers: the change membrane_delta
+	# gives brings that lipid to the centre of the view.
+	cam.position = Vector3(cos(deg_to_rad(50.0)), sin(deg_to_rad(50.0)), 0.0) * Rig.CAM_DIST
+	cam.look_at(Vector3.ZERO, Vector3.UP)
+	rig2.L = -7.6; rig2.L_target = -7.6; rig2.micro_y = ml.mol_oy; rig2.micro_z = ml.mol_oz
+	var vm := pow(10.0, -7.6); ml.apply(-7.6, vm, vm / Rig.VIEW_UNITS, vm / 1278.0)
+	var mid2: Vector2 = root.get_visible_rect().size * 0.5
+	var pp := mid2 + Vector2(120.0, 90.0)
+	var q0 = ml.membrane_point(cam.project_ray_origin(pp), cam.project_ray_normal(pp))
+	var md = ml.membrane_delta(pp)
+	check(q0 != null and md != null, "the pinch point is on the membrane")
+	rig2.micro_y += md.x; rig2.micro_z += md.y; ml.apply(-7.6, vm, vm / Rig.VIEW_UNITS, vm / 1278.0)
+	var mc1 = ml.membrane_point(cam.global_position, -cam.global_position.normalized())
+	check((mc1 - q0).length() < 0.5, "the lipid under the pinch comes to the centre (%.2f nm off)" % (mc1 - q0).length())
+	rig2.micro_y -= md.x; rig2.micro_z -= md.y; rig2.micro_y_t = rig2.micro_y; rig2.micro_z_t = rig2.micro_z
+	ml.apply(-7.6, vm, vm / Rig.VIEW_UNITS, vm / 1278.0)
+	rig2.zoom_at(pp, -0.2)
+	var fz := 1.0 - pow(10.0, -0.2)
+	check(absf((rig2.micro_y_t - rig2.micro_y) - md.x * fz) < 1e-12, "a pinch among molecules moves the focus toward the membrane under it")
+	ml.queue_free(); rig2.free()
 	# Globe travel. The globe pick ray finds the focus where it is drawn, and a drag keeps the
 	# place under the finger: dragging down brings the land to the north toward the focus.
 	var rig3 = Rig.new(); rig3.cam = cam

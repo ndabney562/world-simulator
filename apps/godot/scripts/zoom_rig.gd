@@ -110,7 +110,7 @@ func _ready() -> void:
 	env.fog_light_color = Color(0.62, 0.72, 0.84); env.fog_sun_scatter = 0.15; env.fog_sky_affect = 0.0
 	we.environment = env; add_child(we)
 
-	for script_path in ["planet_level", "city_level", "street_level", "skin_level", "cell_level"]:
+	for script_path in ["planet_level", "city_level", "street_level", "skin_level", "cell_level", "molecule_level"]:
 		var path := "res://scripts/%s.gd" % script_path
 		if ResourceLoader.exists(path):
 			var lv: ZoomLevel = load(path).new()
@@ -286,6 +286,16 @@ func zoom_at(p: Vector2, dl: float) -> void:
 		move_globe(v.x + ((g as Vector2).x - v.x) * f, v.y + wrapf((g as Vector2).y - v.y, -180.0, 180.0) * f)
 		return
 	if fr == "" or pan_frame(L) != fr: return
+	if fr == "micro" and L <= -6.5 and L_target <= -6.5:
+		# Among molecules the membrane under the fingers is what has to stay put (molecule_level).
+		for lv in levels:
+			if lv.visible and lv.has_method("membrane_delta"):
+				var md = lv.membrane_delta(p)
+				if md == null: return
+				var fm := 1.0 - pow(10.0, L_target - L)
+				micro_y_t = micro_y + (md as Vector2).x * fm; micro_z_t = micro_z + (md as Vector2).y * fm
+				_clamp_targets()
+				return
 	var h = _hit(p, fr)
 	if h == null: return
 	# The point under p is d metres from the focus as drawn now (current L and focus). For it to
@@ -335,6 +345,8 @@ func _clamp_targets() -> void:
 	var oz := cell_oz if cells else 0.0
 	k = _clamp_k(micro_y_t - oy, micro_z_t - oz, CELL_REACH if cells else MICRO_REACH)
 	micro_y_t = oy + (micro_y_t - oy) * k; micro_z_t = oz + (micro_z_t - oz) * k
+	for lv in levels:
+		if lv.has_method("clamp_micro"): lv.clamp_micro(L_target)
 
 ## Below L 3.0 the world reach closes in on the street anchor. If a fast zoom from far away gets
 ## there before the city has rebuilt round the focus, the city builds at once (city_level), so the
@@ -513,6 +525,7 @@ func _process(dt: float) -> void:
 	cam.look_at(Vector3.ZERO, up)
 	sky_mat.set_shader_parameter("day", smoothstep(5.3, 4.3, L))
 	sky_mat.set_shader_parameter("micro", smoothstep(-3.6, -3.9, L))
+	sky_mat.set_shader_parameter("atom", smoothstep(-8.2, -9.2, L))
 	sun.shadow_enabled = L < 3.0 and L > -1.5
 	env.fog_enabled = L < 4.6 and L > -1.0
 	# Fog is set per metre, so a street-sized view gets almost none and a city-sized one gets haze.
@@ -528,7 +541,8 @@ func _process(dt: float) -> void:
 	outbreak_local = outbreak_at(anchor_g)
 	if L < -3.3:
 		env.fog_enabled = true; env.fog_density = 0.03 * smoothstep(-3.3, -3.8, L)
-		env.fog_light_color = Color(0.32, 0.07, 0.09)
+		# Inside the body the fog is dark red; among atoms it goes dark blue, so the electron clouds read.
+		env.fog_light_color = Color(0.32, 0.07, 0.09).lerp(Color(0.03, 0.04, 0.09), smoothstep(-8.2, -9.2, L))
 	else:
 		env.fog_light_color = Color(0.62, 0.72, 0.84)
 	if not demo: _update_focus(dt)

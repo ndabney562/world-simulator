@@ -20,17 +20,17 @@ const LADDER := [
 	[-2.6, -0.3, "Body", true],
 	[-4.6, -2.6, "Skin", true],
 	[-6.5, -4.6, "Cell", true],
-	[-8.5, -6.5, "Molecular", false],
-	[-11.0, -8.5, "Atomic", false],
+	[-8.5, -6.5, "Molecular", true],
+	[-11.0, -8.5, "Atomic", true],
 	[-14.5, -11.0, "Nucleus", false],
 	[-18.0, -14.5, "Proton", false],
 	[PLANCK_L, -18.0, "Below 10^-18 m", false],
 ]
 
-## The built range. The planet band ends where the whole globe fits (7.72); the cell band ends at
-## one virus filling the view (-6.0).
+## The built range. The planet band ends where the whole globe fits (7.72); the atomic band ends
+## inside one carbon atom (-11.0).
 const BUILT_MAX := 7.72
-const BUILT_MIN := -6.0
+const BUILT_MIN := -11.0
 
 static func band_at(l: float) -> Array:
 	for b in LADDER:
