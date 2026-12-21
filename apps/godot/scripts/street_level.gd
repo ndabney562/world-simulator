@@ -37,6 +37,8 @@ const CROWD := [
 var rim: ShaderMaterial
 var asphalt: ShaderMaterial
 var plaster := {}   # model material name -> its plastered replacement
+var leaves: StandardMaterial3D   # the street trees' crowns and trunks
+var bark: StandardMaterial3D
 var crowd: Node3D
 var coughs: Array[CPUParticles3D] = []
 ## Meshes on the near (south) side of the road: they fade out as the camera comes down, so their
@@ -342,6 +344,39 @@ static func plaster_material(src: BaseMaterial3D) -> StandardMaterial3D:
 	m.resource_name = src.resource_name
 	return m
 
+## A street tree's crown as photographed leaf clusters (leaf001_cluster.png, built from ambientCG
+## Leaf001): 46 crossed cards through an ellipsoid of the crown's size (add_leaf_cards).
+static func leaf_canopy(size: Vector3, centre: Vector3, seed_i: int) -> ArrayMesh:
+	var rng := RandomNumberGenerator.new(); rng.seed = seed_i
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	add_leaf_cards(st, size, centre, rng, 46, Color.WHITE)
+	var m := ArrayMesh.new()
+	st.commit(m)
+	return m
+
+static func leaf_material() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = load("res://assets/textures/leaf001_cluster.png")
+	m.albedo_color = Color(0.85, 0.92, 0.8)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR; m.alpha_scissor_threshold = 0.5
+	m.alpha_antialiasing_mode = BaseMaterial3D.ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.backlight_enabled = true; m.backlight = Color(0.25, 0.32, 0.1)   # sun through the leaves
+	m.roughness = 0.8
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	m.resource_name = "Foliage"
+	return m
+
+## Trunks: photographed bark (ambientCG Bark012), darkened to a city plane tree's grey-brown.
+static func bark_material() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = load("res://assets/textures/bark012_color.jpg"); m.albedo_color = Color(0.62, 0.56, 0.5)
+	m.normal_enabled = true; m.normal_texture = load("res://assets/textures/bark012_normalgl.jpg")
+	m.uv1_triplanar = true; m.uv1_scale = Vector3.ONE / 0.9
+	m.roughness = 0.95
+	m.resource_name = "Bark"
+	return m
+
 ## Tar roofs instead of white slabs, lit shop interiors instead of blank blue glass, lighter asphalt.
 func _restyle(n: Node) -> void:
 	if n is MeshInstance3D:
@@ -351,6 +386,14 @@ func _restyle(n: Node) -> void:
 			mi.material_override = roof
 		elif mi.name == "GroundSkirt":
 			mi.position.y -= 0.03
+		elif mi.name.begins_with("Crown"):
+			var ab := mi.get_aabb()
+			mi.mesh = leaf_canopy(ab.size, ab.get_center(), hash(String(mi.name)))
+			if leaves == null: leaves = leaf_material()
+			mi.material_override = leaves
+		elif mi.name.begins_with("Trunk"):
+			if bark == null: bark = bark_material()
+			mi.material_override = bark
 		elif mi.name.begins_with("StoreGlass"):
 			var g := ShaderMaterial.new(); g.shader = load("res://shaders/shop_glass.gdshader")
 			mi.material_override = g

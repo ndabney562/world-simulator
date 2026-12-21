@@ -173,6 +173,23 @@ func _initialize() -> void:
 				check(absf(po_c.r * st.M_PLASTER.x - pt_c.r) < 0.02 * maxf(pt_c.r, 0.05) and absf(po_c.b * st.M_PLASTER.z - pt_c.b) < 0.02 * maxf(pt_c.b, 0.05), "%s plaster keeps its colour" % sm.resource_name)
 			elif smi.material_override == null: bare += 1   # cornices wear their own roof material
 	check(plastered >= 8 and bare == 0, "every brownstone and limestone surface is plastered (%d, %d bare)" % [plastered, bare])
+	# Street trees: crowns of photographed leaf cards (alpha-cut, two-sided) filling the model's crown
+	# box, trunks in photographed bark.
+	var crowns := 0; var trunks := 0
+	for tmi in st.find_children("*", "MeshInstance3D", true, false):
+		if tmi.name.begins_with("Crown"):
+			var lm := tmi.material_override as StandardMaterial3D
+			var ca: AABB = tmi.get_aabb()
+			var cuv: PackedVector2Array = tmi.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]
+			if lm != null and lm.albedo_texture != null and lm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR and lm.cull_mode == BaseMaterial3D.CULL_DISABLED \
+					and tmi.mesh.get_faces().size() >= 46 * 2 * 2 * 3 and cuv.size() > 0 and ca.size.x > 2.0 and ca.size.y > 1.5 and ca.size.x < 5.5:
+				crowns += 1
+		elif tmi.name.begins_with("Trunk"):
+			var bkm := tmi.material_override as StandardMaterial3D
+			if bkm != null and bkm.albedo_texture != null and bkm.normal_texture != null and bkm.uv1_triplanar and not bkm.uv1_world_triplanar: trunks += 1
+	check(crowns == 12 and trunks == 4, "street trees wear leaf-card crowns and bark (%d crowns, %d trunks)" % [crowns, trunks])
+	var lc_img: Image = (load("res://assets/textures/leaf001_cluster.png") as Texture2D).get_image()
+	check(lc_img.detect_alpha() != Image.ALPHA_NONE and lc_img.has_mipmaps(), "the leaf-cluster image has a cut-out and mipmaps")
 	var bm: ShaderMaterial = ShaderMaterial.new(); bm.shader = load("res://shaders/building.gdshader")
 	var mcode := bm.shader.code
 	var mi0 := mcode.find("M_PLASTER = vec3(")

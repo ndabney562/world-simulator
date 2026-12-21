@@ -1,9 +1,10 @@
 shader_type spatial;
-// Street and yard trees (one MultiMesh). COLOR: vertex tint (trunk / crown), INSTANCE_CUSTOM.x: random.
+render_mode cull_disabled;
+// Street and yard trees (one MultiMesh). COLOR.g: crown (leaf cards, UV over leaf_tex), INSTANCE_CUSTOM.x: random.
+uniform sampler2D leaf_tex : source_color, filter_linear_mipmap_anisotropic;
 uniform float grow = 1.0;   // 0..1, trees rise in as they become bigger than a pixel
 uniform float near_cut = 0.0;   // 0..1 at street scale: trees between the camera and the focus step aside
 varying float v_rnd;
-varying vec3 v_obj;
 void vertex() {
 	// A tree standing in the line of sight from the camera to the focus (the world origin) would fill
 	// the frame when you walk the street, so at street scale it shrinks away.
@@ -13,14 +14,16 @@ void vertex() {
 	float block = step(0.12, t) * (1.0 - smoothstep(0.10, 0.22, side));
 	VERTEX *= grow * (1.0 - near_cut * block);
 	v_rnd = INSTANCE_CUSTOM.x;
-	v_obj = VERTEX;
 }
-float h3(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 45.164))) * 43758.5453); }
 void fragment() {
 	float crown = step(0.5, COLOR.g);
-	vec3 leaf = mix(vec3(0.045, 0.10, 0.030), vec3(0.11, 0.17, 0.045), v_rnd);
-	leaf *= 0.75 + 0.5 * h3(floor(v_obj * 2.2) + v_rnd * 13.0);
+	vec4 lt = texture(leaf_tex, UV);
+	// each tree its own shade of green, around the photographed leaf's
+	vec3 leaf = lt.rgb * mix(vec3(0.75, 0.85, 0.7), vec3(1.0, 1.05, 0.85), v_rnd);
 	ALBEDO = mix(vec3(0.10, 0.075, 0.05), leaf, crown);
+	ALPHA = mix(1.0, lt.a, crown);
+	ALPHA_SCISSOR_THRESHOLD = 0.5;
+	BACKLIGHT = vec3(0.25, 0.32, 0.1) * crown;
 	ROUGHNESS = 0.9;
 	SPECULAR = 0.2;
 }
