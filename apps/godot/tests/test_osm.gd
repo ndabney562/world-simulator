@@ -185,6 +185,13 @@ func _initialize() -> void:
 	var far_s: float = absf(st.stroll)
 	for i in 170: st.animate_focus(1.5, 0.1)
 	check(absf(st.stroll) < far_s and absf(st.stroll) <= 7.0 * 1.1 + 0.01, "she turns back within her stretch (%.2f)" % st.stroll)
+	# Many loops later she is still on her stretch: no drift along the street.
+	st.set_focus("b"); st.set_focus("m0")
+	var span := 0.0
+	for i in 2200:
+		st.animate_focus(1.5, 0.1)
+		span = maxf(span, absf(st.stroll))
+	check(span < 7.0 * 1.1 + 0.6 and absf(fposmod(st.stroll_t, 22.0)) < 0.01 and absf(st.stroll) < 0.3, "after 10 loops she is back where she started (%.2f m, widest %.2f)" % [st.stroll, span])
 	# Diving mid-walk, she stops where she is: the stroll freezes and the hand stays on the focus
 	# while her legs settle.
 	st.set_focus("b"); st.set_focus("m0")

@@ -108,7 +108,7 @@ func set_focus(k: String) -> void:
 	if person != null:
 		masks.erase(focus_mask); person.queue_free()
 	focus_sk = null; focus_ids = {}; hand_bone = -1
-	stroll = 0.0; stroll_t = 0.0; yaw = 0.0; _amp = 0.0
+	stroll = 0.0; stroll_t = 0.0; yaw = 0.0; _amp = 0.0; _dir = 1.0
 	# Whoever comes in stands at the focus: the street slid by an earlier stroll goes back.
 	if street != null: street.position = street_base
 	if crowd != null: crowd.position = Vector3.ZERO
@@ -221,7 +221,8 @@ func animate_focus(l: float, dt: float) -> void:
 	var dir := 1.0 if ph == 0 else -1.0
 	var amp := wk * (1.0 if walking else 0.0)
 	var ea := amp_s(amp, dt)   # the street slides as fast as the legs swing: no skating feet
-	stroll += dir * STROLL_V * dt * ea
+	if walking: _dir = dir     # easing out of a leg keeps its way, so every leg nets the same length
+	stroll = clampf(stroll + _dir * STROLL_V * dt * ea, -0.5, STROLL_T[0] * STROLL_V + 0.5)
 	stroll_ph += dt * STROLL_V * 4.6 * ea
 	# Facing: along the walk, or (standing, or diving) back to the road like the scans.
 	var want := -dir * PI / 2.0 if walking and wk > 0.5 else 0.0   # model +Z along the walk
@@ -233,7 +234,9 @@ func animate_focus(l: float, dt: float) -> void:
 	crowd.position = -off
 
 var _amp := 0.0
-var _above := false   # the view was above the street (L >= hi) last frame
+var _above := true    # the view was above the street (L >= hi) last frame; true at start, so the
+                      # first frame picks the start place's person
+var _dir := 1.0       # the way she last walked: held while her stride eases out
 ## The gait eases in and out over about a third of a second, at any frame rate.
 func amp_s(a: float, dt: float) -> float:
 	_amp = move_toward(_amp, a, dt * 3.0)
