@@ -95,6 +95,8 @@ void fragment() {
 	col = mix(col, vec3(0.16, 0.09, 0.05), door * house);
 	col = mix(col, wall * 0.55, step(UV.y, 0.35) * house * (1.0 - door));
 	pane *= 1.0 - (shop + door * house) * close;
+	// Painted-on parts (stone trim, shop fronts and awnings, doors) are smooth: no brick relief on them.
+	float flat_part = clamp(trim * upper * close + shop * (step(UV.y, 2.6) + awn) + door * house, 0.0, 1.0);
 	// Roof faces carry their block's roof colour in COLOR.rgb and its share in UV.x (city_level._box).
 	col = mix(col, wall * mix(1.0, 0.85 + 0.3 * fract(COLOR.a * 13.7), UV.x), roof);
 	// Outbreak: the same patchy, growing set of sick buildings as the ground shader paints.
@@ -105,7 +107,7 @@ void fragment() {
 	EMISSION = mix(vec3(0.8, 0.12, 0.04), vec3(0.15, 0.35, 0.8), prot) * sick * (roof * 0.12 + pane * 0.6);
 	ALBEDO = col;
 	NORMAL_MAP = nm;
-	NORMAL_MAP_DEPTH = (1.0 - smoothstep(0.05, 0.6, px_m)) * (1.0 - pane);
+	NORMAL_MAP_DEPTH = (1.0 - smoothstep(0.05, 0.6, px_m)) * (1.0 - pane) * (1.0 - flat_part);
 	ROUGHNESS = mix(0.9, 0.08, pane);
 	METALLIC = pane * 0.5;
 	ALPHA = alpha;
