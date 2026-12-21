@@ -72,9 +72,9 @@ const BANDS := [
 	[-8.3, "Spike meets receptor", "The cell's receptor protein. In an outbreak a virus spike's tip grips it here.", "Masks change nothing down here: they stop droplets, a million times bigger.", "An antibody covers the spike's tip, so it cannot grip the receptor."],
 	[-9.2, "Atoms", "Grey carbon, red oxygen, blue nitrogen, white hydrogen. Water jostles. Yellow dashes: hydrogen bonds.", "Masks change nothing down here: they stop droplets, a million times bigger.", "The antibody (gold carbons) holds the tip: no bonds reach the receptor."],
 	[-10.2, "One carbon atom", "Six electrons, drawn as a cloud: brighter where one is more likely to be.", "Vaccines and masks act on whole viruses; nothing they do changes one atom.", "Vaccines and masks act on whole viruses; nothing they do changes one atom."],
-	[-11.6, "Inside the atom", "Two inner electrons crowd round the nucleus, still 10,000 times smaller than this view.", "Vaccines and masks act on whole viruses; nothing they do changes one atom.", "Vaccines and masks act on whole viruses; nothing they do changes one atom."],
-	[-13.2, "The nucleus", "The bright point is the nucleus: 30,000 times smaller than the atom, yet almost all of its mass.", "Vaccines and masks act on whole viruses; nothing they do reaches inside an atom.", "Vaccines and masks act on whole viruses; nothing they do reaches inside an atom."],
-	[-14.6, "A carbon nucleus", "Six protons (red) and six neutrons (blue), held by the strong force and jostling all the time. Their arrangement here is a sketch.", "Vaccines and masks act on whole viruses; nothing they do reaches inside an atom.", "Vaccines and masks act on whole viruses; nothing they do reaches inside an atom."],
+	[-11.0, "Inside the atom", "Two inner electrons crowd round the nucleus, still 10,000 times smaller than this view.", "Vaccines and masks act on whole viruses; nothing they do changes one atom.", "Vaccines and masks act on whole viruses; nothing they do changes one atom."],
+	[-12.6, "The nucleus", "The bright point is the nucleus: 30,000 times smaller than the atom, yet almost all of its mass.", "Vaccines and masks act on whole viruses; nothing they do reaches inside an atom.", "Vaccines and masks act on whole viruses; nothing they do reaches inside an atom."],
+	[-14.45, "A carbon nucleus", "Six protons (red) and six neutrons (blue), held by the strong force and jostling all the time. Their arrangement here is a sketch.", "Vaccines and masks act on whole viruses; nothing they do reaches inside an atom.", "Vaccines and masks act on whole viruses; nothing they do reaches inside an atom."],
 	[-15.5, "Inside a proton", "Two up quarks and a down quark, tied by flickering gluon strings. Quark pairs flash in and out.", "Vaccines and masks act on whole viruses; nothing they do reaches inside an atom.", "Vaccines and masks act on whole viruses; nothing they do reaches inside an atom."],
 	[-19.4, "One quark", "No size has been measured: down to 10^-19 m a quark still looks like a point.", "Vaccines and masks act on whole viruses; nothing they do reaches inside an atom.", "Vaccines and masks act on whole viruses; nothing they do reaches inside an atom."],
 	[-32.6, "Nothing observed here", "No experiment has seen anything at these sizes. This stretch is left empty on purpose.", "Vaccines and masks act on whole viruses; nothing they do reaches inside an atom.", "Vaccines and masks act on whole viruses; nothing they do reaches inside an atom."],
@@ -180,6 +180,7 @@ func _build_ladder(root: Control) -> void:
 		var tk := ColorRect.new(); tk.color = Color(1, 1, 1, 0.3)
 		tk.position = Vector2(90, y - 1); tk.size = Vector2(9, 2); tk.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		ladder.add_child(tk)
+		if k == -32: continue   # too close to the Planck label below it: the tick alone
 		var lk := _label(ladder, 12, Vector2(0, y - 9)); lk.text = "10^%d m" % k
 		lk.size = Vector2(84, 20); lk.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		lk.modulate = Color(1, 1, 1, 0.5)
@@ -256,6 +257,8 @@ func update(l: float, view_m: float) -> void:
 	for b in BANDS:
 		if l >= b[0]:
 			title.text = place_title(b[1], rig.anchor_g, Vector2(rig.world_e, rig.world_n), _near())
+			# Long titles (the Planck foam's) step down a size so they stay clear of Credits.
+			title.add_theme_font_size_override("font_size", 34 if title.text.length() <= 24 else 27)
 			var parts: Array[String] = []
 			if rig.mask_k > 0.3 and b[3] != "": parts.append(b[3])
 			if rig.vax_k > 0.3 and b[4] != "" and not parts.has(b[4]): parts.append(b[4])

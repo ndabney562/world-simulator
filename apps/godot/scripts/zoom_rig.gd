@@ -91,7 +91,7 @@ const DEMO_KEYS := [[0.0, 7.6], [9.0, 7.6], [14.0, 6.0], [17.0, 6.0], [21.0, 4.6
 const DEMO_ACTS := [[1.5, "outbreak"], [35.5, "masks"], [81.0, "vaccine"]]
 ## The full tour (--tour): from the cosmic web to the Planck length, holding at each scale.
 const TOUR_STOPS := [26.0, 24.4, 22.0, 20.4, 17.4, 14.6, 12.2, 10.2, 9.0, 7.4, 5.2, 3.2, 1.0, -1.0, -3.2, -5.6,
-	-7.6, -9.4, -10.4, -12.4, -13.8, -14.65, -17.0, -25.0, -34.3]
+	-7.6, -9.4, -10.4, -12.4, -13.8, -14.65, -17.0, -25.0, Scales.PLANCK_L]
 var demo_keys: Array = DEMO_KEYS
 var demo_acts: Array = DEMO_ACTS
 

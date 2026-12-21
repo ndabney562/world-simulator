@@ -20,6 +20,14 @@ func _run() -> void:
 	check(Scales.length_text(1.0e-9) == "1.0 nm", "nm: " + Scales.length_text(1.0e-9))
 	check(Scales.length_text(1.0e-15) == "1.0 fm", "fm: " + Scales.length_text(1.0e-15))
 	check(Scales.length_text(1.616e-35) == "1.0 Planck lengths", "Planck: " + Scales.length_text(1.616e-35))
+	check(Scales.length_text(5.0e-35) == "5.0 × 10^-35 m", "below quectometres the number keeps its mantissa: " + Scales.length_text(5.0e-35))
+	var HudS = load("res://scripts/hud.gd")
+	var cap_at := func(l: float) -> String:
+		for bd in HudS.BANDS:
+			if l >= bd[0]: return bd[1]
+		return ""
+	check(cap_at.call(-11.4) == "The nucleus" and cap_at.call(-13.1) == "A carbon nucleus" and cap_at.call(-14.5) == "Inside a proton",
+		"subatomic captions follow what is drawn (%s, %s, %s)" % [cap_at.call(-11.4), cap_at.call(-13.1), cap_at.call(-14.5)])
 	# L as a 64-bit float survives both ends of the ladder.
 	check(absf(log(pow(10.0, Scales.PLANCK_L)) / log(10.0) - Scales.PLANCK_L) < 1e-9, "L round trip at Planck")
 	check(absf(log(pow(10.0, Scales.TOP_L)) / log(10.0) - Scales.TOP_L) < 1e-9, "L round trip at top")
@@ -342,7 +350,7 @@ func _run() -> void:
 	var plan: Array = Rig.tour_plan()
 	var tk: Array = plan[0]; var ordered := true
 	for i in range(1, tk.size()): ordered = ordered and tk[i][0] >= tk[i - 1][0]
-	check(ordered and tk[0][1] == Scales.BUILT_MAX and tk[-1][1] < -34.0 and plan[1].size() == 3, "the tour runs top to bottom with the three actions")
+	check(ordered and tk[0][1] == Scales.BUILT_MAX and tk[-1][1] == Scales.PLANCK_L and plan[1].size() == 3, "the tour runs top to bottom with the three actions")
 	# Globe travel. The globe pick ray finds the focus where it is drawn, and a drag keeps the
 	# place under the finger: dragging down brings the land to the north toward the focus.
 	var rig3 = Rig.new(); rig3.cam = cam

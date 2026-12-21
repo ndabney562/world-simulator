@@ -59,7 +59,8 @@ static func length_text(m: float) -> String:
 		[1.0e-18, "am"], [1.0e-21, "zm"], [1.0e-24, "ym"], [1.0e-27, "rm"], [1.0e-30, "qm"]]
 	for p in prefixes:
 		if m >= p[0]: return "%s %s" % [num(m / p[0]), p[1]]
-	return "10^%d m" % int(floor(log(m) / log(10.0)))
+	var e := int(floor(log(m) / log(10.0)))
+	return "%s × 10^%d m" % [num(m / pow(10.0, e)), e]
 
 ## Two significant figures for big numbers, one decimal below 10.
 static func num(v: float) -> String:
