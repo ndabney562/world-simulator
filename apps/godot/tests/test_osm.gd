@@ -218,6 +218,19 @@ func _initialize() -> void:
 		st.update(2.8, 1.0, 1.0, 1.0)
 		kept = kept and st.cast == "m1"
 	check(kept, "still the same person while the street fades (L 2.8)")
+	# Above the street, panning picks nobody; coming down into it picks the new place's person.
+	var other := Vector2.ZERO
+	for i in 40:
+		other = Vector2(5000.0 + i * 1700.0, i * 900.0)
+		if Street.focus_pick(other) != "m1": break
+	var none := true
+	for i in 20:
+		rig0.anchor_g = Vector2(i * 1700.0, -i * 900.0)
+		st.update(3.5, 1.0, 1.0, 1.0)
+		none = none and st.cast == "m1"
+	check(none, "panning above the street builds no new person")
+	rig0.anchor_g = other; st.update(3.5, 1.0, 1.0, 1.0); st.update(2.9, 1.0, 1.0, 1.0)
+	check(st.cast == Street.focus_pick(other) and st.street.position.distance_to(st.street_base) < 0.2, "coming down into a new place brings its person (%s)" % st.cast)
 	# The masks fit the rigged figure: on, it sits small on the face.
 	rig0.mask_k = 1.0; st.update(1.5, 1.0, 1.0, 1.0)
 	check(st.focus_mask.scale.x > 0.1 and st.focus_mask.scale.x < 0.3, "the figure's mask is on and face-sized (%s)" % st.focus_mask.scale)
@@ -241,7 +254,7 @@ func _initialize() -> void:
 			elif want == Color(0.16, 0.17, 0.21): tr_n += 1
 	check(pm.get_surface_count() == 3 and wrong == 0 and sh_n > 50 and tr_n > 50 and sk_n > 20, "the real figure is dressed: shirt %d, trousers %d, hand %d vertices, %d wrong" % [sh_n, tr_n, sk_n, wrong])
 	var hair: BaseMaterial3D = pm.surface_get_material(2)
-	check(hair.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR and hair.cull_mode == BaseMaterial3D.CULL_DISABLED, "the hair cards keep their alpha cut and both sides")
+	check(hair.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR and hair.cull_mode == BaseMaterial3D.CULL_DISABLED and hair.albedo_texture != null, "the hair cards keep their alpha cut and both sides")
 	ped.free()
 	st.queue_free(); rig0.free()
 	# A roof with a courtyard: the pieces cover the ring minus the courtyard, never the courtyard.

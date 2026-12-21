@@ -165,6 +165,7 @@ static func _dress(n: Node3D, shirt: Color, skin: Color, trousers := Color(0.16,
 		var om := src.surface_get_material(i) as BaseMaterial3D
 		if om != null:   # the hair cards keep their alpha cut and show both sides
 			m.transparency = om.transparency; m.alpha_scissor_threshold = om.alpha_scissor_threshold; m.cull_mode = om.cull_mode
+			m.albedo_texture = om.albedo_texture
 		am.surface_set_material(i, m)
 	mi.mesh = am
 
@@ -232,6 +233,7 @@ func animate_focus(l: float, dt: float) -> void:
 	crowd.position = -off
 
 var _amp := 0.0
+var _above := false   # the view was above the street (L >= hi) last frame
 ## The gait eases in and out over about a third of a second, at any frame rate.
 func amp_s(a: float, dt: float) -> float:
 	_amp = move_toward(_amp, a, dt * 3.0)
@@ -416,9 +418,11 @@ func update(l: float, _view_m: float, _px_m: float, a: float) -> void:
 		cp.initial_velocity_max = lerpf(0.6, 0.08, mk); cp.initial_velocity_min = lerpf(0.15, 0.02, mk)
 		cp.lifetime = lerpf(4.0, 1.5, mk)
 	vrim.set_shader_parameter("strength", rig.vax_k * 0.45 * smoothstep(hi, hi - fade, l) * smoothstep(-0.9, -0.3, l))
-	# A place picks its person only once the street has faded out (L >= hi): walking along the
-	# road or diving never swaps the person in view.
-	if cast == "" or _force != "" or l >= hi: set_focus(_force if _force != "" else focus_pick(rig.anchor_g))
+	# A place picks its person as the camera comes down into the street (L falls below hi): never
+	# while the street is in view, and not on every pan above it (each pick builds a model).
+	var arriving := l < hi and _above
+	_above = l >= hi
+	if cast == "" or _force != "" or arriving: set_focus(_force if _force != "" else focus_pick(rig.anchor_g))
 	animate_focus(l, dt)
 	set_tree_alpha(street, sa)
 	set_tree_alpha(crowd, sa)
