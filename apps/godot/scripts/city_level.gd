@@ -346,7 +346,7 @@ func update(l: float, _view_m: float, px_m: float, a: float) -> void:
 	_stream(l)
 	ground.set_shader_parameter("px_m", px_m); ground.set_shader_parameter("g_outbreak", rig.outbreak); ground.set_shader_parameter("alpha", smoothstep(hi, hi - 0.35, l))
 	bmat.set_shader_parameter("px_m", px_m); bmat.set_shader_parameter("outbreak", rig.outbreak)
-	var ob := Terrain.ground_of(rig.ob_lat, rig.ob_lon)
+	var ob := Terrain.far_ground_of(rig.ob_lat, rig.ob_lon)
 	ground.set_shader_parameter("g_ob", ob); bmat.set_shader_parameter("ob_g", ob)
 	var pr: float = maxf(rig.vax_k, rig.mask_k * 0.6)
 	bmat.set_shader_parameter("protect", pr); ground.set_shader_parameter("g_protect", pr)

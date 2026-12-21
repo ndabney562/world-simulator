@@ -370,10 +370,11 @@ func terrain_ready() -> bool:
 func _pump_terrain() -> void:
 	if _ter_task >= 0:
 		if not WorkerThreadPool.is_task_completed(_ter_task): return
-		WorkerThreadPool.wait_for_task_completion(_ter_task); _ter_task = -1
-		# Swap only when no level is building from the old field: a level's build reads it.
+		# Swap only when no level is building from the old field: a level's build reads it. Until
+		# then the finished result stays pending (the task stays open, so no new build starts).
 		for lv in levels:
 			if lv.has_method("busy") and lv.busy(): return
+		WorkerThreadPool.wait_for_task_completion(_ter_task); _ter_task = -1
 		var d := _ter_out; _ter_out = {}
 		if d["kind"] == "globe" and d["lat"] == focus_lat and d["lon"] == focus_lon: _use_terrain(d)
 		elif d["kind"] == "shift" and terrain_ready() and d["from"] == Vector2(Terrain.ox, Terrain.oy): _use_terrain(d)
@@ -520,7 +521,7 @@ func demo_l(t: float) -> float:
 ## The same front the ground and building shaders draw (ground.gdshaderinc).
 func outbreak_at(g: Vector2) -> float:
 	if outbreak <= 0.0: return 0.0
-	var d := g.distance_to(Terrain.ground_of(ob_lat, ob_lon))
+	var d := g.distance_to(Terrain.far_ground_of(ob_lat, ob_lon))
 	return outbreak * (1.0 - smoothstep(0.0, 1.0, d / front_m(outbreak)))
 
 ## How far the outbreak's front is from where it started, in metres. One front for every view:

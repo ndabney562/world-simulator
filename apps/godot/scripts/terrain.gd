@@ -157,5 +157,17 @@ static func earth_dir(la: float, lo: float) -> Vector3:
 	var a := deg_to_rad(la); var b := deg_to_rad(lo)
 	return Vector3(cos(a) * cos(b), sin(a), -cos(a) * sin(b))
 
+## Great-circle distance in metres between two places (the globe's measure).
+static func arc_m(la1: float, lo1: float, la2: float, lo2: float) -> float:
+	return 6371000.0 * acos(clampf(earth_dir(la1, lo1).dot(earth_dir(la2, lo2)), -1.0, 1.0))
+
+## ground_of for a place that may be far away: the same bearing, at its great-circle distance from
+## the field's centre, so distances measured on the ground agree with the globe's (the flat
+## projection stretches with distance).
+static func far_ground_of(la: float, lo: float) -> Vector2:
+	var g := ground_of(la, lo)
+	if g.length() < 1.0: return g
+	return g.normalized() * arc_m(lat, lon, la, lo)
+
 static func lat_lon(g: Vector2) -> Vector2:
 	return Vector2(lat - g.y / 111320.0, wrapf(lon + g.x / (111320.0 * cos(deg_to_rad(lat))), -180.0, 180.0))
