@@ -158,6 +158,14 @@ func _run() -> void:
 		var a0: Vector2 = rig2.anchor_g
 		rig2.world_e_t = sea.x; rig2.world_n_t = -sea.y; rig2.L_target = 2.6; rig2._clamp_targets()
 		check(rig2.L_target > 3.0 and rig2.anchor_g == a0 and Vector2(rig2.world_e_t, -rig2.world_n_t) == sea, "no street over open water: the zoom holds and the focus stays")
+		City._misses.clear()
+		var tw := Time.get_ticks_usec(); City.nearest_street(sea); var miss_ms := (Time.get_ticks_usec() - tw) / 1000.0
+		tw = Time.get_ticks_usec(); City.nearest_street(sea + Vector2(300, 0)); var again_ms := (Time.get_ticks_usec() - tw) / 1000.0
+		print("  open-water search: %.1f ms, again nearby: %.3f ms" % [miss_ms, again_ms])
+		check(again_ms < 1.0, "a nearby miss is reused (%.3f ms)" % again_ms)
+	# On land, zooming in deep between block corners still lands on the street (reach 0 at L 1.0).
+	rig2.world_e_t = 6100.0; rig2.world_n_t = 3050.0; rig2.L_target = 1.0; rig2._clamp_targets()
+	check(rig2.L_target == 1.0 and Vector2(rig2.world_e_t, -rig2.world_n_t) == rig2.anchor_g, "deep zoom on land lands on the street")
 	city.queue_free()
 	# Cells: when the origin re-bases while they are hidden, the lattice is rebuilt for the new
 	# origin on the way back in, even if the old build sat at the same offset from the old origin.
@@ -169,7 +177,7 @@ func _run() -> void:
 	cl._stream(-4.4)
 	var ms := (Time.get_ticks_usec() - t0) / 1000.0
 	check(cl._o_seen == Vector2(0.003, 0.0) and cl.built_at == Vector2.ZERO, "cells rebuilt for the new origin")
-	print("  cell rebuild on re-base: %.1f ms" % ms)
+	check(ms < 50.0, "cell rebuild on re-base is quick (%.1f ms)" % ms)
 	check(b0 == cl.cells.multimesh.get_instance_transform(1), "same local lattice round the new origin")
 	# Outbreak patches reach cells far from the target cell too.
 	var far_c: Dictionary = Cell.generate(Vector2(300.0, 200.0), dv)

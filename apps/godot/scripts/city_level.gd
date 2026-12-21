@@ -53,23 +53,45 @@ func _ready() -> void:
 	_apply(generate(anchor_for(start, Vector2.ZERO), unit_m))
 
 const SEARCH_RINGS := 48   # blocks searched round a focus: 4 km north-south, 12 km east-west
+const MISS_REUSE := 1000.0 # metres: a focus this close to a known miss is open water too
 ## The block the street sits on for a focus at ground point f: the nearest block corner on land
 ## (and not in a park), so the person always stands on a real street. Keeps `keep` if none is near.
 static func anchor_for(f: Vector2, keep: Vector2) -> Vector2:
+	var n := nearest_street(f)
+	return keep if n == Vector2.INF else n
+
+static var _misses: Array[Vector2] = []   # focus points with no street near (open water), for reuse
+
+## The nearest block corner with a street on land, in metres, or Vector2.INF if none lies within
+## SEARCH_RINGS blocks. A miss is remembered, so repeated asks near open water cost nothing.
+static func nearest_street(f: Vector2) -> Vector2:
+	for m in _misses:
+		if m.distance_to(f) < MISS_REUSE: return Vector2.INF
 	var ci := roundi(f.x / B.x); var cj := roundi(f.y / B.y)
-	var best := keep; var best_d := INF
+	var best := Vector2.INF; var best_d := INF
 	for r in SEARCH_RINGS:
-		# Nearest in metres: blocks are longer east-west, so keep going until no ring can be closer.
+		# Blocks are longer east-west, so keep going until no ring can be closer in metres.
 		var near := maxf(float(r) - 0.5, 0.0) * B.y
 		if near * near > best_d: break
-		for dj in range(-r, r + 1):
-			for di in range(-r, r + 1):
-				if maxi(absi(di), absi(dj)) != r: continue
-				var g := Vector2(ci + di, cj + dj) * B
-				if not street_ok(g): continue
-				var d := g.distance_squared_to(f)
-				if d < best_d: best_d = d; best = g
+		for c in _ring(r):
+			var g := Vector2(ci + c.x, cj + c.y) * B
+			if not street_ok(g): continue
+			var d := g.distance_squared_to(f)
+			if d < best_d: best_d = d; best = g
+	if best == Vector2.INF:
+		_misses.append(f)
+		if _misses.size() > 64: _misses.pop_front()
 	return best
+
+## The grid offsets on the perimeter of ring r (Chebyshev distance r).
+static func _ring(r: int) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if r == 0: out.append(Vector2i.ZERO); return out
+	for d in range(-r, r + 1):
+		out.append(Vector2i(d, -r)); out.append(Vector2i(d, r))
+	for d in range(-r + 1, r):
+		out.append(Vector2i(-r, d)); out.append(Vector2i(r, d))
+	return out
 
 static func street_ok(g: Vector2) -> bool:
 	var c := g + STREET_RECT.get_center()
@@ -185,6 +207,7 @@ static func generate(c: Vector2, unit_m: float) -> Dictionary:
 
 ## Swaps in a finished build (main thread).
 func _apply(r: Dictionary) -> void:
+	_searched_f = Vector2.INF   # the anchor moved: the next stream search starts afresh
 	var arr := []; arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = r["bv"]; arr[Mesh.ARRAY_NORMAL] = r["bn"]; arr[Mesh.ARRAY_TEX_UV] = r["buv"]
 	arr[Mesh.ARRAY_TEX_UV2] = r["buv2"]; arr[Mesh.ARRAY_COLOR] = r["bc"]
@@ -212,14 +235,16 @@ func rebuild_now() -> void:
 ## Makes sure the street anchor serves a focus at ground point f before the reach clamp closes in
 ## on it (zoom_rig._settle_anchor): finishes a pending rebuild, then builds at once round f if the
 ## anchor is still out of reach. Only a fast zoom from far away gets here; it costs one ~0.1 s build.
-## Returns false when there is no street near f (open water): the rig then holds the zoom above
-## the street scales instead of pulling the focus back to the old anchor.
+## Returns false only when there is no street near f (open water): the rig then holds the zoom
+## above the street scales instead of pulling the focus back to the old anchor. When a street is
+## found, the rig's reach clamp brings the focus onto it.
 func settle_anchor(f: Vector2, reach: float) -> bool:
 	_finish_task()
 	if f.distance_to(built_anchor) <= reach: return true
-	var c := anchor_for(f, built_anchor)
+	var c := nearest_street(f)
+	if c == Vector2.INF: return false
 	if c != built_anchor: _apply(generate(c, unit_m))
-	return f.distance_to(built_anchor) <= reach
+	return true
 
 ## Waits for a running rebuild and applies it.
 func _finish_task() -> void:
