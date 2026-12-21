@@ -21,6 +21,7 @@ var carmat: ShaderMaterial
 var tree_mesh: ArrayMesh
 var cmesh: ArrayMesh
 var built_anchor := Vector2.ZERO
+var _searched_f := Vector2.INF   # the last focus a rebuild search ran for
 var _task := -1
 var _result: Dictionary
 var _task_anchor := Vector2.ZERO
@@ -51,12 +52,16 @@ func _ready() -> void:
 	var start := Vector2(rig.world_e, -rig.world_n) if rig else Vector2.ZERO
 	_apply(generate(anchor_for(start, Vector2.ZERO), unit_m))
 
+const SEARCH_RINGS := 48   # blocks searched round a focus: 4 km north-south, 12 km east-west
 ## The block the street sits on for a focus at ground point f: the nearest block corner on land
 ## (and not in a park), so the person always stands on a real street. Keeps `keep` if none is near.
 static func anchor_for(f: Vector2, keep: Vector2) -> Vector2:
 	var ci := roundi(f.x / B.x); var cj := roundi(f.y / B.y)
 	var best := keep; var best_d := INF
-	for r in 9:
+	for r in SEARCH_RINGS:
+		# Nearest in metres: blocks are longer east-west, so keep going until no ring can be closer.
+		var near := maxf(float(r) - 0.5, 0.0) * B.y
+		if near * near > best_d: break
 		for dj in range(-r, r + 1):
 			for di in range(-r, r + 1):
 				if maxi(absi(di), absi(dj)) != r: continue
@@ -64,8 +69,7 @@ static func anchor_for(f: Vector2, keep: Vector2) -> Vector2:
 				if not street_ok(g): continue
 				var d := g.distance_squared_to(f)
 				if d < best_d: best_d = d; best = g
-		if best_d < INF: return best
-	return keep
+	return best
 
 static func street_ok(g: Vector2) -> bool:
 	var c := g + STREET_RECT.get_center()
@@ -208,11 +212,14 @@ func rebuild_now() -> void:
 ## Makes sure the street anchor serves a focus at ground point f before the reach clamp closes in
 ## on it (zoom_rig._settle_anchor): finishes a pending rebuild, then builds at once round f if the
 ## anchor is still out of reach. Only a fast zoom from far away gets here; it costs one ~0.1 s build.
-func settle_anchor(f: Vector2, reach: float) -> void:
+## Returns false when there is no street near f (open water): the rig then holds the zoom above
+## the street scales instead of pulling the focus back to the old anchor.
+func settle_anchor(f: Vector2, reach: float) -> bool:
 	_finish_task()
-	if f.distance_to(built_anchor) <= reach: return
+	if f.distance_to(built_anchor) <= reach: return true
 	var c := anchor_for(f, built_anchor)
 	if c != built_anchor: _apply(generate(c, unit_m))
+	return f.distance_to(built_anchor) <= reach
 
 ## Waits for a running rebuild and applies it.
 func _finish_task() -> void:
@@ -232,6 +239,8 @@ func _stream(l: float) -> void:
 	var f := Vector2(rig.world_e, -rig.world_n)
 	var far := f.distance_to(built_anchor)
 	if far < (REBUILD_FAR if l > 3.3 else REBUILD_NEAR): return
+	if f.distance_to(_searched_f) < 100.0: return   # searched here already and found nothing new
+	_searched_f = f
 	var c := anchor_for(f, built_anchor)
 	if c == built_anchor: return
 	_task_anchor = c

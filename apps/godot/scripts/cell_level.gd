@@ -87,7 +87,15 @@ static func generate(at: Vector2, d: Vector3) -> Dictionary:
 				var flat := clampf((p.x - (SURF - 2.6)) / 2.0, 0.0, 1.0)
 				var b := Basis(ax, ang)
 				b = Basis().scaled(Vector3(r * (1.0 - 0.45 * flat), r * (1.0 + 0.15 * flat), r * (1.0 + 0.15 * flat))) * b
-				var inf := clampf(1.6 - (p - centre).length() / 1.6, 0.0, 1.0) * (1.0 if inf_roll < 0.75 else 0.0)
+				# Infection: round the target cell, and in patches through the tissue, each patch of
+				# 6 x 6 lattice columns infected or not by its own seed (so travel meets them too).
+				var pj := floori(j / 6.0); var pk := floori(k / 6.0)
+				var prng := RandomNumberGenerator.new(); prng.seed = hash([pj, pk, 13])
+				var patch := 0.0
+				if prng.randf() < 0.4:
+					var pc := Vector2((pj + 0.5) * 6.0 + prng.randf_range(-1.5, 1.5), (pk + 0.5) * 6.0 + prng.randf_range(-1.5, 1.5)) * SP
+					patch = clampf(1.6 - Vector2(p.y, p.z).distance_to(pc) / (SP * 2.2), 0.0, 1.0)
+				var inf := maxf(clampf(1.6 - (p - centre).length() / 1.6, 0.0, 1.0), patch) * (1.0 if inf_roll < 0.75 else 0.0)
 				var div := 1.0 if (p.x > SURF - 2.0 - 1.3 * 2 and div_roll < 0.12) else 0.0
 				xf.append(Transform3D(b, p)); cd.append(Color(rnd, inf, div, 0))
 	# Nearest to the camera first, so the depth test rejects most of the hidden cells' pixels.

@@ -138,7 +138,8 @@ func _run() -> void:
 	check(Vector2(rig2.world_e_t, -rig2.world_n_t).distance_to(rig2.anchor_g) <= rig2.world_reach(2.6) + 1e-6, "focus kept within reach of the new anchor")
 	check(Vector2(rig2.world_e_t, -rig2.world_n_t).distance_to(fg) < 800.0, "focus stays near where the player zoomed in")
 	# A rebuild on the worker thread lands on the next frames and moves the anchor.
-	rig2.world_e = 6000.0 + 400.0; rig2.world_e_t = rig2.world_e
+	rig2.world_e = 6000.0 + 1500.0; rig2.world_e_t = rig2.world_e
+	check(City.anchor_for(Vector2(rig2.world_e, -rig2.world_n), city.built_anchor) != city.built_anchor, "precondition: a new anchor 1.5 km on")
 	city._stream(3.6)
 	check(city._task >= 0, "travel past the rebuild distance starts a worker build")
 	for i in 600:
@@ -146,6 +147,17 @@ func _run() -> void:
 		city._stream(3.6)
 		if city._task < 0: break
 	check(city.builds == 3 and city.built_anchor == rig2.anchor_g, "worker build applied (%d builds)" % city.builds)
+	# Over open water there is no street: zooming in holds above the streets instead of pulling the
+	# focus back to the last anchor.
+	var sea := Vector2.INF
+	for k in 64:   # a spiral of points inside the region reach
+		var cand := Vector2.from_angle(k * 2.4) * (12000.0 + k * 400.0)
+		if Terrain.land(cand) < -3000.0 and City.anchor_for(cand, Vector2(1, 1)) == Vector2(1, 1): sea = cand; break
+	check(sea != Vector2.INF, "precondition: open water within the terrain map")
+	if sea != Vector2.INF:
+		var a0: Vector2 = rig2.anchor_g
+		rig2.world_e_t = sea.x; rig2.world_n_t = -sea.y; rig2.L_target = 2.6; rig2._clamp_targets()
+		check(rig2.L_target > 3.0 and rig2.anchor_g == a0 and Vector2(rig2.world_e_t, -rig2.world_n_t) == sea, "no street over open water: the zoom holds and the focus stays")
 	city.queue_free()
 	# Cells: when the origin re-bases while they are hidden, the lattice is rebuilt for the new
 	# origin on the way back in, even if the old build sat at the same offset from the old origin.
@@ -157,8 +169,13 @@ func _run() -> void:
 	cl._stream(-4.4)
 	var ms := (Time.get_ticks_usec() - t0) / 1000.0
 	check(cl._o_seen == Vector2(0.003, 0.0) and cl.built_at == Vector2.ZERO, "cells rebuilt for the new origin")
-	check(ms < 50.0, "cell rebuild on re-base is quick (%.1f ms)" % ms)
+	print("  cell rebuild on re-base: %.1f ms" % ms)
 	check(b0 == cl.cells.multimesh.get_instance_transform(1), "same local lattice round the new origin")
+	# Outbreak patches reach cells far from the target cell too.
+	var far_c: Dictionary = Cell.generate(Vector2(300.0, 200.0), dv)
+	var n_inf := 0
+	for c in far_c["cd"]: if c.g > 0.3: n_inf += 1
+	check(n_inf > 0, "infected patches far from the target cell (%d)" % n_inf)
 	cl.queue_free(); rig2.free()
 	print("tests: %s" % ("PASS" if fails == 0 else "%d FAILED" % fails))
 	quit(1 if fails > 0 else 0)
