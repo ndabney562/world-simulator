@@ -91,6 +91,7 @@ func _ready() -> void:
 	buildings = MeshInstance3D.new(); buildings.material_override = bmat
 	add_child(buildings)
 	tmat = ShaderMaterial.new(); tmat.shader = load("res://shaders/tree.gdshader")
+	tmat.set_shader_parameter("leaf_tex", load("res://assets/textures/leaf001_cluster.png"))
 	trees = MultiMeshInstance3D.new(); trees.material_override = tmat
 	add_child(trees)
 	carmat = ShaderMaterial.new(); carmat.shader = load("res://shaders/car.gdshader")
@@ -490,15 +491,15 @@ func _stream(l: float) -> void:
 	var um := unit_m; var tl := osm.duplicate()
 	_task = WorkerThreadPool.add_task(func(): _result = generate(_task_anchor, um, tl))
 
-## One tree: a trunk and a lumpy crown, in metres (scaled to units per instance).
+## One tree: a trunk and a crown of photographed leaf clusters, in metres (scaled to units per
+## instance). COLOR.g marks the crown; its cards carry UVs over leaf001_cluster.png.
 func _tree_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_uv(Vector2.ZERO)
 	var trunk := CylinderMesh.new(); trunk.top_radius = 0.12; trunk.bottom_radius = 0.16; trunk.height = 3.0; trunk.radial_segments = 6; trunk.rings = 1
-	var crown := SphereMesh.new(); crown.radius = 1.0; crown.height = 1.7; crown.radial_segments = 10; crown.rings = 6
 	add_prim(st, trunk, Transform3D(Basis(), Vector3(0, 1.5, 0)), Color(0, 0, 0))
-	add_prim(st, crown, Transform3D(Basis().scaled(Vector3(2.2, 2.0, 2.2)), Vector3(0, 4.6, 0)), Color(0, 1, 0))
-	add_prim(st, crown, Transform3D(Basis().scaled(Vector3(1.5, 1.4, 1.5)), Vector3(0.9, 5.6, 0.5)), Color(0, 1, 0))
-	add_prim(st, crown, Transform3D(Basis().scaled(Vector3(1.4, 1.3, 1.4)), Vector3(-0.8, 5.4, -0.6)), Color(0, 1, 0))
+	var rng := RandomNumberGenerator.new(); rng.seed = 72
+	add_leaf_cards(st, Vector3(4.6, 4.0, 4.6), Vector3(0, 4.9, 0), rng, 30, Color(0, 1, 0))
 	st.index()
 	return st.commit()
 

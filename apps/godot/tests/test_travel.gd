@@ -717,6 +717,17 @@ func _run() -> void:
 		check(float(ctm[0]) > 0.4 and float(ctm[0]) < 0.85 and float(ctm[1]) == 1.0, "darkest at the foot, never black (%s)" % ctm[0])
 		check(float(cts[0]) == 0.0 and float(cts[1]) > 1.0 and float(cts[1]) < 3.0 and cts[2].strip_edges().begins_with("UV.y"), "the ramp spans the first metres of wall")
 		check(ctl.contains("(1.0 - roof) + roof"), "roofs are not darkened")
+	# City trees: a trunk and a crown of leaf cards that sample the leaf-cluster image and cut out.
+	var tm: ArrayMesh = city_p._tree_mesh()
+	var tarr := tm.surface_get_arrays(0)
+	var tcol: PackedColorArray = tarr[Mesh.ARRAY_COLOR]; var tuv: PackedVector2Array = tarr[Mesh.ARRAY_TEX_UV]
+	var crown_uv := 0
+	for vi in tcol.size():
+		if tcol[vi].g > 0.5 and tuv[vi] != Vector2.ZERO: crown_uv += 1
+	check(crown_uv > 30 * 4, "city tree crowns are UV-mapped leaf cards (%d)" % crown_uv)
+	check(tm.get_aabb().size.y > 6.0 and tm.get_aabb().size.y < 8.5, "a city tree stands about 7 m tall")
+	var tcode: String = city_p.tmat.shader.code
+	check(city_p.tmat.get_shader_parameter("leaf_tex") != null and tcode.contains("cull_disabled") and tcode.contains("ALPHA_SCISSOR_THRESHOLD") and tcode.contains("ALPHA = mix(1.0, lt.a, crown)") and tcode.contains("if (!FRONT_FACING && crown > 0.5) NORMAL = -NORMAL;"), "city tree leaves cut out of the leaf image, seen from both sides")
 	# Painted-on shop fronts, awnings, doors and trim carry no brick relief.
 	var bcode: String = city_p.bmat.shader.code
 	var fp := bcode.find("float flat_part = ")
