@@ -97,7 +97,9 @@ void fragment() {
 	// Outbreak: spreads out from the focus along populated places (the city-lights map),
 	// with a ragged front; glows red on both the day and the night side.
 	float ang = acos(clamp(dot(n, ob_dir), -1.0, 1.0));   // radians from where it started
-	float front = outbreak * outbreak * 1.1 + 0.004 * step(0.001, outbreak);
+	// The same front as the ground and roofs (zoom_rig.front_m), as an angle; at least 0.004 rad so
+	// a fresh outbreak shows from orbit.
+	float front = max((300.0 + 200000.0 * outbreak + 7.0e6 * outbreak * outbreak) / 6371000.0, 0.004 * step(0.001, outbreak));
 	float reach = 1.0 - smoothstep(front * 0.75, front, ang + 0.06 * (g_fbm(e.xz * 40.0) - 0.5));
 	float people = smoothstep(0.03, 0.35, dot(night, vec3(0.33)));
 	// Close up, the blurry lights map gives way to the crisp town patches; inside the local

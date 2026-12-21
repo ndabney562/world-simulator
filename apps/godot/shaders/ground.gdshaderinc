@@ -60,7 +60,7 @@ vec4 g_ground(vec2 p, float fw) {
 	urban = mix(urban, urban_far, smoothstep(6.0, 70.0, fw));
 	vec3 park = vec3(0.022, 0.055, 0.018) * (0.8 + 0.5 * g_fbm(p / 35.0));
 	// Infected blocks: a growing, patchy share of blocks near the focus get a red roof tint.
-	float reach = 1.0 - smoothstep(0.0, 1.0, length(p - g_ob) / (300.0 + 200000.0 * g_outbreak));
+	float reach = 1.0 - smoothstep(0.0, 1.0, length(p - g_ob) / (300.0 + 200000.0 * g_outbreak + 7.0e6 * g_outbreak * g_outbreak));
 	float sick = step(g_hash(gcell + 3.7), 0.4 * reach) * step(0.0005, g_outbreak) * (1.0 - road);
 	// Far away the blocks are sub-pixel: paint their average instead of letting them vanish.
 	float sick_avg = 0.4 * reach * 0.8 * step(0.0005, g_outbreak);

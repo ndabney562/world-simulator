@@ -250,6 +250,10 @@ func _run() -> void:
 	check(not hud_near.is_empty() and hud_near[0] == "Paris" and hud_near[1] == "France", "nearest place is Paris (%s)" % [hud_near])
 	check(rig3.outbreak_at(Vector2.ZERO) == 0.0 and rig3.outbreak_at(Terrain.ground_of(Terrain.LAT, Terrain.LON)) > 0.29, "Paris is clean; the outbreak is still in New York")
 	check(rig3.outbreak_dir().y < cos(deg_to_rad(40.0)), "the globe draws it at New York, not at the Paris focus (%.2f)" % rig3.outbreak_dir().y)
+	# One front for every view: a city inside the globe's red is red close up too.
+	var o3 := 0.3
+	var near_front: float = Rig.front_m(o3) * 0.5
+	check(near_front > 300000.0 * 0.5 and Rig.front_m(o3) / 6371000.0 > o3 * o3 * 1.1 * 0.99, "the ground front matches the globe front (%.0f km)" % (Rig.front_m(o3) / 1000.0))
 	check(ResourceLoader.exists("res://data/places.json") and ResourceLoader.get_recognized_extensions_for_type("JSON").has("json"), "place names are a resource, packed by exports")
 	check(Hud.place_title("US East Coast", Vector2.ZERO, Vector2.ZERO, hud_near) == "Near Paris, France" \
 		and Hud.place_title("New York City", Vector2.ZERO, Vector2.ZERO, hud_near) == "Paris area", "titles name the place travelled to")

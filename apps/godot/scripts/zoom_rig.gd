@@ -143,6 +143,9 @@ func _ready() -> void:
 	if world_e != 0.0 or world_n != 0.0:
 		for lv in levels:
 			if lv.has_method("rebuild_now"): lv.rebuild_now()
+	# A start-up outbreak starts at the start-up view (after --globe and --world).
+	if outbreak_on:
+		var ll := view_lat_lon(); ob_lat = ll.x; ob_lon = ll.y
 	if not nohud:
 		hud = load("res://scripts/hud.gd").new(); hud.rig = self; add_child(hud)
 	for h in hide_parts:
@@ -354,6 +357,10 @@ func move_globe(la: float, lo: float) -> void:
 	focus_lat = clampf(la, -80.0, 80.0); focus_lon = wrapf(lo, -180.0, 180.0)
 	world_e = 0.0; world_n = 0.0; world_e_t = 0.0; world_n_t = 0.0
 
+## A terrain field is being built (levels hold new builds so the swap is not held up).
+func terrain_building() -> bool:
+	return _ter_task >= 0
+
 ## Whether the terrain field is built round the focus.
 func terrain_ready() -> bool:
 	return Terrain.lat == focus_lat and Terrain.lon == focus_lon
@@ -364,6 +371,9 @@ func _pump_terrain() -> void:
 	if _ter_task >= 0:
 		if not WorkerThreadPool.is_task_completed(_ter_task): return
 		WorkerThreadPool.wait_for_task_completion(_ter_task); _ter_task = -1
+		# Swap only when no level is building from the old field: a level's build reads it.
+		for lv in levels:
+			if lv.has_method("busy") and lv.busy(): return
 		var d := _ter_out; _ter_out = {}
 		if d["kind"] == "globe" and d["lat"] == focus_lat and d["lon"] == focus_lon: _use_terrain(d)
 		elif d["kind"] == "shift" and terrain_ready() and d["from"] == Vector2(Terrain.ox, Terrain.oy): _use_terrain(d)
@@ -489,6 +499,8 @@ func _process(dt: float) -> void:
 		env.fog_light_color = Color(0.62, 0.72, 0.84)
 	if not demo: _update_focus(dt)
 	for lv in levels:
+		if lv.has_method("poll"): lv.poll()
+	for lv in levels:
 		lv.apply(L, view_m, m_per_unit, px_m)
 		# Travel: the level slides under the fixed camera by the focus offset, in render units.
 		if lv.frame == "world": lv.position = (Vector3(world_n, 0.0, world_e) + lv.anchor_m) / m_per_unit
@@ -509,7 +521,13 @@ func demo_l(t: float) -> float:
 func outbreak_at(g: Vector2) -> float:
 	if outbreak <= 0.0: return 0.0
 	var d := g.distance_to(Terrain.ground_of(ob_lat, ob_lon))
-	return outbreak * (1.0 - smoothstep(0.0, 1.0, d / (300.0 + 200000.0 * outbreak)))
+	return outbreak * (1.0 - smoothstep(0.0, 1.0, d / front_m(outbreak)))
+
+## How far the outbreak's front is from where it started, in metres. One front for every view:
+## the globe, the ground and roofs, and the street (ground.gdshaderinc, building.gdshader and
+## planet.gdshader repeat this formula).
+static func front_m(o: float) -> float:
+	return 300.0 + 200000.0 * o + 7.0e6 * o * o
 
 ## The outbreak's start in the planet's local frame (the focus is +Y).
 func outbreak_dir() -> Vector3:

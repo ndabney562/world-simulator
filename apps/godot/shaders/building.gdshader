@@ -23,7 +23,7 @@ void fragment() {
 	col = mix(col, glass, pane);
 	col = mix(col, wall * 0.45 + vec3(0.02), roof);
 	// Outbreak: the same patchy, growing set of sick buildings as the ground shader paints.
-	float reach = 1.0 - smoothstep(0.0, 1.0, length(centre - ob_g) / (300.0 + 200000.0 * outbreak));
+	float reach = 1.0 - smoothstep(0.0, 1.0, length(centre - ob_g) / (300.0 + 200000.0 * outbreak + 7.0e6 * outbreak * outbreak));
 	float sick = step(fract(COLOR.a * 7.31), 0.4 * reach) * step(0.0005, outbreak);
 	float prot = step(fract(COLOR.a * 3.17), protect * 0.8);
 	col = mix(col, mix(vec3(0.50, 0.08, 0.05), vec3(0.12, 0.24, 0.45), prot), sick * roof * 0.5);
