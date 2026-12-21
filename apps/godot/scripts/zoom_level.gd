@@ -108,18 +108,76 @@ static func add_leaf_cards(st: SurfaceTool, size: Vector3, centre: Vector3, rng:
 			for t in [0, 1, 2, 0, 2, 3]:
 				st.set_color(col); st.set_normal(((q[t] - centre) / half).normalized()); st.set_uv(uv[t]); st.add_vertex(q[t])
 
-## A small car in metres, forward +X, wheels on y = 0. Vertex colour: g glass, b wheels.
-static func car_mesh() -> ArrayMesh:
+## Car body stations along x: x, underside y, top y, half width.
+const CAR_BODY := [[-2.26, 0.42, 0.76, 0.66], [-2.18, 0.32, 0.92, 0.80], [-1.90, 0.24, 0.98, 0.87], [-1.0, 0.20, 0.98, 0.90],
+	[0.0, 0.20, 0.95, 0.91], [0.9, 0.20, 0.93, 0.90], [1.5, 0.22, 0.86, 0.89], [1.98, 0.26, 0.76, 0.85], [2.18, 0.32, 0.68, 0.76], [2.26, 0.40, 0.58, 0.64]]
+## Car cabin rings, belt to roof: y, rear x, front x, half width.
+const CAR_CABIN := [[0.88, -1.78, 1.12, 0.82], [1.12, -1.42, 0.72, 0.75], [1.36, -1.02, 0.26, 0.64], [1.43, -0.86, 0.08, 0.52]]
+const CAR_WHEEL_X := 1.38
+const CAR_WHEEL_R := 0.33
+
+## Joins closed rings of points into a smooth skin with both ends capped. Rings run so that
+## next ring x next point faces outward (Godot's front faces wind clockwise).
+static func _loft(rings: Array, col: Color) -> Array:
+	var v := PackedVector3Array(); var idx := PackedInt32Array(); var n: int = rings[0].size()
+	for r in rings: v.append_array(PackedVector3Array(r))
+	for r in rings.size() - 1:
+		for k in n:
+			var a := r * n + k; var b := r * n + (k + 1) % n
+			idx.append_array([a, b, a + n, b, b + n, a + n])
+	for e in [0, rings.size() - 1]:
+		var c := Vector3.ZERO
+		for q in rings[e]: c += q
+		var ci := v.size(); v.append(c / n)
+		for k in n:
+			var a: int = e * n + k; var b: int = e * n + (k + 1) % n
+			idx.append_array([ci, b, a] if e == 0 else [ci, a, b])
+	var nr := PackedVector3Array(); nr.resize(v.size())
+	for t in range(0, idx.size(), 3):
+		var f := (v[idx[t + 2]] - v[idx[t]]).cross(v[idx[t + 1]] - v[idx[t]])   # area-weighted
+		for q in 3: nr[idx[t + q]] += f
+	return [v, nr, idx, col]
+
+## A car in metres, forward +X, wheels on y = 0. Vertex colour: g cabin (glass and roof), b wheels;
+## car.gdshader paints windows, lights, seams and rims by position. fine = the street's close-up
+## version; the default is the light one for the thousands of cars in the city view.
+static func car_mesh(fine := false) -> ArrayMesh:
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var body := BoxMesh.new(); body.size = Vector3(4.4, 0.75, 1.8)
-	var cab := BoxMesh.new(); cab.size = Vector3(2.3, 0.62, 1.62)
-	var wheel := CylinderMesh.new(); wheel.top_radius = 0.33; wheel.bottom_radius = 0.33; wheel.height = 0.24
-	wheel.radial_segments = 10; wheel.rings = 1
-	add_prim(st, body, Transform3D(Basis(), Vector3(0, 0.62, 0)), Color(0, 0, 0))
-	add_prim(st, cab, Transform3D(Basis(), Vector3(-0.25, 1.3, 0)), Color(0, 1, 0))
+	# half section of the body: (0 underside .. 1 top, share of the half width)
+	var half := [[0.0, 0.80], [0.16, 0.97], [0.45, 1.0], [0.78, 0.97], [0.94, 0.88], [1.0, 0.70]] if fine else [[0.0, 0.85], [0.45, 1.0], [1.0, 0.80]]
+	var rings := []
+	for i in CAR_BODY.size():
+		if not fine and i in [1, 3, 5, 8]: continue
+		var b: Array = CAR_BODY[i]; var ring := []
+		for h in half: ring.append(Vector3(b[0], lerpf(b[1], b[2], h[0]), b[3] * h[1]))
+		for q in range(half.size() - 1, -1, -1): ring.append(Vector3(b[0], lerpf(b[1], b[2], half[q][0]), -b[3] * half[q][1]))
+		rings.append(ring)
+	var parts := [_loft(rings, Color(0, 0, 0))]
+	rings = []
+	var n := 32 if fine else 8
+	for i in CAR_CABIN.size():
+		if not fine and i in [1, 3]: continue
+		var c: Array = CAR_CABIN[i]; var ring := []
+		for k in n:
+			# a rounded rectangle (superellipse) seen from above
+			var a := TAU * (k + 0.5) / n; var ca := cos(a); var sa := sin(a)
+			ring.append(Vector3((c[1] + c[2]) * 0.5 + (c[2] - c[1]) * 0.5 * signf(ca) * pow(absf(ca), 0.4), c[0], c[3] * signf(sa) * pow(absf(sa), 0.4)))
+		rings.append(ring)
+	parts.append(_loft(rings, Color(0, 1, 0)))
+	for p in parts:
+		for i in p[2]:
+			# UV on the cabin: where round the rounded rectangle (+-1, +-1 = corners), for its pillars
+			var uv := Vector2.ZERO
+			if p[3].g > 0.5 and i < rings.size() * n:
+				var a: float = TAU * (int(i) % n + 0.5) / n
+				uv = Vector2(signf(cos(a)) * pow(absf(cos(a)), 0.4), signf(sin(a)) * pow(absf(sin(a)), 0.4))
+			st.set_uv(uv); st.set_color(p[3]); st.set_normal(p[1][i].normalized()); st.add_vertex(p[0][i])
+	st.set_uv(Vector2.ZERO)
+	var wheel := CylinderMesh.new(); wheel.top_radius = CAR_WHEEL_R; wheel.bottom_radius = CAR_WHEEL_R; wheel.height = 0.24
+	wheel.radial_segments = 24 if fine else 6; wheel.rings = 0
 	var wb := Basis(Vector3.RIGHT, PI / 2.0)
-	for x in [-1.4, 1.4]:
+	for x in [-CAR_WHEEL_X, CAR_WHEEL_X]:
 		for z in [-0.82, 0.82]:
-			add_prim(st, wheel, Transform3D(wb, Vector3(x, 0.33, z)), Color(0, 0, 1))
+			add_prim(st, wheel, Transform3D(wb, Vector3(x, CAR_WHEEL_R, z)), Color(0, 0, 1))
 	st.index()
 	return st.commit()
