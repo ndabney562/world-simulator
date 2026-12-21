@@ -341,6 +341,11 @@ static func to_earth_basis(lat: float, lon: float) -> Basis:
 
 ## Ground (east, south) -> local 3D (x south, y up, z west).
 static func to_local(g: Vector2, h := 0.0) -> Vector3: return Vector3(g.y, h, -g.x)
+## Whether ground point g is the modelled block itself (Bay Ridge, 72nd St): the hand-built
+## street shows its own row houses and shops only there.
+static func at_home(g: Vector2) -> bool:
+	var ll := lat_lon(g)
+	return Places.km(ll.x, ll.y, LAT, LON) < 0.03   # blocks are 84 m apart north-south
 ## Ground point -> (lat, lon) round the current centre.
 ## Ground point of (la, lo) in the current field: the inverse of lat_lon.
 static func ground_of(la: float, lo: float) -> Vector2:

@@ -20,6 +20,8 @@ uniform vec2 g_origin = vec2(0.0);     // ground-space position of a road crossi
 uniform vec2 g_grid = vec2(0.0);       // the field's centre in blocks from home (mod 4096): keeps block looks fixed when it moves
 uniform float g_outbreak = 0.0;        // 0..1: infected blocks spread from where it started
 uniform vec2 g_ob = vec2(0.0);
+uniform sampler2D g_osm : filter_linear_mipmap, repeat_disable; // the real map round the street (OsmTiles.raster): r road, g green, b water
+uniform vec4 g_osm_rect = vec4(0.0, 0.0, 1.0, 0.0);  // xy: ground point of its north-west corner, z: its size in m, w: 1 when drawn
 uniform vec2 g_road = vec2(0.0);       // block offset modulo the country-road periods (4, 9)         // ground point where the outbreak started
 uniform float g_protect = 0.0;         // 0..1: share of sick blocks shown protected (blue)
 
@@ -87,5 +89,17 @@ vec4 g_ground(vec2 p, float fw) {
 	field = mix(field, vec3(0.05, 0.048, 0.045), croad);
 	urban = mix(field, urban, town);
 	vec3 ground = mix(urban, park, g_park(p, fw));
+	// The real place: its streets, parks and water replace the block grid, fading out at the edge.
+	vec2 ou = (p - g_osm_rect.xy) / g_osm_rect.z;
+	float ow = g_osm_rect.w * smoothstep(0.0, 0.06, min(min(ou.x, 1.0 - ou.x), min(ou.y, 1.0 - ou.y)));
+	if (ow > 0.0) {
+		vec3 om = texture(g_osm, ou).rgb;
+		vec3 lot = vec3(0.12, 0.112, 0.10) * (0.85 + 0.3 * g_fbm(p / 40.0));    // yards, courts and pavements
+		vec3 real = mix(lot, park, om.g);
+		real = mix(real, asphalt * 1.6, om.r);
+		real = mix(real, urban_far, smoothstep(40.0, 160.0, fw) * 0.5);
+		ground = mix(ground, real, ow);
+		land = mix(land, 1.0 - om.b, ow);
+	}
 	return vec4(mix(water, ground, land), 1.0 - land);
 }

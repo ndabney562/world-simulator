@@ -17,6 +17,8 @@ The only quality gate is Noah's rating on his iPhone (8/10 before anything is ad
   Planck length, the ladder has no gaps, L survives both ends, drag and zoom-at-point move the focus the right way,
   reach limits hold, every city block and every cell is the same from any build centre, the start point is its
   own street anchor, titles follow the focus)
+- Map data test: `godot --headless --path apps/godot -s tests/test_osm.gd` (a real OpenStreetMap tile of Bay Ridge
+  as a fixture, no network: decoding, the ground image, a city build from it, the street on a real street, titles)
 - Frames: `godot --path apps/godot -- --shots=7.0,5.2,3.4,1.0 --out=<dir>` (one PNG per zoom value; run windowed)
 - Demo and frame times: `godot --path apps/godot -- --demo` (about 103 s: outbreak at 1.5 s, a pause at every power of ten
   (`DEMO_KEYS`), masks switched on at the street, the vaccine at the virus, then back out to the Earth; `DEMO_ACTS`;
@@ -59,7 +61,15 @@ new field. Region travel re-centres the field a whole number of blocks along onc
 a seam. Towns are where the Earth is lit at night (`earth-night.jpg`, the field's blue channel); elsewhere
 the ground is fields coloured from the day texture, country roads and woodlots, with no buildings, and the
 street scale is only in towns. The Bay Ridge shaping (the Narrows, the modelled street) applies within
-45 km of home. Titles name the nearest place (`places.gd`, `data/places.json` from Natural Earth via
+45 km of home. Real places (`osm_tiles.gd`): once the city scale is near (L 4.6 and below) the OpenStreetMap
+vector tiles round the focus are fetched from OpenFreeMap (zoom 14, OpenMapTiles schema), kept in
+`user://osm` and decoded on a worker; when every tile a build needs is in, the city is rebuilt from them:
+real building outlines (with courtyards) at their mapped heights, real streets, parks and water painted on
+the ground (`g_osm`), trees along streets and in parks, cars on the roads. Offline, or until the tiles come
+in, the generated city stands. The modelled block's own row houses and shops show only at home
+(`Terrain.at_home`); anywhere else the street keeps its road, sidewalks, lamps and trees and is moved onto
+the nearest real street running roughly east-west. The credit (© OpenStreetMap contributors, ODbL) is on
+screen whenever map data is drawn and in Credits. Headless runs and `--no-osm` fetch nothing. Titles name the nearest place (`places.gd`, `data/places.json` from Natural Earth via
 `scripts/build_godot_places.py`). The outbreak stays where it started (`ob_lat`/`ob_lon`): the globe,
 ground and roofs measure its front from there, and the street, body and cells show it only when their
 street is inside it (`outbreak_local`). Reach (`world_reach`): 40 km round the field's centre above L 3.0, then

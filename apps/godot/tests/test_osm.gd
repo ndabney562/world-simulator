@@ -1,0 +1,109 @@
+extends SceneTree
+## OpenStreetMap vector tiles: decoding a real tile (fixture, no network) and placing it on the ground.
+var fails := 0
+func check(ok: bool, what: String) -> void:
+	if not ok: fails += 1; print("FAIL: ", what)
+
+func _initialize() -> void:
+	var t := OsmTiles.tile_of(40.627, -74.03)
+	check(t == Vector2i(4822, 6165), "Bay Ridge is in z14 tile 4822/6165 (%s)" % t)
+	var ll := OsmTiles.lat_lon_of(t, 0.5, 0.5)
+	check(OsmTiles.tile_of(ll.x, ll.y) == t, "a tile's centre maps back to the tile")
+	var b := FileAccess.get_file_as_bytes("res://tests/fixtures/osm_14_4822_6165.pbf")
+	var t0 := Time.get_ticks_msec()
+	var d := OsmTiles.decode(b)
+	var ms := Time.get_ticks_msec() - t0
+	print("  decode: %d ms, layers %s" % [ms, d.keys()])
+	var rings := 0
+	if d.has("building"):
+		for f in d["building"]["features"]: rings += (f["geom"] as Array).size()
+	check(rings > 3000, "the tile has its buildings (%d outlines)" % rings)
+	check(d.has("transportation") and d["transportation"]["features"].size() > 100, "the tile has its streets")
+	Terrain.load_images(); Terrain.use(Terrain.build(40.627, -74.03, 0.0, 0.0))
+	var g := OsmTiles.to_ground(t, d)
+	# Buildings sit round the field centre, within the tile's 1.6 km, at believable heights.
+	var near := 0; var hs := PackedFloat32Array()
+	for bl in g["buildings"]:
+		var r: PackedVector2Array = bl[0][0]
+		if r[0].length() < 600.0: near += 1
+		hs.append(bl[1])
+	hs.sort()
+	check(near > 300, "hundreds of real buildings within 600 m of the centre (%d)" % near)
+	check(hs.size() > 0 and hs[hs.size() / 2] > 5.0 and hs[hs.size() / 2] < 20.0, "median building height is a row house's (%.1f m)" % (hs[hs.size() / 2] if hs.size() > 0 else 0.0))
+	# The streets are where the coast model says land is.
+	var on_land := 0; var tot := 0
+	for rd in g["roads"]:
+		var ln: PackedVector2Array = rd[0]
+		if ln[0].length() < 700.0: tot += 1; on_land += 1 if Terrain.land(ln[0]) > 0.0 else 0
+	check(tot > 50 and on_land > tot * 0.9, "streets fall on land (%d of %d)" % [on_land, tot])
+	# The ground image: streets and the Narrows' water where they are.
+	var t1 := Time.get_ticks_msec()
+	var img := OsmTiles.raster(Vector2.ZERO, 1500.0, 1024, [g])
+	print("  raster: %d ms" % (Time.get_ticks_msec() - t1))
+	var roads := 0; var water := 0
+	for j in range(0, 1024, 4):
+		for i in range(0, 1024, 4):
+			var c := img.get_pixel(i, j)
+			if c.r > 0.5: roads += 1
+			if c.b > 0.5: water += 1
+	check(roads > 2000, "the ground image has streets (%d samples)" % roads)
+	check(water > 500, "the ground image has the Narrows (%d samples)" % water)
+	# A pixel on a street of the data is road in the image.
+	var hit := 0; var tried := 0
+	for rd in g["roads"]:
+		if rd[1] != "minor": continue
+		var q: Vector2 = rd[0][0]
+		if absf(q.x) > 1400.0 or absf(q.y) > 1400.0: continue
+		tried += 1
+		var u := (q + Vector2(1500, 1500)) / 3000.0 * 1024.0
+		if img.get_pixel(int(u.x), int(u.y)).r > 0.5: hit += 1
+	check(tried > 20 and hit > tried * 0.95, "street points are road in the image (%d of %d)" % [hit, tried])
+	# A city build from map data: real buildings, the street on a real east-west street away from home.
+	var City = load("res://scripts/city_level.gd")
+	var tc := OsmTiles.lat_lon_of(t, 0.5, 0.5)
+	var c0 := Terrain.ground_of(tc.x, tc.y)
+	var tiles := {}
+	for nt in City.osm_need(c0): tiles[nt] = {}
+	tiles[t] = d
+	var b0 := Time.get_ticks_msec()
+	var out: Dictionary = City.generate(c0, 10.0, tiles)
+	print("  osm build: %d ms" % (Time.get_ticks_msec() - b0))
+	check(out.get("osm", false), "a build with every tile in is made from the map")
+	check((out["bv"] as PackedVector3Array).size() > 100000, "real buildings are drawn (%d vertices)" % (out["bv"] as PackedVector3Array).size())
+	check(out.has("osm_img") and (out["osm_img"] as Image).get_width() == 1024, "the ground image comes with it")
+	var a0: Vector2 = out["anchor"]
+	check(a0 != c0 and a0.distance_to(c0) < City.SNAP_R + 10.0 and not Terrain.at_home(a0), "away from home the street moves onto a real street (%s from %s)" % [a0, c0])
+	var road_ok := false
+	for rd in OsmTiles.to_ground(t, d)["roads"]:
+			var ln: PackedVector2Array = rd[0]
+			for i in ln.size() - 1:
+				if Geometry2D.get_closest_point_to_segment(a0 + City.ROAD_C, ln[i], ln[i + 1]).distance_to(a0 + City.ROAD_C) < 0.5: road_ok = true
+	check(road_ok, "the hand-built road lies on a street of the map")
+	# No building is drawn in the hand-built road.
+	var hole: Rect2 = City.street_hole(a0)
+	var inside := 0
+	var bv: PackedVector3Array = out["bv"]
+	for i in range(0, bv.size(), 3):
+		var gp := Vector2(-bv[i].z, bv[i].x) * 10.0
+		if hole.has_point(gp): inside += 1
+	check(inside == 0, "no building stands in the hand-built road (%d vertices)" % inside)
+	# Missing a tile: the generated city stands in.
+	var part := tiles.duplicate(); part.erase(City.osm_need(c0)[0])
+	check(not (City.generate(c0, 10.0, part) as Dictionary).get("osm", false), "without every tile the city is the generated one")
+	# Home: the modelled block keeps its place and its own whole-block hole.
+	Terrain.use(Terrain.build(Terrain.LAT, Terrain.LON, 0.0, 0.0))
+	check(Terrain.at_home(Vector2.ZERO) and not Terrain.at_home(Vector2(0, 84)), "home is the modelled block only")
+	check(City.street_hole(Vector2.ZERO).size == City.STREET_RECT.size and City.street_hole(Vector2(260, 0)).size == City.ROAD_RECT.size, "the whole-block hole only at home")
+	# Titles: away from Bay Ridge the street is not 72nd St, even with the anchor at the field centre.
+	var Hud = load("res://scripts/hud.gd")
+	Terrain.use(Terrain.build(48.857, 2.352, 0.0, 0.0))
+	check(Hud.place_title("One block, 72nd St", Vector2.ZERO, Vector2.ZERO, ["Paris", "France", 1.0]) == "A street near Paris", "a Paris street is named for Paris")
+	check(Hud.place_title("One block, 72nd St", Vector2.ZERO, Vector2.ZERO) == "One block", "an unnamed street is just a block")
+	# Parts a level hides stay hidden when the level fades in.
+	var root3 := Node3D.new(); var mi := MeshInstance3D.new(); mi.mesh = BoxMesh.new(); root3.add_child(mi)
+	mi.set_meta("keep_hidden", true); mi.visible = false
+	ZoomLevel.set_tree_alpha(root3, 0.5); ZoomLevel.set_tree_alpha(root3, 1.0)
+	check(not mi.visible, "a fade does not show a hidden part")
+	root3.free()
+	print("osm_tests: ", "PASS" if fails == 0 else "%d FAILED" % fails)
+	quit(1 if fails else 0)
