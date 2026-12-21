@@ -29,7 +29,7 @@ The only quality gate is Noah's rating on his iPhone (8/10 before anything is ad
 
 ## How the zoom works
 
-One number, `L` = log10 of the view height in metres at the focus (7.6 whole Earth, -6.0 one virus, -11 inside one carbon atom).
+One number, `L` = log10 of the view height in metres at the focus (26 the cosmic web, 7.6 whole Earth, -6.0 one virus, -11 inside one carbon atom).
 The camera never moves away from the focus; each level is built around the same point in its own
 unit and rescaled every frame (`scripts/zoom_rig.gd`, `scripts/zoom_level.gd`).
 Local axes at the focus: +X south, +Y up, +Z west. `scripts/terrain.gd` holds one land and park
@@ -65,7 +65,8 @@ closing in on the street anchor; 10 cm of skin and of tissue. Titles name the mo
 Planck length, -34.8) and readable units for all of it; the zoom is clamped to the built part, and the HUD
 ladder names how many powers of ten above and below are not built yet.
 
-Levels: `planet_level` (1000 km units), `city_level` (10 m), `street_level` (1 m; the hand-built
+Levels: `space_level` (everything above Earth: places each part in metres round a centre that moves
+from Earth to the Sun to the Milky Way's middle as you zoom out), `planet_level` (1000 km units), `city_level` (10 m), `street_level` (1 m; the hand-built
 72nd St block and person-b, whose right hand is the focus), `skin_level` (1 mm), `cell_level` (10 µm).
 
 ## The outbreak
@@ -100,10 +101,10 @@ stated reason there is none). One row per scale, L = log10 of the view height in
 
 | Scale (L) | On screen | How you move | What moves | Interventions (outbreak, vaccine, masks) | State |
 |---|---|---|---|---|---|
-| Cosmic web (26 to 23) | Filaments and voids of galaxy clusters, generated from a seeded field; a marker for the Milky Way | Fly freely in 3D; drag turns, pinch zooms at the point you look at | Slow drift along filaments, clusters turning | None visible: no human-scale signal reaches this far. The HUD keeps the outbreak status and points to Earth | Not built |
-| Galaxy (22 to 19) | The Milky Way's arms, bulge and dust lanes, star fields; the Sun's position marked | Orbit and pan across the disc | Rotation, twinkle, a pulsar | None visible (same reason); marker and status only | Not built |
-| Stellar neighbourhood (18 to 14) | Nearby stars at real positions and colours, nebulae | Fly between stars; tap a star to travel | Stars' proper motion, flares | None visible (same reason) | Not built |
-| Solar system (13 to 9) | Sun, planets on real orbits, the Moon, asteroid belt | Orbit any body; tap to travel | Planets orbiting, spin, comet tails | None visible on other bodies; Earth glows faintly at night where the outbreak is | Not built |
+| Cosmic web (26 to 23) | Galaxies along filaments and knots round voids, seeded, out to the edge of the view at L 26; the Virgo Cluster at its real direction and distance; the Milky Way labelled | Drag orbits the view; pinch zooms (centred) | Galaxies drift along the threads | None visible: the caption says masks and vaccines act on people and nothing changes at this scale | Built (step 4). Generated apart from Virgo; no flying to a chosen galaxy |
+| Galaxy (22 to 19) | The Milky Way (bar, bulge, four arms, real orientation, the Sun 26,000 ly out and marked); the Local Group: Andromeda, Triangulum and the Magellanic Clouds at their real directions and distances, dwarf galaxies | Drag orbits the view; pinch zooms (centred). The Local Group turns so Andromeda and the Milky Way share the tall screen | The disc turns slowly, stars twinkle | None visible (same caption) | Built (step 4). Arms and star positions generated; no dust lanes or pulsar; no flying to a chosen star |
+| Stellar neighbourhood (18 to 14) | 33 named stars at catalogue directions, distances and colours (Proxima to Deneb), the brightest labelled; a generated star field out to 1,500 ly; the Oort cloud round the Sun | Drag orbits the view; pinch zooms (centred) | Stars twinkle | None visible (same caption) | Built (step 4). No nebulae, proper motion or tap-to-travel |
+| Solar system (13 to 9) | The Sun (granulation, glow) where the globe's sunlight comes from; the eight planets at their places for 2026-12-21 (mean longitudes, circular orbits) with orbit lines, phases and Saturn's rings; the Moon at its mean longitude; asteroid and Kuiper belts. Dots are enlarged and say so | Drag orbits the view; pinch zooms (centred) | Planets and the Moon go round, faster the further out you are; the Sun churns | None visible from here (same caption) | Built (step 4). Circular orbits; no comets, spin or tap-to-travel |
 | Planet (9 to 6.4) | Earth with clouds, night lights, atmosphere | Drag turns the globe; tap anywhere to set where the zoom goes | Clouds, day/night | Red glow where it has spread; blue protected places; the front stops or shrinks with R | Built; drag turns the globe under the finger and zoom goes where you touch, anywhere on Earth (step 2) |
 | Region (6.4 to 3.9) | Coasts, towns and cities from the Earth map, anywhere on land | Pan across the map; content streams in around you | Clouds' shadows, traffic glow at night | Red towns, blue protected towns, front speed from R | Built anywhere on Earth; the 100 km field rebuilds round you as you travel, towns where the Earth is lit at night, fields elsewhere (step 2). Coasts are the real Natural Earth 1:10m outlines (straits, lagoons and fjords about 200 m and wider); rivers are not drawn yet (Paris has no Seine) |
 | City (3.9 to 2.4) | Blocks, buildings, parks, roads, generated per block for any city | Pan and fly over the city | Traffic, roof lights | Red roofs (someone sick inside), blue roofs (protected) | Built; streams in round you anywhere on Earth, every block seeded by its index from home. Town buildings follow the local style of where you are (`scripts/building_style.gd`: brick row houses in the north-east US, stucco in the west, terracotta Mediterranean, stone European blocks, painted Nordic wood, East Asian towers, desert, tropical and concrete), with the style's roof colour; countryside has fields, trees and farmsteads (a house and a barn on some blocks). Street layouts are the same grid everywhere |

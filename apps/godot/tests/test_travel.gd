@@ -29,7 +29,7 @@ func _run() -> void:
 		check(is_equal_approx(b[1], prev_lo), "ladder gap at " + b[2]); prev_lo = b[0]
 	check(is_equal_approx(prev_lo, Scales.PLANCK_L), "ladder ends at the Planck length")
 	check(Scales.band_at(0.0)[2] == "Street" and Scales.band_at(-30.0)[2] == "Below 10^-18 m", "band_at")
-	check(Scales.unbuilt_above() == 18 and Scales.unbuilt_below() == 24, "unbuilt counts %d %d" % [Scales.unbuilt_above(), Scales.unbuilt_below()])
+	check(Scales.unbuilt_above() == 0 and Scales.unbuilt_below() == 24, "unbuilt counts %d %d" % [Scales.unbuilt_above(), Scales.unbuilt_below()])
 	# Travel frames and reach.
 	var Rig = load("res://scripts/zoom_rig.gd")
 	check(Rig.pan_frame(3.0) == "world" and Rig.pan_frame(-3.0) == "micro" and Rig.pan_frame(7.0) == "" and Rig.pan_frame(0.0) == "", "pan_frame")
@@ -278,6 +278,42 @@ func _run() -> void:
 	var fz := 1.0 - pow(10.0, -0.2)
 	check(absf((rig2.micro_y_t - rig2.micro_y) - md.x * fz) < 1e-12, "a pinch among molecules moves the focus toward the membrane under it")
 	ml.queue_free(); rig2.free()
+	# Space: real places for the date, the view's centre moving out, orbiting drags.
+	var Space = load("res://scripts/space_level.gd")
+	var rs = Rig.new(); rs.cam = cam
+	var sp = Space.new(); sp.rig = rs; root.add_child(sp)
+	var e_lon := rad_to_deg(atan2(Space.helio(2, Space.DAYS_J2000).y, Space.helio(2, Space.DAYS_J2000).x))
+	check(absf(e_lon - 89.5) < 1.5, "Earth at the solstice: the Sun seen at 270 degrees (Earth at %.1f)" % e_lon)
+	var sun_m: Vector3 = sp.ecl_basis * (-Space.helio(2, Space.DAYS_J2000))
+	check(sun_m.normalized().dot((Rig.SUN as Vector3).normalized()) > 0.9999, "the Sun sits where the globe's sunlight comes from")
+	var pole: Vector3 = Space.eq_to_ecl(2.53, 89.26)
+	check(pole.dot(Vector3(0.0, sin(Space.EPS), cos(Space.EPS))) > 0.9998, "Polaris lies above Earth's north pole")
+	sun_m *= Space.AU
+	check(sp.centre_m(9.0, sun_m) == Vector3.ZERO and sp.centre_m(12.0, sun_m).is_equal_approx(sun_m), "centre: Earth, then the Sun")
+	var gc_kly: float = ((sp.centre_m(21.7, sun_m) - sun_m) / Space.KLY).length()   # divide first: metres squared overflow a float
+	check(absf(gc_kly - Space.GC_DIST) < 0.5, "centre: the middle of the Milky Way, 26,000 ly from the Sun (%.2f kly)" % gc_kly)
+	check(Space.day_rate(8.0) == 0.0 and Space.day_rate(12.0) > 1.0, "time runs only out where orbits show")
+	sp.update(12.3, 2e12, 2e12 / 1278.0, 1.0)
+	check(sp.planet_nodes[4].visible and not sp.moon.visible and sp.web == null, "solar system: planets, no Moon; the cosmic web not built until needed")
+	check(not sp.ring.visible or float(sp.ring_mat.get_shader_parameter("fade")) > 0.5, "Saturn drawn as a dot still has its rings")
+	sp.update(17.0, 1e17, 1e17 / 1278.0, 1.0)
+	check(sp.web == null and sp._web_task >= 0, "the cosmic web starts building in the background long before it shows")
+	sp.update(25.9, 10.0 ** 25.9, 10.0 ** 25.9 / 1278.0, 1.0)
+	var mw = sp.labels.filter(func(e): return e[1] == "mw_far")
+	check(mw.size() == 1 and (mw[0][0] as Label3D).modulate.a > 0.9, "the Milky Way stays marked at the top of the zoom")
+	sp.update(25.0, 1e25, 1e25 / 1278.0, 1.0)
+	check(sp.web.visible and sp.web_out.visible and not sp.planet_nodes[4].visible and not sp.stars.visible, "top of the zoom: the cosmic web alone")
+	sp.d_off = 4000.0; rs.L = 7.5; sp.visible = false
+	check(sp.d_off == 0.0, "back down to Earth the date is today again, so the Moon and the globe share one Sun")
+	sp.visible = true
+	rs.L = 12.0; rs.yaw = 0.0; rs.tilt = 0.0
+	rs._drag(Vector2(300, 600), Vector2(100.0, 50.0))
+	check(rs.yaw != 0.0 and rs.tilt != 0.0, "a drag in space turns the view round the Sun")
+	var ft := Vector2(rs.world_e_t, rs.world_n_t)
+	rs.L_target = 12.0
+	rs.zoom_at(Vector2(10, 10), 0.5)
+	check(Vector2(rs.world_e_t, rs.world_n_t) == ft and is_equal_approx(rs.L_target, 12.5), "zooming in space stays centred")
+	sp.queue_free(); rs.free()
 	# Globe travel. The globe pick ray finds the focus where it is drawn, and a drag keeps the
 	# place under the finger: dragging down brings the land to the north toward the focus.
 	var rig3 = Rig.new(); rig3.cam = cam

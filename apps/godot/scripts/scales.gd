@@ -9,10 +9,10 @@ const TOP_L := 26.0        # about the width of the observable universe's large-
 
 ## [lo, hi, name, built]
 const LADDER := [
-	[23.0, 26.0, "Cosmic web", false],
-	[19.0, 23.0, "Galaxy", false],
-	[14.0, 19.0, "Stellar neighbourhood", false],
-	[9.0, 14.0, "Solar system", false],
+	[23.0, 26.0, "Cosmic web", true],
+	[19.0, 23.0, "Galaxy", true],
+	[14.0, 19.0, "Stellar neighbourhood", true],
+	[9.0, 14.0, "Solar system", true],
 	[6.4, 9.0, "Planet", true],
 	[3.9, 6.4, "Region", true],
 	[2.4, 3.9, "City", true],
@@ -27,9 +27,8 @@ const LADDER := [
 	[PLANCK_L, -18.0, "Below 10^-18 m", false],
 ]
 
-## The built range. The planet band ends where the whole globe fits (7.72); the atomic band ends
-## inside one carbon atom (-11.0).
-const BUILT_MAX := 7.72
+## The built range: from the cosmic web (26.0) down to inside one carbon atom (-11.0).
+const BUILT_MAX := 26.0
 const BUILT_MIN := -11.0
 
 static func band_at(l: float) -> Array:
