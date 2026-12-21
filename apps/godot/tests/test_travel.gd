@@ -558,6 +558,18 @@ func _run() -> void:
 		if st_i > 0: mv_max = maxf(mv_max, rad_to_deg(mv_prev.angle_to(mdir)))
 		mv_prev = mdir
 	check(mv_max < 15.0, "zooming back to Earth the Moon never whips round (largest step %.1f deg)" % mv_max)
+	# Inside the blend with the date running on past the half-turn: no flip.
+	mv_sp.d_off = 4000.0; mv_rig.L = 11.0; mv_sp.update(11.0, 1e11, 1e11 / 1278.0, 0.0)
+	var e_rate := deg_to_rad(float(Space.PLANETS[2][4]))
+	var d_flip := (2.0 * ceilf((e_rate * 4000.0 / PI - 1.0) / 2.0) + 1.0) * PI / e_rate   # date of the next half-turn
+	var fl_prev := Vector3.ZERO; var fl_max := 0.0
+	for fi in 21:
+		mv_sp.d_off = d_flip - 1.0 + fi * 0.1
+		mv_rig.L = 10.3; mv_sp.update(10.3, pow(10.0, 10.3), pow(10.0, 10.3) / 1278.0, 0.0)
+		var fd: Vector3 = (mv_sp.moon.position - mv_sp.moon_orbit.position).normalized()
+		if fi > 0: fl_max = maxf(fl_max, rad_to_deg(fl_prev.angle_to(fd)))
+		fl_prev = fd
+	check(fl_max < 15.0, "the alignment does not flip as the date passes the half-turn (largest step %.1f deg)" % fl_max)
 	mv_sp.queue_free(); mv_rig.free()
 	# Countryside: the middle of Kansas is fields, not town.
 	var ks_o: Vector2 = Terrain.offset_of(38.5, -98.5)

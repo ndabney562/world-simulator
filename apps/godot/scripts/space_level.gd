@@ -397,6 +397,8 @@ func _start_web() -> void:
 
 ## Turns the worker's points into meshes once it has finished; never waits for it, so a direct
 ## start at the top of the zoom (or a fast zoom out) keeps rendering while the web is worked out.
+var _turn_wraps := 0.0   # whole turns taken off the near-Earth alignment (see update)
+
 func _finish_web() -> bool:
 	_start_web()
 	if not WorkerThreadPool.is_task_completed(_web_task): return false
@@ -482,8 +484,12 @@ func update(l: float, view_m: float, px_m: float, _a: float) -> void:
 	# from, whatever date the orbits have run to: Moon and globe share one Sun without the date
 	# rewinding (which would spin the Moon round its orbit). A rigid turn, so phases are unchanged.
 	var e_lon := func(d: float) -> float: return deg_to_rad(PLANETS[2][3] + PLANETS[2][4] * d)
-	# The shortest turn (at most half a revolution), so a long stay out never spins it round on the way back.
-	var turn: float = wrapf(e_lon.call(DAYS_J2000) - e_lon.call(day), -PI, PI) * (1.0 - smoothstep(9.8, 10.8, l))
+	# The shortest turn (at most about half a revolution), so a long stay out never spins it round on
+	# the way back. Whole turns are counted once, before the blend starts, so the turn stays
+	# continuous while the date runs on inside the blend.
+	var raw: float = e_lon.call(DAYS_J2000) - e_lon.call(day)
+	if l >= 10.8: _turn_wraps = roundf(raw / TAU)
+	var turn: float = (raw - _turn_wraps * TAU) * (1.0 - smoothstep(9.8, 10.8, l))
 	var eb := ecl_basis * Basis(Vector3(0, 0, 1), turn)
 	var sun_m := eb * (-earth_h)
 	var c := centre_m(l, sun_m)
