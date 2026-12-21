@@ -1,13 +1,15 @@
 shader_type spatial;
 // A living skin cell, drawn opaque but shaded as if translucent: the view ray is traced
 // through an analytic nucleus inside, so no transparency sorting is needed.
-// INSTANCE_CUSTOM: x random, y infection 0..1.
+// INSTANCE_CUSTOM: x random, y infection 0..1, z = 1 for a cell that is dividing.
 uniform float outbreak = 0.0;
+uniform float protect = 0.0;     // vaccine: most cells stay uninfected
 uniform float px_u = 0.01;       // cell units (10 um) per pixel at the focus
 varying vec3 v_obj;
 varying vec3 v_cam_obj;
 varying float v_rnd;
 varying float v_inf;
+varying float v_div;
 
 float h3(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 45.164))) * 43758.5453); }
 float n3(vec3 p) {
@@ -18,11 +20,22 @@ float n3(vec3 p) {
 
 void vertex() {
 	v_rnd = INSTANCE_CUSTOM.x;
-	v_inf = INSTANCE_CUSTOM.y * outbreak;
-	// Lumpy, slightly squashed cell body.
+	v_inf = INSTANCE_CUSTOM.y * outbreak * step(protect * 0.75, fract(v_rnd * 7.31));
+	// Lumpy, slightly squashed cell body that slowly churns and drifts.
 	vec3 d = normalize(VERTEX);
-	float lump = 0.10 * (n3(d * 2.2 + v_rnd * 17.0) - 0.5) + 0.03 * (n3(d * 7.0 + v_rnd * 5.0) - 0.5);
-	VERTEX = d * (1.0 + lump);
+	float tt = TIME * 0.12;
+	float lump = 0.10 * (n3(d * 2.2 + v_rnd * 17.0 + tt) - 0.5) + 0.03 * (n3(d * 7.0 + v_rnd * 5.0 - tt * 2.0) - 0.5);
+	vec3 v = d * (1.0 + lump);
+	// Division: the cell stretches, pinches in the middle into two, then (offscreen in time) resets.
+	v_div = 0.0;
+	if (INSTANCE_CUSTOM.z > 0.5) {
+		float ph = fract(TIME / 9.0 + v_rnd);
+		v_div = smoothstep(0.05, 0.75, ph) * (1.0 - smoothstep(0.92, 1.0, ph));
+		v.x *= 1.0 + 0.7 * v_div;
+		v.yz *= 1.0 - 0.6 * v_div * exp(-v.x * v.x * 6.0);
+	}
+	v += 0.04 * vec3(sin(TIME * 0.31 + v_rnd * 20.0), cos(TIME * 0.23 + v_rnd * 13.0), sin(TIME * 0.27 + v_rnd * 7.0));
+	VERTEX = v;
 	v_obj = VERTEX;
 	v_cam_obj = (inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz;
 }
@@ -31,6 +44,7 @@ void fragment() {
 	vec3 rd = normalize(v_obj - v_cam_obj);
 	// Nucleus: sphere of radius 0.42 slightly off centre.
 	vec3 nc = vec3(0.08, -0.05, 0.04) * (v_rnd - 0.5) * 2.0;
+	nc.x += sign(v_obj.x) * 0.55 * v_div;   // two nuclei as it splits
 	float nr = 0.42;
 	vec3 oc = v_obj - nc;
 	float b = dot(oc, rd); float c = dot(oc, oc) - nr * nr; float disc = b * b - c;

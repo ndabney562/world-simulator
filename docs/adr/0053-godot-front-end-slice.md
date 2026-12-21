@@ -31,3 +31,11 @@ and add nothing until he rates the slice 8/10 on his iPhone 16 Pro.
 - Nothing is added to the slice (new scales, verbs, cities) until Noah rates it 8/10.
 - An iOS export and a core link (GDExtension or a coarse snapshot boundary, per the existing
   commands-in / snapshots-out rule) are follow-ups once the gate is passed.
+
+## Amendment 2026-12-20: interventions are part of the slice
+
+Noah rated the first slice recording 3/10 on 2026-12-20, naming four gaps: "scale is not fully
+accounted for - detail is not good enough - movement isn't present - no interventions shows or
+indicated". The slice's scope therefore includes two player interventions, a vaccine and masks with
+distancing, as on-screen toggles whose effect shows at every level. They are part of reaching the
+gate, not additions after it. The rule that nothing else is added before 8/10 is unchanged.

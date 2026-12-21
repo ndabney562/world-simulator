@@ -6,6 +6,8 @@ const LON := -74.030
 var mat: ShaderMaterial
 var atmo: ShaderMaterial
 var t := 0.0
+var spin := 0.0     # sun angle about the Earth axis: day and night sweep across while we look at the globe
+var axis := Vector3.UP
 
 func _ready() -> void:
 	unit_m = 1.0e6; lo = 3.9; hi = 99.0; fade = 0.3
@@ -24,7 +26,9 @@ func _ready() -> void:
 	var east := Vector3(-sin(lo_), 0.0, -cos(lo_))
 	var south := east.cross(up)
 	# Local +X = south (the camera comes in from the south, so north is up on screen), +Z = west.
-	mat.set_shader_parameter("to_earth", Basis(south, up, -east))
+	var te := Basis(south, up, -east)
+	mat.set_shader_parameter("to_earth", te)
+	axis = (te.transposed() * Vector3.UP).normalized()   # Earth's north pole in the local frame
 	var mi := MeshInstance3D.new(); mi.mesh = mesh; mi.material_override = mat
 	mi.position = Vector3(0, -R, 0); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.extra_cull_margin = 16000.0
@@ -40,7 +44,15 @@ func _ready() -> void:
 func update(l: float, view_m: float, px_m: float, a: float) -> void:
 	t += get_process_delta_time()
 	mat.set_shader_parameter("view_m", view_m); mat.set_shader_parameter("px_m", px_m)
-	mat.set_shader_parameter("cloud_shift", t * 0.0004)
+	var dt := get_process_delta_time()
+	mat.set_shader_parameter("cloud_shift", t * 0.0011)
+	# Day and night sweep while the whole globe is in view; back to the city's own sun before we land.
+	if l > 6.3: spin = wrapf(spin + dt * 0.07, -PI, PI)
+	else: spin = lerpf(spin, 0.0, 1.0 - exp(-dt * 1.5))
+	var sd: Vector3 = rig.SUN.rotated(axis, spin)
+	mat.set_shader_parameter("sun_dir", sd); atmo.set_shader_parameter("sun_dir", sd)
+	var pr: float = maxf(rig.vax_k, rig.mask_k * 0.6)
+	mat.set_shader_parameter("protect", pr); mat.set_shader_parameter("g_protect", pr)
 	mat.set_shader_parameter("alpha", a)
 	mat.set_shader_parameter("outbreak", rig.outbreak); mat.set_shader_parameter("g_outbreak", rig.outbreak)
 	get_child(0).position.y = -R - 40.0 / unit_m * smoothstep(4.9, 4.5, l)

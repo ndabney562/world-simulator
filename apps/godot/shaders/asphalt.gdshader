@@ -9,7 +9,9 @@ float vn(vec2 p) {
 	return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
 }
 void vertex() { mp = (to_model * MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+uniform float fade = 1.0;   // < 1 while the street fades: dithered, stays in the opaque pass
 void fragment() {
+	if (fade < 0.999 && fade < fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))))) discard;
 	vec2 p = mp.xz;
 	float grain = vn(p * 40.0) * 0.5 + vn(p * 9.0) * 0.3 + vn(p * 1.3) * 0.2;
 	vec3 col = vec3(0.105, 0.105, 0.11) * (0.8 + 0.4 * grain);

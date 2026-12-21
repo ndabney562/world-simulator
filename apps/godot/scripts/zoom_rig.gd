@@ -14,6 +14,13 @@ var L := 7.6
 var L_target := 7.6
 var outbreak := 0.0      # 0..1, how far the outbreak has spread (one user action starts it)
 var outbreak_on := false
+## Interventions: each is a toggle; *_k eases 0..1 so every level can show it arriving.
+var vaccine := false
+var masks := false
+var vax_k := 0.0
+var mask_k := 0.0
+var day := 0.0
+const R0 := 2.6          # reproduction number with no interventions
 var yaw := 0.0
 var touches := {}   # touch index -> position, for two-finger pinch on iPhone
 var pinch_d := 0.0
@@ -32,9 +39,14 @@ var hud: CanvasLayer
 var nohud := false
 var bench := false   # hold L for 300 frames, print frame times
 var hide_parts: PackedStringArray = []
-## Demo path: [seconds, L]. Eased between keys, so it slows at each named level.
-const DEMO_KEYS := [[0.0, 7.6], [4.0, 7.6], [11.0, 6.0], [16.0, 4.6], [21.0, 3.0], [26.0, 1.4],
-	[31.0, 0.3], [35.0, -0.6], [40.0, -2.4], [45.0, -3.6], [50.0, -4.6], [54.0, -5.95], [57.0, -5.95]]
+## Demo path: [seconds, L]. Holds (two keys at one L) pause at each power of ten.
+const DEMO_KEYS := [[0.0, 7.6], [9.0, 7.6], [14.0, 6.0], [17.0, 6.0], [21.0, 4.6], [24.0, 4.6],
+	[27.5, 3.0], [30.5, 3.0], [34.0, 1.5], [39.0, 1.5], [42.5, 0.25], [45.5, 0.25], [49.0, -1.0],
+	[52.0, -1.0], [55.0, -2.0], [58.0, -2.0], [61.0, -3.0], [63.5, -3.0], [66.5, -4.0], [69.0, -4.0],
+	[72.0, -5.0], [75.5, -5.0], [79.0, -5.95], [88.0, -5.95], [96.0, 7.0], [103.0, 7.0]]
+## Demo actions: [seconds, action].
+const DEMO_ACTS := [[1.5, "outbreak"], [35.5, "masks"], [81.0, "vaccine"]]
+var demo_act := 0
 
 func _ready() -> void:
 	cam = Camera3D.new(); cam.fov = FOV; cam.near = 0.05; cam.far = 20000.0
@@ -70,6 +82,8 @@ func _ready() -> void:
 		elif a == "--demo": demo = true
 		elif a.begins_with("--outbreak="): outbreak = float(a.trim_prefix("--outbreak=")); outbreak_on = outbreak > 0.0
 		elif a == "--nohud": nohud = true
+		elif a == "--vax": vaccine = true; vax_k = 1.0
+		elif a == "--masks": masks = true; mask_k = 1.0
 		elif a.begins_with("--hide="): hide_parts = a.trim_prefix("--hide=").split(",")
 		elif a == "--bench": bench = true
 		elif a.begins_with("--L="): L = float(a.trim_prefix("--L=")); L_target = L
@@ -139,7 +153,13 @@ func pitch_for(l: float) -> float:
 func _process(dt: float) -> void:
 	if demo:
 		demo_t += dt
-		if demo_t > 2.0 and not outbreak_on: start_outbreak()
+		while demo_act < DEMO_ACTS.size() and demo_t >= DEMO_ACTS[demo_act][0]:
+			var act: String = DEMO_ACTS[demo_act][1]
+			if act == "outbreak": start_outbreak()
+			elif act == "masks": set_masks(true)
+			elif act == "vaccine": set_vaccine(true)
+			if hud: hud.flash(act)
+			demo_act += 1
 		L_target = demo_l(demo_t); L = L_target
 		if demo_t > DEMO_KEYS[-1][0]: get_tree().quit()
 	else:
@@ -167,7 +187,13 @@ func _process(dt: float) -> void:
 	# Fog is set per metre, so a street-sized view gets almost none and a city-sized one gets haze.
 	env.fog_density = minf(0.0011, 9.0e-6 * m_per_unit) * smoothstep(4.6, 3.8, L)
 	var px_m := view_m / float(get_viewport().get_visible_rect().size.y)
-	if outbreak_on: outbreak = minf(outbreak + dt / 30.0, 1.0)
+	vax_k = move_toward(vax_k, 1.0 if vaccine else 0.0, dt / 2.5)
+	mask_k = move_toward(mask_k, 1.0 if masks else 0.0, dt / 2.0)
+	if outbreak_on:
+		# Growth follows R: above 1 it spreads (30 s to everywhere at R0), below 1 it recedes.
+		var g := clampf((r_now() - 1.0) / (R0 - 1.0), -0.35, 1.0)
+		outbreak = clampf(outbreak + dt / 30.0 * g, minf(outbreak, 0.08), 1.0)
+		day += dt * 2.0
 	if L < -3.3:
 		env.fog_enabled = true; env.fog_density = 0.03 * smoothstep(-3.3, -3.8, L)
 		env.fog_light_color = Color(0.32, 0.07, 0.09)
@@ -186,7 +212,14 @@ func demo_l(t: float) -> float:
 			return lerpf(DEMO_KEYS[i - 1][1], DEMO_KEYS[i][1], u)
 	return DEMO_KEYS[-1][1]
 
-## The one user action: the outbreak starts at the focus and spreads from there at every level.
+## Reproduction number right now: masks and distance cut contacts, the vaccine cuts infections.
+func r_now() -> float:
+	return R0 * (1.0 - 0.45 * mask_k) * (1.0 - 0.62 * vax_k)
+
+func set_vaccine(on: bool) -> void: vaccine = on
+func set_masks(on: bool) -> void: masks = on
+
+## The first user action: the outbreak starts at the focus and spreads from there at every level.
 func start_outbreak() -> void:
 	outbreak_on = true
 	outbreak = maxf(outbreak, 0.001)

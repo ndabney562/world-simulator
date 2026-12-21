@@ -9,11 +9,12 @@ The only quality gate is Noah's rating on his iPhone (8/10 before anything is ad
 - Import once: `godot --headless --path apps/godot --import`
 - Play: `godot --path apps/godot` (wheel or pinch zooms, drag turns; tap "Start outbreak")
 - Frames: `godot --path apps/godot -- --shots=7.0,5.2,3.4,1.0 --out=<dir>` (one PNG per zoom value; run windowed)
-- Demo and frame times: `godot --path apps/godot -- --demo` (4 s on the Earth, outbreak starts at 2 s and spreads over 30 s,
-  50 s zoom with a pause at each level (`DEMO_KEYS`), 3 s hold; prints median, p95, max and slow frames by L)
+- Demo and frame times: `godot --path apps/godot -- --demo` (about 103 s: outbreak at 1.5 s, a pause at every power of ten
+  (`DEMO_KEYS`), masks switched on at the street, the vaccine at the virus, then back out to the Earth; `DEMO_ACTS`;
+  prints median, p95, max and slow frames by L)
 - Recording: `godot --path apps/godot --write-movie zoom.avi --fixed-fps 60 -- --demo`, then
   `ffmpeg -i zoom.avi -c:v libx264 -pix_fmt yuv420p -crf 20 zoom.mp4`
-- Other flags: `--outbreak=<0..1>` (start already spread), `--L=<value>` (start zoom), `--nohud`,
+- Other flags: `--outbreak=<0..1>` (start already spread), `--masks`, `--vax` (interventions already on), `--L=<value>` (start zoom), `--nohud`,
   `--bench` (hold L for 300 frames and print frame times), `--hide=<node class or name>` (drop parts, to find costs)
 
 ## How the zoom works
@@ -36,6 +37,22 @@ and roofs (city), infected people with a red outline and droplet clouds (street)
 in the skin cells and infected cells turning red (cell). `scripts/hud.gd` names each level, gives
 its scale, one caption line and the day and case count.
 
+## Interventions
+
+Two HUD toggles once the outbreak runs: **Vaccinate** and **Masks + distance** (`set_vaccine`, `set_masks`
+in `zoom_rig.gd`; each eases in as `vax_k` / `mask_k`). They lower R (`r_now()`: 2.6 base, masks x0.55,
+vaccine x0.38), and below R 1 the outbreak shrinks. Each level shows them: blue protected places and a
+halted front (planet, city), masks, people stepping apart, weaker coughs and green vaccinated outlines
+(street), fewer infected cells and Y-shaped antibodies binding the viruses, which then stop entering (cell).
+The HUD has a scale ladder down the right edge and a familiar comparison under the view height.
+
+## Movement
+
+Planet: drifting clouds and day/night turning while the whole Earth is in view. City and street: traffic
+(`car.gdshader`, positions from `TIME`) and four walkers with a procedural Bip01 walk. Body: breathing and a
+pulse in the vein on the back of the hand. Cells: churning, drifting and one dividing cell in view.
+Virus: the focus virus glides in, docks and slips into the cell every 8 s; free viruses drift.
+
 ## State (2026-12-20)
 
 Built: all five levels, the outbreak at every level, HUD, scripted demo.
@@ -50,8 +67,8 @@ near-side buildings hidden below L 1.75, city plate moved under the street), foc
 Open:
 
 1. Not yet run on Noah's iPhone 16 Pro (the only quality gate; 8/10 before anything is added).
-2. L -3.0 to -4.2: some stair-stepping on the surface cells' edges (screen-space normals).
-3. Skin creases at L -1.5 read a little like a regular grid.
+2. Skin: now a warped polygon net with surface-space normals (the grid look and the stair-stepping are gone); the hand at L -0.6 to -1.2 still looks soft next to the skin close-ups.
+3. Mid-zoom Earth (L 5-6): the town patches are flat blobs, and the protected-blue overlay reads as a map tint rather than a place.
 4. Not linked to the Rust core yet: the outbreak is a presentation curve, not `ws-sim` output.
-5. `GeometryInstance3D.transparency` is ignored by the Mobile renderer, so the street, crowd and person stay opaque until their level hides (a clean cut on the recording). A material fade would make it a true cross-fade.
+5. Fades now use alpha-hash material copies (`set_tree_alpha` in `zoom_level.gd`), since the Mobile renderer ignores `GeometryInstance3D.transparency`; dithered, so they can shimmer on the phone.
 6. Touch: one finger orbits, two fingers pinch to zoom (tested in code only; first device run is the iPhone gate).

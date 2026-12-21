@@ -10,7 +10,14 @@ var cmat: ShaderMaterial
 var vmat: ShaderMaterial
 var smat: ShaderMaterial
 var surface: MeshInstance3D
-
+var vir: MultiMeshInstance3D
+var abs_mm: MultiMesh
+var vbase: Array[Transform3D] = []    # resting transform of each virus
+var vrnd := PackedFloat32Array()      # per virus: random, for drift and for masks thinning them out
+var ab_of := PackedInt32Array()       # antibody -> virus index
+var ab_rel: Array[Transform3D] = []   # antibody pose relative to its virus (unit-radius virus space)
+var clock := 0.0
+const DOCK_T := 8.0                   # seconds for one dock-and-enter cycle
 func _ready() -> void:
 	unit_m = 1.0e-5; lo = -99.0; hi = -2.9; fade = 0.35
 	dir = Vector3(cos(deg_to_rad(PITCH)), sin(deg_to_rad(PITCH)), 0.0)
@@ -26,9 +33,14 @@ func _ready() -> void:
 	cells.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(cells)
 	vmat = ShaderMaterial.new(); vmat.shader = load("res://shaders/virus.gdshader")
-	var vir := MultiMeshInstance3D.new(); vir.multimesh = _viruses(); vir.material_override = vmat
+	vir = MultiMeshInstance3D.new(); vir.multimesh = _viruses(); vir.material_override = vmat
 	vir.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(vir)
+	var ai := MultiMeshInstance3D.new(); ai.multimesh = _antibodies()
+	var am := StandardMaterial3D.new(); am.albedo_color = Color(0.95, 0.88, 0.5); am.roughness = 0.5
+	am.emission_enabled = true; am.emission = Color(0.9, 0.8, 0.35); am.emission_energy_multiplier = 0.35
+	ai.material_override = am; ai.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ai)
 
 func _seg_dist(p: Vector3) -> float:
 	var t := maxf(p.dot(dir), 0.0)
@@ -55,7 +67,8 @@ func _cells() -> MultiMesh:
 				var b := Basis(Vector3(rng.randf(), rng.randf(), rng.randf()).normalized(), rng.randf() * TAU)
 				b = Basis().scaled(Vector3(r * (1.0 - 0.45 * flat), r * (1.0 + 0.15 * flat), r * (1.0 + 0.15 * flat))) * b
 				var inf := clampf(1.6 - (p - centre).length() / 1.6, 0.0, 1.0) * (1.0 if rng.randf() < 0.75 else 0.0)
-				xf.append(Transform3D(b, p)); cd.append(Color(rng.randf(), inf, 0.0, 0))
+				var div := 1.0 if (p.x > SURF - 2.0 - 1.3 * 2 and rng.randf() < 0.12) else 0.0
+				xf.append(Transform3D(b, p)); cd.append(Color(rng.randf(), inf, div, 0))
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true
 	var sm := SphereMesh.new(); sm.radius = 1.0; sm.height = 2.0; sm.radial_segments = 32; sm.rings = 16
 	# Nearest to the camera first, so the depth test rejects most of the hidden cells' pixels.
@@ -106,14 +119,76 @@ func _viruses() -> MultiMesh:
 		xf.append(Transform3D(rb.call().scaled(Vector3.ONE * VIRUS_R * rng.randf_range(0.9, 1.1)), p))
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = _virus_mesh(); mm.instance_count = xf.size()
-	for n in xf.size(): mm.set_instance_transform(n, xf[n])
+	for n in xf.size():
+		mm.set_instance_transform(n, xf[n]); vbase.append(xf[n]); vrnd.append(rng.randf())
+	vrnd[0] = 1.0   # the docking virus is never thinned out by masks
 	return mm
+
+## An antibody: a Y of three short rods, ~0.5 virus radii tall. Tips of the arms point along -Y,
+## so a pose that puts -Y at the virus centre binds the arms onto the spikes.
+func _antibody_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rod := CapsuleMesh.new(); rod.radius = 0.045; rod.height = 0.3; rod.radial_segments = 6; rod.rings = 2
+	add_prim(st, rod, Transform3D(Basis(), Vector3(0, 0.15, 0)), Color.WHITE)
+	for sgn in [-1.0, 1.0]:
+		var b := Basis(Vector3(0, 0, 1), sgn * 2.5)
+		add_prim(st, rod, Transform3D(b, Vector3(sgn * 0.09, -0.06, 0)), Color.WHITE)
+	st.index()
+	return st.commit()
+
+func _antibodies() -> MultiMesh:
+	var rng := RandomNumberGenerator.new(); rng.seed = 21
+	for v in vbase.size():
+		var n := 14 if v == 0 else 7
+		for k in n:
+			var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
+			var b := Basis(Quaternion(Vector3.UP, d)).rotated(d, rng.randf() * TAU)
+			ab_rel.append(Transform3D(b, d * 1.62)); ab_of.append(v)
+	abs_mm = MultiMesh.new(); abs_mm.transform_format = MultiMesh.TRANSFORM_3D
+	abs_mm.mesh = _antibody_mesh(); abs_mm.instance_count = ab_rel.size()
+	return abs_mm
+
+## Where each virus is now: free ones drift, the focus one docks and slips in, masks thin them out.
+func _virus_now(i: int) -> Transform3D:
+	var t := vbase[i]
+	var r := vrnd[i]
+	var keep := smoothstep(rig.mask_k * 0.55 - 0.05, rig.mask_k * 0.55 + 0.05, r) if i > 0 else 1.0
+	if i == 0:
+		var c := fmod(clock, DOCK_T) / DOCK_T
+		var v: float = rig.vax_k
+		var gap := VIRUS_R * (12.0 * (1.0 - smoothstep(0.0, 0.45, c)) + 1.6 * v)   # glides in; held off when vaccinated
+		var enter := smoothstep(0.6, 0.9, c) * (1.0 - v)
+		var pos := dir * (VIRUS_R * 1.25 + gap - VIRUS_R * 2.6 * enter)
+		var s := 1.0 - smoothstep(0.82, 0.95, c) * (1.0 - v)
+		return Transform3D(t.basis.rotated(dir, clock * 0.3) * s, pos)
+	if i > 26:
+		var off := Vector3(sin(clock * 0.4 + r * 30.0), cos(clock * 0.33 + r * 17.0), sin(clock * 0.37 + r * 9.0)) * VIRUS_R * 3.0
+		t.origin += off
+		t.basis = t.basis.rotated(Vector3(r, 1.0 - r, 0.5).normalized(), clock * (0.2 + r * 0.3))
+	t.basis = t.basis * keep
+	return t
 
 func update(l: float, view_m: float, px_m: float, a: float) -> void:
 	var px_u := px_m / unit_m
 	cmat.set_shader_parameter("px_u", px_u)
 	cmat.set_shader_parameter("outbreak", rig.outbreak)
 	vmat.set_shader_parameter("outbreak", rig.outbreak)
+	vmat.set_shader_parameter("vax", rig.vax_k)
+	cmat.set_shader_parameter("protect", rig.vax_k)
+	clock += get_process_delta_time()
+	var mm := vir.multimesh
+	var now: Array[Transform3D] = []
+	for i in vbase.size():
+		var t := _virus_now(i); now.append(t); mm.set_instance_transform(i, t)
+	# Antibodies arrive one by one once the vaccine is on, each binding onto its virus.
+	var vk: float = rig.vax_k * minf(rig.outbreak * 4.0, 1.0)
+	for k in ab_rel.size():
+		var arrive := smoothstep(float(k % 7) / 7.0 * 0.6, float(k % 7) / 7.0 * 0.6 + 0.4, vk)
+		var rel := ab_rel[k]
+		rel.origin *= 1.0 + 2.5 * (1.0 - arrive)   # they come in from further out
+		var t := now[ab_of[k]] * rel.scaled(Vector3.ONE * maxf(rig.outbreak, 0.0001))   # the virus mesh scales with outbreak
+		t.basis = t.basis * maxf(arrive, 0.0001)
+		abs_mm.set_instance_transform(k, t)
 	# The dead outer layer thins away as the camera reaches it.
 	var cam_u := 1.374 * view_m / unit_m
 	smat.set_shader_parameter("px_mm", px_m * 1000.0)
