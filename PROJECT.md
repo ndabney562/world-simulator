@@ -39,3 +39,14 @@ Noah, 2026-12-14: "I don't like that you've prioritized 12 cities so heavily in 
 - [x] Goal loop: 3 missions at a time, score and stars, verbs unlocked by playing, in Explore and the campaign
 - [x] Graphics bar: lit globe with city lights and clouds, real planets, person on the street, soft tissue
 - [x] Fresh reviewer scores every scale 7+ at phone size before and after a cast
+
+### Godot slice (ADR 0053, Noah 2026-12-20)
+
+Noah rated the app 2/10 and said yes to Asks #11: one deep Godot slice, web paused, nothing added until he rates it 8/10 on his iPhone 16 Pro.
+
+- [x] One unbroken zoom from the whole Earth to one virus on a skin cell (`apps/godot/`)
+- [x] One outbreak, started by one tap, visible at planet, city, street and cell
+- [x] 60 fps median on the Mac, recording sent to Noah
+- [ ] iOS export running on Noah's iPhone 16 Pro
+- [ ] Noah rates the slice 8/10
+
