@@ -295,8 +295,17 @@ func _run() -> void:
 	check(Space.day_rate(8.0) == 0.0 and Space.day_rate(12.0) > 1.0, "time runs only out where orbits show")
 	sp.update(12.3, 2e12, 2e12 / 1278.0, 1.0)
 	check(sp.planet_nodes[4].visible and not sp.moon.visible and sp.web == null, "solar system: planets, no Moon; the cosmic web not built until needed")
+	check(not sp.ring.visible or float(sp.ring_mat.get_shader_parameter("fade")) > 0.5, "Saturn drawn as a dot still has its rings")
+	sp.update(17.0, 1e17, 1e17 / 1278.0, 1.0)
+	check(sp.web == null and sp._web_task >= 0, "the cosmic web starts building in the background long before it shows")
+	sp.update(25.9, 10.0 ** 25.9, 10.0 ** 25.9 / 1278.0, 1.0)
+	var mw = sp.labels.filter(func(e): return e[1] == "mw_far")
+	check(mw.size() == 1 and (mw[0][0] as Label3D).modulate.a > 0.9, "the Milky Way stays marked at the top of the zoom")
 	sp.update(25.0, 1e25, 1e25 / 1278.0, 1.0)
 	check(sp.web.visible and sp.web_out.visible and not sp.planet_nodes[4].visible and not sp.stars.visible, "top of the zoom: the cosmic web alone")
+	sp.d_off = 4000.0; rs.L = 7.5; sp.visible = false
+	check(sp.d_off == 0.0, "back down to Earth the date is today again, so the Moon and the globe share one Sun")
+	sp.visible = true
 	rs.L = 12.0; rs.yaw = 0.0; rs.tilt = 0.0
 	rs._drag(Vector2(300, 600), Vector2(100.0, 50.0))
 	check(rs.yaw != 0.0 and rs.tilt != 0.0, "a drag in space turns the view round the Sun")
