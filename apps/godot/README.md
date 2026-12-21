@@ -14,7 +14,8 @@ The only quality gate is Noah's rating on his iPhone (8/10 before anything is ad
   - mouse: left drag as one finger, right drag turns, wheel zooms at the cursor.
 - Test: `godot --headless --path apps/godot -s tests/test_travel.gd` (exit 0 = pass: units from gigaparsecs to the
   Planck length, the ladder has no gaps, L survives both ends, drag and zoom-at-point move the focus the right way,
-  reach limits hold)
+  reach limits hold, every city block and every cell is the same from any build centre, the start point is its
+  own street anchor, titles follow the focus)
 - Frames: `godot --path apps/godot -- --shots=7.0,5.2,3.4,1.0 --out=<dir>` (one PNG per zoom value; run windowed)
 - Demo and frame times: `godot --path apps/godot -- --demo` (about 103 s: outbreak at 1.5 s, a pause at every power of ten
   (`DEMO_KEYS`), masks switched on at the street, the vaccine at the virus, then back out to the Earth; `DEMO_ACTS`;
@@ -37,9 +38,13 @@ building placement.
 Travel (`zoom_rig.gd`): the focus is two 64-bit pairs, metres east/north of the start point (world frame:
 planet, city, street) and metres along the skin (micro frame: skin, cells). Each level slides under the fixed
 camera by that offset (`ZoomLevel.frame`); the skin slides its pattern instead (`offset_mm`), so the skin is
-unbounded. The cell lattice is finite, so it keeps its own origin, re-based to the current skin spot whenever
-cells are out of view. How far the world focus may go depends on what that scale has built (`world_reach`: 20 km
-of region, 1.2 km of city, none yet at the street). `scripts/scales.gd` holds the whole ladder (L +26 to the
+unbounded. Content streams in round the focus (step 2): the city (`city_level.gd`) seeds every block by its
+grid index and rebuilds 1.5 km round the street anchor on a worker thread as you travel, and the hand-built
+street with its person moves to that anchor, the nearest street on land (`anchor_for`), so zooming in anywhere
+lands on a real street; the cell lattice (`cell_level.gd`) seeds every cell by its lattice index and rebuilds
+round the focus, a focus cell sits under it, and the cell shader clears the line of sight. Reach
+(`world_reach`): anywhere on the region's 100 km terrain map (40 km from the start) above L 3.0, then closing in
+on the street anchor; 10 cm of skin and of tissue. Titles name the modelled place only where the view is on it. `scripts/scales.gd` holds the whole ladder (L +26 to the
 Planck length, -34.8) and readable units for all of it; the zoom is clamped to the built part, and the HUD
 ladder names how many powers of ten above and below are not built yet.
 
@@ -82,13 +87,13 @@ stated reason there is none). One row per scale, L = log10 of the view height in
 | Galaxy (22 to 19) | The Milky Way's arms, bulge and dust lanes, star fields; the Sun's position marked | Orbit and pan across the disc | Rotation, twinkle, a pulsar | None visible (same reason); marker and status only | Not built |
 | Stellar neighbourhood (18 to 14) | Nearby stars at real positions and colours, nebulae | Fly between stars; tap a star to travel | Stars' proper motion, flares | None visible (same reason) | Not built |
 | Solar system (13 to 9) | Sun, planets on real orbits, the Moon, asteroid belt | Orbit any body; tap to travel | Planets orbiting, spin, comet tails | None visible on other bodies; Earth glows faintly at night where the outbreak is | Not built |
-| Planet (9 to 6.4) | Earth with clouds, night lights, atmosphere | Drag turns the globe; tap anywhere to set where the zoom goes | Clouds, day/night | Red glow where it has spread; blue protected places; the front stops or shrinks with R | Built; drag turns the globe about the start point (travel round the globe: step 2) |
-| Region (6.4 to 3.9) | Coasts, towns and cities from the Earth map, anywhere on land | Pan across the map; content streams in around you | Clouds' shadows, traffic glow at night | Red towns, blue protected towns, front speed from R | Built for the New York area; pan and zoom at a point within 20 km of the start (step 1) |
-| City (3.9 to 2.4) | Blocks, buildings, parks, roads, generated per block for any city | Pan and fly over the city | Traffic, roof lights | Red roofs (someone sick inside), blue roofs (protected) | Built within 1.5 km of the start; pan within 1.2 km (step 1) |
-| Street (2.4 to -0.3) | Any block: buildings, shops, trees, cars, people | Walk or fly along any street and around the block | Cars, walkers, coughs | Red and green outlines, masks, people stepping apart, weaker coughs | One hand-built block; no travel yet (drag turns the view) |
+| Planet (9 to 6.4) | Earth with clouds, night lights, atmosphere | Drag turns the globe; tap anywhere to set where the zoom goes | Clouds, day/night | Red glow where it has spread; blue protected places; the front stops or shrinks with R | Built; drag turns the globe about the start point (travel round the globe: next part of step 2) |
+| Region (6.4 to 3.9) | Coasts, towns and cities from the Earth map, anywhere on land | Pan across the map; content streams in around you | Clouds' shadows, traffic glow at night | Red towns, blue protected towns, front speed from R | Built for the New York area; travel 40 km from the start, the whole terrain map (step 2). Coasts come from a 7 km Earth texture, so bays and rivers narrower than that are missing |
+| City (3.9 to 2.4) | Blocks, buildings, parks, roads, generated per block for any city | Pan and fly over the city | Traffic, roof lights | Red roofs (someone sick inside), blue roofs (protected) | Built; streams in round you, every block seeded by its grid index, anywhere on the terrain map (step 2) |
+| Street (2.4 to -0.3) | Any block: buildings, shops, trees, cars, people | Walk or fly along any street and around the block | Cars, walkers, coughs | Red and green outlines, masks, people stepping apart, weaker coughs | One hand-built block, which moves to the nearest street on land wherever you zoom in (step 2); walking along the street is not built yet (drag turns the view) |
 | Body (-0.3 to -2.6) | One person, chosen by tapping; her hand and arm | Orbit the person; travel along the skin | Breathing, pulse | Mask on her face; green outline when vaccinated | One person, fixed point |
 | Skin (-2.6 to -4.6) | Furrows, hairs, pores, flaking skin cells | Pan over the skin in any direction (unbounded) | Pulse, virus specks landing | Fewer specks with masks | Built; pan over 10 cm of skin, pattern unbounded (step 1) |
-| Cell (-4.6 to -6.5) | Living skin cells with nuclei, viruses in the gaps | Pan through the tissue in any direction | Cells drifting and dividing, a virus docking | Infected cells red; antibodies bind viruses; fewer viruses with masks | Built; pan 60 µm around where you entered (step 1) |
+| Cell (-4.6 to -6.5) | Living skin cells with nuclei, viruses in the gaps | Pan through the tissue in any direction | Cells drifting and dividing, a virus docking | Infected cells red; antibodies bind viruses; fewer viruses with masks | Built; travel 10 cm through the tissue, cells streamed and seeded by lattice index (step 2) |
 | Molecular (-6.5 to -8.5) | One virus: envelope, spike proteins, an antibody, a drug molecule | Orbit the virus, pan to its neighbours | Spikes flexing, binding and unbinding | Antibody covers the spike's binding tip; the drug sits in its pocket | Not built |
 | Atomic (-8.5 to -11) | Atoms of the binding site with electron clouds and hydrogen bonds | Orbit and pan along the protein surface | Thermal jiggle, bonds forming and breaking | The drug's hydrogen bonds hold it in the pocket (vaccine and masks show no change here, stated) | Not built |
 | Nucleus (-11 to -14.5) | A carbon-12 nucleus: protons and neutrons | Orbit; pan to neighbouring atoms' nuclei | Nucleons jostling | None: biology has no effect on nuclei (stated) | Not built |

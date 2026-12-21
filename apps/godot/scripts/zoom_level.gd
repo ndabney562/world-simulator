@@ -10,6 +10,9 @@ var fade := 0.25   # width in L of the fade at each end
 ## Which travel frame moves this level: "world" (east/north offset), "cell" (local part of the
 ## skin offset), or "" (it does not slide; skin_level moves its pattern instead).
 var frame := ""
+## For a "world" level: where its content sits, in local metres from the start point (the street
+## level moves to the block the street is built at).
+var anchor_m := Vector3.ZERO
 
 func apply(l: float, view_m: float, m_per_unit: float, px_m: float) -> void:
 	var on := l > lo and l < hi

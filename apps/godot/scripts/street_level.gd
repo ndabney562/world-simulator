@@ -222,6 +222,7 @@ func _cough(at: Vector3, facing: float) -> CPUParticles3D:
 	return cp
 
 func update(l: float, _view_m: float, _px_m: float, a: float) -> void:
+	anchor_m = Terrain.to_local(rig.anchor_g)
 	var dt := get_process_delta_time(); clock += dt
 	var sa := smoothstep(hi, hi - fade, l) * smoothstep(-0.9, -0.3, l)
 	if sa > 0.0:

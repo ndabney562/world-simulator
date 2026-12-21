@@ -33,7 +33,39 @@ func _run() -> void:
 	# Travel frames and reach.
 	var Rig = load("res://scripts/zoom_rig.gd")
 	check(Rig.pan_frame(3.0) == "world" and Rig.pan_frame(-3.0) == "micro" and Rig.pan_frame(7.0) == "" and Rig.pan_frame(0.0) == "", "pan_frame")
-	check(Rig.world_reach(1.0) == 0.0 and Rig.world_reach(3.9) == 1200.0, "world_reach")
+	check(Rig.world_reach(1.0) == 0.0 and Rig.world_reach(3.0) == 900.0 and Rig.world_reach(3.9) == Rig.REGION_REACH, "world_reach")
+	# Cells are seeded by lattice index: two builds 4 cells apart draw the same cells where they overlap.
+	var Cell = load("res://scripts/cell_level.gd")
+	var dv := Vector3(cos(deg_to_rad(50.0)), sin(deg_to_rad(50.0)), 0.0)
+	var c1: Dictionary = Cell.generate(Vector2(30.0, 0.0), dv)
+	var c2: Dictionary = Cell.generate(Vector2(30.0 + 4.0 * 1.22, 0.0), dv)
+	var seen := {}
+	for t in c1["xf"]:
+		if absf(t.origin.y - 32.4) < 2.0 and absf(t.origin.z) < 2.0: seen[t.origin.snapped(Vector3.ONE * 0.001)] = true
+	var hit := 0
+	for t in c2["xf"]:
+		if seen.has(t.origin.snapped(Vector3.ONE * 0.001)): hit += 1
+	check(seen.size() > 10 and hit == seen.size(), "cells are the same from any build centre (%d of %d)" % [hit, seen.size()])
+	var Hud = load("res://scripts/hud.gd")
+	check(Hud.place_title("One block, 72nd St", Vector2.ZERO, Vector2.ZERO) == "One block, 72nd St" \
+		and Hud.place_title("One block, 72nd St", Vector2(260, 0), Vector2(260, 0)) == "One block" \
+		and Hud.place_title("Bay Ridge, Brooklyn", Vector2.ZERO, Vector2(6000, 0)).ends_with("6.0 km from Bay Ridge"), "titles follow the focus")
+	# The start point is a street on land, so the hand-built block stays where it was modelled.
+	var City = load("res://scripts/city_level.gd")
+	check(City.anchor_for(Vector2.ZERO, Vector2(1, 1)) == Vector2.ZERO, "start point is its own street anchor")
+	var far_a: Vector2 = City.anchor_for(Vector2(6000, -3000), Vector2.ZERO)
+	check(far_a.distance_to(Vector2(6000, -3000)) < 800.0 and City.street_ok(far_a), "a street is found near a far focus (%s)" % far_a)
+	# Every block has its own seed: two builds centred 300 m apart agree on the trees they share.
+	var g1: Dictionary = City.generate(Vector2.ZERO, 10.0)
+	var g2: Dictionary = City.generate(Vector2(260, 0), 10.0)
+	var near := {}
+	for t in g1["txf"]:
+		var o: Vector3 = t.origin * 10.0
+		if Vector2(-o.z, o.x).length() < 200.0: near[o.snapped(Vector3.ONE * 0.01)] = true
+	var same := 0
+	for t in g2["txf"]:
+		if near.has((t.origin * 10.0).snapped(Vector3.ONE * 0.01)): same += 1
+	check(near.size() > 20 and same == near.size(), "blocks are the same from any build centre (%d of %d)" % [same, near.size()])
 	# Dragging: with the default view (north up), a drag to the right carries the ground east, so
 	# the focus moves west; a drag down carries it south, so the focus moves north.
 	var rig = Rig.new(); var cam := Camera3D.new(); cam.fov = 40.0; rig.cam = cam
@@ -54,6 +86,13 @@ func _run() -> void:
 	# Reach: the focus target never leaves what the scale has built.
 	rig.world_e_t = 5000.0; rig._clamp_targets()
 	check(absf(rig.world_e_t - Rig.world_reach(rig.L_target)) < 0.01, "city reach clamps (%f)" % rig.world_e_t)
+	# Below L 3.0 the reach is round the street anchor, not the start point.
+	rig.anchor_g = Vector2(2600, -840); rig.world_e_t = 0.0; rig.world_n_t = 0.0; rig.L_target = 2.4
+	rig._clamp_targets()
+	check(absf(Vector2(rig.world_e_t - 2600.0, rig.world_n_t - 840.0).length() - 300.0) < 0.01, "reach closes in on the street anchor")
+	rig.L_target = 4.0; rig.world_e_t = 90000.0; rig.world_n_t = 0.0; rig._clamp_targets()
+	check(absf(rig.world_e_t - Rig.REGION_REACH) < 0.01, "region reach is the terrain map")
+	rig.anchor_g = Vector2.ZERO; rig.L_target = 3.0
 	# Zooming twice before the view settles still lands the point under the cursor: the second
 	# shift is measured from the current focus, not from the first target.
 	rig.world_e = 0.0; rig.world_n = 0.0; rig.world_e_t = 0.0; rig.world_n_t = 0.0
@@ -79,7 +118,7 @@ func _run() -> void:
 	rig._update_focus(0.016)   # L -2.2: cells out of view, so their origin follows the skin spot
 	check(is_equal_approx(rig.cell_oy, rig.micro_y), "cell origin re-bases while cells are hidden")
 	rig.L = -4.4; rig.L_target = -4.4
-	rig.micro_y_t = 0.004 + 1.0e-3; rig._clamp_targets()
+	rig.micro_y_t = 0.004 + 1.0; rig._clamp_targets()
 	check(absf(rig.micro_y_t - (rig.cell_oy + rig.CELL_REACH)) < 1e-9, "cell reach clamps around its origin (%.7f)" % rig.micro_y_t)
 	# Zooming back out returns each frame to the spot its outer scale is built around.
 	rig.L_target = 0.0; rig._update_focus(0.016)
