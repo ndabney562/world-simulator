@@ -224,8 +224,23 @@ static func clip_to_tile(pg: Array, ext: float) -> Array:
 		out.append([rings, cuts])
 	return out
 
+## The point a piece of a cut building is keyed by, in tile units; INF for a whole building. A tile
+## corner inside the building is shared by all its pieces round that corner; otherwise the pieces
+## either side of one seam share their cut edges, so the lowest cut-edge end matches.
+static func cut_key(rings: Array, cuts: Array, ext: float) -> Vector2:
+	var best := Vector2.INF
+	for i in cuts.size():
+		var fl: PackedByteArray = cuts[i]; var r: PackedVector2Array = rings[i]
+		for k in fl.size():
+			if fl[k] == 0: continue
+			for q in [r[k], r[(k + 1) % r.size()]]:
+				var corner := (absf(q.x) < 1e-3 or absf(q.x - ext) < 1e-3) and (absf(q.y) < 1e-3 or absf(q.y - ext) < 1e-3)
+				if corner: return q
+				if best == Vector2.INF or q.y < best.y - 1e-3 or (absf(q.y - best.y) <= 1e-3 and q.x < best.x): best = q
+	return best
+
 ## Decoded tile -> features in ground metres of the current field (Terrain.ground_of):
-## {"buildings": [[rings, h, min_h, cuts, id]], "roads": [[line, class, own pieces]], "water": [rings], "park": [rings]},
+## {"buildings": [[rings, h, min_h, cuts, key]], "roads": [[line, class, own pieces]], "water": [rings], "park": [rings]},
 ## where rings[0] is the outline and the rest are holes (courtyards, islands).
 static func to_ground(t: Vector2i, d: Dictionary) -> Dictionary:
 	var a := lat_lon_of(t, 0.0, 0.0); var b := lat_lon_of(t, 1.0, 1.0)
@@ -247,10 +262,10 @@ static func to_ground(t: Vector2i, d: Dictionary) -> Dictionary:
 					var rr := []
 					for r in part[0]: rr.append(conv.call(r, ext))
 					if into == "buildings":
-						# A building cut by tile seams is keyed (look, stand-in height) by its map id, which
-						# every tile's piece shares; a whole building by where it stands.
-						var hm := building_h(f["tags"])
-						out[into].append([rr, hm.x, hm.y, part[1], int(f.get("id", -1)) if not part[1].is_empty() else -1])
+						# A building cut by tile seams is keyed (look, stand-in height) by a point on the
+						# seam every piece shares (map ids group many buildings, so they cannot key it).
+						var hm := building_h(f["tags"]); var key := cut_key(part[0], part[1], ext)
+						out[into].append([rr, hm.x, hm.y, part[1], key if key == Vector2.INF else conv.call(PackedVector2Array([key]), ext)[0]])
 					else: out[into].append(rr)
 	polys.call("building", func(tg): return not tg.get("hide_3d", false), "buildings")
 	polys.call("water", func(_tg): return true, "water")

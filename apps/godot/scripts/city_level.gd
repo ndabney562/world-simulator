@@ -391,9 +391,10 @@ func settle_anchor(f: Vector2, reach: float) -> bool:
 	# Coming down onto a street drawn without map data that is due here: wait for the data (a
 	# little while, DIVE_WAIT_MS), so the street is put on a real road rather than a made-up one.
 	# A street the player is already on is never moved.
-	var map_due: bool = wants_map and not _osm_off and not built_osm and not Terrain.at_home(f) and not (rig != null and rig.L < 3.05)
+	var can_wait: bool = wants_map and not _osm_off and not Terrain.at_home(f) and not (rig != null and rig.L < 3.05)
+	var map_due: bool = can_wait and not built_osm   # the street in reach was drawn without map data
 	if f.distance_to(built_anchor) <= reach and built_street and not map_due: return true
-	if map_due and not _tiles_in(focus_q(f)):   # before any refusal: the map may hold a road the town lacks
+	if can_wait and not _tiles_in(focus_q(f)):   # before any refusal: the map may hold a road the town lacks
 		if _dive_since < 0: _dive_since = Time.get_ticks_msec(); _dive_f = f
 		if _dive_waiting(): settle_waiting = true; return false
 	else: _dive_since = -1
@@ -571,6 +572,13 @@ static func _osm_anchor(c: Vector2, grounds: Array) -> Vector2:
 
 ## [anchor, walk limits]: _osm_anchor's anchor, and how far (m) the mapped street runs straight
 ## west (x) and east (y) of it, which the walk keeps to. Limits are INF when nothing snapped.
+## A building's seed from the point it is keyed by: a cut building's key (shared by its pieces,
+## rounded to 10 m so the tiles' tiny rounding differences agree), else its first corner.
+static func piece_seed(p: Vector2, cut: bool) -> int:
+	var ll := Terrain.lat_lon(p)
+	var q := 1e4 if cut else 1e5
+	return hash(Vector2i(roundi(ll.x * q), roundi(ll.y * q)))
+
 ## Whether a mapped height is the tiles' stand-in for a building mapped without one, on a building
 ## big enough (or cut at a tile seam, so its size is unknown) to take the local height instead. A
 ## real short height (a 3 m garage) is kept.
@@ -672,11 +680,9 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 			for q in outer: bb = bb.expand(q)
 			if hole.grow(2.0).intersects(bb): continue
 			var cuts: Array = bl[3] if bl.size() > 3 else []
-			var fid: int = bl[4] if bl.size() > 4 else -1
-			var cut := not cuts.is_empty()
-			var bl_ll := Terrain.lat_lon(outer[0])
-			var rng := RandomNumberGenerator.new()
-			rng.seed = hash(fid) if cut and fid >= 0 else hash(Vector2i(roundi(bl_ll.x * 1e5), roundi(bl_ll.y * 1e5)))   # pieces of a cut building match
+			var key: Vector2 = bl[4] if bl.size() > 4 else Vector2.INF
+			var cut := key != Vector2.INF
+			var rng := RandomNumberGenerator.new(); rng.seed = piece_seed(outer[0] if not cut else key, cut)   # pieces of a cut building match
 			var h: float = bl[1]; var mn: float = bl[2]
 			# No height in the data (the tiles' 5 m stand-in): the local style's, except for sheds.
 			if _stand_in_h(h, cut, absf(OsmTiles.ring_area(outer))): h = rng.randf_range(hr.x, hr.y)

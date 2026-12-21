@@ -184,14 +184,18 @@ func _initialize() -> void:
 				elif absf(p0.z + seam_x) < 0.01 and absf(p1.z + seam_x) < 0.01 and absf(p2.z + seam_x) < 0.01: seam_walls += 1
 	check(absf(roof_a - (232.0 * 200.0 - 70.0 * 80.0)) < 2.0, "a seam building's two halves roof it once (%.0f m2)" % roof_a)
 	check(seam_walls == 0 and in_court == 0, "no wall along the seam, the courtyard open (%d walls, %d in yard)" % [seam_walls, in_court])
-	# A building over a four-tile corner: every tile's piece carries the same map id (one look, one height).
-	var ids := []
-	for q in 4:
-		var dx := 0.0 if q % 2 == 0 else -4096.0; var dy := 0.0 if q < 2 else -4096.0
-		var sq4 := PackedVector2Array([Vector2(4000 + dx, 4000 + dy), Vector2(4200 + dx, 4000 + dy), Vector2(4200 + dx, 4200 + dy), Vector2(4000 + dx, 4200 + dy)])
-		var fk := {"building": {"extent": 4096.0, "features": [{"id": 777, "type": 3, "tags": {}, "geom": [sq4]}]}}
-		for bl in OsmTiles.to_ground(t + Vector2i(q % 2, q / 2), fk)["buildings"]: ids.append(bl[4])
-	check(ids == [777, 777, 777, 777], "a building's pieces round a tile corner share one key %s" % [ids])
+	# A building over a four-tile corner, and one over a single seam, each grouped under a different
+	# map id in every tile (as tiles do): all its pieces get one seed (one look, one stand-in height).
+	for case in [[4000.0, 4000.0, 4], [4000.0, 1000.0, 2]]:
+		var seeds := []
+		for q in case[2]:
+			var dx := 0.0 if q % 2 == 0 else -4096.0; var dy := 0.0 if q < 2 else -4096.0
+			var x0: float = case[0] + dx; var y0: float = case[1] + dy
+			var sq4 := PackedVector2Array([Vector2(x0, y0), Vector2(x0 + 200, y0), Vector2(x0 + 200, y0 + 200), Vector2(x0, y0 + 200)])
+			var fk := {"building": {"extent": 4096.0, "features": [{"id": 1000 + q, "type": 3, "tags": {}, "geom": [sq4]}]}}
+			for bl in OsmTiles.to_ground(t + Vector2i(q % 2, q / 2), fk)["buildings"]:
+				seeds.append(City2.piece_seed(bl[4], true) if bl[4] != Vector2.INF else -1)
+		check(seeds.size() == case[2] and seeds.count(seeds[0]) == seeds.size() and seeds[0] != -1, "a cut building's %d pieces share one seed %s" % [case[2], seeds])
 	# Walking keeps to the mapped street: a 120 m road gives about 60 m each way from its middle.
 	var short_rd := {"roads": [[PackedVector2Array([Vector2(-60, 0), Vector2(60, 0)]), "minor"]]}
 	var sn: Array = City2._osm_snap(Vector2.ZERO - City2.ROAD_C, [short_rd])
@@ -344,6 +348,9 @@ func _initialize() -> void:
 	var sea_f: Vector2 = sea
 	for nt in City2.osm_need(City2.focus_q(sea_f)): city.osm.erase(nt); city.osm_bad.erase(nt)
 	check(not city.settle_anchor(sea_f, 50.0) and city.settle_waiting, "a dive where only the map may have a road waits for it")
+	# ... and after panning away from a city already drawn from map data.
+	city._dive_since = -1; city.built_osm = true; city.built_anchor = fq; city.built_street = true
+	check(not city.settle_anchor(sea_f, 50.0) and city.settle_waiting, "after a pan from a mapped city, a dive still waits for the new place's map")
 	city.wants_map = false; city._dive_since = -1
 	# Decoded tiles are capped as they come in; tiles round the drawn city stay.
 	for k in 40: city.osm[Vector2i(100000 + k, 0)] = {}
