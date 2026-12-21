@@ -253,5 +253,5 @@ func update(l: float, _view_m: float, _px_m: float, a: float) -> void:
 		asphalt.set_shader_parameter("to_model", Projection(street.global_transform.affine_inverse()))
 	for m in near: m.visible = l > 1.75
 	set_tree_alpha(person, smoothstep(hi, hi - fade, l) * smoothstep(lo, lo + fade, l))
-	rim.set_shader_parameter("strength", rig.outbreak * smoothstep(hi, hi - fade, l) * smoothstep(-0.9, -0.3, l))
-	for cp in coughs: cp.emitting = rig.outbreak > 0.05 and l > -0.6
+	rim.set_shader_parameter("strength", rig.outbreak_local * smoothstep(hi, hi - fade, l) * smoothstep(-0.9, -0.3, l))
+	for cp in coughs: cp.emitting = rig.outbreak_local > 0.05 and l > -0.6

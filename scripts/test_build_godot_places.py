@@ -1,3 +1,4 @@
+import json
 import unittest
 
 import build_godot_places as b
@@ -10,7 +11,7 @@ class GodotPlacesTest(unittest.TestCase):
 
     def test_render_joins_country(self):
         src = "C\t0\tFRA\t2\t40000\tFrance\nP\t488566\t23522\t11000000\t10000000\t0\t1\tParis\t1,2\n"
-        self.assertEqual(b.render(src).splitlines()[1], "488566\t23522\t10000000\tParis\tFrance")
+        self.assertEqual(json.loads(b.render(src)), [[488566, 23522, 10000000, "Paris", "France"]])
 
 
 if __name__ == "__main__":

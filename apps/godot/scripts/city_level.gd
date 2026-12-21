@@ -25,6 +25,7 @@ var _searched_f := Vector2.INF   # the last focus a rebuild search ran for
 var _task := -1
 var _result: Dictionary
 var _task_anchor := Vector2.ZERO
+var _mesh_off := Vector3.ZERO   # how far the drawn city is moved while a re-centred field rebuilds it
 var builds := 0
 
 func _ready() -> void:
@@ -68,11 +69,13 @@ static func anchor_for(f: Vector2, keep: Vector2) -> Vector2:
 ## Search windows (grid centres) that found no street (open water). A search with the same centre
 ## looks at the same blocks, so its answer is reused; a moved window searches again.
 static var _misses := {}
+static var _misses_gen := -1   # the field the misses were found in (Terrain.generation)
 
 ## The nearest block corner with a street on land, in metres, or Vector2.INF if none lies within
 ## SEARCH_RINGS blocks. A miss is remembered, so repeated asks near open water cost nothing.
 static func nearest_street(f: Vector2) -> Vector2:
 	var ci := roundi(f.x / B.x); var cj := roundi(f.y / B.y)
+	if _misses_gen != Terrain.generation: _misses.clear(); _misses_gen = Terrain.generation
 	if _misses.has(Vector2i(ci, cj)): return Vector2.INF
 	var best := Vector2.INF; var best_d := INF
 	for r in SEARCH_RINGS:
@@ -125,7 +128,12 @@ static func _box(v: PackedVector3Array, nrm: PackedVector3Array, uv: PackedVecto
 		var w: float = q[5]; var r: float = q[6]
 		var uvs := [Vector2(0, 0), Vector2(w, 0), Vector2(w, h), Vector2(0, h)]
 		for k in [0, 1, 2, 0, 2, 3]:
-			v.append(q[k]); nrm.append(q[4]); uv.append(uvs[k]); uv2.append(Vector2(r, ((g0 + g1) * 0.5).length())); col.append(c)
+			v.append(q[k]); nrm.append(q[4]); uv.append(uvs[k]); uv2.append(_uv2(r, (g0 + g1) * 0.5)); col.append(c)
+
+## UV2 of a building face: the building's ground centre, with roofs lifted 1e7 m in y (the
+## building shader takes the roof flag back off, ~1 m precision, plenty for the outbreak front).
+static func _uv2(roof: float, centre: Vector2) -> Vector2:
+	return Vector2(centre.x, centre.y + 1.0e7 * roof)
 
 ## Everything the city draws round anchor c, as plain arrays: runs on a worker thread, so it
 ## touches no nodes. Each block has its own seed (buildings, trees, cars) and so does not depend on
@@ -233,7 +241,9 @@ func _apply(r: Dictionary) -> void:
 	trees.multimesh = _multimesh(tree_mesh, r["txf"], func(i): return Color(r["trnd"][i], 0, 0, 0))
 	cars.multimesh = _multimesh(cmesh, r["cxf"], func(i): return r["cd"][i])
 	built_anchor = r["anchor"]
-	if rig: rig.anchor_g = built_anchor
+	_mesh_off = Vector3.ZERO
+	for n in [buildings, trees, cars]: n.position = Vector3.ZERO
+	if rig: rig.anchor_g = built_anchor; rig.anchor_ok = street_ok(built_anchor)
 	builds += 1
 
 static func _multimesh(mesh: Mesh, xf: Array[Transform3D], custom: Callable) -> MultiMesh:
@@ -246,12 +256,27 @@ static func _multimesh(mesh: Mesh, xf: Array[Transform3D], custom: Callable) -> 
 ## Builds round the focus at once (start-up flags that place the focus away from the start).
 ## The terrain field moved (zoom_rig._use_terrain): forget searches made on the old field, give
 ## the ground its block offset, and build round the focus at once.
+## A build is running (the shot runner waits for it).
+func busy() -> bool:
+	return _task >= 0
+
+## Called with the old field still in place: a running build must not read the field mid-swap.
+func before_terrain_swap() -> void:
+	_finish_task()
+
 func terrain_moved() -> void:
 	_finish_task()
 	_misses.clear(); _searched_f = Vector2.INF
-	ground.set_shader_parameter("g_grid", Terrain.grid_off_mod())
+	ground.set_shader_parameter("g_grid", Terrain.grid_off_mod()); ground.set_shader_parameter("g_road", Terrain.road_off())
 	built_anchor = rig.anchor_g   # already moved with the field
-	rebuild_now()
+	rig.anchor_ok = street_ok(built_anchor)
+	# Until the rebuild lands the drawn city still sits at old-field coordinates (old = new + shift).
+	var s: Vector2 = rig.terrain_shift
+	_mesh_off += Vector3(-s.y, 0.0, s.x) / unit_m
+	for n in [buildings, trees, cars]: n.position = _mesh_off
+	# The street search and the build run on a worker, off the frame that swapped the field.
+	var f := Vector2(rig.world_e, -rig.world_n); var keep := built_anchor; var um := unit_m
+	_task = WorkerThreadPool.add_task(func(): var c := anchor_for(f, keep); _task_anchor = c; _result = generate(c, um))
 
 func rebuild_now() -> void:
 	_finish_task()
@@ -265,7 +290,7 @@ func rebuild_now() -> void:
 ## found, the rig's reach clamp brings the focus onto it.
 func settle_anchor(f: Vector2, reach: float) -> bool:
 	_finish_task()
-	if f.distance_to(built_anchor) <= reach: return true
+	if f.distance_to(built_anchor) <= reach and street_ok(built_anchor): return true
 	var c := nearest_street(f)
 	if c == Vector2.INF: return false
 	if c != built_anchor: _apply(generate(c, unit_m))
@@ -313,6 +338,8 @@ func update(l: float, _view_m: float, px_m: float, a: float) -> void:
 	_stream(l)
 	ground.set_shader_parameter("px_m", px_m); ground.set_shader_parameter("g_outbreak", rig.outbreak); ground.set_shader_parameter("alpha", smoothstep(hi, hi - 0.35, l))
 	bmat.set_shader_parameter("px_m", px_m); bmat.set_shader_parameter("outbreak", rig.outbreak)
+	var ob := Terrain.ground_of(rig.ob_lat, rig.ob_lon)
+	ground.set_shader_parameter("g_ob", ob); bmat.set_shader_parameter("ob_g", ob)
 	var pr: float = maxf(rig.vax_k, rig.mask_k * 0.6)
 	bmat.set_shader_parameter("protect", pr); ground.set_shader_parameter("g_protect", pr)
 	var ba := smoothstep(4.2, 3.7, l)

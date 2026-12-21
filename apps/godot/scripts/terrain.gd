@@ -114,6 +114,11 @@ static func use(d: Dictionary) -> void:
 static func grid_off_mod() -> Vector2:
 	return Vector2(posmod(grid_off.x, 4096), posmod(grid_off.y, 4096))
 
+## The block offset modulo the country-road periods (an avenue every 4 blocks, a street every 9),
+## so the painted roads and the cars on them (city_level.generate) use the same grid.
+static func road_off() -> Vector2:
+	return Vector2(posmod(grid_off.x, 4), posmod(grid_off.y, 9))
+
 static func mask() -> ImageTexture:
 	if _tex: return _tex
 	load_images()
@@ -143,5 +148,14 @@ static func to_earth_basis(lat: float, lon: float) -> Basis:
 ## Ground (east, south) -> local 3D (x south, y up, z west).
 static func to_local(g: Vector2, h := 0.0) -> Vector3: return Vector3(g.y, h, -g.x)
 ## Ground point -> (lat, lon) round the current centre.
+## Ground point of (la, lo) in the current field: the inverse of lat_lon.
+static func ground_of(la: float, lo: float) -> Vector2:
+	return Vector2(wrapf(lo - lon, -180.0, 180.0) * 111320.0 * cos(deg_to_rad(lat)), (lat - la) * 111320.0)
+
+## Unit vector of (la, lo) in Earth coordinates (to_earth_basis maps the local frame into these).
+static func earth_dir(la: float, lo: float) -> Vector3:
+	var a := deg_to_rad(la); var b := deg_to_rad(lo)
+	return Vector3(cos(a) * cos(b), sin(a), -cos(a) * sin(b))
+
 static func lat_lon(g: Vector2) -> Vector2:
 	return Vector2(lat - g.y / 111320.0, wrapf(lon + g.x / (111320.0 * cos(deg_to_rad(lat))), -180.0, 180.0))

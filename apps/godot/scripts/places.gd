@@ -1,15 +1,13 @@
 class_name Places
-## World place names for the HUD (data/places.txt, from Natural Earth via scripts/build_godot_places.py).
+## World place names for the HUD (data/places.json, from Natural Earth via scripts/build_godot_places.py).
+## JSON is a resource type, so exports pack it with the rest of the project.
 static var _rows: Array = []   # [lat, lon, metro, name, country]
 
 static func _load() -> void:
 	if not _rows.is_empty(): return
-	var f := FileAccess.open("res://data/places.txt", FileAccess.READ)
-	if f == null: return
-	while not f.eof_reached():
-		var line := f.get_line()
-		if line.is_empty() or line.begins_with("#"): continue
-		var p := line.split("\t")
+	var res := load("res://data/places.json") as JSON
+	if res == null or not res.data is Array: return
+	for p in res.data:
 		_rows.append([float(p[0]) / 1.0e4, float(p[1]) / 1.0e4, int(p[2]), p[3], p[4]])
 
 ## Great-circle distance in km.

@@ -4,10 +4,12 @@ uniform float px_m = 1.0;
 uniform float alpha = 1.0;
 uniform float outbreak = 0.0;
 uniform float protect = 0.0;
-// UV: metres along the wall, metres up. UV2.x: 1 on roofs, UV2.y: metres from the focus. COLOR: wall tint, a = random.
+uniform vec2 ob_g = vec2(0.0);   // ground point where the outbreak started
+// UV: metres along the wall, metres up. UV2: the building's ground centre, y + 1e7 on roofs. COLOR: wall tint, a = random.
 void fragment() {
 	vec3 wall = COLOR.rgb;
-	float roof = step(0.5, UV2.x);
+	float roof = step(5.0e6, UV2.y);
+	vec2 centre = vec2(UV2.x, UV2.y - roof * 1.0e7);
 	vec2 w = vec2(fract(UV.x / 2.6), fract(UV.y / 3.3));
 	float pane = step(0.22, w.x) * step(w.x, 0.78) * step(0.28, w.y) * step(w.y, 0.80);
 	float ground_floor = step(UV.y, 3.3);
@@ -21,7 +23,7 @@ void fragment() {
 	col = mix(col, glass, pane);
 	col = mix(col, wall * 0.45 + vec3(0.02), roof);
 	// Outbreak: the same patchy, growing set of sick buildings as the ground shader paints.
-	float reach = 1.0 - smoothstep(0.0, 1.0, UV2.y / (300.0 + 200000.0 * outbreak));
+	float reach = 1.0 - smoothstep(0.0, 1.0, length(centre - ob_g) / (300.0 + 200000.0 * outbreak));
 	float sick = step(fract(COLOR.a * 7.31), 0.4 * reach) * step(0.0005, outbreak);
 	float prot = step(fract(COLOR.a * 3.17), protect * 0.8);
 	col = mix(col, mix(vec3(0.50, 0.08, 0.05), vec3(0.12, 0.24, 0.45), prot), sick * roof * 0.5);

@@ -51,8 +51,10 @@ new field. Region travel re-centres the field a whole number of blocks along onc
 a seam. Towns are where the Earth is lit at night (`earth-night.jpg`, the field's blue channel); elsewhere
 the ground is fields coloured from the day texture, country roads and woodlots, with no buildings, and the
 street scale is only in towns. The Bay Ridge shaping (the Narrows, the modelled street) applies within
-45 km of home. Titles name the nearest place (`places.gd`, `data/places.txt` from Natural Earth via
-`scripts/build_godot_places.py`). Reach (`world_reach`): 40 km round the field's centre above L 3.0, then
+45 km of home. Titles name the nearest place (`places.gd`, `data/places.json` from Natural Earth via
+`scripts/build_godot_places.py`). The outbreak stays where it started (`ob_lat`/`ob_lon`): the globe,
+ground and roofs measure its front from there, and the street, body and cells show it only when their
+street is inside it (`outbreak_local`). Reach (`world_reach`): 40 km round the field's centre above L 3.0, then
 closing in on the street anchor; 10 cm of skin and of tissue. Titles name the modelled place only where the view is on it. `scripts/scales.gd` holds the whole ladder (L +26 to the
 Planck length, -34.8) and readable units for all of it; the zoom is clamped to the built part, and the HUD
 ladder names how many powers of ten above and below are not built yet.
@@ -107,7 +109,7 @@ stated reason there is none). One row per scale, L = log10 of the view height in
 | Atomic (-8.5 to -11) | Atoms of the binding site with electron clouds and hydrogen bonds | Orbit and pan along the protein surface | Thermal jiggle, bonds forming and breaking | The drug's hydrogen bonds hold it in the pocket (vaccine and masks show no change here, stated) | Not built |
 | Nucleus (-11 to -14.5) | A carbon-12 nucleus: protons and neutrons | Orbit; pan to neighbouring atoms' nuclei | Nucleons jostling | None: biology has no effect on nuclei (stated) | Not built |
 | Proton (-14.5 to -18) | Three valence quarks, gluon flux tube, sea quarks | Orbit | Flux tube flickering, sea quarks popping | None (stated) | Not built |
-| Below 10^-18 m (-18 to -35.2) | Nothing has been observed here; a labelled run down to the Planck length, then a foam marked THEORETICAL | Zoom only, with the scale ladder counting | The theoretical foam churns | None (stated) | Not built |
+| Below 10^-18 m (-18 to -35.2) | Nothing has been observed here; an empty run labelled "nothing observed here" down to the Planck length, then a foam marked THEORETICAL (Noah chose this, 2026-12-20) | Zoom only, with the scale ladder counting | The theoretical foam churns | None (stated) | Not built (build step 5, last) |
 
 How the zoom covers all of it: L stays a 64-bit float from +26 to -35.2 (checked: pow and log round-trip
 at both ends), and each level keeps its own unit, so the per-level node scale stays within float32. Travel

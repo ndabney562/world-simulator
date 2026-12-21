@@ -212,6 +212,29 @@ func _run() -> void:
 	check(rig3.focus_lat > Terrain.LAT + 0.1 and absf(rig3.focus_lon - Terrain.LON) < 0.05, "drag down moves the focus north (%.3f, %.3f)" % [rig3.focus_lat, rig3.focus_lon])
 	rig3._globe_drag(c0 + Vector2(40, 0), Vector2(40, 0))
 	check(rig3.focus_lon < Terrain.LON - 0.1, "drag right moves the focus west (%.3f)" % rig3.focus_lon)
+	rig3.move_globe(Terrain.LAT, Terrain.LON)
+	# After region travel the globe is drawn slid by the offset: the pick follows it, and a drag
+	# starts from the place in view instead of snapping back to the field's centre.
+	rig3.L = 5.0; rig3.world_e = 30000.0; rig3.world_n = -12000.0
+	var want_v: Vector2 = Terrain.lat_lon(Vector2(30000.0, 12000.0))
+	var at_v = rig3.globe_lat_lon(cam.unproject_position(Vector3.ZERO))
+	check(at_v != null and (at_v as Vector2).distance_to(want_v) < 0.01, "globe pick follows the region offset (%s vs %s)" % [at_v, want_v])
+	check(rig3.view_lat_lon().distance_to(want_v) < 1.0e-6, "the view centre includes the region offset")
+	rig3._globe_drag(c0 + Vector2(0, 1), Vector2(0, 1))
+	check(absf(rig3.focus_lon - want_v.y) < 0.01 and absf(rig3.focus_lat - want_v.x) < 0.05, "a drag after region travel starts from the place in view (%.3f, %.3f)" % [rig3.focus_lat, rig3.focus_lon])
+	rig3.move_globe(Terrain.LAT, Terrain.LON)
+	# A zoom step that takes the view from the globe into the region map heads for the touched place.
+	rig3.L = 4.7; rig3.L_target = 4.7
+	var east_px: Vector2 = cam.unproject_position(Terrain.to_local(Vector2(8000.0, 0.0)) / (pow(10.0, 4.7) / rig3.VIEW_UNITS) * Vector3(1, 0, 1))
+	rig3.zoom_at(east_px, -0.3)
+	check(rig3.L_target < rig3.GLOBE_L and rig3.world_e_t > 1000.0 and absf(rig3.world_n_t) < 1000.0 and rig3.focus_lat == Terrain.LAT, \
+		"a zoom from the globe into the map heads for the touched place (%.0f, %.0f)" % [rig3.world_e_t, rig3.world_n_t])
+	rig3.world_e = 0.0; rig3.world_n = 0.0; rig3.world_e_t = 0.0; rig3.world_n_t = 0.0
+	# The outbreak stays where it started: travel elsewhere and the new place is clean.
+	rig3.L = 6.0; rig3.L_target = 6.0
+	rig3.start_outbreak(); rig3.outbreak = 0.3
+	check(absf(rig3.ob_lat - Terrain.LAT) < 1e-6 and absf(rig3.outbreak_at(Vector2.ZERO) - 0.3) < 1e-6, "the outbreak starts at the place in view (%.4f, %.6f)" % [rig3.ob_lat, rig3.outbreak_at(Vector2.ZERO)])
+	check(rig3.outbreak_dir().distance_to(Vector3.UP) < 1e-4, "on the globe it is drawn at the focus")
 	# A new focus rebuilds the field on a worker; until it is ready the view waits above the city.
 	rig3.move_globe(48.857, 2.352)
 	check(not rig3.terrain_ready(), "a globe move waits for its field")
@@ -225,8 +248,24 @@ func _run() -> void:
 	check(Terrain.land(Vector2.ZERO) > 0.0 and Terrain.urban(Vector2.ZERO) > 0.45, "Paris is land and town (%.0f, %.2f)" % [Terrain.land(Vector2.ZERO), Terrain.urban(Vector2.ZERO)])
 	var hud_near: Array = Places.nearest(48.857, 2.352)
 	check(not hud_near.is_empty() and hud_near[0] == "Paris" and hud_near[1] == "France", "nearest place is Paris (%s)" % [hud_near])
+	check(rig3.outbreak_at(Vector2.ZERO) == 0.0 and rig3.outbreak_at(Terrain.ground_of(Terrain.LAT, Terrain.LON)) > 0.29, "Paris is clean; the outbreak is still in New York")
+	check(rig3.outbreak_dir().y < cos(deg_to_rad(40.0)), "the globe draws it at New York, not at the Paris focus (%.2f)" % rig3.outbreak_dir().y)
+	check(ResourceLoader.exists("res://data/places.json") and ResourceLoader.get_recognized_extensions_for_type("JSON").has("json"), "place names are a resource, packed by exports")
 	check(Hud.place_title("US East Coast", Vector2.ZERO, Vector2.ZERO, hud_near) == "Near Paris, France" \
 		and Hud.place_title("New York City", Vector2.ZERO, Vector2.ZERO, hud_near) == "Paris area", "titles name the place travelled to")
+	# Over open water after a globe jump the old street anchor is no street: the zoom holds above
+	# the street scales instead of landing in the old street.
+	var city3 = City.new(); city3.rig = rig3; root.add_child(city3); rig3.levels.assign([city3])
+	rig3.move_globe(20.0, -150.0)   # the open Pacific
+	var pac_o: Vector2 = Terrain.offset_of(20.0, -150.0)
+	rig3._use_terrain(Terrain.build(20.0, -150.0, pac_o.x, pac_o.y).merged({"kind": "globe"}))
+	while city3.busy(): city3._stream(3.5); OS.delay_msec(5)
+	rig3.L = 3.2; rig3.L_target = 2.6; rig3._clamp_targets()
+	check(not rig3.anchor_ok and rig3.L_target > 3.0, "no street over the open Pacific: the zoom holds (anchor ok %s, L %.2f)" % [rig3.anchor_ok, rig3.L_target])
+	city3.queue_free(); rig3.levels.clear()
+	# Country roads: the painted grid and the cars use the same offsets.
+	Terrain.grid_off = Vector2i(80, -83)
+	check(Terrain.road_off() == Vector2(0, 7), "road offset is the block offset modulo the road periods (%s)" % Terrain.road_off())
 	# Countryside: the middle of Kansas is fields, not town.
 	var ks_o: Vector2 = Terrain.offset_of(38.5, -98.5)
 	Terrain.use(Terrain.build(38.5, -98.5, ks_o.x, ks_o.y))

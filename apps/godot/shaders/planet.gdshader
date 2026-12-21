@@ -13,7 +13,8 @@ uniform float view_m = 1.0e7;   // current view height in metres
 uniform float px_m = 1.0e4;     // metres per screen pixel at the focus
 uniform float cloud_shift = 0.0;
 uniform float alpha = 1.0;
-uniform float outbreak = 0.0;   // 0..1: spread of the outbreak from the focus
+uniform float outbreak = 0.0;   // 0..1: spread of the outbreak from where it started
+uniform vec3 ob_dir = vec3(0.0, 1.0, 0.0);   // where it started, in the local frame (focus = +Y)
 uniform float g_ready = 1.0;    // 1 when g_mask is built round this focus (it rebuilds after travel)
 uniform float protect = 0.0;    // 0..1: interventions on: reached places turn protected blue
 
@@ -95,7 +96,7 @@ void fragment() {
 	col = mix(col, vec3(0.62, 0.72, 0.84), clamp(haze, 0.0, 0.85));
 	// Outbreak: spreads out from the focus along populated places (the city-lights map),
 	// with a ragged front; glows red on both the day and the night side.
-	float ang = acos(clamp(n.y, -1.0, 1.0));            // radians from the focus
+	float ang = acos(clamp(dot(n, ob_dir), -1.0, 1.0));   // radians from where it started
 	float front = outbreak * outbreak * 1.1 + 0.004 * step(0.001, outbreak);
 	float reach = 1.0 - smoothstep(front * 0.75, front, ang + 0.06 * (g_fbm(e.xz * 40.0) - 0.5));
 	float people = smoothstep(0.03, 0.35, dot(night, vec3(0.33)));

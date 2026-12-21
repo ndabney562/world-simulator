@@ -18,7 +18,9 @@ uniform sampler2D g_mask : filter_linear, repeat_disable; // r: metres of land (
 uniform sampler2D g_tint : source_color, filter_linear, repeat_disable; // the Earth's day colour (Terrain.tint)
 uniform vec2 g_origin = vec2(0.0);     // ground-space position of a road crossing
 uniform vec2 g_grid = vec2(0.0);       // the field's centre in blocks from home (mod 4096): keeps block looks fixed when it moves
-uniform float g_outbreak = 0.0;        // 0..1: infected blocks spread from the focus
+uniform float g_outbreak = 0.0;        // 0..1: infected blocks spread from where it started
+uniform vec2 g_ob = vec2(0.0);
+uniform vec2 g_road = vec2(0.0);       // block offset modulo the country-road periods (4, 9)         // ground point where the outbreak started
 uniform float g_protect = 0.0;         // 0..1: share of sick blocks shown protected (blue)
 
 float g_land(vec2 p) {
@@ -58,7 +60,7 @@ vec4 g_ground(vec2 p, float fw) {
 	urban = mix(urban, urban_far, smoothstep(6.0, 70.0, fw));
 	vec3 park = vec3(0.022, 0.055, 0.018) * (0.8 + 0.5 * g_fbm(p / 35.0));
 	// Infected blocks: a growing, patchy share of blocks near the focus get a red roof tint.
-	float reach = 1.0 - smoothstep(0.0, 1.0, length(p) / (300.0 + 200000.0 * g_outbreak));
+	float reach = 1.0 - smoothstep(0.0, 1.0, length(p - g_ob) / (300.0 + 200000.0 * g_outbreak));
 	float sick = step(g_hash(gcell + 3.7), 0.4 * reach) * step(0.0005, g_outbreak) * (1.0 - road);
 	// Far away the blocks are sub-pixel: paint their average instead of letting them vanish.
 	float sick_avg = 0.4 * reach * 0.8 * step(0.0005, g_outbreak);
@@ -80,7 +82,7 @@ vec4 g_ground(vec2 p, float fw) {
 	float hedge = 1.0 - smoothstep(0.0, 0.012 + fw / 300.0, min(min(fq.x, 1.0 - fq.x) * 1.6, min(fq.y, 1.0 - fq.y)));
 	field = mix(field, vec3(0.025, 0.04, 0.015), hedge * 0.7 * (1.0 - smoothstep(20.0, 120.0, fw)));
 	// Country roads every few blocks keep the grid connected through the fields.
-	vec2 rq = mod(pf, G_BLOCK * vec2(4.0, 9.0)); vec2 rd = min(rq, G_BLOCK * vec2(4.0, 9.0) - rq);
+	vec2 rq = mod(pg + g_road * G_BLOCK, G_BLOCK * vec2(4.0, 9.0)); vec2 rd = min(rq, G_BLOCK * vec2(4.0, 9.0) - rq);
 	float croad = 1.0 - smoothstep(G_ROAD * 0.35 - fw, G_ROAD * 0.35 + fw, min(rd.x, rd.y));
 	field = mix(field, vec3(0.05, 0.048, 0.045), croad);
 	urban = mix(field, urban, town);
