@@ -355,19 +355,22 @@ func _run() -> void:
 	check(sp.web == null and sp._web_task >= 0, "the cosmic web starts building in the background long before it shows")
 	# A fresh space level started at the top of the zoom renders at once and builds the web behind it.
 	var sp_top = Space.new(); sp_top.rig = rs; root.add_child(sp_top)
+	# A worker held on a semaphore stands in for a slow one: update() must render without it.
+	var gate := Semaphore.new(); var gb_t: Basis = sp_top.gal_basis; var eb_t: Basis = sp_top.ecl_basis
+	sp_top._web_task = WorkerThreadPool.add_task(func(): gate.wait(); sp_top._web_result = Space.web_data(gb_t, eb_t))
+	rs.L = 25.9; sp_top.visible = true
 	sp_top.update(25.9, 10.0 ** 25.9, 10.0 ** 25.9 / 1278.0, 1.0)
-	# The worker was started by this very call and takes far longer than it, so a mesh here would
-	# mean update() joined the worker (no timing involved).
-	check(sp_top.web == null and sp_top._web_task >= 0, "a direct start at the top never waits for the cosmic web")
-	for wi in 2000:   # bounded: at most ~10 s
-		if sp_top.web != null: break
-		OS.delay_msec(5); sp_top.update(25.9, 10.0 ** 25.9, 10.0 ** 25.9 / 1278.0, 1.0)
-	check(sp_top.web != null and sp_top.web.visible, "the cosmic web appears once the worker has it")
+	check(sp_top.web == null and sp_top.shot_wait(), "a direct start at the top renders without waiting for the cosmic web; still frames wait for it")
+	gate.post()
+	while not WorkerThreadPool.is_task_completed(sp_top._web_task): OS.delay_msec(1)
+	sp_top.update(25.9, 10.0 ** 25.9, 10.0 ** 25.9 / 1278.0, 1.0)
+	check(sp_top.web != null and sp_top.web.visible and not sp_top.shot_wait(), "the cosmic web appears once the worker has it")
 	sp_top.queue_free()
-	for wi2 in 2000:   # bounded: at most ~10 s
-		if sp.web != null: break
-		OS.delay_msec(5); sp.update(25.9, 10.0 ** 25.9, 10.0 ** 25.9 / 1278.0, 1.0)
+	if sp._web_task >= 0:
+		while not WorkerThreadPool.is_task_completed(sp._web_task): OS.delay_msec(1)
+	sp.update(25.9, 10.0 ** 25.9, 10.0 ** 25.9 / 1278.0, 1.0)
 	check(sp.web != null, "the cosmic web is built at the top")
+	if sp.web == null: sp.web = MeshInstance3D.new()   # keep the checks below from crashing
 	sp.update(25.9, 10.0 ** 25.9, 10.0 ** 25.9 / 1278.0, 1.0)
 	var mw = sp.labels.filter(func(e): return e[1] == "mw_far")
 	check(mw.size() == 1 and (mw[0][0] as Label3D).modulate.a > 0.9, "the Milky Way stays marked at the top of the zoom")
@@ -547,6 +550,11 @@ func _run() -> void:
 	var qc_i := Terrain.N / 2   # the cell centred ~98 m east of the meridian
 	var qc_v := absf(qc_d[(Terrain.N / 2) * Terrain.N + qc_i])
 	check(qc_v > 200.0, "a part-shared tile edge through land is not taken for shore (%.0f m)" % qc_v)
+	# Two overlapping clip edges with water both sides (47.503 N, 70 W) cancel, as in the mask fill:
+	# the seam is not shore there either.
+	var qd2: PackedFloat32Array = Terrain._coast_field(Vector4(47.503, -70.0, 0.0, 0.0), 0.0, 0.0)
+	var qv2 := absf(qd2[(Terrain.N / 2) * Terrain.N + Terrain.N / 2])
+	check(qv2 > 150.0, "overlapping clip edges on a tile seam cancel and are not shore (%.0f m)" % qv2)
 	# Back from a long stay out: the turn that lines the Sun up near Earth is at most half a turn.
 	var mv_rig = Rig.new(); mv_rig.cam = cam
 	var mv_sp = Space.new(); mv_sp.rig = mv_rig; root.add_child(mv_sp)
@@ -570,6 +578,17 @@ func _run() -> void:
 		if fi > 0: fl_max = maxf(fl_max, rad_to_deg(fl_prev.angle_to(fd)))
 		fl_prev = fd
 	check(fl_max < 15.0, "the alignment does not flip as the date passes the half-turn (largest step %.1f deg)" % fl_max)
+	# Down to Earth (the date resets with its alignment), then a second ascent: no stale turns.
+	mv_rig.L = 8.0; mv_sp.visible = false; mv_sp.visible = true
+	check(mv_sp.d_off == 0.0 and mv_sp._turn_wraps == 0.0, "a visit home resets the date and its alignment together")
+	var as_prev := Vector3.ZERO; var as_max := 0.0
+	for ai in 41:
+		var al_l := 9.8 + ai * 0.025
+		mv_rig.L = al_l; mv_sp.update(al_l, pow(10.0, al_l), pow(10.0, al_l) / 1278.0, 0.0)
+		var ad: Vector3 = (mv_sp.moon.position - mv_sp.moon_orbit.position).normalized()
+		if ai > 0: as_max = maxf(as_max, rad_to_deg(as_prev.angle_to(ad)))
+		as_prev = ad
+	check(as_max < 15.0, "a second ascent after a visit home never sweeps the Moon round (largest step %.1f deg)" % as_max)
 	mv_sp.queue_free(); mv_rig.free()
 	# Countryside: the middle of Kansas is fields, not town.
 	var ks_o: Vector2 = Terrain.offset_of(38.5, -98.5)

@@ -119,55 +119,51 @@ static func _add_seg(segs: Dictionary, ax: float, ay: float, bx: float, by: floa
 			arr.append(ax); arr.append(ay); arr.append(bx); arr.append(by)
 			segs[key] = arr
 
-## The pieces of tile-edge segment (qa, qb) of tile (ty, wx) where the tile across is not covered,
-## as [start, end] in this tile's quantised coordinates. Coverage across can only change at the
-## other tile's ring vertices on the shared edge, so the segment is split there and each piece's
-## midpoint tested.
+## The pieces of tile-edge segment (qa, qb) of tile (ty, wx) where coverage differs across the
+## edge, as [start, end] in this tile's quantised coordinates. Coverage can only change at ring
+## vertices on the shared line, of either tile, so the segment is split at those and each piece's
+## midpoint tested on both sides (even-odd, as the mask is filled: overlapping clip edges cancel).
 static func _edge_pieces(tiles: Dictionary, full: Dictionary, ty: int, wx: int, qax: int, qay: int, qbx: int, qby: int, q: int) -> Array:
 	var vert := qax == qbx   # along a meridian (west or east edge): pieces run in y
 	var a := float(qay if vert else qax); var b := float(qby if vert else qbx)
-	var cuts := [a, b]
-	var nty := ty; var nwx := wx; var other := 0   # the neighbour's coordinate of the shared line
-	if vert: nwx = wx - 1 if qax == 0 else wx + 1; other = q if qax == 0 else 0
-	else: nty = ty - 1 if qay == 0 else ty + 1; other = q if qay == 0 else 0
+	var line := qax if vert else qay   # this tile's coordinate of the shared line
+	var nty := ty; var nwx := wx
+	if vert: nwx = wx - 1 if qax == 0 else wx + 1
+	else: nty = ty - 1 if qay == 0 else ty + 1
 	nwx = wrapi(nwx + 180, 0, 360) - 180
-	if not full.has(Vector2i(nty, nwx)):
-		for r in tiles.get("%d,%d" % [nty, nwx], []):
+	var other := q - line   # the neighbour's coordinate of the same line
+	var cuts := [a, b]
+	for side in [[ty, wx, line], [nty, nwx, other]]:
+		for r in tiles.get("%d,%d" % [side[0], side[1]], []):
 			for k in range(0, (r as Array).size(), 2):
 				var on: int = r[k] if vert else r[k + 1]
 				var t := float(r[k + 1] if vert else r[k])
-				if on == other and t > minf(a, b) and t < maxf(a, b): cuts.append(t)
+				if on == side[2] and t > minf(a, b) and t < maxf(a, b): cuts.append(t)
 	cuts.sort()
+	var inset := 0.25
 	var out := []
 	for c in cuts.size() - 1:
 		var t0: float = cuts[c]; var t1: float = cuts[c + 1]
 		if t1 - t0 <= 0.0: continue
 		var tm := (t0 + t1) * 0.5
-		var covered := _covered_across(tiles, full, ty, wx, qax, qay, qbx, qby, q, tm)
-		if covered: continue
+		var own_p := Vector2(line + (inset if line == 0 else -inset), tm) if vert else Vector2(tm, line + (inset if line == 0 else -inset))
+		var nb_p := Vector2(other + (inset if other == 0 else -inset), tm) if vert else Vector2(tm, other + (inset if other == 0 else -inset))
+		if _covered(tiles, full, ty, wx, own_p) == _covered(tiles, full, nty, nwx, nb_p): continue
 		var p0 := Vector2(qax, t0) if vert else Vector2(t0, qay)
 		var p1 := Vector2(qax, t1) if vert else Vector2(t1, qay)
 		out.append([p0, p1])
 	return out
 
-## Whether the tile across the edge segment (qa, qb) of tile (ty, wx) is covered at the point
-## facing position `at` along it: full, or inside its rings (even-odd), in quantised coordinates.
-static func _covered_across(tiles: Dictionary, full: Dictionary, ty: int, wx: int, qax: int, qay: int, qbx: int, qby: int, q: int, at: float) -> bool:
-	var mx := float(qax) if qax == qbx else at; var my := at if qax == qbx else float(qay)
-	var nty := ty; var nwx := wx; var px := mx; var py := my
-	if qax == qbx and qax == 0: nwx = wx - 1; px = q - 0.25
-	elif qax == qbx and qax == q: nwx = wx + 1; px = 0.25
-	elif qay == qby and qay == 0: nty = ty - 1; py = q - 0.25
-	else: nty = ty + 1; py = 0.25
-	nwx = wrapi(nwx + 180, 0, 360) - 180
-	if full.has(Vector2i(nty, nwx)): return true
+## Whether tile (ty, wx) is covered at quantised point p: full, or inside its rings (even-odd).
+static func _covered(tiles: Dictionary, full: Dictionary, ty: int, wx: int, p: Vector2) -> bool:
+	if full.has(Vector2i(ty, wx)): return true
 	var inside := false
-	for r in tiles.get("%d,%d" % [nty, nwx], []):
+	for r in tiles.get("%d,%d" % [ty, wx], []):
 		var n := (r as Array).size() / 2
 		for k in n:
 			var k0 := ((k + n - 1) % n) * 2; var k1 := k * 2
 			var ax := float(r[k0]); var ay := float(r[k0 + 1]); var bx := float(r[k1]); var by := float(r[k1 + 1])
-			if (ay > py) != (by > py) and px < ax + (bx - ax) * (py - ay) / (by - ay): inside = not inside
+			if (ay > p.y) != (by > p.y) and p.x < ax + (bx - ax) * (p.y - ay) / (by - ay): inside = not inside
 	return inside
 
 ## Signed distance to the shore in metres (land positive) for the field centred ox_, oy_ metres

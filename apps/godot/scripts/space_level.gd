@@ -390,6 +390,10 @@ static func web_data(gal_b: Basis, ecl_b: Basis) -> Dictionary:
 				pos.append(p); col.append(_gal_col(rng, 0.45)); uv.append(Vector2(1.5, rng.randf()))
 	return {"virgo": virgo, "inner": inner, "outer": [pos, col, uv]}
 
+## Still frames (--shots) wait for this: the cosmic web is the subject at these scales.
+func shot_wait() -> bool:
+	return visible and rig != null and rig.L >= 21.0 and web == null
+
 func _start_web() -> void:
 	if _web_task >= 0 or web != null: return
 	var gb := gal_basis; var eb := ecl_basis
@@ -419,7 +423,8 @@ func _exit_tree() -> void:
 func _notification(what: int) -> void:
 	# Leaving space downward (back to Earth): the date returns to today, so the Moon's phase and the
 	# globe's sunlight agree again. (update() stops below L 8, so its own easing cannot finish.)
-	if what == NOTIFICATION_VISIBILITY_CHANGED and not visible and rig and rig.L < 9.0: d_off = 0.0
+	if what == NOTIFICATION_VISIBILITY_CHANGED and not visible and rig and rig.L < 9.0:
+		d_off = 0.0; _turn_wraps = 0.0   # the date and its alignment go back to today together
 
 
 func _rect(lab: Label3D) -> Rect2:
