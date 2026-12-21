@@ -695,6 +695,14 @@ func _run() -> void:
 			check(names.has(un), "%s compiles and has %s" % [(e[0] as Shader).resource_path.get_file(), un])
 	# The ground's detail shows at street level: the plate's footprint there (view / screen height,
 	# set each frame by city_level.update) is under the shader's fade-out start.
+	# Painted-on shop fronts, awnings, doors and trim carry no brick relief.
+	var bcode: String = city_p.bmat.shader.code
+	var fp := bcode.find("float flat_part = ")
+	check(fp >= 0 and fp < bcode.find("NORMAL_MAP_DEPTH ="), "the flat-part mask is set before the relief depth")
+	var nmd := bcode.substr(bcode.find("NORMAL_MAP_DEPTH ="), 120)
+	check(nmd.substr(0, nmd.find(";")).contains("(1.0 - flat_part)"), "relief depth is zero on flat parts")
+	for part in ["trim", "shop", "awn", "door"]:
+		check(bcode.substr(fp, bcode.find(";", fp) - fp).contains(part), "the flat-part mask covers %s" % part)
 	var gcode: String = city_p.ground.shader.code
 	var ni := gcode.find("float near = 1.0 - smoothstep(")
 	check(ni >= 0, "the ground declares its near-detail fade")
@@ -704,7 +712,9 @@ func _run() -> void:
 		var scr_h := float(ProjectSettings.get_setting("display/window/size/viewport_height"))
 		var walk_px := pow(10.0, Rig.WALK_LO) / scr_h
 		var entry_px := pow(10.0, Rig.HOLD_L - 0.15) / scr_h   # just under where the zoom first reaches the street
+		check(Rig.WALK_LO < Rig.HOLD_L, "the walk band sits under the street hold")
 		check(walk_px < float(nargs[0]) and entry_px < float(nargs[1]), "road and sidewalk texture is full on a walk (px %.3f m) and still shows as the street comes in (px %.3f m)" % [walk_px, entry_px])
+		check(pow(10.0, 2.3) / scr_h < float(nargs[1]), "and still shows with 200 m in view")
 	city_p.free()
 	# Real coasts (Natural Earth): straits, lagoons and open ocean are water; city centres are land.
 	for c in [[41.085, 29.056, false, "the Bosporus"], [45.42, 12.29, false, "the Venice lagoon"],

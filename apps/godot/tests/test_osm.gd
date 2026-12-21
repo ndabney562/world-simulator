@@ -162,6 +162,7 @@ func _initialize() -> void:
 	# Brownstone fronts and limestone trim wear photographed plaster, tinted to the model's colour.
 	var plastered := 0; var bare := 0
 	for smi in st.find_children("*", "MeshInstance3D", true, false):
+		if smi.mesh == null: continue
 		for si in smi.mesh.get_surface_count():
 			var sm = smi.mesh.surface_get_material(si)
 			if sm == null or not (sm.resource_name in ["Brownstone", "Limestone"]): continue
@@ -169,13 +170,17 @@ func _initialize() -> void:
 			if ov != null and ov.albedo_texture != null and ov.normal_texture != null and ov.uv1_triplanar and not ov.uv1_world_triplanar:
 				plastered += 1
 				var pt_c: Color = sm.albedo_color.srgb_to_linear(); var po_c: Color = ov.albedo_color.srgb_to_linear()
-				check(absf(po_c.r * st.M_PLASTER.x / pt_c.r - 1.0) < 0.02, "%s plaster keeps its colour" % sm.resource_name)
+				check(absf(po_c.r * st.M_PLASTER.x - pt_c.r) < 0.02 * maxf(pt_c.r, 0.05) and absf(po_c.b * st.M_PLASTER.z - pt_c.b) < 0.02 * maxf(pt_c.b, 0.05), "%s plaster keeps its colour" % sm.resource_name)
 			elif smi.material_override == null: bare += 1   # cornices wear their own roof material
 	check(plastered >= 8 and bare == 0, "every brownstone and limestone surface is plastered (%d, %d bare)" % [plastered, bare])
 	var bm: ShaderMaterial = ShaderMaterial.new(); bm.shader = load("res://shaders/building.gdshader")
 	var mcode := bm.shader.code
 	var mi0 := mcode.find("M_PLASTER = vec3(")
-	check(mi0 >= 0 and str(st.M_PLASTER.x).substr(0, 5) in mcode.substr(mi0, 40), "the street's plaster mean matches the building shader's")
+	check(mi0 >= 0, "the building shader declares M_PLASTER")
+	if mi0 >= 0:
+		var mp := mcode.substr(mi0 + 17, mcode.find(")", mi0) - mi0 - 17).split(",")
+		for ch in 3:
+			check(mp.size() == 3 and absf(float(mp[ch]) - st.M_PLASTER[ch]) < 0.001, "the street's plaster mean matches the building shader's (channel %d)" % ch)
 	# The person at the focus differs from place to place, and is the same person on a revisit.
 	var Street = load("res://scripts/street_level.gd")
 	var picks := {}
