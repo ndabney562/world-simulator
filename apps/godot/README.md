@@ -32,8 +32,13 @@ One number, `L` = log10 of the view height in metres at the focus (7.6 whole Ear
 The camera never moves away from the focus; each level is built around the same point in its own
 unit and rescaled every frame (`scripts/zoom_rig.gd`, `scripts/zoom_level.gd`).
 Local axes at the focus: +X south, +Y up, +Z west. `scripts/terrain.gd` holds one land and park
-field (from the Earth texture's coast plus a Narrows channel) used by both the ground shaders and
-building placement.
+field used by both the ground shaders and building placement. Its coasts are real:
+`data/land.json` holds the Natural Earth 1:10m land and lake outlines clipped to 1-degree tiles
+(all-land tiles listed apart), built by `scripts/build_godot_land.py` in the repo root. Each field
+fills the outlines (land, minus lakes) and takes a signed distance to the shore, exact within a few
+cells of it, so straits like the Bosporus, the Venice lagoon, the Bergen fjords and the Great Lakes
+are water. The map projection is anchored where a globe jump lands (`Terrain.proj`) and kept by
+every re-centre, so shores keep their ground places while you pan.
 
 Travel (`zoom_rig.gd`): the focus is two 64-bit pairs, metres east/north of the start point (world frame:
 planet, city, street) and metres along the skin (micro frame: skin, cells). Each level slides under the fixed
@@ -99,7 +104,7 @@ stated reason there is none). One row per scale, L = log10 of the view height in
 | Stellar neighbourhood (18 to 14) | Nearby stars at real positions and colours, nebulae | Fly between stars; tap a star to travel | Stars' proper motion, flares | None visible (same reason) | Not built |
 | Solar system (13 to 9) | Sun, planets on real orbits, the Moon, asteroid belt | Orbit any body; tap to travel | Planets orbiting, spin, comet tails | None visible on other bodies; Earth glows faintly at night where the outbreak is | Not built |
 | Planet (9 to 6.4) | Earth with clouds, night lights, atmosphere | Drag turns the globe; tap anywhere to set where the zoom goes | Clouds, day/night | Red glow where it has spread; blue protected places; the front stops or shrinks with R | Built; drag turns the globe under the finger and zoom goes where you touch, anywhere on Earth (step 2) |
-| Region (6.4 to 3.9) | Coasts, towns and cities from the Earth map, anywhere on land | Pan across the map; content streams in around you | Clouds' shadows, traffic glow at night | Red towns, blue protected towns, front speed from R | Built anywhere on Earth; the 100 km field rebuilds round you as you travel, towns where the Earth is lit at night, fields elsewhere (step 2). Coasts come from a 7 km Earth texture, so bays and rivers narrower than that are missing (Paris has no Seine yet) |
+| Region (6.4 to 3.9) | Coasts, towns and cities from the Earth map, anywhere on land | Pan across the map; content streams in around you | Clouds' shadows, traffic glow at night | Red towns, blue protected towns, front speed from R | Built anywhere on Earth; the 100 km field rebuilds round you as you travel, towns where the Earth is lit at night, fields elsewhere (step 2). Coasts are the real Natural Earth 1:10m outlines (straits, lagoons and fjords about 200 m and wider); rivers are not drawn yet (Paris has no Seine) |
 | City (3.9 to 2.4) | Blocks, buildings, parks, roads, generated per block for any city | Pan and fly over the city | Traffic, roof lights | Red roofs (someone sick inside), blue roofs (protected) | Built; streams in round you anywhere on Earth, every block seeded by its index from home. Town blocks have the same Brooklyn rowhouses everywhere; countryside has fields and trees but no farm buildings yet |
 | Street (2.4 to -0.3) | Any block: buildings, shops, trees, cars, people | Walk or fly along any street and around the block | Cars, walkers, coughs | Red and green outlines, masks, people stepping apart, weaker coughs | One hand-built block, which moves to the nearest town street wherever you zoom in (step 2); none in the countryside; walking along the street is not built yet (drag turns the view) |
 | Body (-0.3 to -2.6) | One person, chosen by tapping; her hand and arm | Orbit the person; travel along the skin | Breathing, pulse | Mask on her face; green outline when vaccinated | One person, fixed point |

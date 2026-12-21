@@ -306,7 +306,7 @@ func _run() -> void:
 	var r0: int = City._block_rng(80, -83, 7).randi()
 	var sh := Vector2(80.0 * Terrain.BLOCK.x, -83.0 * Terrain.BLOCK.y)
 	var ll: Vector2 = Terrain.lat_lon(sh)
-	Terrain.use(Terrain.build(ll.x, ll.y, sh.x, sh.y))
+	Terrain.use(Terrain.build(ll.x, ll.y, sh.x, sh.y, Terrain.proj))
 	check(Terrain.grid_off == Vector2i(80, -83), "grid offset follows the shift (%s)" % Terrain.grid_off)
 	check(absf(Terrain.land(probe - sh) - land0) < 60.0 and absf(Terrain.park(probe - sh) - park0) < 0.06, \
 		"ground carries on across a re-centre (land %.0f vs %.0f, park %.3f vs %.3f; the field grid is 195 m)" % [Terrain.land(probe - sh), land0, Terrain.park(probe - sh), park0])
@@ -323,6 +323,38 @@ func _run() -> void:
 	rig3._pump_terrain()
 	check(rig3._ter_task < 0 and rig3.terrain_ready() and Terrain.lat == 51.507, "it swaps in once the level is idle")
 	busy_lv.free(); rig3.levels.clear()
+	# The city's ground plate draws before its buildings (both fade, so both are transparent).
+	var city_p: ZoomLevel = load("res://scripts/city_level.gd").new()
+	city_p.rig = rig3; root.add_child(city_p)
+	check(city_p.ground.render_priority < city_p.bmat.render_priority, "the ground plate draws under the buildings")
+	city_p.free()
+	# Real coasts (Natural Earth): straits, lagoons and open ocean are water; city centres are land.
+	for c in [[41.085, 29.056, false, "the Bosporus"], [45.42, 12.29, false, "the Venice lagoon"],
+			[0.0, -150.0, false, "the open Pacific"], [48.857, 2.352, true, "Paris"],
+			[40.78, -73.97, true, "Manhattan"], [41.01, 28.98, true, "old Istanbul"],
+			[44.0, -87.0, false, "Lake Michigan"], [47.5, -87.5, false, "Lake Superior"]]:
+		var c_off: Vector2 = Terrain.offset_of(c[0], c[1])
+		Terrain.use(Terrain.build(c[0], c[1], c_off.x, c_off.y))
+		check((Terrain.land(Vector2.ZERO) > 0.0) == c[2], "%s is %s" % [c[3], "land" if c[2] else "water"])
+	var pac: Vector2 = Terrain.offset_of(0.0, -150.0)
+	Terrain.use(Terrain.build(0.0, -150.0, pac.x, pac.y))
+	check(Terrain.land(Vector2(30000, 30000)) < 0.0 and Terrain.land(Vector2(-30000, -30000)) < 0.0, "the open Pacific has no land in the whole field")
+	# The shore keeps its ground place when the field re-centres (Bergen's fjords, 20 km north).
+	var bg_o: Vector2 = Terrain.offset_of(60.39, 5.32)
+	Terrain.use(Terrain.build(60.39, 5.32, bg_o.x, bg_o.y))
+	var bg_probe: Array[Vector2] = []; var bg_land := PackedFloat32Array()
+	for py in range(-9000, 9001, 450):
+		for px in range(-15000, 15001, 450):
+			var g := Vector2(px + 37.0, py - 11.0); bg_probe.append(g); bg_land.append(Terrain.land(g))
+	var bsh := Vector2(0.0, -238.0 * Terrain.BLOCK.y)
+	var bll: Vector2 = Terrain.lat_lon(bsh)
+	Terrain.use(Terrain.build(bll.x, bll.y, bg_o.x + bsh.x, bg_o.y + bsh.y, Terrain.proj))
+	var flips := 0; var worst := 0.0
+	for k in bg_probe.size():
+		var v := Terrain.land(bg_probe[k] - bsh)
+		if absf(bg_land[k]) > 60.0 and (v > 0.0) != (bg_land[k] > 0.0): flips += 1
+		if absf(bg_land[k]) < 300.0: worst = maxf(worst, absf(v - bg_land[k]))   # near the shore
+	check(flips == 0 and worst < 60.0, "Bergen's shore stays put across a re-centre (%d of %d probes flip; near the shore the land value moves %.0f m at most)" % [flips, bg_probe.size(), worst])
 	# Home is unchanged by the field rebuild code: the start block is still its own street.
 	Terrain.use(Terrain.build(Terrain.LAT, Terrain.LON, 0.0, 0.0))
 	check(Terrain.grid_off == Vector2i.ZERO and City.anchor_for(Vector2.ZERO, Vector2(1, 1)) == Vector2.ZERO, "home field restored")

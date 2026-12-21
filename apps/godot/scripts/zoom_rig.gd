@@ -160,11 +160,10 @@ func _run_shots() -> void:
 		L = s; L_target = s
 		_update_focus(30.0)   # a still frame: the focus settles at once instead of easing
 		for i in 6: await get_tree().process_frame
-		# After the first shot, a terrain build already running finishes first, so a repeated L
-		# shows the same view before and after a re-centre.
-		if s != shots[0]:
-			while _ter_task >= 0 or levels.any(func(lv): return lv.has_method("busy") and lv.busy()): await get_tree().process_frame
-			for i in 3: await get_tree().process_frame
+		# Builds already running finish first (a start-up globe jump's city; after a re-centre, so a
+		# repeated L shows the same view before and after it).
+		while _ter_task >= 0 or levels.any(func(lv): return lv.has_method("busy") and lv.busy()): await get_tree().process_frame
+		for i in 3: await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s/L%+.2f.png" % [shot_dir, s])
 	get_tree().quit()
@@ -389,9 +388,11 @@ func _pump_terrain() -> void:
 		var ll := Terrain.lat_lon(s); la = ll.x; lo = ll.y
 		o = Vector2(Terrain.ox, Terrain.oy) + s
 		req = {"kind": "shift", "shift": s, "from": Vector2(Terrain.ox, Terrain.oy)}
+	# A re-centre keeps the projection anchor, so the coast stays put; a globe jump starts a new one.
+	var an: Vector4 = Terrain.proj if req["kind"] == "shift" else Vector4(INF, 0.0, 0.0, 0.0)
 	Terrain.load_images()
 	_ter_task = WorkerThreadPool.add_task(func() -> void:
-		var d := Terrain.build(la, lo, o.x, o.y); d.merge(req); _ter_out = d)
+		var d := Terrain.build(la, lo, o.x, o.y, an); d.merge(req); _ter_out = d)
 
 func _use_terrain(d: Dictionary) -> void:
 	for lv in levels:

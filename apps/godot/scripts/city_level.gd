@@ -35,6 +35,10 @@ func _ready() -> void:
 	ground = ShaderMaterial.new(); ground.shader = load("res://shaders/city_ground.gdshader")
 	ground.set_shader_parameter("g_mask", Terrain.mask()); ground.set_shader_parameter("g_tint", Terrain.tint()); ground.set_shader_parameter("g_origin", Terrain.ORIGIN)
 	ground.set_shader_parameter("unit_m", unit_m)
+	# The plate and the buildings are both in the transparent pass (they fade), which sorts by
+	# centre distance: the plate must draw first, or it covers the city wherever the buildings'
+	# centre is farther from the camera than its own (a globe jump, a pan).
+	ground.render_priority = -1
 	var gi := MeshInstance3D.new(); gi.mesh = pm; gi.material_override = ground
 	gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# The focus is a hand ~1 m above the street: the plate sits just under the street's own ground.
