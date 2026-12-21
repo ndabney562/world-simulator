@@ -668,6 +668,12 @@ func _run() -> void:
 	var city_p: ZoomLevel = load("res://scripts/city_level.gd").new()
 	city_p.rig = rig3; root.add_child(city_p)
 	check(city_p.ground.render_priority < city_p.bmat.render_priority, "the ground plate draws under the buildings")
+	# Buildings wear photographed brick, stucco and concrete, mipmapped (no sparkle from afar) and
+	# GPU-compressed (iPhone memory).
+	for k in ["brick", "wbrick", "plaster", "roof"]:
+		var t: Texture2D = city_p.bmat.get_shader_parameter("t_" + k)
+		var nt: Texture2D = city_p.bmat.get_shader_parameter("n_" + k)
+		check(t != null and nt != null and t.get_image().has_mipmaps() and t.get_image().is_compressed() and nt.get_image().has_mipmaps(), "building surface %s: textured, mipmapped, compressed" % k)
 	city_p.free()
 	# Real coasts (Natural Earth): straits, lagoons and open ocean are water; city centres are land.
 	for c in [[41.085, 29.056, false, "the Bosporus"], [45.42, 12.29, false, "the Venice lagoon"],
