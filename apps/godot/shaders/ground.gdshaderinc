@@ -33,8 +33,9 @@ float g_park(vec2 p, float fw) {
 	return smoothstep(-w, w, texture(g_mask, p / G_EXTENT + 0.5).g + 0.004 * (g_fbm(p / 30.0) - 0.5));
 }
 
-// fw = footprint of one pixel in metres. Returns albedo; water mask in alpha.
-vec4 g_ground(vec2 p, float fw) {
+// fw = footprint of one pixel in metres. Returns albedo; water mask in alpha. surf: how much of the
+// point is roadway (x) and sidewalk (y), for surface detail up close.
+vec4 g_ground_m(vec2 p, float fw, out vec2 surf) {
 	float land = smoothstep(-fw - 4.0, fw + 4.0, g_land(p));
 	// Water: deep channel to shallow shore.
 	float shore = smoothstep(-900.0, 0.0, g_land(p));
@@ -88,7 +89,9 @@ vec4 g_ground(vec2 p, float fw) {
 	float croad = 1.0 - smoothstep(G_ROAD * 0.35 - fw, G_ROAD * 0.35 + fw, min(rd.x, rd.y));
 	field = mix(field, vec3(0.05, 0.048, 0.045), croad);
 	urban = mix(field, urban, town);
-	vec3 ground = mix(urban, park, g_park(p, fw));
+	float pk = g_park(p, fw);
+	vec3 ground = mix(urban, park, pk);
+	surf = vec2(mix(croad, road, town), walk * (1.0 - road) * town) * (1.0 - pk);
 	// The real place: its streets, parks and water replace the block grid, fading out at the edge.
 	vec2 ou = (p - g_osm_rect.xy) / g_osm_rect.z;
 	float ow = g_osm_rect.w * smoothstep(0.0, 0.06, min(min(ou.x, 1.0 - ou.x), min(ou.y, 1.0 - ou.y)));
@@ -102,7 +105,10 @@ vec4 g_ground(vec2 p, float fw) {
 		float osick = mix(step(g_hash(gcell + 3.7), 0.4 * reach) * step(0.0005, g_outbreak), sick_avg, smoothstep(30.0, 400.0, fw));
 		real = mix(real, mix(vec3(0.42, 0.035, 0.02), vec3(0.06, 0.22, 0.62), prot), osick * 0.6 * (1.0 - om.r));
 		ground = mix(ground, real, ow * om4.a);   // an empty tile keeps the generated ground
+		surf = mix(surf, vec2(om.r, 0.0), ow * om4.a);
 		land = mix(land, land * (1.0 - om4.a) + max(om4.a - om.b, 0.0), ow);   // covered part from the map (a - water), the rest keeps the coast
 	}
+	surf *= land;
 	return vec4(mix(water, ground, land), 1.0 - land);
 }
+vec4 g_ground(vec2 p, float fw) { vec2 s; return g_ground_m(p, fw, s); }

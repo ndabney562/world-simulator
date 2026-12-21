@@ -318,6 +318,12 @@ func _add_cars() -> void:
 	street.add_child(cars)
 
 ## Tar roofs instead of white slabs, lit shop interiors instead of blank blue glass, lighter asphalt.
+## The roadway's material: street asphalt over the photographed Asphalt031 map.
+static func asphalt_material() -> ShaderMaterial:
+	var m := ShaderMaterial.new(); m.shader = load("res://shaders/asphalt.gdshader")
+	m.set_shader_parameter("t_asph", load("res://assets/textures/asphalt031_color.jpg"))
+	return m
+
 func _restyle(n: Node) -> void:
 	if n is MeshInstance3D:
 		var mi: MeshInstance3D = n
@@ -333,8 +339,7 @@ func _restyle(n: Node) -> void:
 			for i in mi.mesh.get_surface_count():
 				var m := mi.get_active_material(i)
 				if m != null and m.resource_name == "Asphalt":
-					if asphalt == null:
-						asphalt = ShaderMaterial.new(); asphalt.shader = load("res://shaders/asphalt.gdshader")
+					if asphalt == null: asphalt = asphalt_material()
 					mi.set_surface_override_material(i, asphalt)
 	for c in n.get_children(): _restyle(c)
 
