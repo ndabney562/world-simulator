@@ -159,6 +159,110 @@ func _initialize() -> void:
 	check(st.local_parts.all(func(n): return not n.visible and n.has_meta("keep_hidden")), "away from home every Bay Ridge part is hidden")
 	rig0.anchor_g = Terrain.ground_of(Terrain.LAT, Terrain.LON); st.update(0.0, 1.0, 1.0, 1.0)
 	check(st.local_parts.all(func(n): return not n.has_meta("keep_hidden")), "at home they come back")
+	# The person at the focus differs from place to place, and is the same person on a revisit.
+	var Street = load("res://scripts/street_level.gd")
+	var picks := {}
+	for i in 40:
+		var pg := Vector2(i * 1700.0, -i * 900.0)
+		var k: String = Street.focus_pick(pg)
+		check(Street.CAST.has(k) and Street.focus_pick(pg) == k, "a place picks one person, every time (%s)" % k)
+		picks[k] = true
+	check(picks.size() >= 3, "different places, different people (%s)" % [picks.keys()])
+	# Every person keeps the hand on the focus once the camera is down at the hand.
+	for k in Street.CAST:
+		st.set_focus(k)
+		for i in 30: st.animate_focus(-0.5, 0.1)
+		var hand_now: Vector3 = st.person.transform * (st._live_hand() if st.focus_sk != null else st.hand_m)
+		check(st.cast == k and hand_now.length() < 0.01, "%s: the hand sits on the focus (%s)" % [k, hand_now])
+	# The rigged figure strolls along the sidewalk while the street is in view: the street slides
+	# past her, the crowd with it, and she comes back round.
+	st.set_focus("m0")
+	var base: Vector3 = st.street_base
+	for i in 50: st.animate_focus(1.5, 0.1)
+	var moved: Vector3 = st.street.position - base
+	check(moved.length() > 3.0 and moved.is_equal_approx(st.crowd.position) and absf(moved.y) < 1e-4, "she walks: the street slides by %s" % moved)
+	check(st._amp > 0.5, "her legs swing while she walks")
+	var far_s: float = absf(st.stroll)
+	for i in 170: st.animate_focus(1.5, 0.1)
+	check(absf(st.stroll) < far_s and absf(st.stroll) <= 7.0 * 1.1 + 0.01, "she turns back within her stretch (%.2f)" % st.stroll)
+	# Many loops later she is still on her stretch: no drift along the street.
+	st.set_focus("b"); st.set_focus("m0")
+	var span := 0.0
+	for i in 2200:
+		st.animate_focus(1.5, 0.1)
+		span = maxf(span, absf(st.stroll))
+	check(span < 7.0 * 1.1 + 0.6 and absf(fposmod(st.stroll_t, 22.0)) < 0.01 and absf(st.stroll) < 0.3, "after 10 loops she is back where she started (%.2f m, widest %.2f)" % [st.stroll, span])
+	# Diving mid-walk, she stops where she is: the stroll freezes and the hand stays on the focus
+	# while her legs settle.
+	st.set_focus("b"); st.set_focus("m0")
+	for i in 30: st.animate_focus(1.5, 0.1)   # 3 s into the first walk
+	check(st._amp > 0.5 and absf(st.stroll) > 2.0, "mid-walk before the dive (%.2f)" % st.stroll)
+	var at_s: float = st.stroll
+	var worst := 0.0
+	for i in 10:
+		st.animate_focus(-0.5, 0.1)
+		worst = maxf(worst, (st.person.transform * st._live_hand()).length())
+	# (she slows over her last step, about a third of a second, so her feet don't skate)
+	check(absf(st.stroll - at_s) < 0.3 and worst < 0.01, "she stops near where she was, hand on the focus while her legs settle (%.2f m, %.4f)" % [st.stroll - at_s, worst])
+	var settled: float = st.stroll
+	for i in 10: st.animate_focus(-0.5, 0.1)
+	check(st._amp < 0.01 and st.stroll == settled, "and stands still")
+	# A new person at the same street puts the street back: no shift left from her stroll.
+	st.set_focus("b")
+	check(st.street.position.is_equal_approx(st.street_base) and st.crowd.position == Vector3.ZERO, "a new person brings the street back to the focus")
+	# No swap mid-view: walking the road (L 1.5) keeps the person whatever the anchor's place.
+	st.set_focus("m1")
+	st._force = ""
+	var kept0 := true
+	for i in 40:
+		rig0.anchor_g = Vector2(i * 1700.0, -i * 900.0)
+		st.update(1.5, 1.0, 1.0, 1.0)
+		kept0 = kept0 and st.cast == "m1"
+	check(kept0 and st.cast == "m1", "the person stays while the street is in view (%s)" % st.cast)
+	var kept := true
+	for i in 20:
+		rig0.anchor_g = Vector2(i * 1700.0, -i * 900.0)
+		st.update(2.8, 1.0, 1.0, 1.0)
+		kept = kept and st.cast == "m1"
+	check(kept, "still the same person while the street fades (L 2.8)")
+	# Above the street, panning picks nobody; coming down into it picks the new place's person.
+	var other := Vector2.ZERO
+	for i in 40:
+		other = Vector2(5000.0 + i * 1700.0, i * 900.0)
+		if Street.focus_pick(other) != "m1": break
+	var none := true
+	for i in 20:
+		rig0.anchor_g = Vector2(i * 1700.0, -i * 900.0)
+		st.update(3.5, 1.0, 1.0, 1.0)
+		none = none and st.cast == "m1"
+	check(none, "panning above the street builds no new person")
+	rig0.anchor_g = other; st.update(3.5, 1.0, 1.0, 1.0); st.update(2.9, 1.0, 1.0, 1.0)
+	check(st.cast == Street.focus_pick(other) and st.street.position.distance_to(st.street_base) < 0.2, "coming down into a new place brings its person (%s)" % st.cast)
+	# The masks fit the rigged figure: on, it sits small on the face.
+	rig0.mask_k = 1.0; st.update(1.5, 1.0, 1.0, 1.0)
+	check(st.focus_mask.scale.x > 0.1 and st.focus_mask.scale.x < 0.3, "the figure's mask is on and face-sized (%s)" % st.focus_mask.scale)
+	rig0.mask_k = 0.0
+	# Clothes on the real model: three surfaces, a colour per vertex, skin at the hands.
+	var ped: Node3D = load("res://assets/people/ped-male-01.glb").instantiate()
+	Street._dress(ped, Color(0, 0, 1), Color(0.5, 0.3, 0.2))
+	var pm: Mesh = Street._first_mesh(ped).mesh
+	var sh_n := 0; var tr_n := 0; var sk_n := 0; var wrong := 0
+	for si in pm.get_surface_count():
+		var arr: Array = pm.surface_get_arrays(si)
+		var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var cs: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+		var nm: String = Street._first_mesh(load("res://assets/people/ped-male-01.glb").instantiate()).mesh.surface_get_material(si).resource_name
+		for k in vs.size():
+			var want: Color = Street.cloth_at(vs[k], nm, Color(0, 0, 1), Color(0.5, 0.3, 0.2), Color(0.16, 0.17, 0.21))
+			var dc: Color = cs[k] - want
+			if absf(dc.r) + absf(dc.g) + absf(dc.b) > 0.02: wrong += 1   # stored as 8 bits a channel
+			if want == Color(0, 0, 1): sh_n += 1
+			elif want == Color(0.5, 0.3, 0.2) and absf(vs[k].x) > 0.56: sk_n += 1
+			elif want == Color(0.16, 0.17, 0.21): tr_n += 1
+	check(pm.get_surface_count() == 3 and wrong == 0 and sh_n > 50 and tr_n > 50 and sk_n > 20, "the real figure is dressed: shirt %d, trousers %d, hand %d vertices, %d wrong" % [sh_n, tr_n, sk_n, wrong])
+	var hair: BaseMaterial3D = pm.surface_get_material(2)
+	check(hair.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR and hair.cull_mode == BaseMaterial3D.CULL_DISABLED and hair.albedo_texture != null, "the hair cards keep their alpha cut and both sides")
+	ped.free()
 	st.queue_free(); rig0.free()
 	# A roof with a courtyard: the pieces cover the ring minus the courtyard, never the courtyard.
 	var City2 = load("res://scripts/city_level.gd")
