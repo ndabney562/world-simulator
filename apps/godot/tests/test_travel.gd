@@ -33,7 +33,39 @@ func _run() -> void:
 	# Travel frames and reach.
 	var Rig = load("res://scripts/zoom_rig.gd")
 	check(Rig.pan_frame(3.0) == "world" and Rig.pan_frame(-3.0) == "micro" and Rig.pan_frame(7.0) == "" and Rig.pan_frame(0.0) == "", "pan_frame")
-	check(Rig.world_reach(1.0) == 0.0 and Rig.world_reach(3.9) == 1200.0, "world_reach")
+	check(Rig.world_reach(1.0) == 0.0 and Rig.world_reach(3.0) == 900.0 and Rig.world_reach(3.9) == Rig.REGION_REACH, "world_reach")
+	# Cells are seeded by lattice index: two builds 4 cells apart draw the same cells where they overlap.
+	var Cell = load("res://scripts/cell_level.gd")
+	var dv := Vector3(cos(deg_to_rad(50.0)), sin(deg_to_rad(50.0)), 0.0)
+	var c1: Dictionary = Cell.generate(Vector2(30.0, 0.0), dv)
+	var c2: Dictionary = Cell.generate(Vector2(30.0 + 4.0 * 1.22, 0.0), dv)
+	var seen := {}
+	for t in c1["xf"]:
+		if absf(t.origin.y - 32.4) < 2.0 and absf(t.origin.z) < 2.0: seen[t.origin.snapped(Vector3.ONE * 0.001)] = true
+	var hit := 0
+	for t in c2["xf"]:
+		if seen.has(t.origin.snapped(Vector3.ONE * 0.001)): hit += 1
+	check(seen.size() > 10 and hit == seen.size(), "cells are the same from any build centre (%d of %d)" % [hit, seen.size()])
+	var Hud = load("res://scripts/hud.gd")
+	check(Hud.place_title("One block, 72nd St", Vector2.ZERO, Vector2.ZERO) == "One block, 72nd St" \
+		and Hud.place_title("One block, 72nd St", Vector2(260, 0), Vector2(260, 0)) == "One block" \
+		and Hud.place_title("Bay Ridge, Brooklyn", Vector2.ZERO, Vector2(6000, 0)).ends_with("6.0 km from Bay Ridge"), "titles follow the focus")
+	# The start point is a street on land, so the hand-built block stays where it was modelled.
+	var City = load("res://scripts/city_level.gd")
+	check(City.anchor_for(Vector2.ZERO, Vector2(1, 1)) == Vector2.ZERO, "start point is its own street anchor")
+	var far_a: Vector2 = City.anchor_for(Vector2(6000, -3000), Vector2.ZERO)
+	check(far_a.distance_to(Vector2(6000, -3000)) < 800.0 and City.street_ok(far_a), "a street is found near a far focus (%s)" % far_a)
+	# Every block has its own seed: two builds centred 300 m apart agree on the trees they share.
+	var g1: Dictionary = City.generate(Vector2.ZERO, 10.0)
+	var g2: Dictionary = City.generate(Vector2(260, 0), 10.0)
+	var near := {}
+	for t in g1["txf"]:
+		var o: Vector3 = t.origin * 10.0
+		if Vector2(-o.z, o.x).length() < 200.0: near[o.snapped(Vector3.ONE * 0.01)] = true
+	var same := 0
+	for t in g2["txf"]:
+		if near.has((t.origin * 10.0).snapped(Vector3.ONE * 0.01)): same += 1
+	check(near.size() > 20 and same == near.size(), "blocks are the same from any build centre (%d of %d)" % [same, near.size()])
 	# Dragging: with the default view (north up), a drag to the right carries the ground east, so
 	# the focus moves west; a drag down carries it south, so the focus moves north.
 	var rig = Rig.new(); var cam := Camera3D.new(); cam.fov = 40.0; rig.cam = cam
@@ -54,6 +86,13 @@ func _run() -> void:
 	# Reach: the focus target never leaves what the scale has built.
 	rig.world_e_t = 5000.0; rig._clamp_targets()
 	check(absf(rig.world_e_t - Rig.world_reach(rig.L_target)) < 0.01, "city reach clamps (%f)" % rig.world_e_t)
+	# Below L 3.0 the reach is round the street anchor, not the start point.
+	rig.anchor_g = Vector2(2600, -840); rig.world_e_t = 0.0; rig.world_n_t = 0.0; rig.L_target = 2.4
+	rig._clamp_targets()
+	check(absf(Vector2(rig.world_e_t - 2600.0, rig.world_n_t - 840.0).length() - 300.0) < 0.01, "reach closes in on the street anchor")
+	rig.L_target = 4.0; rig.world_e_t = 90000.0; rig.world_n_t = 0.0; rig._clamp_targets()
+	check(absf(rig.world_e_t - Rig.REGION_REACH) < 0.01, "region reach is the terrain map")
+	rig.anchor_g = Vector2.ZERO; rig.L_target = 3.0
 	# Zooming twice before the view settles still lands the point under the cursor: the second
 	# shift is measured from the current focus, not from the first target.
 	rig.world_e = 0.0; rig.world_n = 0.0; rig.world_e_t = 0.0; rig.world_n_t = 0.0
@@ -79,7 +118,7 @@ func _run() -> void:
 	rig._update_focus(0.016)   # L -2.2: cells out of view, so their origin follows the skin spot
 	check(is_equal_approx(rig.cell_oy, rig.micro_y), "cell origin re-bases while cells are hidden")
 	rig.L = -4.4; rig.L_target = -4.4
-	rig.micro_y_t = 0.004 + 1.0e-3; rig._clamp_targets()
+	rig.micro_y_t = 0.004 + rig.CELL_REACH + 1.0e-3; rig._clamp_targets()
 	check(absf(rig.micro_y_t - (rig.cell_oy + rig.CELL_REACH)) < 1e-9, "cell reach clamps around its origin (%.7f)" % rig.micro_y_t)
 	# Zooming back out returns each frame to the spot its outer scale is built around.
 	rig.L_target = 0.0; rig._update_focus(0.016)
@@ -87,5 +126,64 @@ func _run() -> void:
 	rig.world_e_t = 500.0; rig.L_target = 1.0; rig._update_focus(0.016)
 	check(rig.world_e_t == 0.0, "zooming into the street returns to the person")
 	rig.free()
+	# Streaming: a fast zoom-in from far away rebuilds the city round the focus before the reach
+	# clamp closes in, so the focus stays where the player zoomed (not pulled back to the start).
+	var rig2 = Rig.new(); rig2.cam = cam
+	var city = City.new(); city.rig = rig2; root.add_child(city); rig2.levels.append(city)
+	check(rig2.anchor_g == Vector2.ZERO and city.builds == 1, "city starts round the start point")
+	rig2.world_e_t = 6000.0; rig2.world_n_t = 3000.0; rig2.world_e = 6000.0; rig2.world_n = 3000.0
+	rig2.L = 2.6; rig2.L_target = 2.6; rig2._clamp_targets()
+	var fg := Vector2(6000.0, -3000.0)
+	check(rig2.anchor_g.distance_to(fg) < 800.0 and city.builds == 2, "fast zoom-in rebuilds round the focus (%s, %d builds)" % [rig2.anchor_g, city.builds])
+	check(Vector2(rig2.world_e_t, -rig2.world_n_t).distance_to(rig2.anchor_g) <= rig2.world_reach(2.6) + 1e-6, "focus kept within reach of the new anchor")
+	check(Vector2(rig2.world_e_t, -rig2.world_n_t).distance_to(fg) < 800.0, "focus stays near where the player zoomed in")
+	# A rebuild on the worker thread lands on the next frames and moves the anchor.
+	rig2.world_e = 6000.0 + 1500.0; rig2.world_e_t = rig2.world_e
+	check(City.anchor_for(Vector2(rig2.world_e, -rig2.world_n), city.built_anchor) != city.built_anchor, "precondition: a new anchor 1.5 km on")
+	city._stream(3.6)
+	check(city._task >= 0, "travel past the rebuild distance starts a worker build")
+	for i in 600:
+		await process_frame
+		city._stream(3.6)
+		if city._task < 0: break
+	check(city.builds == 3 and city.built_anchor == rig2.anchor_g, "worker build applied (%d builds)" % city.builds)
+	# Over open water there is no street: zooming in holds above the streets instead of pulling the
+	# focus back to the last anchor.
+	var sea := Vector2.INF
+	for k in 64:   # a spiral of points inside the region reach
+		var cand := Vector2.from_angle(k * 2.4) * (12000.0 + k * 400.0)
+		if Terrain.land(cand) < -3000.0 and City.anchor_for(cand, Vector2(1, 1)) == Vector2(1, 1): sea = cand; break
+	check(sea != Vector2.INF, "precondition: open water within the terrain map")
+	if sea != Vector2.INF:
+		var a0: Vector2 = rig2.anchor_g
+		rig2.world_e_t = sea.x; rig2.world_n_t = -sea.y; rig2.L_target = 2.6; rig2._clamp_targets()
+		check(rig2.L_target > 3.0 and rig2.anchor_g == a0 and Vector2(rig2.world_e_t, -rig2.world_n_t) == sea, "no street over open water: the zoom holds and the focus stays")
+		City._misses.clear()
+		var tw := Time.get_ticks_usec(); City.nearest_street(sea); var miss_ms := (Time.get_ticks_usec() - tw) / 1000.0
+		tw = Time.get_ticks_usec(); City.nearest_street(sea + Vector2(300, 0)); var again_ms := (Time.get_ticks_usec() - tw) / 1000.0
+		print("  open-water search: %.1f ms, again nearby: %.3f ms" % [miss_ms, again_ms])
+		check(again_ms < 1.0, "a nearby miss is reused (%.3f ms)" % again_ms)
+	# On land, zooming in deep between block corners still lands on the street (reach 0 at L 1.0).
+	rig2.world_e_t = 6100.0; rig2.world_n_t = 3050.0; rig2.L_target = 1.0; rig2._clamp_targets()
+	check(rig2.L_target == 1.0 and Vector2(rig2.world_e_t, -rig2.world_n_t) == rig2.anchor_g, "deep zoom on land lands on the street")
+	city.queue_free()
+	# Cells: when the origin re-bases while they are hidden, the lattice is rebuilt for the new
+	# origin on the way back in, even if the old build sat at the same offset from the old origin.
+	var cl = Cell.new(); cl.rig = rig2; root.add_child(cl)
+	rig2.cell_oy = 0.0; rig2.micro_y = 0.0; cl._stream(-4.4)
+	var b0: Transform3D = cl.cells.multimesh.get_instance_transform(1)
+	rig2.cell_oy = 0.003; rig2.micro_y = 0.003   # re-based 3 mm along the skin while hidden
+	var t0 := Time.get_ticks_usec()
+	cl._stream(-4.4)
+	var ms := (Time.get_ticks_usec() - t0) / 1000.0
+	check(cl._o_seen == Vector2(0.003, 0.0) and cl.built_at == Vector2.ZERO, "cells rebuilt for the new origin")
+	check(ms < 50.0, "cell rebuild on re-base is quick (%.1f ms)" % ms)
+	check(b0 == cl.cells.multimesh.get_instance_transform(1), "same local lattice round the new origin")
+	# Outbreak patches reach cells far from the target cell too.
+	var far_c: Dictionary = Cell.generate(Vector2(300.0, 200.0), dv)
+	var n_inf := 0
+	for c in far_c["cd"]: if c.g > 0.3: n_inf += 1
+	check(n_inf > 0, "infected patches far from the target cell (%d)" % n_inf)
+	cl.queue_free(); rig2.free()
 	print("tests: %s" % ("PASS" if fails == 0 else "%d FAILED" % fails))
 	quit(1 if fails > 0 else 0)

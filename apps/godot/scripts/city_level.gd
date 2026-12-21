@@ -1,8 +1,16 @@
 extends ZoomLevel
-## The city plate: painted ground out to the horizon plus a few thousand buildings
-## laid out on the same block grid the ground shader paints.
+## The city plate: painted ground out to the horizon plus buildings, street trees and traffic
+## laid out on the same block grid the ground shader paints. Every block is generated from its
+## own seed, so the city is the same wherever you come back to it; the meshes cover 1.5 km round
+## the street anchor (the block the hand-built street sits on) and are rebuilt on a worker thread
+## as the focus travels.
 const RADIUS_M := 1500.0
-const STREET_RECT := Rect2(-24.6, -7.4, 44.6, 26.8)  # ground-space hole for the hand-built street
+const TREE_R := 900.0
+const CAR_R := 1000.0
+const B := Vector2(260.0, 84.0)   # block pitch in ground metres (east, south)
+const STREET_RECT := Rect2(-24.6, -7.4, 44.6, 26.8)  # ground-space hole for the hand-built street, at anchor (0, 0)
+const REBUILD_FAR := 300.0    # rebuild once the focus is this far from the anchor (above L 3.3)
+const REBUILD_NEAR := 120.0   # ... or this far while zooming in between L 3.3 and 3.05, so the street lands where you zoom
 var ground: ShaderMaterial
 var bmat: ShaderMaterial
 var buildings: MeshInstance3D
@@ -10,6 +18,14 @@ var trees: MultiMeshInstance3D
 var tmat: ShaderMaterial
 var cars: MultiMeshInstance3D
 var carmat: ShaderMaterial
+var tree_mesh: ArrayMesh
+var cmesh: ArrayMesh
+var built_anchor := Vector2.ZERO
+var _searched_f := Vector2.INF   # the last focus a rebuild search ran for
+var _task := -1
+var _result: Dictionary
+var _task_anchor := Vector2.ZERO
+var builds := 0
 
 func _ready() -> void:
 	unit_m = 10.0; lo = 0.6; hi = 4.75; fade = 0.3; frame = "world"
@@ -22,19 +38,71 @@ func _ready() -> void:
 	# The focus is a hand ~1 m above the street: the plate sits just under the street's own ground.
 	gi.position.y = -1.05 / unit_m
 	add_child(gi)
+	tree_mesh = _tree_mesh(); cmesh = car_mesh()
 	bmat = ShaderMaterial.new(); bmat.shader = load("res://shaders/building.gdshader")
-	buildings = MeshInstance3D.new(); buildings.mesh = _build(); buildings.material_override = bmat
+	buildings = MeshInstance3D.new(); buildings.material_override = bmat
 	add_child(buildings)
 	tmat = ShaderMaterial.new(); tmat.shader = load("res://shaders/tree.gdshader")
-	trees = MultiMeshInstance3D.new(); trees.multimesh = _trees(); trees.material_override = tmat
+	trees = MultiMeshInstance3D.new(); trees.material_override = tmat
 	add_child(trees)
 	carmat = ShaderMaterial.new(); carmat.shader = load("res://shaders/car.gdshader")
-	cars = MultiMeshInstance3D.new(); cars.multimesh = _cars(); cars.material_override = carmat
+	cars = MultiMeshInstance3D.new(); cars.material_override = carmat
 	cars.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(cars)
+	var start := Vector2(rig.world_e, -rig.world_n) if rig else Vector2.ZERO
+	_apply(generate(anchor_for(start, Vector2.ZERO), unit_m))
 
-func _box(v: PackedVector3Array, nrm: PackedVector3Array, uv: PackedVector2Array, uv2: PackedVector2Array, col: PackedColorArray,
-		g0: Vector2, g1: Vector2, h: float, c: Color) -> void:
+const SEARCH_RINGS := 48   # blocks searched round a focus: 4 km north-south, 12 km east-west
+const MISS_REUSE := 1000.0 # metres: a focus this close to a known miss is open water too
+## The block the street sits on for a focus at ground point f: the nearest block corner on land
+## (and not in a park), so the person always stands on a real street. Keeps `keep` if none is near.
+static func anchor_for(f: Vector2, keep: Vector2) -> Vector2:
+	var n := nearest_street(f)
+	return keep if n == Vector2.INF else n
+
+static var _misses: Array[Vector2] = []   # focus points with no street near (open water), for reuse
+
+## The nearest block corner with a street on land, in metres, or Vector2.INF if none lies within
+## SEARCH_RINGS blocks. A miss is remembered, so repeated asks near open water cost nothing.
+static func nearest_street(f: Vector2) -> Vector2:
+	for m in _misses:
+		if m.distance_to(f) < MISS_REUSE: return Vector2.INF
+	var ci := roundi(f.x / B.x); var cj := roundi(f.y / B.y)
+	var best := Vector2.INF; var best_d := INF
+	for r in SEARCH_RINGS:
+		# Blocks are longer east-west, so keep going until no ring can be closer in metres.
+		var near := maxf(float(r) - 0.5, 0.0) * B.y
+		if near * near > best_d: break
+		for c in _ring(r):
+			var g := Vector2(ci + c.x, cj + c.y) * B
+			if not street_ok(g): continue
+			var d := g.distance_squared_to(f)
+			if d < best_d: best_d = d; best = g
+	if best == Vector2.INF:
+		_misses.append(f)
+		if _misses.size() > 64: _misses.pop_front()
+	return best
+
+## The grid offsets on the perimeter of ring r (Chebyshev distance r).
+static func _ring(r: int) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if r == 0: out.append(Vector2i.ZERO); return out
+	for d in range(-r, r + 1):
+		out.append(Vector2i(d, -r)); out.append(Vector2i(d, r))
+	for d in range(-r + 1, r):
+		out.append(Vector2i(-r, d)); out.append(Vector2i(r, d))
+	return out
+
+static func street_ok(g: Vector2) -> bool:
+	var c := g + STREET_RECT.get_center()
+	return Terrain.land(c) > 90.0 and Terrain.land(g + STREET_RECT.position) > 45.0 \
+		and Terrain.land(g + STREET_RECT.end) > 45.0 and Terrain.park(c) < -0.05
+
+static func _block_rng(ci: int, cj: int, salt: int) -> RandomNumberGenerator:
+	var rng := RandomNumberGenerator.new(); rng.seed = hash([ci, cj, salt]); return rng
+
+static func _box(v: PackedVector3Array, nrm: PackedVector3Array, uv: PackedVector2Array, uv2: PackedVector2Array, col: PackedColorArray,
+		g0: Vector2, g1: Vector2, h: float, c: Color, unit_m: float) -> void:
 	# Corners in local units (x south, z west), from ground-space metres.
 	var x0 := g0.y / unit_m; var x1 := g1.y / unit_m; var z0 := -g1.x / unit_m; var z1 := -g0.x / unit_m
 	var hh := h / unit_m
@@ -51,20 +119,23 @@ func _box(v: PackedVector3Array, nrm: PackedVector3Array, uv: PackedVector2Array
 		for k in [0, 1, 2, 0, 2, 3]:
 			v.append(q[k]); nrm.append(q[4]); uv.append(uvs[k]); uv2.append(Vector2(r, ((g0 + g1) * 0.5).length())); col.append(c)
 
-func _build() -> ArrayMesh:
+## Everything the city draws round anchor c, as plain arrays: runs on a worker thread, so it
+## touches no nodes. Each block has its own seed (buildings, trees, cars) and so does not depend on
+## where the build is centred.
+static func generate(c: Vector2, unit_m: float) -> Dictionary:
+	var out := {"anchor": c}
+	var hole := Rect2(STREET_RECT.position + c, STREET_RECT.size)
+	# Buildings.
 	var v := PackedVector3Array(); var nrm := PackedVector3Array(); var uv := PackedVector2Array()
 	var uv2 := PackedVector2Array(); var col := PackedColorArray()
-	var rng := RandomNumberGenerator.new(); rng.seed = 72
-	var B := Vector2(260.0, 84.0)
 	# Linear tints matched to the street model: red brick, brownstone, tan brick, limestone, dark brick.
 	var tints := [Color(0.30, 0.09, 0.05), Color(0.34, 0.21, 0.16), Color(0.42, 0.29, 0.18), Color(0.55, 0.50, 0.42), Color(0.22, 0.08, 0.05), Color(0.36, 0.13, 0.07)]
-	var ci0 := int(floor((-RADIUS_M - Terrain.ORIGIN.x) / B.x)); var ci1 := int(ceil((RADIUS_M - Terrain.ORIGIN.x) / B.x))
-	var cj0 := int(floor((-RADIUS_M - Terrain.ORIGIN.y) / B.y)); var cj1 := int(ceil((RADIUS_M - Terrain.ORIGIN.y) / B.y))
-	for cj in range(cj0, cj1):
-		for ci in range(ci0, ci1):
+	var R := RADIUS_M
+	for cj in range(floori((c.y - R - Terrain.ORIGIN.y) / B.y), ceili((c.y + R - Terrain.ORIGIN.y) / B.y)):
+		for ci in range(floori((c.x - R - Terrain.ORIGIN.x) / B.x), ceili((c.x + R - Terrain.ORIGIN.x) / B.x)):
 			var o := Terrain.ORIGIN + Vector2(ci, cj) * B
-			var mid := o + B * 0.5
-			if mid.length() > RADIUS_M: continue
+			if (o + B * 0.5).distance_to(c) > R: continue
+			var rng := _block_rng(ci, cj, 72)
 			var tall_block := rng.randf() < 0.12
 			for row in 2:
 				var x := 9.0
@@ -74,19 +145,132 @@ func _build() -> ArrayMesh:
 					var y0 := 8.0 if row == 0 else B.y - 8.0 - dep
 					var g0 := o + Vector2(x, y0); var g1 := g0 + Vector2(wdt - 0.15, dep)
 					x += wdt
-					var c := (g0 + g1) * 0.5
-					if Terrain.land(c) < 45.0 or Terrain.park(c) > -0.03: continue
-					if STREET_RECT.grow(4.0).intersects(Rect2(g0, g1 - g0)): continue
 					var h := rng.randf_range(8.5, 12.5) if not tall_block else rng.randf_range(16.0, 38.0)
 					var t: Color = tints[rng.randi() % tints.size()]
 					t = t.lightened(rng.randf_range(-0.0, 0.12)); t.a = rng.randf()
-					_box(v, nrm, uv, uv2, col, g0, g1, h, t)
+					var m := (g0 + g1) * 0.5
+					if Terrain.land(m) < 45.0 or Terrain.park(m) > -0.03: continue
+					if hole.grow(4.0).intersects(Rect2(g0, g1 - g0)): continue
+					_box(v, nrm, uv, uv2, col, g0, g1, h, t, unit_m)
+	out["bv"] = v; out["bn"] = nrm; out["buv"] = uv; out["buv2"] = uv2; out["bc"] = col
+	# Trees: street trees on both kerbs of each block's north street, a few in the back yards.
+	var txf: Array[Transform3D] = []; var trnd := PackedFloat32Array()
+	R = TREE_R
+	for cj in range(floori((c.y - R - Terrain.ORIGIN.y) / B.y), ceili((c.y + R - Terrain.ORIGIN.y) / B.y)):
+		for ci in range(floori((c.x - R - Terrain.ORIGIN.x) / B.x), ceili((c.x + R - Terrain.ORIGIN.x) / B.x)):
+			var o := Terrain.ORIGIN + Vector2(ci, cj) * B
+			var rng := _block_rng(ci, cj, 7)
+			var spots: Array[Vector2] = []
+			for side in [-6.0, 6.0]:
+				var x := rng.randf_range(10.0, 16.0)
+				while x < B.x - 10.0:
+					if rng.randf() > 0.18: spots.append(o + Vector2(x, side + rng.randf_range(-0.3, 0.3)))
+					x += rng.randf_range(7.0, 10.0)
+			for k in 7:
+				spots.append(o + Vector2(rng.randf_range(12.0, B.x - 12.0), rng.randf_range(32.0, 52.0)))
+			for g in spots:
+				var s := rng.randf_range(0.75, 1.25); var sy := rng.randf_range(0.9, 1.2)
+				var turn := rng.randf() * TAU; var rnd := rng.randf()
+				if g.distance_to(c) > R or Terrain.land(g) < 30.0 or hole.grow(2.0).has_point(g): continue
+				var bs := Basis(Vector3.UP, turn).scaled(Vector3(s, s * sy, s) / unit_m)
+				txf.append(Transform3D(bs, Terrain.to_local(g) / unit_m)); trnd.append(rnd)
+	out["txf"] = txf; out["trnd"] = trnd
+	# Traffic: cars drive one block at a time along every street and avenue, both directions.
+	var cxf: Array[Transform3D] = []; var cd := PackedColorArray()
+	R = CAR_R
+	for cj in range(floori((c.y - R - Terrain.ORIGIN.y) / B.y), ceili((c.y + R - Terrain.ORIGIN.y) / B.y)):
+		for ci in range(floori((c.x - R - Terrain.ORIGIN.x) / B.x), ceili((c.x + R - Terrain.ORIGIN.x) / B.x)):
+			var o := Terrain.ORIGIN + Vector2(ci, cj) * B
+			var rng := _block_rng(ci, cj, 11)
+			# Street along the block's north edge (east-west), then the avenue on its west edge.
+			for seg in [[o, Vector2(1, 0), B.x], [o, Vector2(0, 1), B.y]]:
+				var a: Vector2 = seg[0]; var d: Vector2 = seg[1]; var len: float = seg[2]
+				for dirn in [1.0, -1.0]:
+					var n := 2 if len > 100.0 else 1
+					for k in n:
+						var skip := rng.randf() < 0.3
+						var cc := Color(rng.randf(), rng.randf_range(7.0, 12.0) / 20.0, rng.randf(), len / 400.0)
+						if skip: continue
+						var side: Vector2 = Vector2(-d.y, d.x) * 1.9 * dirn   # drive on the right
+						var start: Vector2 = a + side + (d * len if dirn < 0.0 else Vector2.ZERO)
+						var mid: Vector2 = start + d * dirn * len * 0.5
+						if mid.distance_to(c) > R or Terrain.land(mid) < 20.0: continue
+						if hole.grow(8.0).intersects(Rect2(a - Vector2(5, 5), d * len + Vector2(10, 10))): continue
+						# Ground (east, south) -> local (+X south, +Z west); the car's +X points along its travel.
+						var gd: Vector2 = d * dirn
+						var fwd := Vector3(gd.y, 0.0, -gd.x)
+						var bs := Basis(fwd, Vector3.UP, fwd.cross(Vector3.UP)).scaled(Vector3.ONE / unit_m)
+						cxf.append(Transform3D(bs, Terrain.to_local(start) / unit_m + Vector3(0, -1.05 / unit_m, 0)))
+						cd.append(cc)
+	out["cxf"] = cxf; out["cd"] = cd
+	return out
+
+## Swaps in a finished build (main thread).
+func _apply(r: Dictionary) -> void:
+	_searched_f = Vector2.INF   # the anchor moved: the next stream search starts afresh
 	var arr := []; arr.resize(Mesh.ARRAY_MAX)
-	arr[Mesh.ARRAY_VERTEX] = v; arr[Mesh.ARRAY_NORMAL] = nrm; arr[Mesh.ARRAY_TEX_UV] = uv
-	arr[Mesh.ARRAY_TEX_UV2] = uv2; arr[Mesh.ARRAY_COLOR] = col
-	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	print("city: %d building triangles" % (v.size() / 3))
-	return m
+	arr[Mesh.ARRAY_VERTEX] = r["bv"]; arr[Mesh.ARRAY_NORMAL] = r["bn"]; arr[Mesh.ARRAY_TEX_UV] = r["buv"]
+	arr[Mesh.ARRAY_TEX_UV2] = r["buv2"]; arr[Mesh.ARRAY_COLOR] = r["bc"]
+	var m := ArrayMesh.new()
+	if (r["bv"] as PackedVector3Array).size() > 0: m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	buildings.mesh = m
+	trees.multimesh = _multimesh(tree_mesh, r["txf"], func(i): return Color(r["trnd"][i], 0, 0, 0))
+	cars.multimesh = _multimesh(cmesh, r["cxf"], func(i): return r["cd"][i])
+	built_anchor = r["anchor"]
+	if rig: rig.anchor_g = built_anchor
+	builds += 1
+
+static func _multimesh(mesh: Mesh, xf: Array[Transform3D], custom: Callable) -> MultiMesh:
+	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true
+	mm.mesh = mesh; mm.instance_count = xf.size()
+	for i in xf.size():
+		mm.set_instance_transform(i, xf[i]); mm.set_instance_custom_data(i, custom.call(i))
+	return mm
+
+## Builds round the focus at once (start-up flags that place the focus away from the start).
+func rebuild_now() -> void:
+	_finish_task()
+	_apply(generate(anchor_for(Vector2(rig.world_e, -rig.world_n), built_anchor), unit_m))
+
+## Makes sure the street anchor serves a focus at ground point f before the reach clamp closes in
+## on it (zoom_rig._settle_anchor): finishes a pending rebuild, then builds at once round f if the
+## anchor is still out of reach. Only a fast zoom from far away gets here; it costs one ~0.1 s build.
+## Returns false only when there is no street near f (open water): the rig then holds the zoom
+## above the street scales instead of pulling the focus back to the old anchor. When a street is
+## found, the rig's reach clamp brings the focus onto it.
+func settle_anchor(f: Vector2, reach: float) -> bool:
+	_finish_task()
+	if f.distance_to(built_anchor) <= reach: return true
+	var c := nearest_street(f)
+	if c == Vector2.INF: return false
+	if c != built_anchor: _apply(generate(c, unit_m))
+	return true
+
+## Waits for a running rebuild and applies it.
+func _finish_task() -> void:
+	if _task < 0: return
+	WorkerThreadPool.wait_for_task_completion(_task); _task = -1
+	_apply(_result)
+
+func _exit_tree() -> void:
+	if _task >= 0: WorkerThreadPool.wait_for_task_completion(_task); _task = -1
+
+## Starts a rebuild round a new anchor when the focus has travelled away from the current one.
+func _stream(l: float) -> void:
+	if _task >= 0:
+		if WorkerThreadPool.is_task_completed(_task): _finish_task()
+		return
+	if l > 4.3 or l < 3.05: return   # buildings are not drawn above 4.2; below 3.05 the street is in view
+	var f := Vector2(rig.world_e, -rig.world_n)
+	var far := f.distance_to(built_anchor)
+	if far < (REBUILD_FAR if l > 3.3 else REBUILD_NEAR): return
+	if f.distance_to(_searched_f) < 100.0: return   # searched here already and found nothing new
+	_searched_f = f
+	var c := anchor_for(f, built_anchor)
+	if c == built_anchor: return
+	_task_anchor = c
+	var um := unit_m
+	_task = WorkerThreadPool.add_task(func(): _result = generate(_task_anchor, um))
 
 ## One tree: a trunk and a lumpy crown, in metres (scaled to units per instance).
 func _tree_mesh() -> ArrayMesh:
@@ -100,77 +284,8 @@ func _tree_mesh() -> ArrayMesh:
 	st.index()
 	return st.commit()
 
-func _trees() -> MultiMesh:
-	var rng := RandomNumberGenerator.new(); rng.seed = 7
-	var B := Vector2(260.0, 84.0); var R := 900.0
-	var xf: Array[Transform3D] = []; var rnd := PackedFloat32Array()
-	var ci0 := int(floor((-R - Terrain.ORIGIN.x) / B.x)); var ci1 := int(ceil((R - Terrain.ORIGIN.x) / B.x))
-	var cj0 := int(floor((-R - Terrain.ORIGIN.y) / B.y)); var cj1 := int(ceil((R - Terrain.ORIGIN.y) / B.y))
-	var spots: Array[Vector2] = []
-	for cj in range(cj0, cj1):
-		for ci in range(ci0, ci1):
-			var o := Terrain.ORIGIN + Vector2(ci, cj) * B
-			# Street trees on both kerbs of the street along the block's north edge.
-			for side in [-6.0, 6.0]:
-				var x := rng.randf_range(10.0, 16.0)
-				while x < B.x - 10.0:
-					if rng.randf() > 0.18: spots.append(o + Vector2(x, side + rng.randf_range(-0.3, 0.3)))
-					x += rng.randf_range(7.0, 10.0)
-			# A few backyard trees in the middle of the block.
-			for k in 7:
-				spots.append(o + Vector2(rng.randf_range(12.0, B.x - 12.0), rng.randf_range(32.0, 52.0)))
-	for g in spots:
-		if g.length() > R: continue
-		if Terrain.land(g) < 30.0: continue
-		if STREET_RECT.grow(2.0).has_point(g): continue
-		var s := rng.randf_range(0.75, 1.25)
-		var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.9, 1.2), s) / unit_m)
-		xf.append(Transform3D(b, Terrain.to_local(g) / unit_m)); rnd.append(rng.randf())
-	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true
-	mm.mesh = _tree_mesh(); mm.instance_count = xf.size()
-	for i in xf.size():
-		mm.set_instance_transform(i, xf[i]); mm.set_instance_custom_data(i, Color(rnd[i], 0, 0, 0))
-	print("city: %d trees" % xf.size())
-	return mm
-
-## Traffic: cars drive one block at a time along every street and avenue, both directions.
-func _cars() -> MultiMesh:
-	var rng := RandomNumberGenerator.new(); rng.seed = 11
-	var B := Vector2(260.0, 84.0); var R := 1000.0
-	var xf: Array[Transform3D] = []; var cd := PackedColorArray()
-	var ci0 := int(floor((-R - Terrain.ORIGIN.x) / B.x)); var ci1 := int(ceil((R - Terrain.ORIGIN.x) / B.x))
-	var cj0 := int(floor((-R - Terrain.ORIGIN.y) / B.y)); var cj1 := int(ceil((R - Terrain.ORIGIN.y) / B.y))
-	for cj in range(cj0, cj1):
-		for ci in range(ci0, ci1):
-			var o := Terrain.ORIGIN + Vector2(ci, cj) * B
-			# Street along the block's north edge (east-west), then the avenue on its west edge.
-			for seg in [[o, Vector2(1, 0), B.x], [o, Vector2(0, 1), B.y]]:
-				var a: Vector2 = seg[0]; var d: Vector2 = seg[1]; var len: float = seg[2]
-				for dirn in [1.0, -1.0]:
-					var n := 2 if len > 100.0 else 1
-					for k in n:
-						if rng.randf() < 0.3: continue
-						var side: Vector2 = Vector2(-d.y, d.x) * 1.9 * dirn   # drive on the right
-						var start: Vector2 = a + side + (d * len if dirn < 0.0 else Vector2.ZERO)
-						var mid: Vector2 = start + d * dirn * len * 0.5
-						if mid.length() > R or Terrain.land(mid) < 20.0: continue
-						if STREET_RECT.grow(8.0).intersects(Rect2(a - Vector2(5, 5), d * len + Vector2(10, 10))): continue
-						# Ground (east, south) -> local (+X south, +Z west); the car's +X points along its travel.
-						var gd: Vector2 = d * dirn
-						var fwd := Vector3(gd.y, 0.0, -gd.x)
-						var b := Basis(fwd, Vector3.UP, fwd.cross(Vector3.UP)).scaled(Vector3.ONE / unit_m)
-						var p := Terrain.to_local(start) / unit_m
-						xf.append(Transform3D(b, p + Vector3(0, -1.05 / unit_m, 0)))
-						cd.append(Color(rng.randf(), rng.randf_range(7.0, 12.0) / 20.0, rng.randf(), len / 400.0))
-	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true
-	mm.mesh = car_mesh(); mm.instance_count = xf.size()
-	for i in xf.size():
-		mm.set_instance_transform(i, xf[i]); mm.set_instance_custom_data(i, cd[i])
-	var near := 0
-	for t in xf: if t.origin.length() * unit_m < 300.0: near += 1
-	return mm
-
 func update(l: float, _view_m: float, px_m: float, a: float) -> void:
+	_stream(l)
 	ground.set_shader_parameter("px_m", px_m); ground.set_shader_parameter("g_outbreak", rig.outbreak); ground.set_shader_parameter("alpha", smoothstep(hi, hi - 0.35, l))
 	bmat.set_shader_parameter("px_m", px_m); bmat.set_shader_parameter("outbreak", rig.outbreak)
 	var pr: float = maxf(rig.vax_k, rig.mask_k * 0.6)

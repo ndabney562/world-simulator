@@ -181,13 +181,21 @@ func _label(parent: Control, size: int, pos: Vector2) -> Label:
 	parent.add_child(l)
 	return l
 
+## Titles name the modelled place only where the view is on it: the street is "72nd St" only at
+## the block it was modelled on, and the city is "Bay Ridge" within 2 km of the start.
+static func place_title(t: String, anchor: Vector2, focus_en: Vector2) -> String:
+	if t.begins_with("One block") and anchor != Vector2.ZERO: return "One block"
+	if t.begins_with("Bay Ridge") and focus_en.length() > 2000.0:
+		return "%s from Bay Ridge" % Scales.length_text(focus_en.length())
+	return t
+
 static func scale_text(view_m: float) -> String:
 	return "%s tall" % Scales.length_text(view_m)
 
 func update(l: float, view_m: float) -> void:
 	for b in BANDS:
 		if l >= b[0]:
-			title.text = b[1]
+			title.text = place_title(b[1], rig.anchor_g, Vector2(rig.world_e, rig.world_n))
 			var parts: Array[String] = []
 			if rig.mask_k > 0.3 and b[3] != "": parts.append(b[3])
 			if rig.vax_k > 0.3 and b[4] != "": parts.append(b[4])

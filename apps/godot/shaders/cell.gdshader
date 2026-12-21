@@ -1,10 +1,14 @@
 shader_type spatial;
 // A living skin cell, drawn opaque but shaded as if translucent: the view ray is traced
 // through an analytic nucleus inside, so no transparency sorting is needed.
-// INSTANCE_CUSTOM: x random, y infection 0..1, z = 1 for a cell that is dividing.
+// INSTANCE_CUSTOM: x random, y infection 0..1, z = 1 for a cell that is dividing, w = 1 for the
+// target cell the virus docks on.
 uniform float outbreak = 0.0;
 uniform float protect = 0.0;     // vaccine: most cells stay uninfected
 uniform float px_u = 0.01;       // cell units (10 um) per pixel at the focus
+uniform vec3 focus_c;            // world centre of the focus cell (cell_level.focus_cell)
+uniform float focus_r = 1.0;     // world radius round it that lattice cells give way in
+uniform float focus_k = 0.0;     // 0 at the target cell, 1 once you travel away from it
 varying vec3 v_obj;
 varying vec3 v_cam_obj;
 varying float v_rnd;
@@ -35,6 +39,18 @@ void vertex() {
 		v.yz *= 1.0 - 0.6 * v_div * exp(-v.x * v.x * 6.0);
 	}
 	v += 0.04 * vec3(sin(TIME * 0.31 + v_rnd * 20.0), cos(TIME * 0.23 + v_rnd * 13.0), sin(TIME * 0.27 + v_rnd * 7.0));
+	// Line of sight: cells between the focus (the world origin) and the camera shrink away, so the
+	// view reaches the cells at the focus wherever travel has taken it. Cells at or behind the
+	// focus keep their size.
+	if (INSTANCE_CUSTOM.w < 0.5) {
+		vec3 c = MODEL_MATRIX[3].xyz;
+		vec3 dw = normalize(CAMERA_POSITION_WORLD);
+		float rad = length(MODEL_MATRIX[0].xyz);
+		float t = dot(c, dw);
+		float off = length(c - dw * max(t, 0.0));
+		v *= mix(1.0, smoothstep(1.35 * rad, 1.9 * rad, off), smoothstep(0.2 * rad, 0.9 * rad, t));
+		v *= mix(1.0, smoothstep(0.7 * focus_r, focus_r, length(c - focus_c)), focus_k);
+	}
 	VERTEX = v;
 	v_obj = VERTEX;
 	v_cam_obj = (inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz;

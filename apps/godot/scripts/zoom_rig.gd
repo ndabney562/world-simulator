@@ -41,8 +41,13 @@ var micro_z_t := 0.0
 ## The cell lattice is finite, so the cell level keeps its own origin: re-based to the current
 ## skin position whenever the cells are out of view, and only the local part moves the lattice.
 var cell_oy := 0.0
+## Ground point (metres east, south of the start) of the block the street scale is built at: the
+## city sets it to the nearest street on land as the focus travels (city_level.anchor_for).
+var anchor_g := Vector2.ZERO
+## Region and city travel stays on the region's terrain map (Terrain.EXTENT, 100 km square).
+const REGION_REACH := 40000.0
 var cell_oz := 0.0
-const CELL_REACH := 6.0e-5     # metres the lattice reaches from its origin
+const CELL_REACH := 0.1        # metres you can travel through the cells from where you entered (the lattice streams)
 const MICRO_REACH := 0.1       # metres of skin you can travel over the back of the hand
 var cam: Camera3D
 var env: Environment
@@ -114,6 +119,9 @@ func _ready() -> void:
 			var v := a.trim_prefix("--micro=").split(",")
 			micro_y = float(v[0]); micro_z = float(v[1]); micro_y_t = micro_y; micro_z_t = micro_z
 		elif a.begins_with("--yaw="): yaw = float(a.trim_prefix("--yaw="))
+	if world_e != 0.0 or world_n != 0.0:
+		for lv in levels:
+			if lv.has_method("rebuild_now"): lv.rebuild_now()
 	if not nohud:
 		hud = load("res://scripts/hud.gd").new(); hud.rig = self; add_child(hud)
 	for h in hide_parts:
@@ -126,6 +134,7 @@ func _ready() -> void:
 func _run_shots() -> void:
 	for s in shots:
 		L = s; L_target = s
+		_update_focus(30.0)   # a still frame: the focus settles at once instead of easing
 		for i in 6: await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s/L%+.2f.png" % [shot_dir, s])
@@ -220,12 +229,12 @@ func zoom_at(p: Vector2, dl: float) -> void:
 		micro_y_t = micro_y + d.y * f; micro_z_t = micro_z + d.z * f
 	_clamp_targets()
 
-## How far from the start point the world focus may go at this L: the hand-built street, the
-## generated city around it (1.5 km), the region's terrain map. The street is one hand-built
-## block, so below L 1.8 the focus stays on it. Step 2 of the plan streams content in everywhere
-## and removes this limit.
+## How far the world focus may go at this L. Above L 3.0: anywhere on the region's terrain map.
+## Below it the focus closes in on the street anchor (900 m at L 3.0, 300 m at 2.4, on it at 1.8),
+## because the street, person and body scales are built round that one block.
 static func world_reach(l: float) -> float:
-	var keys := [[1.8, 0.0], [2.4, 300.0], [3.0, 900.0], [3.9, 1200.0], [4.6, 20000.0]]
+	if l > 3.0: return REGION_REACH
+	var keys := [[1.8, 0.0], [2.4, 300.0], [3.0, 900.0]]
 	if l <= keys[0][0]: return 0.0
 	for i in range(1, keys.size()):
 		if l <= keys[i][0]:
@@ -240,20 +249,36 @@ static func _clamp_k(a: float, b: float, r: float) -> float:
 	return 1.0 if len <= r or len == 0.0 else r / len
 
 func _clamp_targets() -> void:
-	var k := _clamp_k(world_e_t, world_n_t, world_reach(L_target))
-	world_e_t *= k; world_n_t *= k
+	if L_target <= 3.0 and not _settle_anchor(): L_target = 3.0 + 1.0e-3   # no street here: stay above the streets
+	var ae := anchor_g.x if L_target <= 3.0 else 0.0
+	var an := -anchor_g.y if L_target <= 3.0 else 0.0
+	var k := _clamp_k(world_e_t - ae, world_n_t - an, world_reach(L_target))
+	world_e_t = ae + (world_e_t - ae) * k; world_n_t = an + (world_n_t - an) * k
 	var cells := L_target <= -2.9
 	var oy := cell_oy if cells else 0.0
 	var oz := cell_oz if cells else 0.0
 	k = _clamp_k(micro_y_t - oy, micro_z_t - oz, CELL_REACH if cells else MICRO_REACH)
 	micro_y_t = oy + (micro_y_t - oy) * k; micro_z_t = oz + (micro_z_t - oz) * k
 
+## Below L 3.0 the world reach closes in on the street anchor. If a fast zoom from far away gets
+## there before the city has rebuilt round the focus, the city builds at once (city_level), so the
+## focus is never pulled back to an anchor it has left.
+## Returns false when there is no street near the focus (open water).
+func _settle_anchor() -> bool:
+	var f := Vector2(world_e_t, -world_n_t)
+	var reach := world_reach(L_target)
+	if f.distance_to(anchor_g) <= reach + 1.0: return true
+	var ok := true
+	for lv in levels:
+		if lv.has_method("settle_anchor"): ok = lv.settle_anchor(f, reach) and ok
+	return ok
+
 ## Eases the focus toward its target and keeps it inside what this L has built.
 func _update_focus(dt: float) -> void:
 	_clamp_targets()
 	# Zooming in past the street returns to the person the body scales are built around; zooming
 	# out of the skin returns to the spot on her hand the person view shows.
-	if L_target < 1.8: world_e_t = 0.0; world_n_t = 0.0
+	if L_target < 1.8: world_e_t = anchor_g.x; world_n_t = -anchor_g.y
 	if L_target > -1.8: micro_y_t = 0.0; micro_z_t = 0.0
 	var k := 1.0 - exp(-dt * 7.0)
 	world_e = lerpf(world_e, world_e_t, k); world_n = lerpf(world_n, world_n_t, k)
@@ -343,7 +368,7 @@ func _process(dt: float) -> void:
 	for lv in levels:
 		lv.apply(L, view_m, m_per_unit, px_m)
 		# Travel: the level slides under the fixed camera by the focus offset, in render units.
-		if lv.frame == "world": lv.position = Vector3(world_n, 0.0, world_e) / m_per_unit
+		if lv.frame == "world": lv.position = (Vector3(world_n, 0.0, world_e) + lv.anchor_m) / m_per_unit
 		elif lv.frame == "cell": lv.position = -Vector3(0.0, micro_y - cell_oy, micro_z - cell_oz) / m_per_unit
 	if hud: hud.update(L, view_m)
 

@@ -17,10 +17,21 @@ var vrnd := PackedFloat32Array()      # per virus: random, for drift and for mas
 var ab_of := PackedInt32Array()       # antibody -> virus index
 var ab_rel: Array[Transform3D] = []   # antibody pose relative to its virus (unit-radius virus space)
 var clock := 0.0
+var cells: MultiMeshInstance3D
+var focus_cell: MultiMeshInstance3D   # the cell under the focus once you travel away from the target cell
+var cell_mesh: SphereMesh
+var built_at := Vector2.ZERO          # (y, z) in units round which the lattice was last built
+var _task := -1
+var _result: Dictionary
+var _task_at := Vector2.ZERO
+var _o_seen := Vector2.INF            # the lattice origin (rig.cell_oy, cell_oz) the cells were built for
+const SP := 1.22                      # lattice pitch (units)
+const REBUILD := 3.0                  # rebuild once the focus is this far (units) from built_at
 const DOCK_T := 8.0                   # seconds for one dock-and-enter cycle
 func _ready() -> void:
 	unit_m = 1.0e-5; lo = -99.0; hi = -2.9; fade = 0.35; frame = "cell"
 	dir = Vector3(cos(deg_to_rad(PITCH)), sin(deg_to_rad(PITCH)), 0.0)
+	# The dead outer layer (4 mm): it follows the focus and slides its pattern back (update).
 	var pm := PlaneMesh.new(); pm.size = Vector2(400, 400)
 	smat = ShaderMaterial.new(); smat.shader = load("res://shaders/stratum.gdshader")
 	smat.set_shader_parameter("mm_per_unit", 0.01); smat.set_shader_parameter("radius_mm", 1.0e6)
@@ -29,8 +40,14 @@ func _ready() -> void:
 	surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(surface)
 	cmat = ShaderMaterial.new(); cmat.shader = load("res://shaders/cell.gdshader")
-	var cells := MultiMeshInstance3D.new(); cells.multimesh = _cells(); cells.material_override = cmat
+	cell_mesh = SphereMesh.new(); cell_mesh.radius = 1.0; cell_mesh.height = 2.0; cell_mesh.radial_segments = 32; cell_mesh.rings = 16
+	cells = MultiMeshInstance3D.new(); cells.multimesh = _to_multimesh(generate(Vector2.ZERO, dir)); cells.material_override = cmat
 	cells.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var fm := MultiMesh.new(); fm.transform_format = MultiMesh.TRANSFORM_3D; fm.use_custom_data = true
+	fm.mesh = cell_mesh; fm.instance_count = 1; fm.set_instance_custom_data(0, Color(0.5, 0.0, 1.0, 1.0))   # as the target cell, not infected
+	focus_cell = MultiMeshInstance3D.new(); focus_cell.multimesh = fm; focus_cell.material_override = cmat
+	focus_cell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(focus_cell)
 	add_child(cells)
 	vmat = ShaderMaterial.new(); vmat.shader = load("res://shaders/virus.gdshader")
 	vir = MultiMeshInstance3D.new(); vir.multimesh = _viruses(); vir.material_override = vmat
@@ -42,47 +59,82 @@ func _ready() -> void:
 	ai.material_override = am; ai.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ai)
 
-func _seg_dist(p: Vector3) -> float:
-	var t := maxf(p.dot(dir), 0.0)
-	return (p - dir * t).length()
+static func _seg_dist(p: Vector3, d: Vector3) -> float:
+	var t := maxf(p.dot(d), 0.0)
+	return (p - d * t).length()
 
-func _cells() -> MultiMesh:
-	var rng := RandomNumberGenerator.new(); rng.seed = 5
-	var centre := -dir * R0
+## The living cells round (y, z) = at, in level units: the target cell at the origin, then a
+## jittered lattice (cell.gdshader clears the line of sight from the focus to the camera) in which each cell is seeded by its own lattice index, so a rebuild round a
+## new spot draws the same cells where the old and new builds overlap. Runs on a worker thread.
+static func generate(at: Vector2, d: Vector3) -> Dictionary:
+	var centre := -d * R0
 	var xf: Array[Transform3D] = []; var cd := PackedColorArray()
-	xf.append(Transform3D(Basis().scaled(Vector3.ONE * R0), centre)); cd.append(Color(0.5, 1.0, 1.0, 0))
-	var sp := 1.22
+	if at.length() < 12.0:
+		xf.append(Transform3D(Basis().scaled(Vector3.ONE * R0), centre)); cd.append(Color(0.5, 1.0, 1.0, 1.0))
+	var j0 := roundi(at.x / SP); var k0 := roundi(at.y / SP)
 	for i in range(-7, 3):
-		for j in range(-7, 8):
-			for k in range(-7, 8):
-				var x := float(i) * sp * 0.9 + (0.5 * sp if (j + k) % 2 == 0 else 0.0) * 0.0
-				var p := centre + Vector3(x, (j + 0.5 * (i % 2)) * sp, (k + 0.5 * (i % 2)) * sp)
+		for j in range(j0 - 7, j0 + 8):
+			for k in range(k0 - 7, k0 + 8):
+				var rng := RandomNumberGenerator.new(); rng.seed = hash([i, j, k, 5])
+				var p := centre + Vector3(float(i) * SP * 0.9, (j + 0.5 * (i % 2)) * SP, (k + 0.5 * (i % 2)) * SP)
 				p += Vector3(rng.randf_range(-0.15, 0.15), rng.randf_range(-0.2, 0.2), rng.randf_range(-0.2, 0.2))
-				if p.x > SURF - 0.7: continue
-				if (p - centre).length() < sp * 0.9: continue
 				var r := rng.randf_range(0.52, 0.66)
-				if _seg_dist(p) < r + 0.35: continue
+				var ax := Vector3(rng.randf(), rng.randf(), rng.randf()).normalized(); var ang := rng.randf() * TAU
+				var rnd := rng.randf(); var inf_roll := rng.randf(); var div_roll := rng.randf()
+				if p.x > SURF - 0.7: continue
+				if (p - centre).length() < SP * 0.9: continue
 				# Cells flatten toward the surface (granular layer).
 				var flat := clampf((p.x - (SURF - 2.6)) / 2.0, 0.0, 1.0)
-				var b := Basis(Vector3(rng.randf(), rng.randf(), rng.randf()).normalized(), rng.randf() * TAU)
+				var b := Basis(ax, ang)
 				b = Basis().scaled(Vector3(r * (1.0 - 0.45 * flat), r * (1.0 + 0.15 * flat), r * (1.0 + 0.15 * flat))) * b
-				var inf := clampf(1.6 - (p - centre).length() / 1.6, 0.0, 1.0) * (1.0 if rng.randf() < 0.75 else 0.0)
-				var div := 1.0 if (p.x > SURF - 2.0 - 1.3 * 2 and rng.randf() < 0.12) else 0.0
-				xf.append(Transform3D(b, p)); cd.append(Color(rng.randf(), inf, div, 0))
-	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true
-	var sm := SphereMesh.new(); sm.radius = 1.0; sm.height = 2.0; sm.radial_segments = 32; sm.rings = 16
+				# Infection: round the target cell, and in patches through the tissue, each patch of
+				# 6 x 6 lattice columns infected or not by its own seed (so travel meets them too).
+				var pj := floori(j / 6.0); var pk := floori(k / 6.0)
+				var prng := RandomNumberGenerator.new(); prng.seed = hash([pj, pk, 13])
+				var patch := 0.0
+				if prng.randf() < 0.4:
+					var pc := Vector2((pj + 0.5) * 6.0 + prng.randf_range(-1.5, 1.5), (pk + 0.5) * 6.0 + prng.randf_range(-1.5, 1.5)) * SP
+					patch = clampf(1.6 - Vector2(p.y, p.z).distance_to(pc) / (SP * 2.2), 0.0, 1.0)
+				var inf := maxf(clampf(1.6 - (p - centre).length() / 1.6, 0.0, 1.0), patch) * (1.0 if inf_roll < 0.75 else 0.0)
+				var div := 1.0 if (p.x > SURF - 2.0 - 1.3 * 2 and div_roll < 0.12) else 0.0
+				xf.append(Transform3D(b, p)); cd.append(Color(rnd, inf, div, 0))
 	# Nearest to the camera first, so the depth test rejects most of the hidden cells' pixels.
-	var order := range(1, xf.size())
-	order.sort_custom(func(a, b): return xf[a].origin.dot(dir) > xf[b].origin.dot(dir))
-	order.push_front(0)
+	var order := range(xf.size())
+	order.sort_custom(func(a, c): return xf[a].origin.dot(d) > xf[c].origin.dot(d))
 	var xs: Array[Transform3D] = []; var cs := PackedColorArray()
 	for n in order: xs.append(xf[n]); cs.append(cd[n])
-	xf = xs; cd = cs
-	mm.mesh = sm; mm.instance_count = xf.size()
+	return {"at": at, "xf": xs, "cd": cs}
+
+func _to_multimesh(r: Dictionary) -> MultiMesh:
+	var xf: Array[Transform3D] = r["xf"]; var cd: PackedColorArray = r["cd"]
+	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true
+	mm.mesh = cell_mesh; mm.instance_count = xf.size()
 	for n in xf.size():
 		mm.set_instance_transform(n, xf[n]); mm.set_instance_custom_data(n, cd[n])
-	print("cell: %d cells" % xf.size())
+	built_at = r["at"]
 	return mm
+
+## Rebuilds the lattice round the focus once it has travelled REBUILD units from the last build.
+func _stream(l: float) -> void:
+	var at := Vector2(rig.micro_y - rig.cell_oy, rig.micro_z - rig.cell_oz) / unit_m
+	# The origin re-bases while the cells are hidden (zoom_rig, L > -2.9). On the way back in, a
+	# lattice built for an older origin would sit in the wrong place (built_at was measured from that
+	# origin, so it cannot be compared with at), so it is rebuilt at once.
+	var o := Vector2(rig.cell_oy, rig.cell_oz)
+	if l <= -2.9 and o != _o_seen:
+		_o_seen = o
+		if _task >= 0: WorkerThreadPool.wait_for_task_completion(_task); _task = -1
+		cells.multimesh = _to_multimesh(generate(at, dir))
+		return
+	if _task >= 0:
+		if WorkerThreadPool.is_task_completed(_task):
+			WorkerThreadPool.wait_for_task_completion(_task); _task = -1
+			cells.multimesh = _to_multimesh(_result)
+		return
+	if at.distance_to(built_at) < REBUILD: return
+	_task_at = at
+	var d := dir
+	_task = WorkerThreadPool.add_task(func(): _result = generate(_task_at, d))
 
 func _virus_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -168,7 +220,21 @@ func _virus_now(i: int) -> Transform3D:
 	t.basis = t.basis * keep
 	return t
 
+func _exit_tree() -> void:
+	if _task >= 0: WorkerThreadPool.wait_for_task_completion(_task); _task = -1
+
 func update(l: float, view_m: float, px_m: float, a: float) -> void:
+	_stream(l)
+	# Away from the target cell the focus rests on a cell membrane too, as it does at the start:
+	# a focus cell sits under it and the lattice cells it overlaps shrink aside (cell.gdshader).
+	var at := Vector3(0.0, rig.micro_y - rig.cell_oy, rig.micro_z - rig.cell_oz) / unit_m
+	var fk := smoothstep(1.2, 2.2, at.length())
+	var fc := -dir * R0 + at
+	focus_cell.multimesh.set_instance_transform(0, Transform3D(Basis().scaled(Vector3.ONE * R0 * maxf(fk, 0.001)), fc))
+	focus_cell.visible = fk > 0.0
+	cmat.set_shader_parameter("focus_k", fk)
+	cmat.set_shader_parameter("focus_c", to_global(fc))
+	cmat.set_shader_parameter("focus_r", SP * 0.95 * scale.x)
 	var px_u := px_m / unit_m
 	cmat.set_shader_parameter("px_u", px_u)
 	cmat.set_shader_parameter("outbreak", rig.outbreak)
@@ -192,8 +258,10 @@ func update(l: float, view_m: float, px_m: float, a: float) -> void:
 	# The dead outer layer thins away as the camera reaches it.
 	var cam_u := 1.374 * view_m / unit_m
 	smat.set_shader_parameter("px_mm", px_m * 1000.0)
-	# The outer layer's pattern continues the skin above: it starts where the lattice origin is.
-	smat.set_shader_parameter("offset_mm", Vector2(-rig.cell_oy, rig.cell_oz) * 1000.0)
+	# The outer layer's pattern continues the skin above. The plane sits over the focus, and its
+	# pattern is offset by the focus (plane x is level -y, plane z is level z), so it stays put.
+	surface.position = Vector3(SURF, at.y, at.z)
+	smat.set_shader_parameter("offset_mm", Vector2(-rig.micro_y, rig.micro_z) * 1000.0)
 	smat.set_shader_parameter("outbreak", rig.outbreak)
 	smat.set_shader_parameter("alpha", a * smoothstep(SURF / dir.x * 1.05, SURF / dir.x * 2.2, cam_u))
 	surface.visible = cam_u > SURF / dir.x * 1.05
