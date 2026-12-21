@@ -64,7 +64,7 @@ const BANDS := [
 	[1.0, "One block, 72nd St", "A red outline means that person is infected.", "Masks on, people keep apart, fewer droplets reach others.", "Green outline: vaccinated."],
 	[-0.3, "One person", "Infected people cough droplets. Some land on this hand.", "Masks on: they stop most of the droplets. People step apart.", "Green outline: this person is vaccinated."],
 	[-1.6, "One hand", "Skin rises and falls with the pulse.", "", ""],
-	[-2.6, "Her skin", "Fine hairs and creases. A virus is still 100,000 times smaller.", "", ""],
+	[-2.6, "Skin", "Fine hairs and creases. A virus is still 100,000 times smaller.", "", ""],
 	[-3.5, "Skin surface", "Flat, dead cells, like roof tiles. Viruses slip between them.", "Masks: fewer viruses land here.", ""],
 	[-4.6, "Under the skin", "Living cells, each with a dark nucleus. Some are dividing.", "", ""],
 	[-5.5, "Living skin cells", "Red cells are infected. Spiked dots are virus particles.", "Masks: fewer viruses reach the cells.", "Fewer red cells: antibodies catch viruses before they get in."],

@@ -185,13 +185,47 @@ func _initialize() -> void:
 	var far_s: float = absf(st.stroll)
 	for i in 170: st.animate_focus(1.5, 0.1)
 	check(absf(st.stroll) < far_s and absf(st.stroll) <= 7.0 * 1.1 + 0.01, "she turns back within her stretch (%.2f)" % st.stroll)
-	# Diving to the hand, she stops and stands.
+	# Diving mid-walk, she stops where she is: the stroll freezes and the hand stays on the focus
+	# while her legs settle.
+	st.set_focus("b"); st.set_focus("m0")
+	for i in 30: st.animate_focus(1.5, 0.1)   # 3 s into the first walk
+	check(st._amp > 0.5 and absf(st.stroll) > 2.0, "mid-walk before the dive (%.2f)" % st.stroll)
 	var at_s: float = st.stroll
-	for i in 40: st.animate_focus(-0.5, 0.1)
-	check(absf(st.stroll - at_s) < 0.2 and st._amp < 0.01, "she stands still while the camera is at her hand")
-	# Clothes: hands are skin, legs trousers.
-	var sk_c := Color(0.5, 0.3, 0.2); var sh_c := Color(0, 0, 1); var tr_c := Color(0.1, 0.1, 0.1)
-	check(Street.cloth_at(Vector3(0.62, 1.4, 0.0), "m002_body", sh_c, sk_c, tr_c) == sk_c and Street.cloth_at(Vector3(0.1, 0.5, 0.0), "m002_body", sh_c, sk_c, tr_c) == tr_c and Street.cloth_at(Vector3(0.1, 1.3, 0.0), "m002_body", sh_c, sk_c, tr_c) == sh_c, "the rigged figure's hands are skin, its top a shirt, its legs trousers")
+	var worst := 0.0
+	for i in 10:
+		st.animate_focus(-0.5, 0.1)
+		worst = maxf(worst, (st.person.transform * st._live_hand()).length())
+	check(absf(st.stroll - at_s) < 1e-4 and worst < 0.01, "she stops where she is, hand on the focus while her legs settle (%.4f)" % worst)
+	check(st._amp < 0.01, "and stands still")
+	# A new person at the same street puts the street back: no shift left from her stroll.
+	st.set_focus("b")
+	check(st.street.position.is_equal_approx(st.street_base) and st.crowd.position == Vector3.ZERO, "a new person brings the street back to the focus")
+	# No swap mid-view: walking the road (L 1.5) keeps the person whatever the anchor's place.
+	st.set_focus("m1")
+	st._force = ""
+	for i in 40:
+		rig0.anchor_g = Vector2(i * 1700.0, -i * 900.0)
+		st.update(1.5, 1.0, 1.0, 1.0)
+	check(st.cast == "m1", "the person stays while the street is in view (%s)" % st.cast)
+	# The masks fit the rigged figure: on, it sits small on the face.
+	rig0.mask_k = 1.0; st.update(1.5, 1.0, 1.0, 1.0)
+	check(st.focus_mask.scale.x > 0.1 and st.focus_mask.scale.x < 0.3, "the figure's mask is on and face-sized (%s)" % st.focus_mask.scale)
+	rig0.mask_k = 0.0
+	# Clothes on the real model: three surfaces, a colour per vertex, skin at the hands.
+	var ped: Node3D = load("res://assets/people/ped-male-01.glb").instantiate()
+	Street._dress(ped, Color(0, 0, 1), Color(0.5, 0.3, 0.2))
+	var pm: Mesh = Street._first_mesh(ped).mesh
+	var arr: Array = pm.surface_get_arrays(0)
+	var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var cs: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+	var hand_skin := 0; var hands := 0
+	for k in vs.size():
+		if vs[k].x > 0.62:
+			hands += 1
+			var dc: Color = cs[k] - Color(0.5, 0.3, 0.2)
+			if absf(dc.r) + absf(dc.g) + absf(dc.b) < 0.02: hand_skin += 1   # stored as 8 bits a channel
+	check(pm.get_surface_count() == 3 and cs.size() == vs.size() and hands > 10 and hand_skin == hands, "the real figure is dressed: %d surfaces, skin on %d of %d hand vertices" % [pm.get_surface_count(), hand_skin, hands])
+	ped.free()
 	st.queue_free(); rig0.free()
 	# A roof with a courtyard: the pieces cover the ring minus the courtyard, never the courtyard.
 	var City2 = load("res://scripts/city_level.gd")

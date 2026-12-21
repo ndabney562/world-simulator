@@ -13,7 +13,6 @@ var person: Node3D
 ## sidewalk while the street is in view, and stands still as the camera dives to the hand).
 ## (person-a, arms crossed, has no hand in view: he stays in the crowd.)
 const CAST := ["b", "m0", "m1", "m2"]
-const FACE := {}
 const OUTFIT := {"m0": [Color(0.12, 0.2, 0.42), Color(0.55, 0.36, 0.26)], "m1": [Color(0.62, 0.16, 0.12), Color(0.36, 0.22, 0.15)],
 	"m2": [Color(0.86, 0.82, 0.7), Color(0.72, 0.52, 0.4)]}
 var cast := ""                    # who stands at the focus now
@@ -109,7 +108,10 @@ func set_focus(k: String) -> void:
 	if person != null:
 		masks.erase(focus_mask); person.queue_free()
 	focus_sk = null; focus_ids = {}; hand_bone = -1
-	stroll = 0.0; stroll_t = 0.0; yaw = 0.0
+	stroll = 0.0; stroll_t = 0.0; yaw = 0.0; _amp = 0.0
+	# Whoever comes in stands at the focus: the street slid by an earlier stroll goes back.
+	if street != null: street.position = street_base
+	if crowd != null: crowd.position = Vector3.ZERO
 	if k == "b":
 		var scn: PackedScene = load("res://assets/people/person-b.glb")
 		person = scn.instantiate()
@@ -157,7 +159,8 @@ static func _dress(n: Node3D, shirt: Color, skin: Color, trousers := Color(0.16,
 		var nm: String = src.surface_get_material(i).resource_name if src.surface_get_material(i) else ""
 		for k in v.size(): col[k] = cloth_at(v[k], nm, shirt, skin, trousers)
 		a[Mesh.ARRAY_COLOR] = col
-		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, src.surface_get_format(i) & ~Mesh.ARRAY_FORMAT_COLOR | Mesh.ARRAY_FORMAT_COLOR)
+		# The arrays come back uncompressed: let Godot derive the format, keeping only the 8-weight flag.
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, src.surface_get_format(i) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
 		var m := StandardMaterial3D.new(); m.vertex_color_use_as_albedo = true; m.vertex_color_is_srgb = true; m.roughness = 0.85
 		am.surface_set_material(i, m)
 	mi.mesh = am
@@ -197,7 +200,7 @@ func _place(pin: float) -> void:
 func animate_focus(l: float, dt: float) -> void:
 	if focus_sk == null:
 		# A scan shifts her weight: a slow sway about the hand, and breathing.
-		yaw = FACE.get(cast, 0.0) + 0.06 * sin(clock * 0.45)
+		yaw = 0.06 * sin(clock * 0.45)
 		var sy := 1.0 + 0.006 * sin(clock * 1.6)
 		_place(0.0)
 		person.transform.basis = person.transform.basis.scaled(Vector3(1.0, sy, 1.0))
@@ -218,15 +221,16 @@ func animate_focus(l: float, dt: float) -> void:
 	# Facing: along the walk, or (standing, or diving) back to the road like the scans.
 	var want := -dir * PI / 2.0 if walking and wk > 0.5 else 0.0   # model +Z along the walk
 	yaw = lerp_angle(yaw, want, clampf(dt * 3.0, 0.0, 1.0))
-	_pose(focus_sk, focus_ids, stroll_ph, amp_s(amp))
+	_pose(focus_sk, focus_ids, stroll_ph, amp_s(amp, dt))
 	_place(1.0 - wk)
 	var off := turn(Vector3(stroll, 0.0, 0.0))
 	street.position = street_base - off
 	crowd.position = -off
 
 var _amp := 0.0
-func amp_s(a: float) -> float:
-	_amp = move_toward(_amp, a, 0.05)
+## The gait eases in and out over about a third of a second, at any frame rate.
+func amp_s(a: float, dt: float) -> float:
+	_amp = move_toward(_amp, a, dt * 3.0)
 	return _amp
 
 ## A light blue surgical mask over the mouth, placed from the model's own head vertices.
@@ -408,7 +412,9 @@ func update(l: float, _view_m: float, _px_m: float, a: float) -> void:
 		cp.initial_velocity_max = lerpf(0.6, 0.08, mk); cp.initial_velocity_min = lerpf(0.15, 0.02, mk)
 		cp.lifetime = lerpf(4.0, 1.5, mk)
 	vrim.set_shader_parameter("strength", rig.vax_k * 0.45 * smoothstep(hi, hi - fade, l) * smoothstep(-0.9, -0.3, l))
-	set_focus(_force if _force != "" else focus_pick(rig.anchor_g))
+	# A place picks its person only from above the street (L > 2): walking along the road
+	# (L 0.6 to 1.8) or diving never swaps the person mid-view.
+	if cast == "" or _force != "" or l > 2.0: set_focus(_force if _force != "" else focus_pick(rig.anchor_g))
 	animate_focus(l, dt)
 	set_tree_alpha(street, sa)
 	set_tree_alpha(crowd, sa)
