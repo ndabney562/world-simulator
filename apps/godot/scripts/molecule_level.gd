@@ -62,8 +62,10 @@ var clock := 0.0
 var seam_bonds := 0                      # tip-to-receptor hydrogen bonds drawn this frame
 var ab_bonds := 0                        # antibody-to-tip hydrogen bonds drawn this frame
 var arrive := 0.0                        # 0: no virus about, 1: down on the receptor
+var _reentered := true                   # hidden since the last update: start from this spot's outbreak
 var gap := GAP_BLOCKED
-var mol_o := Vector2.ZERO                # the skin offset (rig.micro_y, micro_z) where you came down to these scales
+var mol_oy := 0.0   # the skin offset (rig.micro_y, micro_z) where you came down to these scales, in 64-bit floats:
+var mol_oz := 0.0   # a Vector2 would round a 5 cm offset to ~4 nm, more than the atomic patch's reach
 const DRAG_GAIN := 3.0                   # the membrane is seen nearly edge-on: up drags travel further across it
 
 ## How far (nm) you can travel from the receptor at this L: across the membrane at molecular
@@ -77,6 +79,45 @@ static func travel(d: Vector2, l: float) -> Vector3:
 	var r := reach(l)
 	if o.length() > r: o = o.normalized() * r
 	return o
+
+## 0 above the handoff from the cell scale's docking virus, 1 below it.
+static func handoff(l: float) -> float: return smoothstep(-6.42, -6.62, l)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED and not visible: _reentered = true
+
+## Where a render-space ray meets the membrane, in scene coordinates (nm), or null.
+func membrane_point(o: Vector3, d: Vector3) -> Variant:
+	var inv := pivot.global_transform.affine_inverse()
+	var lo := inv * o; var ld := inv.basis * d
+	if ld.y >= 0.0: return null
+	var t := (-REC_H - lo.y) / ld.y
+	return lo + ld * t if t > 0.0 else null
+
+## The change in skin offset (metres, as rig.micro_y, micro_z) that brings the membrane under
+## screen point p to the centre of the view. Pinches use it so the lipid under the fingers stays
+## put: the membrane is tilted and sits below the focus, so the rig's skin-plane hit is off here.
+func membrane_delta(p: Vector2) -> Variant:
+	var cam: Camera3D = rig.cam
+	var q = membrane_point(cam.project_ray_origin(p), cam.project_ray_normal(p))
+	var c = membrane_point(cam.global_position, -cam.global_position.normalized())
+	if q == null or c == null: return null
+	var dq: Vector3 = (c as Vector3) - (q as Vector3)
+	return Vector2(dq.x / (DRAG_GAIN * 1e9), -dq.z / 1e9)
+
+## Keeps the drag target inside what travel() can show at this L, so drags never pile up past the
+## edge (reversing then moves the view at once). Called by the rig after its own clamp.
+func clamp_micro(l_target: float) -> void:
+	if l_target > -6.5: return
+	# The view has not reached these scales yet (a fast zoom): the origin is where you are now,
+	# as update() will set it, never one left from an earlier visit.
+	if rig.L > -6.5: mol_oy = rig.micro_y; mol_oz = rig.micro_z
+	var dy: float = rig.micro_y_t - mol_oy; var dz: float = rig.micro_z_t - mol_oz
+	var ox := DRAG_GAIN * dy * 1e9; var oz := dz * 1e9
+	var len := sqrt(ox * ox + oz * oz); var r := reach(l_target)
+	if len <= r: return
+	var k := r / len
+	rig.micro_y_t = mol_oy + dy * k; rig.micro_z_t = mol_oz + dz * k
 
 func _ready() -> void:
 	unit_m = 1.0e-9; lo = -11.2; hi = -6.2; fade = 0.35; frame = ""
@@ -279,7 +320,8 @@ func _build_atoms() -> void:
 	for i in near.size():
 		cm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * CLOUD_R), near[i][0]))
 		var z4: Vector4 = EL[near[i][1]][2]
-		cm.set_instance_custom_data(i, Color(z4.x, z4.y, z4.z, z4.w))
+		var nb := 1.0 if (near[i][0] as Vector3).length() < 1e-3 else -1.0   # neighbours: fewer samples (e_cloud)
+		cm.set_instance_custom_data(i, Color(z4.x, z4.y * nb, z4.z, z4.w))
 	clouds = MultiMeshInstance3D.new(); clouds.multimesh = cm; clouds.material_override = cloud_mat
 	clouds.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	pivot.add_child(clouds)
@@ -365,18 +407,23 @@ func update(l: float, view_m: float, px_m: float, a: float) -> void:
 	var vk: float = rig.vax_k
 	var ob: float = rig.outbreak_local
 	# Travel: one-finger drags move the skin offset; the scene slides under the camera with it.
-	var mo := Vector2(rig.micro_y, rig.micro_z)
-	if l > -6.5: mol_o = mo
-	pivot.position = pivot.basis * travel(mo - mol_o, l)
+	if l > -6.5: mol_oy = rig.micro_y; mol_oz = rig.micro_z
+	pivot.position = pivot.basis * travel(Vector2(rig.micro_y - mol_oy, rig.micro_z - mol_oz), l)
 	# The virus comes down as the outbreak reaches here; the vaccine's antibody holds its tip off.
 	var want := 1.0 if ob > 0.02 else 0.0
-	arrive = want if clock <= dt else move_toward(arrive, want, dt / 4.0)   # first frame: start where it is
+	# On the first frame, and whenever you come back down (perhaps somewhere else), the virus starts
+	# where this spot's outbreak puts it; it only glides for changes while you watch.
+	arrive = want if clock <= dt or _reentered else move_toward(arrive, want, dt / 4.0)
+	_reentered = false
 	var down := arrive * arrive * (3.0 - 2.0 * arrive)
 	gap = lerpf(GAP_BOUND, GAP_BLOCKED, smoothstep(0.1, 0.6, vk))
 	bug.position = Vector3(0, gap + 260.0 * (1.0 - down), 0)
 	bug.visible = arrive > 0.001 and l > -9.6
 	mem_mat.set_shader_parameter("fade", a); mem_mat.set_shader_parameter("px_nm", px_m * 1e9)
-	for m in [env_mat, spike_mat, blob_mat]: m.set_shader_parameter("fade", a)
+	blob_mat.set_shader_parameter("fade", a)
+	# Handoff: this virus comes in as the cell scale's docking virus shrinks away (cell_level), so
+	# the zoom follows one virus, never two.
+	for m in [env_mat, spike_mat]: m.set_shader_parameter("fade", a * handoff(l))
 	spike_mat.set_shader_parameter("vax", vk)
 	var mesh_k := a * smoothstep(-8.7, -8.0, l)
 	mem_node.visible = l > -9.6; blobs.visible = l > -9.6

@@ -226,6 +226,7 @@ const WALK_LO := 0.6
 const WALK_REACH := 250.0
 const WALK_PACE := 2.0   # metres walked per metre of view a drag crosses
 var walk_e := 0.0   # metres walked east of the person along the road; back to 0 off the street scales
+var walk_applied := 0.0   # the walk added to world_e_t last time, taken out before the anchor is checked
 static func walking(l: float) -> bool: return l >= WALK_LO and l < 1.8
 
 ## A drag at street scale walks along the road: sideways drags move with the finger, and up
@@ -292,6 +293,16 @@ func zoom_at(p: Vector2, dl: float) -> void:
 		move_globe(v.x + ((g as Vector2).x - v.x) * f, v.y + wrapf((g as Vector2).y - v.y, -180.0, 180.0) * f)
 		return
 	if fr == "" or pan_frame(L) != fr: return
+	if fr == "micro" and L <= -6.5 and L_target <= -6.5:
+		# Among molecules the membrane under the fingers is what has to stay put (molecule_level).
+		for lv in levels:
+			if lv.visible and lv.has_method("membrane_delta"):
+				var md = lv.membrane_delta(p)
+				if md == null: return
+				var fm := 1.0 - pow(10.0, L_target - L)
+				micro_y_t = micro_y + (md as Vector2).x * fm; micro_z_t = micro_z + (md as Vector2).y * fm
+				_clamp_targets()
+				return
 	var h = _hit(p, fr)
 	if h == null: return
 	# The point under p is d metres from the focus as drawn now (current L and focus). For it to
@@ -325,6 +336,9 @@ static func _clamp_k(a: float, b: float, r: float) -> float:
 	return 1.0 if len <= r or len == 0.0 else r / len
 
 func _clamp_targets() -> void:
+	# The anchor is chosen from where the person stands, never from where the walk has got to;
+	# otherwise a long walk would pick the next block's anchor and walk on from there.
+	world_e_t -= walk_applied; walk_applied = 0.0
 	# No street here: stay above the streets. (While a new field builds, the check waits for it.)
 	if L_target <= 3.0 and terrain_ready() and not _settle_anchor(): L_target = 3.0 + 1.0e-3
 	var ae := anchor_g.x if L_target <= 3.0 else 0.0
@@ -332,12 +346,14 @@ func _clamp_targets() -> void:
 	var k := _clamp_k(world_e_t - ae, world_n_t - an, world_reach(L_target))
 	world_e_t = ae + (world_e_t - ae) * k; world_n_t = an + (world_n_t - an) * k
 	walk_e = clampf(walk_e, -WALK_REACH, WALK_REACH) if walking(L_target) else 0.0
-	world_e_t += walk_e   # below L 1.8 the reach is 0, so this is the person plus the walk
+	world_e_t += walk_e; walk_applied = walk_e   # below L 1.8 the reach is 0: the person plus the walk
 	var cells := L_target <= -2.9
 	var oy := cell_oy if cells else 0.0
 	var oz := cell_oz if cells else 0.0
 	k = _clamp_k(micro_y_t - oy, micro_z_t - oz, CELL_REACH if cells else MICRO_REACH)
 	micro_y_t = oy + (micro_y_t - oy) * k; micro_z_t = oz + (micro_z_t - oz) * k
+	for lv in levels:
+		if lv.has_method("clamp_micro"): lv.clamp_micro(L_target)
 
 ## Below L 3.0 the world reach closes in on the street anchor. If a fast zoom from far away gets
 ## there before the city has rebuilt round the focus, the city builds at once (city_level), so the
@@ -443,6 +459,9 @@ func _update_focus(dt: float) -> void:
 	# Zooming in past the street returns to the person the body scales are built around; zooming
 	# out of the skin returns to the spot on her hand the person view shows.
 	if L_target < 1.8: world_e_t = anchor_g.x + walk_e; world_n_t = -anchor_g.y
+	# Zooming in from a walk: hold at the street until the view is back on the person, so the body
+	# scales open on her hand and not on an empty stretch of road.
+	if L_target < WALK_LO and absf(world_e - world_e_t) > 0.5: L = maxf(L, WALK_LO)
 	if L_target > -1.8: micro_y_t = 0.0; micro_z_t = 0.0
 	var k := 1.0 - exp(-dt * 7.0)
 	world_e = lerpf(world_e, world_e_t, k); world_n = lerpf(world_n, world_n_t, k)

@@ -189,7 +189,12 @@ func _run() -> void:
 	check(walked > 1.0 and rig2.world_n_t == -rig2.anchor_g.y, "a sideways drag walks east along the road (%.1f m)" % walked)
 	for i in 400: rig2.walk(Vector2(-400.0, 0.0))
 	check(is_equal_approx(rig2.world_e_t - rig2.anchor_g.x, Rig.WALK_REACH), "walking stops at the end of the reach (%.1f m)" % (rig2.world_e_t - rig2.anchor_g.x))
+	var anc: Vector2 = rig2.anchor_g; var nb: int = city.builds; var we: float = rig2.world_e_t
+	for i in 30: rig2._clamp_targets()
+	check(rig2.anchor_g == anc and city.builds == nb and rig2.world_e_t == we, "after a walk the anchor, the city and the walk stay put")
+	rig2.world_e = rig2.world_e_t; rig2.L = 0.7
 	rig2.L_target = 0.3; rig2._update_focus(0.016)
+	check(rig2.L >= Rig.WALK_LO, "zooming in from a walk holds at the street until the view is back on her (L %.2f)" % rig2.L)
 	check(Vector2(rig2.world_e_t, -rig2.world_n_t) == rig2.anchor_g and rig2.walk_e == 0.0, "zooming in to the person walks back to her")
 	rig2.L_target = 1.2; rig2._clamp_targets()
 	check(rig2.world_e_t == rig2.anchor_g.x, "zooming back out to the street starts at her again")
@@ -230,6 +235,48 @@ func _run() -> void:
 	check(Mol.reach(-7.0) == 500.0 and Mol.reach(-9.5) == 0.0 and Mol.travel(Vector2(1e-6, 0.0), -7.0).length() == 500.0, "molecular travel reach")
 	rig2.micro_y = 1e-7; ml.update(-7.0, 1e-7, 1e-10, 1.0)
 	check(ml.pivot.position.length() > 100.0, "a drag slides the membrane under you")
+	# After travelling 5 cm through the tissue, a 0.1 nm drag in the atomic patch still moves the
+	# view (a 32-bit origin rounds in ~4 nm steps), and drags never pile up past the patch's edge.
+	rig2.micro_y = 0.05; rig2.micro_z = 0.0; ml.update(-6.4, 4e-7, 1e-9, 1.0)
+	rig2.micro_y = 0.05 + 1e-10; ml.update(-8.6, 2.5e-9, 2e-12, 1.0)
+	var want_nm: float = Mol.travel(Vector2(1e-10, 0.0), -8.6).length()
+	check(want_nm > 0.1 and absf(ml.pivot.position.length() - want_nm) < 0.05, "a 0.1 nm drag after 5 cm of travel moves the atoms (%.3f of %.3f nm)" % [ml.pivot.position.length(), want_nm])
+	rig2.micro_y_t = 0.05 + 1e-3; rig2.micro_z_t = 0.0; ml.clamp_micro(-8.6)
+	var ox: float = Mol.DRAG_GAIN * (rig2.micro_y_t - ml.mol_oy) * 1e9
+	check(absf(ox - Mol.reach(-8.6)) < 0.01, "a long drag stops at the edge of the atomic patch (%.3f nm)" % ox)
+	# A fast zoom from somewhere new: the target crosses into these scales before the view does,
+	# and the clamp must not pull the focus back to the last visit's spot.
+	rig2.levels.append(ml)
+	rig2.L = -5.0; rig2.L_target = -8.6
+	rig2.micro_y = 0.07; rig2.micro_z = 0.0; rig2.micro_y_t = 0.07; rig2.micro_z_t = 0.0
+	rig2._clamp_targets()
+	check(rig2.micro_y_t == 0.07 and ml.mol_oy == 0.07, "a fast zoom keeps the spot you zoomed into (%.9f)" % rig2.micro_y_t)
+	# Coming back down somewhere healthy after docking at an infected spot: no virus, not one
+	# retreating from the last visit.
+	ml.clock = 5.0; ml.arrive = 1.0; rig2.outbreak_local = 0.0
+	ml.visible = false; ml.visible = true
+	ml.update(-8.6, 2.5e-9, 2e-12, 1.0)
+	check(ml.arrive == 0.0 and not ml.bug.visible, "back down on healthy tissue: no virus from the last visit")
+	check(Mol.handoff(-6.3) == 0.0 and Mol.handoff(-6.7) == 1.0, "one docking virus: the cell's hands over to the molecule's")
+	# A pinch among molecules keeps the membrane under the fingers: the change membrane_delta
+	# gives brings that lipid to the centre of the view.
+	cam.position = Vector3(cos(deg_to_rad(50.0)), sin(deg_to_rad(50.0)), 0.0) * Rig.CAM_DIST
+	cam.look_at(Vector3.ZERO, Vector3.UP)
+	rig2.L = -7.6; rig2.L_target = -7.6; rig2.micro_y = ml.mol_oy; rig2.micro_z = ml.mol_oz
+	var vm := pow(10.0, -7.6); ml.apply(-7.6, vm, vm / Rig.VIEW_UNITS, vm / 1278.0)
+	var mid2: Vector2 = root.get_visible_rect().size * 0.5
+	var pp := mid2 + Vector2(120.0, 90.0)
+	var q0 = ml.membrane_point(cam.project_ray_origin(pp), cam.project_ray_normal(pp))
+	var md = ml.membrane_delta(pp)
+	check(q0 != null and md != null, "the pinch point is on the membrane")
+	rig2.micro_y += md.x; rig2.micro_z += md.y; ml.apply(-7.6, vm, vm / Rig.VIEW_UNITS, vm / 1278.0)
+	var mc1 = ml.membrane_point(cam.global_position, -cam.global_position.normalized())
+	check((mc1 - q0).length() < 0.5, "the lipid under the pinch comes to the centre (%.2f nm off)" % (mc1 - q0).length())
+	rig2.micro_y -= md.x; rig2.micro_z -= md.y; rig2.micro_y_t = rig2.micro_y; rig2.micro_z_t = rig2.micro_z
+	ml.apply(-7.6, vm, vm / Rig.VIEW_UNITS, vm / 1278.0)
+	rig2.zoom_at(pp, -0.2)
+	var fz := 1.0 - pow(10.0, -0.2)
+	check(absf((rig2.micro_y_t - rig2.micro_y) - md.x * fz) < 1e-12, "a pinch among molecules moves the focus toward the membrane under it")
 	ml.queue_free(); rig2.free()
 	# Space: real places for the date, the view's centre moving out, orbiting drags.
 	var Space = load("res://scripts/space_level.gd")
