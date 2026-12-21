@@ -25,6 +25,8 @@ The only quality gate is Noah's rating on his iPhone (8/10 before anything is ad
   prints median, p95, max and slow frames by L)
 - Full tour: `-- --tour` instead of `--demo` (about 2 minutes, every scale from the cosmic web to the Planck length,
   a hold at each, outbreak, masks and vaccine switched on along the way; `TOUR_STOPS`)
+- One dive from the globe to a place and back: `-- --globe=36.1,-112.1 --dive=3.1` (prints frame times).
+- `--no-earth` shows the painted ground instead of the satellite photos; tiles are cached in `user://earth`.
 - Recording: `godot --path apps/godot --write-movie zoom.avi --fixed-fps 60 -- --demo`, then
   `ffmpeg -i zoom.avi -c:v libx264 -pix_fmt yuv420p -crf 20 zoom.mp4`
 - Other flags: `--focus=<b|r0|r1|r2|r3|r4>` (always this person at the focus; otherwise each place picks one), `--outbreak=<0..1>` (start already spread), `--masks`, `--vax` (interventions already on), `--L=<value>` (start zoom),
@@ -44,6 +46,11 @@ fills the outlines (land, minus lakes) and takes a signed distance to the shore,
 cells of it, so straits like the Bosporus, the Venice lagoon, the Bergen fjords and the Great Lakes
 are water. The map projection is anchored where a globe jump lands (`Terrain.proj`) and kept by
 every re-centre, so shores keep their ground places while you pan.
+
+Real ground (`earth_level.gd`, `earth_tiles.gd`, `earth_tile.gdshader`, ADR 0054): from L 6.75 to the street
+the view is satellite photos on surveyed heights, streamed as a quadtree. A coarser tile stays until its four
+finer ones are in, then they cross-fade. Everything `terrain.gd` paints is now the offline fallback; its land,
+park and town fields still place streets and cars.
 
 Travel (`zoom_rig.gd`): the focus is two 64-bit pairs, metres east/north of the start point (world frame:
 planet, city, street) and metres along the skin (micro frame: skin, cells). Each level slides under the fixed
@@ -157,7 +164,7 @@ Open:
 
 1. Not yet run on Noah's iPhone 16 Pro (the only quality gate; 8/10 before anything is added).
 2. Skin: now a warped polygon net with surface-space normals (the grid look and the stair-stepping are gone); the hand at L -0.6 to -1.2 still looks soft next to the skin close-ups.
-3. Mid-zoom Earth (L 5-6): the town patches are flat blobs, and the protected-blue overlay reads as a map tint rather than a place.
+3. Hills under a mapped town are levelled, and mapped buildings are plain blocks with a window grid (the Eiffel Tower is a stepped block).
 4. Not linked to the Rust core yet: the outbreak is a presentation curve, not `ws-sim` output.
 5. Fades now use alpha-hash material copies (`set_tree_alpha` in `zoom_level.gd`), since the Mobile renderer ignores `GeometryInstance3D.transparency`; dithered, so they can shimmer on the phone.
 6. Touch: one finger travels or turns, two fingers pinch at a point and twist (tested headless and with the mouse; first device run is the iPhone gate).

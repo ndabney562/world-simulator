@@ -25,6 +25,7 @@ const vec3 M_WBRICK = vec3(0.723, 0.683, 0.656);
 const vec3 M_PLASTER = vec3(0.679, 0.653, 0.630);
 const vec3 M_ROOF = vec3(0.482);
 varying vec3 lp;
+global uniform vec4 earth_flat;      // xy: the mapped town's centre, w: 0..1 it stands on the real ground
 void vertex() {
 	lp = VERTEX;
 }
@@ -35,6 +36,8 @@ void fragment() {
 	vec2 centre = vec2(UV2.x, UV2.y - roof * 1.0e7);
 	// Walking the street: a building on the camera's side of the road would fill the frame (the
 	// hand-built block fades its near row the same way).
+	// Toward the edge of the mapped town the buildings thin out into the photo instead of ending in a ring.
+	if (earth_flat.w > 0.0 && COLOR.a * 0.98 + 0.01 < smoothstep(950.0, 1480.0, distance(centre, earth_flat.xy)) * earth_flat.w) discard;
 	vec2 rel = centre - focus_g;
 	float t = dot(rel, cam_g);
 	if (near_cut > 0.5 && t > 6.0 && length(rel - cam_g * t) < 30.0 + 0.4 * t) discard;

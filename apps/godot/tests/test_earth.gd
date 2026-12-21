@@ -45,6 +45,8 @@ func _initialize() -> void:
 		var ma: PackedFloat64Array = a["mid"]; var mb: PackedFloat64Array = b["mid"]
 		worst = maxf(worst, Vector3(ma[0] - mb[0] + q.x - w.x, ma[1] - mb[1] + q.y - w.y, ma[2] - mb[2] + q.z - w.z).length())
 	check(worst < 0.0005, "neighbours share their edge (%.5f km)" % worst)
+	var pn := Image.create(256, 256, false, Image.FORMAT_RGBA8); pn.fill(Color(0.02, 0.1, 0.25))
+	check(not EarthTiles.decode(t, pn.save_png_to_buffer(), _heights(hf)).has("error"), "a sea photo sent as PNG is drawn")
 	# Broken files are refused, never drawn.
 	check(EarthTiles.decode(t, PackedByteArray(), _heights(hf)).has("error"), "an empty photo is refused")
 	# The cache keeps only the newest files.
@@ -55,4 +57,5 @@ func _initialize() -> void:
 	# Without tiles (headless, offline) the painted ground stays.
 	var lv = load("res://scripts/earth_level.gd").new(); root.add_child(lv)
 	check(not lv.enabled and lv.covers(4.0) == 0.0 and not lv.shot_wait(), "no tiles: the painted ground is not replaced")
+	check(lv.wait_ms(1) == 500 and lv.wait_ms(100) == 30000, "a lost connection is tried again, at most 30 s later")
 	print("earth_tests: ", "PASS" if fails == 0 else "%d FAILED" % fails); quit(1 if fails else 0)

@@ -164,6 +164,9 @@ func _ready() -> void:
 		elif a == "--demo": demo = true
 		elif a == "--tour":
 			demo = true; var plan := tour_plan(); demo_keys = plan[0]; demo_acts = plan[1]
+		elif a.begins_with("--dive="):   # one unbroken zoom from the globe down to this L, then back out
+			var to := float(a.trim_prefix("--dive="))
+			demo = true; demo_acts = []; demo_keys = [[0.0, 7.6], [2.0, 7.6], [12.0, to], [14.0, to], [19.0, 7.0], [20.0, 7.0]]
 		elif a.begins_with("--outbreak="): outbreak = float(a.trim_prefix("--outbreak=")); outbreak_on = outbreak > 0.0
 		elif a == "--nohud": nohud = true
 		elif a.begins_with("--globe="):

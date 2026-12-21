@@ -4,18 +4,20 @@ extends ZoomLevel
 ## screen pixel and no more. The coarser tile stays until the finer ones are in, then they
 ## cross-fade, so the ground sharpens and never jumps. Offline, or until the first tiles are in,
 ## the painted ground of planet_level and city_level shows instead.
-const LO := 2.25
+const LO := 2.25          # where a town's own streets take over from the photo
+const LO_WILD := 0.9      # ... and where the photo ends while there is no town
 const HI := 6.75
 const MAX_FETCH := 6
 var mobile := OS.has_feature("mobile")
 var texel := 1.7 if mobile else 1.15     # screen pixels a photo pixel may cover before a finer tile is used
-var cap := 130 if mobile else 260        # tiles kept on the GPU
-var workers := 2 if mobile else 4
+var cap := 170 if mobile else 260        # tiles kept on the GPU
+var workers := 2 if mobile else 3        # low-priority jobs: the town's builds (high priority) always go first
 var tiles := {}          # Vector3i(x, y, z) -> loaded tile (see _add)
 var bad := {}            # tiles that do not exist or could not be had
 var drawn: Array[Vector3i] = []
 var cover := 0.0         # 0..1: the real ground covers the view (planet_level and city_level give way)
 var h_v := 0.0           # ground height at the focus, eased
+var _h_town := 0.0
 var town := 0.0          # 0..1: the mapped town round the street stands on levelled ground
 var root := Node3D.new()
 var _frame := 0
@@ -25,7 +27,8 @@ var _http: Array[HTTPRequest] = []
 var _get := {}           # HTTPRequest -> [tile, path]
 var _files := {}         # path being fetched -> true
 var _fails := 0
-var _off := false
+var _retry_at := 0       # no downloads before this time (ms)
+var _off := false       # the cache cannot be written
 var _base := PackedFloat64Array([0.0, 0.0, 0.0])
 var _shader: Shader
 var _detail: Texture2D
@@ -48,7 +51,7 @@ static func enabled_now() -> bool:
 	return DisplayServer.get_name() != "headless" and not OS.get_cmdline_user_args().has("--no-earth")
 
 func _ready() -> void:
-	unit_m = 1000.0; lo = LO; hi = HI
+	unit_m = 1000.0; lo = LO_WILD; hi = HI
 	visible = false
 	add_child(root)
 	_shader = load("res://shaders/earth_tile.gdshader")
@@ -92,7 +95,7 @@ func height_at(la: float, lo_: float) -> float:
 
 ## Shots wait until the view is as sharp as it gets.
 func shot_wait() -> bool:
-	if not enabled or _off or rig.L >= HI or rig.L <= LO: _wait_since = -1; return false
+	if not enabled or _off or _fails > 12 or rig.L >= HI or rig.L <= LO_WILD: _wait_since = -1; return false
 	if not _busy and not _gaps and cover >= 1.0: _wait_since = -1; return false
 	if _wait_since < 0: _wait_since = Time.get_ticks_msec()
 	if Time.get_ticks_msec() - _wait_since < 25000: return true
@@ -111,11 +114,11 @@ func update(l: float, view_m: float, px_m: float, _a: float) -> void:
 		lon = Terrain.proj.y + (rig.world_e + Terrain.ox - Terrain.proj.z) / (111320.0 * cos(deg_to_rad(Terrain.proj.x)))
 	# Level the ground where the mapped town stands: its buildings and streets are built on a plane.
 	var city = rig.city
-	var has_town: bool = city != null and city.built_osm and city.built_houses > 0 and not city._stale
+	var has_town: bool = city != null and city.built_osm and city.built_houses >= city.TOWN and not city._stale
 	var an: Vector2 = city.built_anchor if city else Vector2.ZERO
 	town = move_toward(town, (1.0 if has_town else 0.0) * smoothstep(4.3, 3.9, l), dt * 1.5)
 	var al := Terrain.lat_lon(an)
-	var h_town := height_at(al.x, al.y)
+	var h_town := height_at(al.x, al.y); _h_town = h_town
 	var fl := town * (1.0 - smoothstep(1700.0, 3200.0, an.distance_to(Vector2(rig.world_e, -rig.world_n))))
 	var h_to := lerpf(height_at(la, lon), h_town, fl)
 	h_v = h_to if _settle else lerpf(h_v, h_to, 1.0 - exp(-dt * 6.0))
@@ -143,6 +146,16 @@ func update(l: float, view_m: float, px_m: float, _a: float) -> void:
 		var zt := clampi(int(log(TAU * EarthTiles.R_KM * 1000.0 / (pow(10.0, maxf(rig.L_target, LO)) * 0.6)) / log(2.0)), 3, EarthTiles.zoom_max(la, lon))
 		for z in range(3, zt + 1):
 			var t2 := OsmTiles.tile_of(la, lon, z); _ask(Vector3i(t2.x, t2.y, z), 40.0 - z)
+	# Every scale round the focus stays ready, so zooming out is as sharp as zooming in. The nearest
+	# scales come first, and only once the view itself has what it needs.
+	if not _busy and not _gaps:
+		var zv := int(log(TAU * EarthTiles.R_KM * 1000.0 / view_m) / log(2.0))
+		for z in range(maxi(3, zv - 4), mini(zv + 2, EarthTiles.zoom_max(la, lon) + 1)):
+			var t2 := OsmTiles.tile_of(la, lon, z)
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
+					var q := Vector3i(posmod(t2.x + dx, 1 << z), t2.y + dy, z)
+					if q.y >= 0 and q.y < 1 << z: _ask(q, 0.01 / (1.0 + absi(z - zv)))
 	_pump()
 	# Show what was picked.
 	for t in tiles:
@@ -157,7 +170,8 @@ func update(l: float, view_m: float, px_m: float, _a: float) -> void:
 	var ok := not _gaps and not drawn.is_empty()
 	cover = 1.0 if ok and _settle else move_toward(cover, 1.0 if ok else 0.0, dt * 2.5)
 	_settle = false
-	var a := cover * smoothstep(HI, HI - 0.45, l) * smoothstep(LO, LO + 0.3, l)
+	var end := lerpf(LO_WILD, LO, city._grown if city else 0.0)
+	var a := cover * smoothstep(HI, HI - 0.45, l) * smoothstep(end, end + 0.3, l)
 	root.visible = a > 0.0
 	RenderingServer.global_shader_parameter_set("earth_alpha", a)
 	RenderingServer.global_shader_parameter_set("earth_unit", mpu)
@@ -187,6 +201,7 @@ func _bound(t: Vector3i) -> Array:
 	if d != null: m = d["mid"]
 	else:
 		var c := OsmTiles.lat_lon_of(Vector2i(t.x, t.y), 0.5, 0.5, t.z); m = EarthTiles.ecef(c.x, c.y, 0.0)
+	if town > 0.0: a = minf(a, _h_town * 0.001); b = maxf(b, _h_town * 0.001)   # levelled ground lies between the two
 	var up := Vector3(m[0], m[1], m[2]).normalized()
 	var w := EarthTiles.width_m(t) * 0.001
 	return [_rot * (_rel(m) + up * (a + b) * 0.5) + _shift, w * (0.72 if t.z > 4 else 0.95) + (b - a) * 0.5, w, b]
@@ -252,7 +267,7 @@ func _pump() -> void:
 	if _want.is_empty(): return
 	var order := _want.keys(); order.sort_custom(func(a, b): return _want[a] > _want[b])
 	for t: Vector3i in order:
-		var free := _get.size() < MAX_FETCH and not _off
+		var free := _get.size() < MAX_FETCH and not _off and Time.get_ticks_msec() >= _retry_at
 		if _jobs.size() >= workers and not free: break
 		var pp := EarthTiles.photo_path(t); var ht := EarthTiles.height_tile(t); var hp := EarthTiles.height_path(ht)
 		var has_p := FileAccess.file_exists(pp) and not _files.has(pp); var has_h := FileAccess.file_exists(hp) and not _files.has(hp)
@@ -260,8 +275,7 @@ func _pump() -> void:
 			var pr: Variant = tiles.get(EarthTiles.parent(t))
 			if t.z > EarthTiles.Z_WORLD and pr == null: continue   # it is drawn over its ancestor's photo
 			if _jobs.size() < workers: _decode(t, pp, hp)
-		elif _off: bad[t] = true
-		else:
+		elif free:
 			if not has_p and not _files.has(pp): _fetch(t, pp, EarthTiles.photo_url(t))
 			if not has_h and not _files.has(hp): _fetch(t, hp, EarthTiles.height_url(ht))
 
@@ -302,6 +316,9 @@ func _evict() -> void:
 	for t in old.slice(0, tiles.size() - cap):
 		tiles[t]["node"].queue_free(); tiles.erase(t)
 
+## The pause after n failed downloads in a row.
+static func wait_ms(n: int) -> int: return mini(250 << mini(n, 7), 30000)
+
 func _fetch(t: Vector3i, path: String, url: String) -> void:
 	for r in _http:
 		if _get.has(r): continue
@@ -312,10 +329,13 @@ func _on_http(result: int, code: int, _h: PackedStringArray, body: PackedByteArr
 	var g: Array = _get[r]; _get.erase(r); _files.erase(g[1])
 	if result == HTTPRequest.RESULT_SUCCESS and code == 200 and body.size() > 60:
 		_fails = 0
-		var f := FileAccess.open(g[1], FileAccess.WRITE)
-		if f: f.store_buffer(body); f.close()
+		# Written beside its place, then moved in, so closing the app mid-write leaves no half file.
+		var f := FileAccess.open(g[1] + ".part", FileAccess.WRITE)
+		if f:
+			f.store_buffer(body); f.close()
+			DirAccess.rename_absolute(ProjectSettings.globalize_path(g[1] + ".part"), ProjectSettings.globalize_path(g[1]))
 		else: _off = true
-	elif result == HTTPRequest.RESULT_SUCCESS: bad[g[0]] = true   # no such tile here: the coarser one stays
+	elif result == HTTPRequest.RESULT_SUCCESS and code < 500 and code != 429: bad[g[0]] = true   # no such tile here: the coarser one stays
 	else:
-		_fails += 1
-		if _fails > 12: _off = true   # offline: what is on disk, else the painted ground
+		# No connection: what is on disk, else the painted ground; try again after a pause that grows to 30 s.
+		_fails += 1; _retry_at = Time.get_ticks_msec() + wait_ms(_fails)

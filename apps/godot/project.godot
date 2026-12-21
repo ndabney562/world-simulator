@@ -19,6 +19,10 @@ textures/vram_compression/import_etc2_astc=true
 anti_aliasing/quality/msaa_3d=2
 environment/defaults/default_clear_color=Color(0, 0, 0, 1)
 
+[threading]
+
+worker_pool/low_priority_thread_ratio=0.5
+
 [shader_globals]
 
 earth_alpha={

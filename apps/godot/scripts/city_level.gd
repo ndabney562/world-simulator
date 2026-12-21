@@ -8,6 +8,7 @@ extends ZoomLevel
 const RADIUS_M := 1500.0
 const TREE_R := 900.0
 const CAR_R := 1000.0
+const TOWN := 40   # fewer mapped buildings than this is open country: the real ground keeps its shape there
 const BuildingStyle := preload("res://scripts/building_style.gd")
 const B := Terrain.BLOCK   # block pitch in ground metres (east, south)
 const STREET_RECT := Rect2(-24.6, -7.4, 44.6, 26.8)  # ground-space hole for the hand-built street, at anchor (0, 0)
@@ -45,6 +46,8 @@ var _dec_tile := Vector2i.ZERO
 var _dec_in := PackedByteArray()
 var _dec_out := {}
 var _dec_queue: Array = []  # [tile, bytes] waiting to be decoded
+var _diving := false        # the zoom is going in
+var _last_l := INF
 var _grown := 1.0          # 0..1: buildings, trees and cars rise once they are the real place's
 var built_houses := 0       # mapped buildings in the drawn city
 var built_osm := false      # the drawn city is built from map data
@@ -332,7 +335,7 @@ func _apply(r: Dictionary) -> void:
 	_mesh_off = Vector3.ZERO; _stale = false
 	for n in [buildings, trees, cars]: n.position = Vector3.ZERO
 	built_osm = r.get("osm", false)
-	built_houses = (r["bv"] as PackedVector3Array).size() / 20 if built_osm else 0
+	built_houses = _count_houses(r["buv2"]) if built_osm else 0
 	built_street = r.get("street", street_ok(built_anchor))
 	_snap_owed = r.get("snap_owed", false)
 	_osm_rect = r.get("osm_rect", Vector4(0.0, 0.0, 1.0, 0.0))
@@ -349,6 +352,14 @@ static func _multimesh(mesh: Mesh, xf: Array[Transform3D], custom: Callable) -> 
 	for i in xf.size():
 		mm.set_instance_transform(i, xf[i]); mm.set_instance_custom_data(i, custom.call(i))
 	return mm
+
+## How many separate buildings a build drew (every vertex carries its building's ground centre), up to TOWN.
+static func _count_houses(uv2: PackedVector2Array) -> int:
+	var seen := {}
+	for i in range(0, uv2.size(), 3):
+		seen[Vector2(uv2[i].x, fposmod(uv2[i].y + 5.0e6, 1.0e7))] = true
+		if seen.size() >= TOWN: break
+	return seen.size()
 
 ## Builds round the focus at once (start-up flags that place the focus away from the start).
 ## The terrain field moved (zoom_rig._use_terrain): forget searches made on the old field, give
@@ -384,7 +395,7 @@ func terrain_moved() -> void:
 	if rig.earth: rig.earth.set_streets(null, _osm_rect)
 	# The street search and the build run on a worker, off the frame that swapped the field.
 	var f := Vector2(rig.world_e, -rig.world_n); var keep := built_anchor; var um := unit_m; var tl := osm.duplicate()
-	_task = WorkerThreadPool.add_task(func(): var c := anchor_for(f, keep); _task_anchor = c; _result = generate(c, um, tl))
+	_task = WorkerThreadPool.add_task(func(): var c := anchor_for(f, keep); _task_anchor = c; _result = generate(c, um, tl), true)
 
 func rebuild_now() -> void:
 	_finish_task()
@@ -423,7 +434,7 @@ func settle_anchor(f: Vector2, reach: float) -> bool:
 		# zoom holds above the street until it lands.
 		_task_anchor = c; _streamed = false; _refresh = false; _settling = true; settle_waiting = true
 		var um := unit_m; var tl := osm.duplicate()
-		_task = WorkerThreadPool.add_task(func(): _result = generate(_task_anchor, um, tl))
+		_task = WorkerThreadPool.add_task(func(): _result = generate(_task_anchor, um, tl), true)
 		return false
 	_apply(generate(c, unit_m, osm.duplicate()))
 	return built_street
@@ -480,12 +491,12 @@ func _stream(l: float) -> void:
 	if rig.terrain_building(): return   # a field swap is coming; it waits for city builds to finish
 	# The map data for the drawn city has come in: rebuild it from the real place, same anchor.
 	# Below L 3.05 the street is in view, so it stays where it is (no snap).
-	if (not built_osm or (_snap_owed and l >= 3.05)) and not _stale and l <= 4.6 and osm_need(built_anchor).all(func(t): return osm.has(t)):
+	if (not built_osm or (_snap_owed and l >= 3.05)) and not _stale and l <= (5.2 if _diving else 4.6) and osm_need(built_anchor).all(func(t): return osm.has(t)):
 		_task_anchor = built_anchor; _searched_f = Vector2.INF; _refresh = true; _streamed = true
 		var um0 := unit_m; var tl0 := osm.duplicate(); var sn := l >= 3.05
-		_task = WorkerThreadPool.add_task(func(): _result = generate(_task_anchor, um0, tl0, sn))
+		_task = WorkerThreadPool.add_task(func(): _result = generate(_task_anchor, um0, tl0, sn), true)
 		return
-	if l > 4.3 or l < 3.05: return   # buildings are not drawn above 4.2; below 3.05 the street is in view
+	if l > (4.9 if _diving else 4.3) or l < 3.05: return   # on the way in, the town is ready before it can be seen; buildings are not drawn above 4.2; below 3.05 the street is in view
 	var f := Vector2(rig.world_e, -rig.world_n)
 	var far := f.distance_to(built_anchor)
 	if far < (REBUILD_FAR if l > 3.3 else REBUILD_NEAR): return
@@ -495,7 +506,7 @@ func _stream(l: float) -> void:
 	if c == built_anchor or c == built_req: return   # the drawn build already answers this request
 	_task_anchor = c; _streamed = true
 	var um := unit_m; var tl := osm.duplicate()
-	_task = WorkerThreadPool.add_task(func(): _result = generate(_task_anchor, um, tl))
+	_task = WorkerThreadPool.add_task(func(): _result = generate(_task_anchor, um, tl), true)
 
 ## One tree: a trunk and a crown of photographed leaf clusters, in metres (scaled to units per
 ## instance). COLOR.g marks the crown; its cards carry UVs over leaf001_cluster.png.
@@ -510,6 +521,8 @@ func _tree_mesh() -> ArrayMesh:
 	return st.commit()
 
 func update(l: float, _view_m: float, px_m: float, a: float) -> void:
+	if absf(l - _last_l) > 1.0e-4: _diving = l < _last_l
+	_last_l = l
 	_osm_pump(l)
 	_stream(l)
 	if rig and rig._resume_L == INF and rig.L_target > 3.0: _dive_since = -1   # the dive was given up: a new one waits afresh
@@ -518,15 +531,16 @@ func update(l: float, _view_m: float, px_m: float, a: float) -> void:
 	# Real ground (earth_level) replaces the painted plate down to the streets, and only what is
 	# really there stands on it: the generated city never shows first and then swaps for the mapped one.
 	var real: float = rig.earth_covers(l) if rig else 0.0
-	var pa := smoothstep(hi, hi - 0.35, l) * (1.0 - real * smoothstep(2.3, 2.65, l))
+	var pa := smoothstep(hi, hi - 0.35, l) * (1.0 - real * lerpf(1.0, smoothstep(2.3, 2.65, l), _grown))
 	ground.set_shader_parameter("alpha", pa); get_child(0).visible = pa > 0.0
-	_grown = move_toward(_grown, 1.0 if real < 0.5 or built_houses > 0 else 0.0, get_process_delta_time() * 1.6)
+	_grown = move_toward(_grown, 1.0 if real < 0.5 or built_houses >= TOWN else 0.0, get_process_delta_time() * 1.6)
 	bmat.set_shader_parameter("px_m", px_m); bmat.set_shader_parameter("outbreak", rig.outbreak)
 	var ob := Terrain.far_ground_of(rig.ob_lat, rig.ob_lon)
 	ground.set_shader_parameter("g_ob", ob); bmat.set_shader_parameter("ob_g", ob)
 	var pr: float = maxf(rig.vax_k, rig.mask_k * 0.6)
 	bmat.set_shader_parameter("protect", pr); ground.set_shader_parameter("g_protect", pr)
-	var ba := smoothstep(4.2, 3.7, l) * _grown
+	var ba := smoothstep(4.2, 3.7, l) if _grown > 0.0 else 0.0
+	buildings.scale.y = maxf(smoothstep(0.0, 1.0, _grown), 0.001)   # they rise out of the ground
 	buildings.visible = ba > 0.0 and not _stale
 	bmat.set_shader_parameter("alpha", ba)
 	var tg := smoothstep(3.5, 3.0, l) * _grown
@@ -864,9 +878,9 @@ func _osm_pump(l: float) -> void:
 	if not _dec_queue.is_empty():
 		var nx: Array = _dec_queue.pop_front()
 		_dec_tile = nx[0]; _dec_in = nx[1]
-		_dec_task = WorkerThreadPool.add_task(func(): _dec_out = OsmTiles.decode(_dec_in))
+		_dec_task = WorkerThreadPool.add_task(func(): _dec_out = OsmTiles.decode(_dec_in), true)
 		return
-	if l > 4.6 or not osm_enabled(): return
+	if l > (5.2 if _diving else 4.6) or not osm_enabled(): return
 	var need := osm_need(built_anchor)
 	for t in osm_need(focus_q(Vector2(rig.world_e, -rig.world_n))):
 		if not need.has(t): need.append(t)

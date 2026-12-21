@@ -91,7 +91,11 @@ void fragment() {
 	// The satellite mosaic is vivid and dark: a little less colour, lifted shadows.
 	col = mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 0.72) * vec3(0.93, 1.0, 1.08);
 	col = col * 1.12 + 0.012;
-	ALBEDO = col / (1.0 + 0.75 * col * col);   // bright snow and sand keep their shape under the sun
+	col /= 1.0 + 0.75 * col * col;   // bright snow and sand keep their shape under the sun
+	// High up the scene has no sky to fill the shade, only the warm sun: the photo gets its daylight back here.
+	float far = smoothstep(4.3, 5.2, earth_focus.z);
+	ALBEDO = col * mix(vec3(1.0), vec3(0.80, 0.92, 1.12), far);
+	EMISSION = col * vec3(0.30, 0.36, 0.46) * far;
 	// East is -Z and north is -X in the local frame.
 	NORMAL = normalize((VIEW_MATRIX * vec4(-s.y, s.z, -s.x, 0.0)).xyz);
 	ROUGHNESS = mix(0.95, 0.25, water); SPECULAR = mix(0.15, 0.5, water);

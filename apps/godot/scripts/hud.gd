@@ -136,9 +136,7 @@ func _ready() -> void:
 	cb.pressed.connect(func(): credits.visible = not credits.visible)
 	# Map data asks for its credit wherever it is shown.
 	map_credit = _label(root, 13, Vector2(0, 0))
-	map_credit.anchor_left = 1.0; map_credit.anchor_right = 1.0
-	map_credit.offset_left = -330; map_credit.offset_right = -16; map_credit.offset_top = 92; map_credit.offset_bottom = 112
-	map_credit.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	map_credit.offset_left = 28; map_credit.offset_top = 156   # under the title lines, clear of the scale
 	map_credit.text = OsmTiles.CREDIT; map_credit.modulate = Color(1, 1, 1, 0.7); map_credit.visible = false
 
 ## A pill toggle at the bottom: side -1 left, +1 right. Lit when on.
@@ -269,7 +267,7 @@ func update(l: float, view_m: float) -> void:
 		if l >= b[0]:
 			title.text = place_title(b[1], rig.anchor_g, Vector2(rig.world_e, rig.world_n), _near())
 			# Long titles (the Planck foam's) step down a size so they stay clear of Credits.
-			var fs := 34 if title.text.length() <= 24 else 27
+			var fs := 34 if title.text.length() <= 24 else (27 if title.text.length() <= 32 else 21)
 			if title.get_theme_font_size("font_size") != fs: title.add_theme_font_size_override("font_size", fs)   # unchanged: no theme invalidation
 			var parts: Array[String] = []
 			if rig.mask_k > 0.3 and b[3] != "": parts.append(b[3])

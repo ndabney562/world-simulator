@@ -9,7 +9,7 @@ const CACHE := "user://earth"
 const PHOTO := "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/%d/%d/%d.jpg"      # z, y, x
 const PHOTO_US := "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/%d/%d/%d"
 const HEIGHT := "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/%d/%d/%d.png"             # z, x, y
-const CREDIT := "Imagery: EOxCloudless (EOX, Copernicus Sentinel data 2016 & 2017), USGS · Heights: Terrain Tiles"
+const CREDIT := "EOxCloudless (Copernicus 2016-17) · USGS · Terrain Tiles"
 const Z_WORLD := 14          # the finest worldwide photo
 const Z_US := 16             # the finest aerial photo in the USA
 const Z_HEIGHT := 14         # finer tiles use a piece of their z14 height tile
@@ -57,31 +57,41 @@ static func prune(dir: String, keep: int) -> int:
 static func decode(t: Vector3i, photo: PackedByteArray, height: PackedByteArray) -> Dictionary:
 	var img := Image.new(); var hi := Image.new()
 	if photo.size() < 100 or height.size() < 60: return {"error": true}
-	if img.load_jpg_from_buffer(photo) != OK or hi.load_png_from_buffer(height) != OK: return {"error": true}
+	# Open sea comes as a PNG under the same address.
+	if (img.load_png_from_buffer(photo) if photo[0] == 0x89 else img.load_jpg_from_buffer(photo)) != OK or hi.load_png_from_buffer(height) != OK: return {"error": true}
 	if img.get_width() != PX or img.get_height() != PX or hi.get_width() != PX or hi.get_height() != PX: return {"error": true}
 	img.convert(Image.FORMAT_RGB8); hi.convert(Image.FORMAT_RGB8)
-	# Heights in metres; the sea bed is drawn as the sea surface.
-	var b := hi.get_data(); var h := PackedFloat32Array(); h.resize(PX * PX)
-	for i in PX * PX:
-		var j := i * 3
-		h[i] = maxf(b[j] * 256.0 + b[j + 1] + b[j + 2] * 0.00390625 - 32768.0, 0.0)
+	# Heights in metres; the sea bed is drawn as the sea surface. Only the part this tile covers is
+	# read (plus a pixel all round, for slopes and seams), and far-out tiles at half detail.
 	var k := maxi(t.z - Z_HEIGHT, 0)
-	var cell := float(PX) / float(1 << k)                       # height pixels across this tile
-	var off := Vector2(float(t.x & ((1 << k) - 1)), float(t.y & ((1 << k) - 1))) * cell
-	# Slopes, worked out by the engine from the heights; its last row and column wrap round, so they repeat their neighbour's.
-	var hf := Image.create_from_data(PX, PX, false, Image.FORMAT_RF, h.to_byte_array())
-	var m_px := width_m(t) / cell
-	hf.bump_map_to_normal_map(1.0 / m_px)
+	var px := PX
+	if t.z <= 12: hi.resize(PX / 2, PX / 2, Image.INTERPOLATE_NEAREST); px = PX / 2
+	var cell := px >> k                                          # height pixels across this tile
+	var off := Vector2i(t.x & ((1 << k) - 1), t.y & ((1 << k) - 1)) * cell
+	var w := cell + 2
+	var b := hi.get_data(); var h := PackedFloat32Array(); h.resize(w * w)
+	var i0 := 1 if off.x == 0 else 0; var i1 := w - 1 if off.x + cell == px else w   # columns inside the picture
+	for y in w:
+		var o := y * w
+		var j := (clampi(off.y + y - 1, 0, px - 1) * px + off.x + i0 - 1) * 3
+		for q in range(o + i0, o + i1):
+			var e := (b[j] << 8) + b[j + 1]
+			if e >= 32768: h[q] = e - 32768 + b[j + 2] * 0.00390625
+			j += 3
+		if i0 == 1: h[o] = h[o + 1]
+		if i1 < w: h[o + i1] = h[o + i1 - 1]
+	# Slopes, worked out by the engine from the heights.
+	var hf := Image.create_from_data(w, w, false, Image.FORMAT_RF, h.to_byte_array())
+	hf.bump_map_to_normal_map(float(cell) / width_m(t))
 	hf.convert(Image.FORMAT_RGB8)
-	hf.blit_rect(hf, Rect2i(PX - 2, 0, 1, PX), Vector2i(PX - 1, 0)); hf.blit_rect(hf, Rect2i(0, PX - 2, PX, 1), Vector2i(0, PX - 1))
-	if k > 0: hf = hf.get_region(Rect2i(Vector2i(off), Vector2i(int(cell), int(cell))))
+	hf = hf.get_region(Rect2i(1, 1, cell, cell))
 	hf.generate_mipmaps()
 	# The mesh, in km from the tile's middle along the Earth's axes.
 	var n := GRID + 1
 	var mid := OsmTiles.lat_lon_of(Vector2i(t.x, t.y), 0.5, 0.5, t.z)
 	var hs := PackedFloat32Array(); hs.resize(n * n)
 	for j in n:
-		for i in n: hs[j * n + i] = _bil(h, off.x + cell * i / GRID - 0.5, off.y + cell * j / GRID - 0.5)
+		for i in n: hs[j * n + i] = _bil(h, w, float(cell) * i / GRID + 0.5, float(cell) * j / GRID + 0.5)
 	var c := ecef(mid.x, mid.y, 0.0)
 	var cs := PackedFloat64Array(); var sn := PackedFloat64Array()
 	for i in n:
@@ -118,7 +128,6 @@ static func decode(t: Vector3i, photo: PackedByteArray, height: PackedByteArray)
 	arr[Mesh.ARRAY_VERTEX] = v; arr[Mesh.ARRAY_TEX_UV] = uv; arr[Mesh.ARRAY_TEX_UV2] = uv2; arr[Mesh.ARRAY_INDEX] = ix
 	return {"arrays": arr, "photo": img, "normal": hf, "heights": hs, "mid": c, "lo": lo_h, "hi": hi_h}
 
-static func _bil(a: PackedFloat32Array, x: float, y: float) -> float:
-	x = clampf(x, 0.0, PX - 1.001); y = clampf(y, 0.0, PX - 1.001)
-	var i := int(x); var j := int(y); var fu := x - i; var fv := y - j; var q := j * PX + i
-	return lerpf(lerpf(a[q], a[q + 1], fu), lerpf(a[q + PX], a[q + PX + 1], fu), fv)
+static func _bil(a: PackedFloat32Array, w: int, x: float, y: float) -> float:
+	var i := mini(int(x), w - 2); var j := mini(int(y), w - 2); var fu := x - i; var fv := y - j; var q := j * w + i
+	return lerpf(lerpf(a[q], a[q + 1], fu), lerpf(a[q + w], a[q + w + 1], fu), fv)
