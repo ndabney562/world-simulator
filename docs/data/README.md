@@ -6,6 +6,7 @@ Every external dataset the project uses is registered here with its licence, att
 |---|---|---|---|---|
 | [NYC Building Footprints](nyc-building-footprints.md) | NYC Office of Technology and Innovation | NYC Open Data, no restrictions on use | Snapshot retrieved 2026-10-18 (dataset updated 2026-10-11) | [Block 6049 extract](../../data/vertical-slice/bay-ridge-block-6049/README.md) |
 | [NYC PLUTO](nyc-pluto.md) | NYC Department of City Planning | NYC Open Data, no restrictions on use | 26v2, retrieved 2026-10-18 | [Block 6049 extract](../../data/vertical-slice/bay-ridge-block-6049/README.md) |
+| [OpenStreetMap vector tiles](openstreetmap-openfreemap.md) | OpenStreetMap contributors, via OpenMapTiles and OpenFreeMap | ODbL 1.0 (data), CC-BY 4.0 (schema) | Live planet build named by the TileJSON; fixture `20261214_190122_pt`, retrieved 2026-12-21 | [Godot city scale](../../apps/godot/README.md) |
 
 ## Adding a source
 

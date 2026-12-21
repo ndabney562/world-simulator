@@ -87,6 +87,22 @@ func _initialize() -> void:
 		var gp := Vector2(-bv[i].z, bv[i].x) * 10.0
 		if hole.has_point(gp): inside += 1
 	check(inside == 0, "no building stands in the hand-built road (%d vertices)" % inside)
+	check(out.get("street", false), "a street found on the map can be visited")
+	# Map data that comes in while the street is in view: the city is rebuilt round the same anchor.
+	var still: Dictionary = City.generate(c0, 10.0, tiles, false)
+	check(still.get("osm", false) and still["anchor"] == c0, "with the street in view the anchor stays put")
+	# The tiles fetched cover the raster after the street moves.
+	var ll0 := Terrain.lat_lon(a0)
+	check(OsmTiles.tiles_round(ll0.x, ll0.y, City.RADIUS_M).all(func(x): return City.osm_need(c0).has(x)), "the tiles needed cover the moved street's build")
+	# Over open water there is no street: map data does not make it visitable.
+	var sea := Terrain.ground_of(40.60, -74.05)
+	for i in 40:
+		if Terrain.land(sea) < -300.0: break
+		sea += Vector2(0, 200)   # south, into the Lower Bay
+	var tiles_sea := {}
+	for nt in City.osm_need(sea): tiles_sea[nt] = {}
+	var wet: Dictionary = City.generate(sea, 10.0, tiles_sea)
+	check(wet.get("osm", false) and not wet.get("street", true), "no street is found over water")
 	# Missing a tile: the generated city stands in.
 	var part := tiles.duplicate(); part.erase(City.osm_need(c0)[0])
 	check(not (City.generate(c0, 10.0, part) as Dictionary).get("osm", false), "without every tile the city is the generated one")

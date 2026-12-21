@@ -98,6 +98,9 @@ vec4 g_ground(vec2 p, float fw) {
 		vec3 real = mix(lot, park, om.g);
 		real = mix(real, asphalt * 1.6, om.r);
 		real = mix(real, urban_far, smoothstep(40.0, 160.0, fw) * 0.5);
+		// The outbreak and protection show on the real place too (on lots and parks, not streets).
+		float osick = mix(step(g_hash(gcell + 3.7), 0.4 * reach) * step(0.0005, g_outbreak), sick_avg, smoothstep(30.0, 400.0, fw));
+		real = mix(real, mix(vec3(0.42, 0.035, 0.02), vec3(0.06, 0.22, 0.62), prot), osick * 0.6 * (1.0 - om.r));
 		ground = mix(ground, real, ow);
 		land = mix(land, 1.0 - om.b, ow);
 	}
