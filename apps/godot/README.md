@@ -21,6 +21,8 @@ The only quality gate is Noah's rating on his iPhone (8/10 before anything is ad
 - Demo and frame times: `godot --path apps/godot -- --demo` (about 103 s: outbreak at 1.5 s, a pause at every power of ten
   (`DEMO_KEYS`), masks switched on at the street, the vaccine at the virus, then back out to the Earth; `DEMO_ACTS`;
   prints median, p95, max and slow frames by L)
+- Full tour: `-- --tour` instead of `--demo` (about 2 minutes, every scale from the cosmic web to the Planck length,
+  a hold at each, outbreak, masks and vaccine switched on along the way; `TOUR_STOPS`)
 - Recording: `godot --path apps/godot --write-movie zoom.avi --fixed-fps 60 -- --demo`, then
   `ffmpeg -i zoom.avi -c:v libx264 -pix_fmt yuv420p -crf 20 zoom.mp4`
 - Other flags: `--outbreak=<0..1>` (start already spread), `--masks`, `--vax` (interventions already on), `--L=<value>` (start zoom),
@@ -62,12 +64,11 @@ street scale is only in towns. The Bay Ridge shaping (the Narrows, the modelled 
 ground and roofs measure its front from there, and the street, body and cells show it only when their
 street is inside it (`outbreak_local`). Reach (`world_reach`): 40 km round the field's centre above L 3.0, then
 closing in on the street anchor; 10 cm of skin and of tissue. Titles name the modelled place only where the view is on it. `scripts/scales.gd` holds the whole ladder (L +26 to the
-Planck length, -34.8) and readable units for all of it; the zoom is clamped to the built part, and the HUD
-ladder names how many powers of ten above and below are not built yet.
+Planck length, -34.8) and readable units for all of it; every scale is now built, so the zoom runs the whole way.
 
 Levels: `space_level` (everything above Earth: places each part in metres round a centre that moves
 from Earth to the Sun to the Milky Way's middle as you zoom out), `planet_level` (1000 km units), `city_level` (10 m), `street_level` (1 m; the hand-built
-72nd St block and person-b, whose right hand is the focus), `skin_level` (1 mm), `cell_level` (10 µm).
+72nd St block and person-b, whose right hand is the focus), `skin_level` (1 mm), `cell_level` (10 µm), `molecule_level` and `subatomic_level` (the nucleus to the Planck length: parts placed in metres round the focus).
 
 ## The outbreak
 
@@ -114,11 +115,11 @@ stated reason there is none). One row per scale, L = log10 of the view height in
 | Cell (-4.6 to -6.5) | Living skin cells with nuclei, viruses in the gaps | Pan through the tissue in any direction | Cells drifting and dividing, a virus docking | Infected cells red; antibodies bind viruses; fewer viruses with masks | Built; travel 10 cm through the tissue, cells streamed and seeded by lattice index (step 2) |
 | Molecular (-6.5 to -8.5) | The cell membrane (lipid heads 0.8 nm apart, rafts, other proteins), the cell's receptor protein, and in an outbreak a virus coming down onto it: envelope, spike proteins, the spike tip | Drag slides the membrane under you (500 nm round the receptor at 100 nm, narrowing to the 6 nm patch of atoms); no orbit yet | Spikes flexing, the virus arriving, the spike tip gripping | Outbreak: a virus comes down and a spike grips the receptor. Vaccine: Y-shaped antibodies cover the spikes and hold the tip 1.3 nm off. Masks: no change, stated (they stop droplets, a million times bigger) | Built (`scripts/molecule_level.gd`, step 3); no drug molecule |
 | Atomic (-8.5 to -11) | Atoms of the receptor's top and the spike tip in CPK colours, water molecules, hydrogen bonds as yellow dashes; below 1 nm one carbon atom's electron cloud (Slater orbitals, brighter where an electron is likelier), the inner shell once you are inside it | Drag across the 6 nm patch down to 1 nm; below that the view is fixed on one atom | Thermal jiggle, water jostling, bonds flickering | Outbreak: hydrogen bonds hold the tip on the receptor. Vaccine: the antibody (gold carbons) holds the tip; no bonds reach the receptor. Masks: no change, stated. One atom: none, stated ("nothing they do changes one atom") | Built (step 3); the atoms are a stand-in surface, not a solved protein structure |
-| Nucleus (-11 to -14.5) | A carbon-12 nucleus: protons and neutrons | Orbit; pan to neighbouring atoms' nuclei | Nucleons jostling | None: biology has no effect on nuclei (stated) | Not built |
-| Proton (-14.5 to -18) | Three valence quarks, gluon flux tube, sea quarks | Orbit | Flux tube flickering, sea quarks popping | None (stated) | Not built |
-| Below 10^-18 m (-18 to -35.2) | Nothing has been observed here; an empty run labelled "nothing observed here" down to the Planck length, then a foam marked THEORETICAL (Noah chose this, 2026-12-20) | Zoom only, with the scale ladder counting | The theoretical foam churns | None (stated) | Not built (build step 5, last) |
+| Nucleus (-11 to -14.5) | The focus carbon atom's nucleus: first a bright point inside the inner electrons, then six protons (red) and six neutrons (blue) packed round a centre proton. The packing is a sketch: a real nucleus has no fixed arrangement | Zoom only, centred on the nucleus (the atom above has no pan below 1 nm either) | Nucleons jostling, faint quark lumps moving inside each | None: masks and vaccines act on whole viruses and nothing they do reaches inside an atom (stated in the caption) | Built (step 5). No orbit or pan to neighbouring nuclei |
+| Proton (-14.5 to -18) | The centre proton seen from inside (a faint rim): two up quarks and a down quark, labelled, joined to a junction by gluon strings, quark-antiquark pairs flashing in and out; then one quark alone at the focus | Zoom only, centred | Quarks wander, strings flicker, sea quarks pop in and out | None (same caption) | Built (step 5). Strings are drawn thin (a real flux tube is about as wide as the proton); quark colours are the colour-charge labels, not colours; quarks drawn as glowing points because no size has been measured |
+| Below 10^-18 m (-18 to -34.8) | The quark stays a point down to 10^-19 m (the smallest size probed), then nothing: an empty stretch labelled "nothing observed here" down to 10^-32.6 m, then a churning foam marked THEORETICAL down to the Planck length (Noah chose this, 2026-12-20) | Zoom only, with the scale ladder counting | The theoretical foam churns, its cells growing as you near the Planck length | None (stated) | Built (step 5) |
 
-How the zoom covers all of it: L stays a 64-bit float from +26 to -35.2 (checked: pow and log round-trip
+How the zoom covers all of it: L stays a 64-bit float from +26 to -34.8 (checked: pow and log round-trip
 at both ends), and each level keeps its own unit, so the per-level node scale stays within float32. Travel
 positions are 64-bit floats in GDScript and become an integer chunk plus a local offset when content streams
 (step 2), because `Vector3` is 32-bit and loses

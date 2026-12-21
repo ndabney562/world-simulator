@@ -22,14 +22,15 @@ const LADDER := [
 	[-6.5, -4.6, "Cell", true],
 	[-8.5, -6.5, "Molecular", true],
 	[-11.0, -8.5, "Atomic", true],
-	[-14.5, -11.0, "Nucleus", false],
-	[-18.0, -14.5, "Proton", false],
-	[PLANCK_L, -18.0, "Below 10^-18 m", false],
+	[-14.5, -11.0, "Nucleus", true],
+	[-18.0, -14.5, "Proton", true],
+	[PLANCK_L, -18.0, "Below 10^-18 m", true],
 ]
 
-## The built range: from the cosmic web (26.0) down to inside one carbon atom (-11.0).
+## The built range: from the cosmic web (26.0) down to the Planck length. Below 10^-19 m nothing
+## has been observed and the view is left empty; the foam at the bottom is marked THEORETICAL.
 const BUILT_MAX := 26.0
-const BUILT_MIN := -11.0
+const BUILT_MIN := PLANCK_L
 
 static func band_at(l: float) -> Array:
 	for b in LADDER:
@@ -58,7 +59,8 @@ static func length_text(m: float) -> String:
 		[1.0e-18, "am"], [1.0e-21, "zm"], [1.0e-24, "ym"], [1.0e-27, "rm"], [1.0e-30, "qm"]]
 	for p in prefixes:
 		if m >= p[0]: return "%s %s" % [num(m / p[0]), p[1]]
-	return "10^%d m" % int(floor(log(m) / log(10.0)))
+	var e := int(floor(log(m) / log(10.0)))
+	return "%s × 10^%d m" % [num(m / pow(10.0, e)), e]
 
 ## Two significant figures for big numbers, one decimal below 10.
 static func num(v: float) -> String:

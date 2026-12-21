@@ -20,6 +20,14 @@ func _run() -> void:
 	check(Scales.length_text(1.0e-9) == "1.0 nm", "nm: " + Scales.length_text(1.0e-9))
 	check(Scales.length_text(1.0e-15) == "1.0 fm", "fm: " + Scales.length_text(1.0e-15))
 	check(Scales.length_text(1.616e-35) == "1.0 Planck lengths", "Planck: " + Scales.length_text(1.616e-35))
+	check(Scales.length_text(5.0e-35) == "5.0 × 10^-35 m", "below quectometres the number keeps its mantissa: " + Scales.length_text(5.0e-35))
+	var HudS = load("res://scripts/hud.gd")
+	var cap_at := func(l: float) -> String:
+		for bd in HudS.BANDS:
+			if l >= bd[0]: return bd[1]
+		return ""
+	check(cap_at.call(-11.4) == "The nucleus" and cap_at.call(-13.1) == "A carbon nucleus" and cap_at.call(-14.5) == "Inside a proton",
+		"subatomic captions follow what is drawn (%s, %s, %s)" % [cap_at.call(-11.4), cap_at.call(-13.1), cap_at.call(-14.5)])
 	# L as a 64-bit float survives both ends of the ladder.
 	check(absf(log(pow(10.0, Scales.PLANCK_L)) / log(10.0) - Scales.PLANCK_L) < 1e-9, "L round trip at Planck")
 	check(absf(log(pow(10.0, Scales.TOP_L)) / log(10.0) - Scales.TOP_L) < 1e-9, "L round trip at top")
@@ -29,7 +37,7 @@ func _run() -> void:
 		check(is_equal_approx(b[1], prev_lo), "ladder gap at " + b[2]); prev_lo = b[0]
 	check(is_equal_approx(prev_lo, Scales.PLANCK_L), "ladder ends at the Planck length")
 	check(Scales.band_at(0.0)[2] == "Street" and Scales.band_at(-30.0)[2] == "Below 10^-18 m", "band_at")
-	check(Scales.unbuilt_above() == 0 and Scales.unbuilt_below() == 24, "unbuilt counts %d %d" % [Scales.unbuilt_above(), Scales.unbuilt_below()])
+	check(Scales.unbuilt_above() == 0 and Scales.unbuilt_below() == 0, "unbuilt counts %d %d" % [Scales.unbuilt_above(), Scales.unbuilt_below()])
 	# Travel frames and reach.
 	var Rig = load("res://scripts/zoom_rig.gd")
 	check(Rig.pan_frame(3.0) == "world" and Rig.pan_frame(-3.0) == "micro" and Rig.pan_frame(7.0) == "" and Rig.pan_frame(0.0) == "", "pan_frame")
@@ -314,6 +322,35 @@ func _run() -> void:
 	rs.zoom_at(Vector2(10, 10), 0.5)
 	check(Vector2(rs.world_e_t, rs.world_n_t) == ft and is_equal_approx(rs.L_target, 12.5), "zooming in space stays centred")
 	sp.queue_free(); rs.free()
+	# Below the atom: the nucleus, a proton, one quark, the empty stretch and the THEORETICAL foam.
+	var Sub = load("res://scripts/subatomic_level.gd")
+	var rb = Rig.new(); rb.cam = cam
+	var sb = Sub.new(); sb.rig = rb; root.add_child(sb)
+	var sub_at := func(l: float) -> void:
+		var vs := pow(10.0, l); sb.update(l, vs, vs / 1278.0, 1.0)
+	sub_at.call(-13.8)
+	var nshown := 0
+	for n in sb.nucleons: nshown += 1 if n.visible else 0
+	check(nshown == 12 and not sb.quark_glows[0].visible and not sb.foam.visible, "nucleus: all twelve nucleons, no quarks yet")
+	var protons := 0
+	for m in sb.n_mats: protons += 1 if m.get_shader_parameter("col") == Sub.PROTON else 0
+	check(protons == 6, "carbon-12 has six protons (%d)" % protons)
+	sub_at.call(-14.9)
+	check(not sb.nucleons[1].visible and sb.quark_glows[0].visible and sb.quark_glows[2].visible and sb.tubes[0].visible, "inside the proton: three quarks and their strings, the other nucleons gone")
+	sub_at.call(-17.5)
+	check(sb.quark_glows[0].visible and not sb.quark_glows[1].visible and sb.quark_at(0, -17.5) == Vector3.ZERO, "one quark left, at the focus")
+	sub_at.call(-25.0)
+	var drawn := false
+	for n in sb.nucleons + sb.quark_glows + sb.tubes: drawn = drawn or n.visible
+	check(not drawn and not sb.foam.visible and sb.empty_label.visible, "below 10^-19 m: nothing drawn, labelled nothing observed here")
+	sub_at.call(-34.5)
+	check(sb.foam.visible and sb.theory_label.visible and sb.theory_label.text == "THEORETICAL" and not sb.empty_label.visible, "Planck scale: the foam, marked THEORETICAL")
+	check(Rig.L_MIN == Scales.PLANCK_L, "the zoom reaches the Planck length")
+	sb.queue_free(); rb.free()
+	var plan: Array = Rig.tour_plan()
+	var tk: Array = plan[0]; var ordered := true
+	for i in range(1, tk.size()): ordered = ordered and tk[i][0] >= tk[i - 1][0]
+	check(ordered and tk[0][1] == Scales.BUILT_MAX and tk[-1][1] == Scales.PLANCK_L and plan[1].size() == 3, "the tour runs top to bottom with the three actions")
 	# Globe travel. The globe pick ray finds the focus where it is drawn, and a drag keeps the
 	# place under the finger: dragging down brings the land to the north toward the focus.
 	var rig3 = Rig.new(); rig3.cam = cam
