@@ -194,8 +194,30 @@ func _initialize() -> void:
 	var lcode: String = load("res://shaders/leaf.gdshader").code
 	check(lcode.contains("cull_disabled") and lcode.contains("ALPHA_SCISSOR_THRESHOLD") and lcode.contains("if (!FRONT_FACING) NORMAL = -NORMAL;"), "street leaves cut out, two-sided, and keep their outward normals on back faces")
 	var ctest: MeshInstance3D = st.find_children("Crown*", "MeshInstance3D", true, false)[0]
-	var cbox: AABB = ctest.get_meta("crown_box"); st._restyle(ctest)
-	check(ctest.get_meta("crown_box") == cbox and ctest.get_aabb().size.x < cbox.size.x + cbox.size.length() * 0.56, "restyling a crown twice does not grow it")
+	var cbox: AABB = ctest.get_meta("crown_box"); var cwas := ctest.get_aabb(); st._restyle(ctest)
+	check(ctest.get_meta("crown_box") == cbox and ctest.get_aabb().is_equal_approx(cwas), "restyling a crown twice leaves it the same")
+	# A shader that fails to compile lists no uniforms.
+	for sh_u in [["leaf", ["leaf_tex", "tint"]], ["tree", ["leaf_tex", "grow", "near_cut"]], ["car", ["grow"]]]:
+		var u_names: Array = load("res://shaders/%s.gdshader" % sh_u[0]).get_shader_uniform_list().map(func(d): return d["name"])
+		check(sh_u[1].all(func(k): return k in u_names), "%s.gdshader compiles (%s)" % [sh_u[0], u_names])
+	# The model's two box cars are replaced by shaped ones parked in their places.
+	var cmm: MultiMesh = st.cars.multimesh; var parked_ok := 0; var boxes_shown := 0
+	for bx in st.find_children("*", "MeshInstance3D", true, false):
+		if String(bx.name).begins_with("Car") or String(bx.name).begins_with("Wheel_"): boxes_shown += int(bx.visible or not bx.has_meta("keep_hidden"))
+		if not String(bx.name).begins_with("CarBody_"): continue
+		# (headless Godot keeps no MultiMesh data, so the placement is checked at its source)
+		for pk in st.car_data:
+			var pd: Color = pk[1]
+			if pd.g == 0.0 and (pk[0] * Vector3(pd.r * pd.a * 400.0, 0, 0)).distance_to(Vector3(bx.position.x, 0, bx.position.z)) < 0.01: parked_ok += 1
+	check(parked_ok == 2 and boxes_shown == 0, "parked cars stand where the box cars were (%d placed, %d boxes shown)" % [parked_ok, boxes_shown])
+	# The moving cars drive the street end to end, two each way, and every drawn car has its data.
+	var ways := [0, 0]
+	for mv in st.car_data:
+		var md: Color = mv[1]
+		if md.g == 0.0: continue
+		var m0: Vector3 = mv[0].origin; var m1: Vector3 = mv[0] * Vector3(md.a * 400.0, 0, 0)
+		if absf(m0.x + m1.x) < 0.01 and absf(absf(m1.x) - 24.0) < 0.01 and absf(absf(m0.z) - 1.3) < 0.01: ways[int(m1.x > 0.0)] += 1
+	check(ways == [2, 2] and cmm.instance_count == st.car_data.size() and st.car_data.size() == 6, "two moving cars each way, every drawn car set up (%s of %d)" % [ways, cmm.instance_count])
 	check(n_crown > 0 and n_trunk > 0 and crowns == n_crown and trunks == n_trunk, "street trees wear leaf-card crowns and bark (%d/%d crowns, %d/%d trunks)" % [crowns, n_crown, trunks, n_trunk])
 	var lc_img: Image = (load("res://assets/textures/leaf001_cluster.png") as Texture2D).get_image()
 	check(lc_img.detect_alpha() != Image.ALPHA_NONE and lc_img.has_mipmaps(), "the leaf-cluster image has a cut-out and mipmaps")

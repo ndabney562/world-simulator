@@ -51,6 +51,7 @@ var cough_of: Array[int] = []      # crowd index of each cough emitter
 var masks: Array[Node3D] = []      # one face mask per person (including her), scaled in with the masks toggle
 var walkers: Array = []            # [node, skeleton, bone ids, x, z, dir, speed, phase]
 var cars: MultiMeshInstance3D
+var car_data := []   # [transform, custom data] of every car: the moving ones, then the parked
 var clock := 0.0
 ## People walking along the sidewalks, in street-model space: x start, z, direction, speed m/s (each one of RIGS).
 const WALK := [[-14.0, -5.6, 1.0, 1.35], [9.0, -5.1, -1.0, 1.2], [-4.0, 5.7, -1.0, 1.4], [15.0, 6.3, 1.0, 1.25]]
@@ -304,21 +305,40 @@ static func _pose(sk: Skeleton3D, ids: Dictionary, ph: float, amp: float) -> voi
 	rot.call("R Forearm", Z, -(-0.04 + 0.18 * maxf(0.0, sp)))   # standing: the same slight bend
 	rot.call("Spine1", Vector3(1, 0, 0), -0.04 * sp)
 
+## Moving cars: lane z, direction, start phase, speed / 20 m/s, paint. One speed per lane: no overlaps.
+const LANES := [[-1.3, 1.0, 0.1, 0.42, 0.05], [-1.3, 1.0, 0.6, 0.42, 0.62], [1.3, -1.0, 0.3, 0.45, 0.4], [1.3, -1.0, 0.85, 0.45, 0.75]]
+
 ## Cars along 72nd St, both directions, in street-model space (x along the road, lanes at z = +-1.3).
 func _add_cars() -> void:
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true
-	mm.mesh = car_mesh()
-	var lanes := [[-1.3, 1.0, 0.1, 0.42, 0.05], [-1.3, 1.0, 0.6, 0.42, 0.62], [1.3, -1.0, 0.3, 0.45, 0.4], [1.3, -1.0, 0.85, 0.45, 0.75]]   # one speed per lane: no overlaps
-	mm.instance_count = lanes.size()
-	for i in lanes.size():
-		var l: Array = lanes[i]
-		var b := Basis() if l[1] > 0.0 else Basis(Vector3.UP, PI)
-		mm.set_instance_transform(i, Transform3D(b, Vector3(-24.0 * l[1], 0.0, l[0])))
-		mm.set_instance_custom_data(i, Color(l[2], l[3], l[4], 48.0 / 400.0))
+	mm.mesh = car_mesh(true)
+	# The model's parked box cars give way to the same car, standing still in their places.
+	var parked := []
+	for n in street.find_children("*", "MeshInstance3D", true, false):
+		var nm := String(n.name)
+		if nm.begins_with("CarBody_"): parked.append(n)
+		if ["CarBody_", "CarCabin_", "CarRoof_", "CarTail_", "Wheel_"].any(func(k): return nm.begins_with(k)):
+			n.set_meta("keep_hidden", true); n.visible = false
+	car_data = []
+	for l in LANES: car_data.append(moving_car(l))
+	for i in parked.size(): car_data.append(parked_car(parked[i].position, [0.9, 0.5][i % 2]))
+	mm.instance_count = car_data.size()
+	for i in car_data.size():
+		mm.set_instance_transform(i, car_data[i][0]); mm.set_instance_custom_data(i, car_data[i][1])
 	cars = MultiMeshInstance3D.new(); cars.multimesh = mm
 	var cm := ShaderMaterial.new(); cm.shader = load("res://shaders/car.gdshader")
 	cars.material_override = cm
 	street.add_child(cars)
+
+## A LANES row as car.gdshader's instance data: it drives the 48 m of the hand-built street.
+static func moving_car(l: Array) -> Array:
+	return [Transform3D(Basis() if l[1] > 0.0 else Basis(Vector3.UP, PI), Vector3(-24.0 * l[1], 0.0, l[0])), Color(l[2], l[3], l[4], 48.0 / 400.0)]
+
+## A car standing at a kerb spot, as car.gdshader's instance data: speed 0, half way along a 4 m drive,
+## so its origin sits 2 m behind it. The south kerb's car faces +x, the north kerb's -x.
+static func parked_car(at: Vector3, paint: float) -> Array:
+	var south := at.z > 0.0
+	return [Transform3D(Basis() if south else Basis(Vector3.UP, PI), Vector3(at.x + (-2.0 if south else 2.0), 0.0, at.z)), Color(0.5, 0.0, paint, 4.0 / 400.0)]
 
 ## The roadway's material: street asphalt over the photographed Asphalt031 map.
 static func asphalt_material() -> ShaderMaterial:

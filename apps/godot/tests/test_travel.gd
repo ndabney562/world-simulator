@@ -717,6 +717,20 @@ func _run() -> void:
 		check(float(ctm[0]) > 0.4 and float(ctm[0]) < 0.85 and float(ctm[1]) == 1.0, "darkest at the foot, never black (%s)" % ctm[0])
 		check(float(cts[0]) == 0.0 and float(cts[1]) > 1.0 and float(cts[1]) < 3.0 and cts[2].strip_edges().begins_with("UV.y"), "the ramp spans the first metres of wall")
 		check(ctl.contains("(1.0 - roof) + roof"), "roofs are not darkened")
+	# Cars: a shaped body, cabin and four wheels at real size, skinned facing outward; the city's
+	# version stays lighter than the box car it replaced (264 triangles, thousands on screen).
+	for fine in [true, false]:
+		var car: ArrayMesh = ZoomLevel.car_mesh(fine); var cf := car.get_faces(); var csz := car.get_aabb()
+		check(csz.size.x > 4.2 and csz.size.x < 4.9 and csz.size.z < 2.0 and csz.size.y > 1.35 and csz.size.y < 1.6 and absf(csz.position.y) < 0.02, "a car is car-sized, wheels on the road (%s)" % csz)
+		check(cf.size() / 3 <= (1200 if fine else 264), "car triangle budget, fine %s (%d)" % [fine, cf.size() / 3])
+		var inward := 0
+		for fi in range(0, cf.size(), 3):
+			var fn := (cf[fi + 2] - cf[fi]).cross(cf[fi + 1] - cf[fi]).normalized(); var fc := (cf[fi] + cf[fi + 1] + cf[fi + 2]) / 3.0
+			if absf(fc.z) > 0.72 and fc.y > 0.7 and fn.z * fc.z < 0.0: inward += 1   # body and cabin sides
+			if fc.y > 1.38 and fn.y < 0.0: inward += 1   # roof
+		check(inward == 0, "the car's skin faces outward, fine %s (%d inward)" % [fine, inward])
+	var car_code: String = city_p.carmat.shader.code
+	check(car_code.contains("WHEEL_X = %s;" % ZoomLevel.CAR_WHEEL_X) and car_code.contains("WHEEL_R = %s;" % ZoomLevel.CAR_WHEEL_R), "painted rims and arches sit on the mesh's wheels")
 	# City trees: a trunk and a crown of leaf cards that sample the leaf-cluster image and cut out.
 	var tm: ArrayMesh = city_p._tree_mesh()
 	var tarr := tm.surface_get_arrays(0)
