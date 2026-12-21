@@ -1,23 +1,27 @@
 #!/usr/bin/env python3
 """Builds apps/godot/data/land.json, the coastlines the Godot terrain field is cut from.
 
-Source: Natural Earth 1:10m "land" (public domain, https://www.naturalearthdata.com/about/terms-of-use/),
-fetched from the nvkelso/natural-earth-vector GitHub mirror, the same mirror scripts/build_places.py uses.
+Source: Natural Earth 1:10m "land" and "lakes" (public domain,
+https://www.naturalearthdata.com/about/terms-of-use/), fetched from the nvkelso/natural-earth-vector
+GitHub mirror, the same mirror scripts/build_places.py uses. The land polygons do not cut out lakes
+(Lake Michigan is land in them), so the lakes are a second layer: a point is land when it is inside
+the land outlines and not inside a lake.
 
 The polygons are cut into 1-degree tiles. Each tile keeps its own closed outlines (every ring
 clipped to the tile's square with Sutherland-Hodgman, so a tile can be filled with the even-odd
-rule using only its own rings; lakes are rings too). Points are tile-local, quantized to
+rule using only its own rings; islands in a lake are rings of the lake layer). Points are tile-local, quantized to
 1/Q of a degree (Q = 2048, about 54 m north-south). A tile that is all land is listed in
 "full"; a tile that is not listed is open sea.
 
 Output (one tile per line, so a diff shows which tiles changed):
   {"q": 2048,
    "full": [[lat, lon], ...],                  south-west corners of all-land tiles
-   "tiles": {"lat,lon": [[x0, y0, x1, y1, ...], ...], ...}}   x east, y north, 0..Q
+   "tiles": {"lat,lon": [[x0, y0, x1, y1, ...], ...], ...},   x east, y north, 0..Q
+   "lakes": {"lat,lon": [[x0, y0, ...], ...], ...}}           the lake layer, same form
 
 Usage:
   python3 scripts/build_godot_land.py                 # downloads the source
-  python3 scripts/build_godot_land.py --src FILE.geojson
+  python3 scripts/build_godot_land.py --src LAND.geojson --lakes LAKES.geojson
 """
 from __future__ import annotations
 
@@ -29,6 +33,7 @@ import urllib.request
 from pathlib import Path
 
 URL = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_land.geojson"
+LAKES_URL = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_lakes.geojson"
 OUT = Path(__file__).resolve().parent.parent / "apps" / "godot" / "data" / "land.json"
 Q = 2048
 
@@ -126,10 +131,17 @@ def _split(ring: Ring, x0: int, y0: int, x1: int, y1: int, tiles: dict) -> None:
             _split(c, *h, tiles)
 
 
-def build(geo: dict) -> dict:
+def _tiles(geo: dict) -> dict:
     tiles: dict[tuple[int, int], list[list[tuple[int, int]]]] = {}
     for ring in rings_of(geo):
         _split(ring, -180, -90, 180, 90, tiles)
+    return tiles
+
+
+def build(geo: dict, lakes: dict | None = None) -> dict:
+    tiles = _tiles(geo)
+    lake_out = {f"{lat0},{lon0}": [[v for p in r for v in p] for r in rings]
+                for (lat0, lon0), rings in sorted(_tiles(lakes).items())} if lakes else {}
     full: list[list[int]] = []
     out: dict[str, list[list[int]]] = {}
     for (lat0, lon0), rings in sorted(tiles.items()):
@@ -139,15 +151,17 @@ def build(geo: dict) -> dict:
             full.append([lat0, lon0])
             continue
         out[f"{lat0},{lon0}"] = [[v for p in r for v in p] for r in rings]
-    return {"q": Q, "full": full, "tiles": out}
+    return {"q": Q, "full": full, "tiles": out, "lakes": lake_out}
 
 
 def write(data: dict, path: Path) -> None:
-    lines = ['{"q": %d,' % data["q"], ' "full": ' + json.dumps(data["full"], separators=(",", ":")) + ",", ' "tiles": {']
-    keys = list(data["tiles"])
-    for i, k in enumerate(keys):
-        lines.append("  " + json.dumps(k) + ": " + json.dumps(data["tiles"][k], separators=(",", ":")) + ("," if i < len(keys) - 1 else ""))
-    lines.append(" }}")
+    lines = ['{"q": %d,' % data["q"], ' "full": ' + json.dumps(data["full"], separators=(",", ":")) + ","]
+    for layer, last in (("tiles", False), ("lakes", True)):
+        lines.append(' "%s": {' % layer)
+        keys = list(data[layer])
+        for i, k in enumerate(keys):
+            lines.append("  " + json.dumps(k) + ": " + json.dumps(data[layer][k], separators=(",", ":")) + ("," if i < len(keys) - 1 else ""))
+        lines.append(" }}" if last else " },")
     path.write_text("\n".join(lines) + "\n")
 
 
@@ -160,12 +174,14 @@ def fetch(url: str) -> dict:
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--src", type=Path, help="a local copy of ne_10m_land.geojson")
+    ap.add_argument("--lakes", type=Path, help="a local copy of ne_10m_lakes.geojson")
     ap.add_argument("--out", type=Path, default=OUT)
     a = ap.parse_args(argv)
     geo = json.loads(a.src.read_text()) if a.src else fetch(URL)
-    data = build(geo)
+    lakes = json.loads(a.lakes.read_text()) if a.lakes else fetch(LAKES_URL)
+    data = build(geo, lakes)
     write(data, a.out)
-    print(f"{a.out}: {len(data['full'])} land tiles, {len(data['tiles'])} coast tiles")
+    print(f"{a.out}: {len(data['full'])} land tiles, {len(data['tiles'])} coast tiles, {len(data['lakes'])} lake tiles")
     return 0
 
 

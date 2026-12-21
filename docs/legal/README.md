@@ -14,7 +14,7 @@ The web prototype's Earth, planet and sky textures are CC BY 4.0 from Solar Syst
 
 ## Data: world coasts (Godot slice)
 
-The Godot slice's coastlines (`apps/godot/data/land.json`) are derived from [Natural Earth](https://www.naturalearthdata.com/) 1:10m land polygons, which are in the public domain ([terms of use](https://www.naturalearthdata.com/about/terms-of-use/)). No attribution is required; the source is named in `scripts/build_godot_land.py` and the Godot README.
+The Godot slice's coastlines (`apps/godot/data/land.json`) are derived from [Natural Earth](https://www.naturalearthdata.com/) 1:10m land and lake polygons, which are in the public domain ([terms of use](https://www.naturalearthdata.com/about/terms-of-use/)). No attribution is required; the source is named in `scripts/build_godot_land.py` and the Godot README.
 
 ## Data: world places (ADR 0050)
 

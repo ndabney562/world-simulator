@@ -33,10 +33,12 @@ The camera never moves away from the focus; each level is built around the same 
 unit and rescaled every frame (`scripts/zoom_rig.gd`, `scripts/zoom_level.gd`).
 Local axes at the focus: +X south, +Y up, +Z west. `scripts/terrain.gd` holds one land and park
 field used by both the ground shaders and building placement. Its coasts are real:
-`data/land.json` holds the Natural Earth 1:10m land outlines clipped to 1-degree tiles (all-land
-tiles listed apart), built by `scripts/build_godot_land.py` in the repo root; each field fills the
-outlines and takes a signed distance to the coast, so straits like the Bosporus, the Venice lagoon
-and the Bergen fjords are water.
+`data/land.json` holds the Natural Earth 1:10m land and lake outlines clipped to 1-degree tiles
+(all-land tiles listed apart), built by `scripts/build_godot_land.py` in the repo root. Each field
+fills the outlines (land, minus lakes) and takes a signed distance to the shore, exact within a few
+cells of it, so straits like the Bosporus, the Venice lagoon, the Bergen fjords and the Great Lakes
+are water. The map projection is anchored where a globe jump lands (`Terrain.proj`) and kept by
+every re-centre, so shores keep their ground places while you pan.
 
 Travel (`zoom_rig.gd`): the focus is two 64-bit pairs, metres east/north of the start point (world frame:
 planet, city, street) and metres along the skin (micro frame: skin, cells). Each level slides under the fixed

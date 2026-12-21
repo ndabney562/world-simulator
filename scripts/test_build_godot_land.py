@@ -34,13 +34,23 @@ class GodotLandTest(unittest.TestCase):
         pts = [(rings[0][i], rings[0][i + 1]) for i in range(0, len(rings[0]), 2)]
         self.assertAlmostEqual(abs(b.area(pts)), b.Q * b.Q / 2)
 
+    def test_lakes_are_a_layer_of_their_own(self):
+        # Land does not cut out lakes (Natural Earth's land fills Lake Michigan), so a lake inside an
+        # all-land tile keeps the tile full and goes in the lake layer.
+        data = b.build({"features": [square(10, 40, 11, 41)]}, {"features": [square(10.25, 40.25, 10.75, 40.75)]})
+        self.assertEqual(data["full"], [[40, 10]])
+        rings = data["lakes"]["40,10"]
+        pts = [(rings[0][i], rings[0][i + 1]) for i in range(0, len(rings[0]), 2)]
+        self.assertAlmostEqual(abs(b.area(pts)), b.Q * b.Q / 4)
+        self.assertEqual(b.build({"features": [square(10, 40, 11, 41)]})["lakes"], {})
+
     def test_written_file_is_json_one_tile_per_line(self):
-        data = b.build({"features": [square(0, 0, 1, 1), square(2.0, 0.0, 2.5, 0.5)]})
+        data = b.build({"features": [square(0, 0, 1, 1), square(2.0, 0.0, 2.5, 0.5)]}, {"features": [square(0.2, 0.2, 0.4, 0.4)]})
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "land.json"
             b.write(data, p)
             self.assertEqual(json.loads(p.read_text()), json.loads(json.dumps(data)))
-            self.assertEqual(sum(1 for line in p.read_text().splitlines() if line.startswith('  "')), len(data["tiles"]))
+            self.assertEqual(sum(1 for line in p.read_text().splitlines() if line.startswith('  "')), len(data["tiles"]) + len(data["lakes"]))
 
 
 if __name__ == "__main__":
