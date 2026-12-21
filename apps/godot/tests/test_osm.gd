@@ -191,6 +191,20 @@ func _initialize() -> void:
 	var sn: Array = City2._osm_snap(Vector2.ZERO - City2.ROAD_C, [short_rd])
 	var lim: Vector2 = sn[1]
 	check(lim.x < 70.0 and lim.y < 70.0 and lim.x + lim.y > 60.0, "walking stops where the mapped street ends (%s)" % lim)
+	# A straight street mapped in short pieces still takes the street.
+	var pieces := PackedVector2Array()
+	for k in 7: pieces.append(Vector2(-60.0 + 20.0 * k, 3.0))
+	var sn2: Array = City2._osm_snap(Vector2.ZERO - City2.ROAD_C, [{"roads": [[pieces, "minor"]]}])
+	check(sn2[1].x < INF, "a street mapped in 20 m pieces is used (%s)" % [sn2])
+	# Trees and cars go only on a road's own stretch in its tile, not on the copy in the next tile's buffer.
+	var rd_own := [PackedVector2Array([Vector2.ZERO, Vector2(10, 0), Vector2(20, 0)]), "minor", PackedByteArray([1, 0])]
+	check(City2._own_seg(rd_own, 0) and not City2._own_seg(rd_own, 1), "a buffer copy of a road gets no trees or cars")
+	var tg: Dictionary = OsmTiles.to_ground(t, d)
+	var any_copy := false
+	for rd in tg["roads"]: if Array(rd[2]).has(0): any_copy = true
+	check(any_copy, "the bundled tile has road copies in its buffer, marked as not its own")
+	# Short mapped heights are real; only the stand-in 5 m height takes the local height.
+	check(not City2._stand_in_h(3.0, false, 500.0) and City2._stand_in_h(5.0, false, 500.0) and not City2._stand_in_h(5.0, false, 40.0) and City2._stand_in_h(5.0, true, 40.0), "a 3 m garage keeps its height")
 	# A refresh that would move the street, landing after the player zoomed onto it, is redone in place;
 	# the move comes after zooming back out.
 	Terrain.use(Terrain.build(Terrain.LAT, Terrain.LON, 0.0, 0.0))
@@ -270,6 +284,27 @@ func _initialize() -> void:
 	rig._clamp_targets()
 	check(city._task < 0 and city.built_req == city._search_centre(fq, City2.nearest_street(fq)), "the held build lands (task %d, req %s, want %s, fg2 %s)" % [city._task, city.built_req, city._search_centre(fq, City2.nearest_street(fq)), fg2])
 	check(rig.L_target == (1.0 if city.built_street else rig.HOLD_L), "the zoom carries on once the street is built (L %.3f, street %s)" % [rig.L_target, city.built_street])
+	# A zoom into a place whose map tiles are still coming holds (for a while) rather than landing
+	# on a made-up street; when they are in, it goes on.
+	var far_f: Vector2 = fq + Vector2(20000.0, 0.0)
+	for nt in City2.osm_need(City2.focus_q(far_f)): city.osm.erase(nt)
+	city.wants_map = true; city._dive_since = -1
+	city.built_anchor = fq; city.built_req = fq; city.built_street = true
+	var held: bool = not city.settle_anchor(far_f, 0.0)
+	check(held and city.settle_waiting and city.pending(), "a zoom into a place still loading its map waits for it")
+	city._dive_since -= City2.DIVE_WAIT_MS + 1
+	check(not city.pending(), "the wait for map data is bounded")
+	city.wants_map = false; city._dive_since = -1
+	# Decoded tiles are capped as they come in; tiles round the drawn city stay.
+	for k in 40: city.osm[Vector2i(100000 + k, 0)] = {}
+	for nt in City2.osm_need(city.built_anchor): city.osm[nt] = {}
+	city._osm_evict()
+	check(city.osm.size() <= City2.OSM_KEEP and City2.osm_need(city.built_anchor).all(func(nt): return city.osm.has(nt)), "decoded tiles are capped (%d), the drawn city's kept" % city.osm.size())
+	if city._task >= 0:
+		for i in 600:
+			await process_frame
+			if WorkerThreadPool.is_task_completed(city._task): break
+		city._finish_task()
 	city.free(); rig.cam.free(); rig.free()
 	print("osm_tests: ", "PASS" if fails == 0 else "%d FAILED" % fails)
 	quit(1 if fails else 0)

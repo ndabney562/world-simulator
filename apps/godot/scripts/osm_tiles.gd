@@ -15,6 +15,7 @@ static var drawn_frame := -10   # the last frame map data was on screen (the HUD
 static func drawn() -> bool: return Engine.get_process_frames() - drawn_frame <= 1
 const LEVEL_M := 3.2        # storey height when a building only has levels
 const DEFAULT_H := 9.0      # a building with no height in the data
+const PLACEHOLDER_H := 5.0  # the tiles' stand-in render_height for a building mapped without one
 
 ## Tile (x, y) holding (lat, lon) at zoom z.
 static func tile_of(lat: float, lon: float, z := Z) -> Vector2i:
@@ -235,7 +236,7 @@ static func cut_key(rings: Array, cuts: Array) -> Vector2:
 	return best
 
 ## Decoded tile -> features in ground metres of the current field (Terrain.ground_of):
-## {"buildings": [[rings, h, min_h, cuts, key]], "roads": [[line, class]], "water": [rings], "park": [rings]},
+## {"buildings": [[rings, h, min_h, cuts, key]], "roads": [[line, class, own]], "water": [rings], "park": [rings]},
 ## where rings[0] is the outline and the rest are holes (courtyards, islands).
 static func to_ground(t: Vector2i, d: Dictionary) -> Dictionary:
 	var a := lat_lon_of(t, 0.0, 0.0); var b := lat_lon_of(t, 1.0, 1.0)
@@ -269,7 +270,14 @@ static func to_ground(t: Vector2i, d: Dictionary) -> Dictionary:
 			if f["type"] != 2 or str(f["tags"].get("brunnel", "")) == "tunnel": continue
 			var cls := str(f["tags"].get("class", ""))
 			for r in f["geom"]:
-				if r.size() >= 2: out["roads"].append([conv.call(r, ext), cls])
+				if r.size() < 2: continue
+				# Which segments are this tile's own (midpoint inside it): only those get trees and
+				# cars, so a road in the next tile's buffer is not planted twice.
+				var own := PackedByteArray(); own.resize(r.size() - 1)
+				for k in r.size() - 1:
+					var m: Vector2 = (r[k] + r[k + 1]) * 0.5
+					own[k] = 1 if m.x >= 0.0 and m.y >= 0.0 and m.x < ext and m.y < ext else 0
+				out["roads"].append([conv.call(r, ext), cls, own])
 	return out
 
 # --- The ground image: roads, green and water round the street, for the ground shader ---------------

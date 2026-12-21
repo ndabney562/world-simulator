@@ -50,12 +50,15 @@ var built_street := true    # the drawn street can be visited (on land, or on a 
 var _snap_owed := false     # map city built with the street in view: move it onto a real street later
 var osm_gen := 0             # counts tiles decoded into osm (a search reruns when it changes)
 var _searched_gen := -1
+var wants_map: bool = osm_enabled()   # map data is coming for this run (tests feed it by hand)
+var _dive_since := -1          # when a zoom into the street started waiting for map data
 var settle_waiting := false   # the last settle_anchor returned false only because a build is running
 var _settling := false        # the running build was started by settle_anchor for a held zoom
 var _refresh := false       # the running build is the same-anchor map-data refresh
 var _streamed := false      # the running build was started by _stream (it may move the street)
 var _osm_rect := Vector4(0.0, 0.0, 1.0, 0.0)
 var _wait_since := -1
+const DIVE_WAIT_MS := 5000  # a zoom into the street waits this long for the place's map data
 const OSM_WAIT_MS := 30000  # shots wait this long for the anchor's map data, then go on with the generated city
 ## Whether map data is fetched: not in headless runs (tests feed tiles in) or with --no-osm.
 static func osm_enabled() -> bool:
@@ -387,6 +390,12 @@ func settle_anchor(f: Vector2, reach: float) -> bool:
 	if f.distance_to(built_anchor) <= reach and built_street: return true
 	var c := _search_centre(f, nearest_street(f))
 	if c == Vector2.INF: return false
+	# The map data for the street's place is still coming in: hold the zoom for it a little while
+	# (DIVE_WAIT_MS), so the street is put on a real road rather than a made-up one.
+	if wants_map and not _osm_off and not Terrain.at_home(c) and not osm_need(focus_q(f)).all(func(t): return osm.has(t) or osm_bad.has(t)):
+		if _dive_since < 0: _dive_since = Time.get_ticks_msec()
+		if _dive_waiting(): settle_waiting = true; return false
+	else: _dive_since = -1
 	if c == built_anchor or c == built_req: return built_street   # the map may have found no street here
 	if osm_need(c).all(func(t): return osm.has(t)):
 		# A build from map data takes long enough to stall the zoom: it runs on the worker and the
@@ -402,7 +411,9 @@ func settle_anchor(f: Vector2, reach: float) -> bool:
 static func focus_q(f: Vector2) -> Vector2: return (f / 100.0).round() * 100.0
 
 ## A build is running: a settle that returned false is waiting, not refused.
-func pending() -> bool: return _task >= 0 and not WorkerThreadPool.is_task_completed(_task)
+func pending() -> bool: return (_task >= 0 and not WorkerThreadPool.is_task_completed(_task)) or _dive_waiting()
+
+func _dive_waiting() -> bool: return _dive_since >= 0 and Time.get_ticks_msec() - _dive_since < DIVE_WAIT_MS
 
 ## Where a build round focus f should be asked for: the generated town search's answer c, or,
 ## when the map data round f is in and c is far from it, f itself (on a 100 m grid, so a still
@@ -474,6 +485,7 @@ func _tree_mesh() -> ArrayMesh:
 func update(l: float, _view_m: float, px_m: float, a: float) -> void:
 	_osm_pump(l)
 	_stream(l)
+	if rig and rig._resume_L == INF and rig.L_target > 3.0: _dive_since = -1   # the dive was given up: a new one waits afresh
 	if built_osm and visible and not _stale: OsmTiles.drawn_frame = Engine.get_process_frames()
 	ground.set_shader_parameter("px_m", px_m); ground.set_shader_parameter("g_outbreak", rig.outbreak); ground.set_shader_parameter("alpha", smoothstep(hi, hi - 0.35, l))
 	bmat.set_shader_parameter("px_m", px_m); bmat.set_shader_parameter("outbreak", rig.outbreak)
@@ -543,12 +555,25 @@ static func _ground_tile(t: Vector2i, d: Dictionary) -> Dictionary:
 
 const SNAP_R := 400.0   # the street is put on a real street within this of where it was asked for
 ## The anchor that puts the hand-built road (east-west) on the nearest real street running within
-## about 20 degrees of east-west and at least 30 m long; c itself if none is within SNAP_R.
+## about 20 degrees of east-west along a stretch that holds the whole street model; c itself if none is within SNAP_R.
 static func _osm_anchor(c: Vector2, grounds: Array) -> Vector2:
 	return _osm_snap(c, grounds)[0]
 
 ## [anchor, walk limits]: _osm_anchor's anchor, and how far (m) the mapped street runs straight
 ## west (x) and east (y) of it, which the walk keeps to. Limits are INF when nothing snapped.
+## Whether a mapped height is the tiles' stand-in for a building mapped without one, on a building
+## big enough (or cut at a tile seam, so its size is unknown) to take the local height instead. A
+## real short height (a 3 m garage) is kept.
+static func _stand_in_h(h: float, cut: bool, area: float) -> bool:
+	return absf(h - OsmTiles.PLACEHOLDER_H) < 0.01 and (cut or area > 80.0)
+
+## Whether road segment i is its tile's own (a copy in a neighbour's buffer is not), so trees and
+## cars go on it once.
+static func _own_seg(rd: Array, i: int) -> bool:
+	if rd.size() < 3: return true
+	var own: PackedByteArray = rd[2]
+	return i >= own.size() or own[i] == 1
+
 static func _osm_snap(c: Vector2, grounds: Array) -> Array:
 	var want := c + ROAD_C
 	var best := Vector2.INF; var best_d := SNAP_R; var best_ln := PackedVector2Array(); var best_hw := 0.0
@@ -559,8 +584,8 @@ static func _osm_snap(c: Vector2, grounds: Array) -> Array:
 			for i in ln.size() - 1:
 				var a := ln[i]; var b := ln[i + 1]; var ab := b - a
 				var len := ab.length()
-				if len < 30.0 or absf(ab.y) > len * 0.34: continue
-				var q := a + ab * clampf((want - a).dot(ab) / (len * len), 15.0 / len, 1.0 - 15.0 / len)
+				if len < 0.5 or absf(ab.y) > len * 0.34: continue   # short pieces count: _fits checks the whole stretch
+				var q := a + ab * clampf((want - a).dot(ab) / (len * len), 0.0, 1.0)
 				var d := q.distance_to(want)
 				if d < best_d and _fits(ln, q, OsmTiles.road_half_w(rd[1])):
 					best_d = d; best = q; best_ln = ln; best_hw = OsmTiles.road_half_w(rd[1])
@@ -628,7 +653,7 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 			var rng := RandomNumberGenerator.new(); rng.seed = hash(Vector2i(roundi(bl_ll.x * 1e5), roundi(bl_ll.y * 1e5)))
 			var h: float = bl[1]; var mn: float = bl[2]
 			# No height in the data (the tiles' 5 m stand-in): the local style's, except for sheds.
-			if h <= 5.0 and (key != Vector2.INF or absf(OsmTiles.ring_area(outer)) > 80.0): h = rng.randf_range(hr.x, hr.y)
+			if _stand_in_h(h, key != Vector2.INF, absf(OsmTiles.ring_area(outer))): h = rng.randf_range(hr.x, hr.y)
 			var t: Color = tints[rng.randi() % tints.size()]
 			t = t.lightened(rng.randf_range(0.0, 0.12)); t.a = rng.randf()
 			_osm_building(v, nrm, uv, uv2, col, rings, h, mn, t, st, unit_m, cuts)
@@ -654,7 +679,7 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 			var off := OsmTiles.road_half_w(rd[1]) + 1.8
 			for i in ln.size() - 1:
 				var a := ln[i]; var ab := ln[i + 1] - a; var len := ab.length()
-				if len < 1.0 or a.distance_to(c) > TREE_R: continue
+				if len < 1.0 or a.distance_to(c) > TREE_R or not _own_seg(rd, i): continue
 				var d := ab / len; var side := Vector2(-d.y, d.x) * off
 				var x := trng.randf_range(2.0, 9.0)
 				while x < len and txf.size() < 9000:
@@ -680,7 +705,7 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 			var lane := maxf(1.9, OsmTiles.road_half_w(rd[1]) * 0.45)
 			for i in ln.size() - 1:
 				var a := ln[i]; var ab := ln[i + 1] - a; var len := minf(ab.length(), 400.0)
-				if len < 25.0 or a.distance_to(c) > CAR_R or cxf.size() > 5000: continue
+				if len < 25.0 or a.distance_to(c) > CAR_R or cxf.size() > 5000 or not _own_seg(rd, i): continue
 				var d := ab.normalized()
 				if hole.grow(8.0).intersects(Rect2(a, Vector2.ZERO).expand(a + d * len)): continue
 				for dirn in [1.0, -1.0]:
@@ -768,7 +793,9 @@ func _osm_pump(l: float) -> void:
 		WorkerThreadPool.wait_for_task_completion(_dec_task); _dec_task = -1
 		if _dec_out.has("error"):   # a broken tile (a cut-off download): fetch it again next run
 			osm_bad[_dec_tile] = true; DirAccess.remove_absolute(ProjectSettings.globalize_path(OsmTiles.cache_path(_dec_tile)))
-		else: osm[_dec_tile] = _dec_out; osm_gen += 1
+		else:
+			osm[_dec_tile] = _dec_out; osm_gen += 1
+			_osm_evict()
 		_dec_out = {}; _dec_in = PackedByteArray()
 	if not _dec_queue.is_empty():
 		var nx: Array = _dec_queue.pop_front()
@@ -787,9 +814,17 @@ func _osm_pump(l: float) -> void:
 		if _osm_off: continue   # no map service this run: cached tiles only
 		if _http_tile == Vector2i(-2, -2): _fetch(t)
 		return
-	if osm.size() > 30:   # keep the tiles round here
-		for t in osm.keys():
-			if not need.has(t) and osm.size() > 20: osm.erase(t)
+
+## Keeps at most OSM_KEEP decoded tiles, dropping first those the drawn city and the focus do not
+## need (the disk cache keeps them for a revisit).
+const OSM_KEEP := 24
+func _osm_evict() -> void:
+	if osm.size() <= OSM_KEEP: return
+	var need := osm_need(built_anchor)
+	if rig: need.append_array(osm_need(focus_q(Vector2(rig.world_e, -rig.world_n))))
+	for t in osm.keys():
+		if osm.size() <= OSM_KEEP: break
+		if not need.has(t): osm.erase(t)
 
 func _fetch(t: Vector2i) -> void:
 	if _http == null:
