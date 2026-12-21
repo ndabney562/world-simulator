@@ -74,7 +74,7 @@ func _cells() -> MultiMesh:
 func _virus_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var body := SphereMesh.new(); body.radius = 1.0; body.height = 2.0; body.radial_segments = 24; body.rings = 12
-	_add(st, body, Transform3D(), Color(0, 0, 0))
+	add_prim(st, body, Transform3D(), Color(0, 0, 0))
 	var stalk := CylinderMesh.new(); stalk.top_radius = 0.06; stalk.bottom_radius = 0.09; stalk.height = 0.32; stalk.radial_segments = 6; stalk.rings = 1
 	var club := SphereMesh.new(); club.radius = 0.13; club.height = 0.2; club.radial_segments = 8; club.rings = 4
 	var n := 42
@@ -82,16 +82,10 @@ func _virus_mesh() -> ArrayMesh:
 		var y := 1.0 - (i + 0.5) * 2.0 / n; var rr := sqrt(1.0 - y * y); var ph := i * 2.39996
 		var d := Vector3(cos(ph) * rr, y, sin(ph) * rr)
 		var b := Basis(Quaternion(Vector3.UP, d))
-		_add(st, stalk, Transform3D(b, d * 1.12), Color(0, 1, 0))
-		_add(st, club, Transform3D(b, d * 1.32), Color(0, 1, 0))
+		add_prim(st, stalk, Transform3D(b, d * 1.12), Color(0, 1, 0))
+		add_prim(st, club, Transform3D(b, d * 1.32), Color(0, 1, 0))
+	st.index()
 	return st.commit()
-
-## Adds a primitive's triangles with one vertex colour (append_from would copy the source's colours).
-static func _add(st: SurfaceTool, m: PrimitiveMesh, xf: Transform3D, col: Color) -> void:
-	var a := m.get_mesh_arrays()
-	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]; var nr: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
-	for i in a[Mesh.ARRAY_INDEX]:
-		st.set_color(col); st.set_normal((xf.basis * nr[i]).normalized()); st.add_vertex(xf * v[i])
 
 func _viruses() -> MultiMesh:
 	var rng := RandomNumberGenerator.new(); rng.seed = 9

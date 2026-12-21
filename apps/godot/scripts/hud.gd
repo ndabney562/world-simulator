@@ -10,7 +10,7 @@ var status: Label
 var credits: Label
 
 ## Third-party assets bundled in this build (CC BY 4.0 asks for credit where the work is shown).
-const CREDITS := "Earth, night and cloud textures: Solar System Scope (solarsystemscope.com/textures), based on NASA data, resized and recoloured.\n\nPeople: derived from HSRD-100 scans by Digital Reality Lab (humanscanrepository.com), converted and reduced for this app.\n\nBoth licensed CC BY 4.0: creativecommons.org/licenses/by/4.0\n\nTap to close."
+const CREDITS := "Earth, night, cloud and Milky Way textures: Solar System Scope (solarsystemscope.com/textures), based on NASA data, resized and recoloured.\n\nPeople: derived from HSRD-100 scans by Digital Reality Lab (humanscanrepository.com), converted and reduced for this app.\n\nBoth licensed CC BY 4.0: creativecommons.org/licenses/by/4.0\n\nTap to close."
 
 ## Bands from far to near: lower bound of L, name, caption.
 const BANDS := [

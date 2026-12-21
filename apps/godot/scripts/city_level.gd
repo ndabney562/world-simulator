@@ -87,11 +87,11 @@ func _tree_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var trunk := CylinderMesh.new(); trunk.top_radius = 0.12; trunk.bottom_radius = 0.16; trunk.height = 3.0; trunk.radial_segments = 6; trunk.rings = 1
 	var crown := SphereMesh.new(); crown.radius = 1.0; crown.height = 1.7; crown.radial_segments = 10; crown.rings = 6
-	st.set_color(Color(0, 0, 0)); st.append_from(trunk, 0, Transform3D(Basis(), Vector3(0, 1.5, 0)))
-	st.set_color(Color(0, 1, 0))
-	st.append_from(crown, 0, Transform3D(Basis().scaled(Vector3(2.2, 2.0, 2.2)), Vector3(0, 4.6, 0)))
-	st.append_from(crown, 0, Transform3D(Basis().scaled(Vector3(1.5, 1.4, 1.5)), Vector3(0.9, 5.6, 0.5)))
-	st.append_from(crown, 0, Transform3D(Basis().scaled(Vector3(1.4, 1.3, 1.4)), Vector3(-0.8, 5.4, -0.6)))
+	add_prim(st, trunk, Transform3D(Basis(), Vector3(0, 1.5, 0)), Color(0, 0, 0))
+	add_prim(st, crown, Transform3D(Basis().scaled(Vector3(2.2, 2.0, 2.2)), Vector3(0, 4.6, 0)), Color(0, 1, 0))
+	add_prim(st, crown, Transform3D(Basis().scaled(Vector3(1.5, 1.4, 1.5)), Vector3(0.9, 5.6, 0.5)), Color(0, 1, 0))
+	add_prim(st, crown, Transform3D(Basis().scaled(Vector3(1.4, 1.3, 1.4)), Vector3(-0.8, 5.4, -0.6)), Color(0, 1, 0))
+	st.index()
 	return st.commit()
 
 func _trees() -> MultiMesh:
