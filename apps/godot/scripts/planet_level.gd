@@ -19,6 +19,7 @@ func _ready() -> void:
 	mat.set_shader_parameter("sun_dir", rig.SUN)
 	mat.set_shader_parameter("g_mask", Terrain.mask()); mat.set_shader_parameter("g_tint", Terrain.tint()); mat.set_shader_parameter("g_origin", Terrain.ORIGIN)
 	mat.set_shader_parameter("radius", R); mat.set_shader_parameter("unit_m", unit_m)
+	mat.render_priority = -2   # under the city's ground plate (-1) while they cross-fade
 	_set_frame()
 	var mi := MeshInstance3D.new(); mi.mesh = mesh; mi.material_override = mat
 	mi.position = Vector3(0, -R, 0); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -28,6 +29,7 @@ func _ready() -> void:
 	am.radial_segments = 96; am.rings = 48
 	atmo = ShaderMaterial.new(); atmo.shader = load("res://shaders/atmo.gdshader")
 	atmo.set_shader_parameter("sun_dir", rig.SUN); atmo.set_shader_parameter("radius", R)
+	atmo.render_priority = -2
 	var ai := MeshInstance3D.new(); ai.mesh = am; ai.material_override = atmo
 	ai.position = Vector3(0, -R, 0); ai.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ai)

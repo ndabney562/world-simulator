@@ -12,6 +12,10 @@ Release review must check attribution visibility, any packages without collected
 
 The web prototype's Earth, planet and sky textures are CC BY 4.0 from Solar System Scope: see [third-party-textures](third-party-textures.md).
 
+## Data: world coasts (Godot slice)
+
+The Godot slice's coastlines (`apps/godot/data/land.json`) are derived from [Natural Earth](https://www.naturalearthdata.com/) 1:10m land polygons, which are in the public domain ([terms of use](https://www.naturalearthdata.com/about/terms-of-use/)). No attribution is required; the source is named in `scripts/build_godot_land.py` and the Godot README.
+
 ## Data: world places (ADR 0050)
 
 The planet board (`data/places/places.tsv`) is derived from [Natural Earth](https://www.naturalearthdata.com/) populated places and admin-0 countries, which are in the public domain ([terms of use](https://www.naturalearthdata.com/about/terms-of-use/)). No attribution is required; the source is credited in [data/places/README.md](../../data/places/README.md).

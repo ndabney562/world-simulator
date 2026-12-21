@@ -25,6 +25,8 @@ static var _park := PackedFloat32Array()
 static var _urban := PackedFloat32Array()
 static var _earth: Image
 static var _night: Image
+static var _coast: Dictionary       # data/land.json: Natural Earth 1:10m coastlines in 1-degree tiles
+static var _full_land: Dictionary   # Vector2i(lat, lon) of all-land tiles
 static var generation := 0          # counts `use` calls, so levels can tell the field changed
 
 static func _n(seed_: int, freq: float, oct: int) -> FastNoiseLite:
@@ -43,6 +45,86 @@ static func load_images() -> void:
 	if _earth.is_compressed(): _earth.decompress()
 	_night = load("res://assets/earth/earth-night.jpg").get_image()
 	if _night.is_compressed(): _night.decompress()
+	var res := load("res://data/land.json") as JSON
+	_coast = res.data["tiles"]; _coast_q = float(res.data["q"])
+	for t in res.data["full"]: _full_land[Vector2i(int(t[0]), int(t[1]))] = true
+
+static var _coast_q := 2048.0
+
+## Land (1) or sea (0) for each field cell round (la, lo), filled row by row from the coastline
+## tiles with the even-odd rule (each tile's rings are closed within its square).
+static func _land_mask(la: float, lo: float) -> PackedByteArray:
+	var m := PackedByteArray(); m.resize(N * N)
+	var mx := 111320.0 * cos(deg_to_rad(la))
+	var cell := EXTENT / N
+	var rows: Array[PackedFloat32Array] = []; rows.resize(N)
+	var lat_s := la - EXTENT * 0.5 / 111320.0; var lat_n := la + EXTENT * 0.5 / 111320.0
+	var dlon := EXTENT * 0.5 / mx
+	for ty in range(floori(lat_s), floori(lat_n) + 1):
+		for tx in range(floori(lo - dlon), floori(lo + dlon) + 1):
+			var wx := wrapi(tx + 180, 0, 360) - 180   # the tile's real longitude
+			var ox0 := float(tx - lo) * mx           # its west edge, metres east of the centre
+			var full := _full_land.has(Vector2i(ty, wx))
+			var rings: Array = [] if full else _coast.get("%d,%d" % [ty, wx], [])
+			if full: rings = [[0, 0, int(_coast_q), 0, int(_coast_q), int(_coast_q), 0, int(_coast_q)]]
+			for r in rings:
+				var n := (r as Array).size() / 2
+				for k in n:
+					var k0 := ((k + n - 1) % n) * 2; var k1 := k * 2
+					var ax: float = ox0 + float(r[k0]) / _coast_q * mx; var ay: float = (la - (ty + float(r[k0 + 1]) / _coast_q)) * 111320.0
+					var bx: float = ox0 + float(r[k1]) / _coast_q * mx; var by: float = (la - (ty + float(r[k1 + 1]) / _coast_q)) * 111320.0
+					if ay == by: continue
+					# rows whose centre y is in [min, max): each vertex counted once
+					var y0 := minf(ay, by); var y1 := maxf(ay, by)
+					var j0 := maxi(0, ceili((y0 + EXTENT * 0.5) / cell - 0.5)); var j1 := mini(N - 1, ceili((y1 + EXTENT * 0.5) / cell - 0.5) - 1)
+					for j in range(j0, j1 + 1):
+						var yc := (j + 0.5) * cell - EXTENT * 0.5
+						rows[j].append(ax + (bx - ax) * (yc - ay) / (by - ay))
+	for j in N:
+		var c := rows[j]
+		if c.is_empty(): continue
+		c.sort()
+		for p in range(0, c.size() - 1, 2):
+			var i0 := maxi(0, ceili((c[p] + EXTENT * 0.5) / cell - 0.5)); var i1 := mini(N - 1, ceili((c[p + 1] + EXTENT * 0.5) / cell - 0.5) - 1)
+			for i in range(i0, i1 + 1): m[j * N + i] = 1
+	return m
+
+## Signed distance to the coast in metres (land positive): a two-pass chamfer distance transform
+## from the cells on either side of the coast. It depends only on the mask near each cell, so it
+## carries on unchanged when the field re-centres.
+static func _coast_distance(m: PackedByteArray) -> PackedFloat32Array:
+	var cell := EXTENT / N
+	var d := PackedFloat32Array(); d.resize(N * N)
+	const BIG := 1.0e9
+	for j in N:
+		for i in N:
+			var k := j * N + i; var v := m[k]
+			var edge := (i > 0 and m[k - 1] != v) or (i < N - 1 and m[k + 1] != v) \
+				or (j > 0 and m[k - N] != v) or (j < N - 1 and m[k + N] != v)
+			d[k] = 0.5 * cell if edge else BIG
+	var c1 := cell; var c2 := cell * 1.41421356
+	for j in N:
+		for i in N:
+			var k := j * N + i; var best := d[k]
+			if i > 0: best = minf(best, d[k - 1] + c1)
+			if j > 0:
+				best = minf(best, d[k - N] + c1)
+				if i > 0: best = minf(best, d[k - N - 1] + c2)
+				if i < N - 1: best = minf(best, d[k - N + 1] + c2)
+			d[k] = best
+	for j in range(N - 1, -1, -1):
+		for i in range(N - 1, -1, -1):
+			var k := j * N + i; var best := d[k]
+			if i < N - 1: best = minf(best, d[k + 1] + c1)
+			if j < N - 1:
+				best = minf(best, d[k + N] + c1)
+				if i < N - 1: best = minf(best, d[k + N + 1] + c2)
+				if i > 0: best = minf(best, d[k + N - 1] + c2)
+			d[k] = best
+	for k in N * N:
+		var v := minf(d[k], 30000.0)
+		d[k] = v if m[k] == 1 else -v
+	return d
 
 ## Bilinear read of an equirectangular Earth image at a ground point round (la, lo).
 ## what: 0..2 = linear red, green, blue; 3 = ocean share; 4 = night-light brightness.
@@ -69,6 +151,7 @@ static func build(la: float, lo: float, ox_: float, oy_: float) -> Dictionary:
 	var land_a := PackedFloat32Array(); land_a.resize(N * N)
 	var park_a := PackedFloat32Array(); park_a.resize(N * N)
 	var urb_a := PackedFloat32Array(); urb_a.resize(N * N)
+	var coast_d := _coast_distance(_land_mask(la, lo))
 	var img := Image.create(N, N, false, Image.FORMAT_RGBF)
 	for j in N:
 		var y := (float(j) + 0.5) / N * EXTENT - EXTENT * 0.5
@@ -81,7 +164,8 @@ static func build(la: float, lo: float, ox_: float, oy_: float) -> Dictionary:
 			var r2 := X * X + Y * Y
 			var hw := 1.0 - smoothstep(HOME_R, HOME_R * 1.6, maxf(absf(X), absf(Y)))   # 1 round home
 			var inlet := 9000.0 * (n3.get_noise_2d(X, Y) + 0.58)  # rare inland water
-			var sea := 18000.0 * (0.5 - _sample(_earth, la, lo, x, y, 3)) + 1500.0 * n3.get_noise_2d(X * 2.0, Y * 2.0)
+			# Natural Earth coastlines, with a few hundred metres of fractal detail below their scale.
+			var sea := coast_d[j * N + i] + 280.0 * n1.get_noise_2d(X * 1.7, Y * 1.7)
 			var land := minf(inlet, sea)
 			if hw > 0.0:
 				# The Narrows: a 3-5 km channel west of home, open to the lower bay in the south,

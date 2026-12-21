@@ -323,6 +323,21 @@ func _run() -> void:
 	rig3._pump_terrain()
 	check(rig3._ter_task < 0 and rig3.terrain_ready() and Terrain.lat == 51.507, "it swaps in once the level is idle")
 	busy_lv.free(); rig3.levels.clear()
+	# The city's ground plate draws before its buildings (both fade, so both are transparent).
+	var city_p: ZoomLevel = load("res://scripts/city_level.gd").new()
+	city_p.rig = rig3; root.add_child(city_p)
+	check(city_p.ground.render_priority < city_p.bmat.render_priority, "the ground plate draws under the buildings")
+	city_p.free()
+	# Real coasts (Natural Earth): straits, lagoons and open ocean are water; city centres are land.
+	for c in [[41.085, 29.056, false, "the Bosporus"], [45.42, 12.29, false, "the Venice lagoon"],
+			[0.0, -150.0, false, "the open Pacific"], [48.857, 2.352, true, "Paris"],
+			[40.78, -73.97, true, "Manhattan"], [41.01, 28.98, true, "old Istanbul"]]:
+		var c_off: Vector2 = Terrain.offset_of(c[0], c[1])
+		Terrain.use(Terrain.build(c[0], c[1], c_off.x, c_off.y))
+		check((Terrain.land(Vector2.ZERO) > 0.0) == c[2], "%s is %s" % [c[3], "land" if c[2] else "water"])
+	var pac: Vector2 = Terrain.offset_of(0.0, -150.0)
+	Terrain.use(Terrain.build(0.0, -150.0, pac.x, pac.y))
+	check(Terrain.land(Vector2(30000, 30000)) < 0.0 and Terrain.land(Vector2(-30000, -30000)) < 0.0, "the open Pacific has no land in the whole field")
 	# Home is unchanged by the field rebuild code: the start block is still its own street.
 	Terrain.use(Terrain.build(Terrain.LAT, Terrain.LON, 0.0, 0.0))
 	check(Terrain.grid_off == Vector2i.ZERO and City.anchor_for(Vector2.ZERO, Vector2(1, 1)) == Vector2.ZERO, "home field restored")
