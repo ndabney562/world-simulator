@@ -36,6 +36,7 @@ const CROWD := [
 ]
 var rim: ShaderMaterial
 var asphalt: ShaderMaterial
+var plaster := {}   # model material name -> its plastered replacement
 var crowd: Node3D
 var coughs: Array[CPUParticles3D] = []
 ## Meshes on the near (south) side of the road: they fade out as the camera comes down, so their
@@ -317,13 +318,31 @@ func _add_cars() -> void:
 	cars.material_override = cm
 	street.add_child(cars)
 
-## Tar roofs instead of white slabs, lit shop interiors instead of blank blue glass, lighter asphalt.
 ## The roadway's material: street asphalt over the photographed Asphalt031 map.
 static func asphalt_material() -> ShaderMaterial:
 	var m := ShaderMaterial.new(); m.shader = load("res://shaders/asphalt.gdshader")
 	m.set_shader_parameter("t_asph", load("res://assets/textures/asphalt031_color.jpg"))
 	return m
 
+## Linear mean of plaster001_color.jpg (building.gdshader M_PLASTER): the tint is divided by it so a
+## plastered front keeps its own colour on average.
+const M_PLASTER := Vector3(0.679, 0.653, 0.630)
+
+## Brownstone fronts and limestone trim in photographed plaster (ambientCG Plaster001, CC0), tinted
+## to the colour the model gave them, laid out in model metres (the model's faces carry no texture UVs).
+static func plaster_material(src: BaseMaterial3D) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	var c := src.albedo_color.srgb_to_linear()
+	m.albedo_color = Color(c.r / M_PLASTER.x, c.g / M_PLASTER.y, c.b / M_PLASTER.z).linear_to_srgb()
+	m.albedo_texture = load("res://assets/textures/plaster001_color.jpg")
+	m.normal_enabled = true; m.normal_texture = load("res://assets/textures/plaster001_normalgl.jpg"); m.normal_scale = 0.8
+	m.uv1_triplanar = true; m.uv1_scale = Vector3.ONE / 1.6   # model space: it slides with the street
+	m.roughness = 0.92
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	m.resource_name = src.resource_name
+	return m
+
+## Tar roofs instead of white slabs, lit shop interiors instead of blank blue glass, lighter asphalt.
 func _restyle(n: Node) -> void:
 	if n is MeshInstance3D:
 		var mi: MeshInstance3D = n
@@ -341,6 +360,9 @@ func _restyle(n: Node) -> void:
 				if m != null and m.resource_name == "Asphalt":
 					if asphalt == null: asphalt = asphalt_material()
 					mi.set_surface_override_material(i, asphalt)
+				elif m is BaseMaterial3D and m.resource_name in ["Brownstone", "Limestone"]:
+					if not plaster.has(m.resource_name): plaster[m.resource_name] = plaster_material(m)
+					mi.set_surface_override_material(i, plaster[m.resource_name])
 	for c in n.get_children(): _restyle(c)
 
 func _find_near(n: Node) -> void:

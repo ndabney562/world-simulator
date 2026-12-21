@@ -700,8 +700,11 @@ func _run() -> void:
 	check(ni >= 0, "the ground declares its near-detail fade")
 	if ni >= 0:
 		var nargs := gcode.substr(ni + 30, gcode.find(")", ni + 30) - ni - 30).split(",")
-		var street_px := pow(10.0, 1.4) / 1278.0
-		check(street_px < float(nargs[0]) and pow(10.0, 2.3) / 1278.0 < float(nargs[1]), "road and sidewalk texture is full at street level (px %.3f m) and still shows from 200 m" % street_px)
+		# Footprint = view height / screen height (zoom_rig: px_m = view_m / viewport height).
+		var scr_h := float(ProjectSettings.get_setting("display/window/size/viewport_height"))
+		var walk_px := pow(10.0, Rig.WALK_LO) / scr_h
+		var entry_px := pow(10.0, Rig.HOLD_L - 0.15) / scr_h   # just under where the zoom first reaches the street
+		check(walk_px < float(nargs[0]) and entry_px < float(nargs[1]), "road and sidewalk texture is full on a walk (px %.3f m) and still shows as the street comes in (px %.3f m)" % [walk_px, entry_px])
 	city_p.free()
 	# Real coasts (Natural Earth): straits, lagoons and open ocean are water; city centres are land.
 	for c in [[41.085, 29.056, false, "the Bosporus"], [45.42, 12.29, false, "the Venice lagoon"],

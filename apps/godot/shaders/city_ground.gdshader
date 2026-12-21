@@ -17,13 +17,15 @@ void fragment() {
 	float fw = max(px_m, length(fwidth(pm)) * 0.7);
 	vec2 surf;
 	vec4 g = g_ground_m(pm, fw, surf);
-	// Texels finer than a pixel just average out: skip them. near is 0 where the branch turns, so any
-	// derivative seam there carries no weight.
+	// Texels finer than a pixel just average out: skip them. Derivatives are taken outside the branch
+	// (textureGrad), so the mip level stays right where the branch turns.
 	float near = 1.0 - smoothstep(0.08, 0.6, fw);
+	vec2 ua = pm / 2.5; vec2 uw = pm / 2.0;
+	vec2 ax = dFdx(ua); vec2 ay = dFdy(ua); vec2 wx = dFdx(uw); vec2 wy = dFdy(uw);
 	vec3 det = vec3(1.0);
 	if (near > 0.0) {
-		vec3 ta = clamp(texture(t_asph, pm / 2.5).rgb / M_ASPH, 0.0, 2.5);
-		vec3 tw = clamp(texture(t_walk, pm / 2.0).rgb / M_WALK, 0.0, 2.5);
+		vec3 ta = clamp(textureGrad(t_asph, ua, ax, ay).rgb / M_ASPH, 0.0, 2.5);
+		vec3 tw = clamp(textureGrad(t_walk, uw, wx, wy).rgb / M_WALK, 0.0, 2.5);
 		det = mix(vec3(1.0), ta, surf.x * near);
 		det = mix(det, tw, surf.y * near);
 	}

@@ -159,6 +159,23 @@ func _initialize() -> void:
 	check(st.local_parts.all(func(n): return not n.visible and n.has_meta("keep_hidden")), "away from home every Bay Ridge part is hidden")
 	rig0.anchor_g = Terrain.ground_of(Terrain.LAT, Terrain.LON); st.update(0.0, 1.0, 1.0, 1.0)
 	check(st.local_parts.all(func(n): return not n.has_meta("keep_hidden")), "at home they come back")
+	# Brownstone fronts and limestone trim wear photographed plaster, tinted to the model's colour.
+	var plastered := 0; var bare := 0
+	for smi in st.find_children("*", "MeshInstance3D", true, false):
+		for si in smi.mesh.get_surface_count():
+			var sm = smi.mesh.surface_get_material(si)
+			if sm == null or not (sm.resource_name in ["Brownstone", "Limestone"]): continue
+			var ov = smi.get_surface_override_material(si) as StandardMaterial3D
+			if ov != null and ov.albedo_texture != null and ov.normal_texture != null and ov.uv1_triplanar and not ov.uv1_world_triplanar:
+				plastered += 1
+				var pt_c: Color = sm.albedo_color.srgb_to_linear(); var po_c: Color = ov.albedo_color.srgb_to_linear()
+				check(absf(po_c.r * st.M_PLASTER.x / pt_c.r - 1.0) < 0.02, "%s plaster keeps its colour" % sm.resource_name)
+			elif smi.material_override == null: bare += 1   # cornices wear their own roof material
+	check(plastered >= 8 and bare == 0, "every brownstone and limestone surface is plastered (%d, %d bare)" % [plastered, bare])
+	var bm: ShaderMaterial = ShaderMaterial.new(); bm.shader = load("res://shaders/building.gdshader")
+	var mcode := bm.shader.code
+	var mi0 := mcode.find("M_PLASTER = vec3(")
+	check(mi0 >= 0 and str(st.M_PLASTER.x).substr(0, 5) in mcode.substr(mi0, 40), "the street's plaster mean matches the building shader's")
 	# The person at the focus differs from place to place, and is the same person on a revisit.
 	var Street = load("res://scripts/street_level.gd")
 	var picks := {}
