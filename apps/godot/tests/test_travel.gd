@@ -250,6 +250,35 @@ func _run() -> void:
 	check(not hud_near.is_empty() and hud_near[0] == "Paris" and hud_near[1] == "France", "nearest place is Paris (%s)" % [hud_near])
 	check(rig3.outbreak_at(Vector2.ZERO) == 0.0 and rig3.outbreak_at(Terrain.ground_of(Terrain.LAT, Terrain.LON)) > 0.29, "Paris is clean; the outbreak is still in New York")
 	check(rig3.outbreak_dir().y < cos(deg_to_rad(40.0)), "the globe draws it at New York, not at the Paris focus (%.2f)" % rig3.outbreak_dir().y)
+	# Far places: the ground measures the outbreak's distance as the globe does (great circle).
+	var arc := Terrain.arc_m(48.857, 2.352, rig3.ob_lat, rig3.ob_lon)
+	var flat := Terrain.ground_of(rig3.ob_lat, rig3.ob_lon).length()
+	check(absf(Terrain.far_ground_of(rig3.ob_lat, rig3.ob_lon).length() - arc) < 1.0 and absf(flat - arc) > 50000.0, \
+		"ground distance to the outbreak is the great-circle one (%.0f km; flat map %.0f km)" % [arc / 1000.0, flat / 1000.0])
+	var ang := acos(clampf(Terrain.earth_dir(48.857, 2.352).dot(Terrain.earth_dir(rig3.ob_lat, rig3.ob_lon)), -1.0, 1.0))
+	check(absf(arc - ang * 6371000.0) < 2000.0, "the globe's angle and the ground's distance agree")
+	# Off the centre too: the street's outbreak uses the point's own great circle. With a front
+	# reaching Paris, the old flat measure gives a different, nonzero share.
+	var ob_was: float = rig3.outbreak; rig3.outbreak = 0.92
+	var off := Vector2(0.0, 20000.0)
+	var off_ll := Terrain.lat_lon(off)
+	var fr: float = Rig.front_m(rig3.outbreak)
+	var want: float = rig3.outbreak * (1.0 - smoothstep(0.0, 1.0, Terrain.arc_m(off_ll.x, off_ll.y, rig3.ob_lat, rig3.ob_lon) / fr))
+	var old: float = rig3.outbreak * (1.0 - smoothstep(0.0, 1.0, off.distance_to(Terrain.far_ground_of(rig3.ob_lat, rig3.ob_lon)) / fr))
+	check(want > 0.001 and is_equal_approx(rig3.outbreak_at(off), want) and absf(want - old) > 1e-4, \
+		"the outbreak 20 km off the centre is measured along its own great circle (%.4f; flat %.4f)" % [want, old])
+	rig3.outbreak = ob_was
+	# A nearby source stays where it started on the ground and roofs too.
+	var near_src := Vector2(35000.0, -19000.0)
+	var nll := Terrain.lat_lon(near_src)
+	check(Terrain.far_ground_of(nll.x, nll.y).distance_to(near_src) < 1.0, "a source 40 km away is drawn where it started")
+	# Near the centre the distance keeps its metres: a source 500 m north stays 500 m north.
+	var near_g := Terrain.far_ground_of(48.857 + 500.0 / 111320.0, 2.352)
+	check(absf(near_g.y + 500.0) < 2.0 and absf(near_g.x) < 1.0, "an outbreak 500 m off the centre is drawn there (%s)" % near_g)
+	# One front for every view: a city inside the globe's red is red close up too.
+	var o3 := 0.3
+	var near_front: float = Rig.front_m(o3) * 0.5
+	check(near_front > 300000.0 * 0.5 and Rig.front_m(o3) / 6371000.0 > o3 * o3 * 1.1 * 0.99, "the ground front matches the globe front (%.0f km)" % (Rig.front_m(o3) / 1000.0))
 	check(ResourceLoader.exists("res://data/places.json") and ResourceLoader.get_recognized_extensions_for_type("JSON").has("json"), "place names are a resource, packed by exports")
 	check(Hud.place_title("US East Coast", Vector2.ZERO, Vector2.ZERO, hud_near) == "Near Paris, France" \
 		and Hud.place_title("New York City", Vector2.ZERO, Vector2.ZERO, hud_near) == "Paris area", "titles name the place travelled to")
@@ -282,9 +311,26 @@ func _run() -> void:
 	check(absf(Terrain.land(probe - sh) - land0) < 60.0 and absf(Terrain.park(probe - sh) - park0) < 0.06, \
 		"ground carries on across a re-centre (land %.0f vs %.0f, park %.3f vs %.3f; the field grid is 195 m)" % [Terrain.land(probe - sh), land0, Terrain.park(probe - sh), park0])
 	check(City._block_rng(0, 0, 7).randi() == r0, "block seeds carry on across a re-centre")
+	# A finished field waits while a level is building from the old one, then swaps in.
+	var busy_lv := BusyLevel.new(); rig3.levels.assign([busy_lv])
+	rig3.move_globe(51.507, -0.128)
+	rig3._pump_terrain()
+	var t_wait: int = rig3._ter_task
+	while not WorkerThreadPool.is_task_completed(t_wait): OS.delay_msec(20)
+	for k in 5: rig3._pump_terrain()
+	check(rig3._ter_task == t_wait and not rig3.terrain_ready(), "a finished field stays pending while a level builds")
+	busy_lv.b = false
+	rig3._pump_terrain()
+	check(rig3._ter_task < 0 and rig3.terrain_ready() and Terrain.lat == 51.507, "it swaps in once the level is idle")
+	busy_lv.free(); rig3.levels.clear()
 	# Home is unchanged by the field rebuild code: the start block is still its own street.
 	Terrain.use(Terrain.build(Terrain.LAT, Terrain.LON, 0.0, 0.0))
 	check(Terrain.grid_off == Vector2i.ZERO and City.anchor_for(Vector2.ZERO, Vector2(1, 1)) == Vector2.ZERO, "home field restored")
 	rig3.free()
 	print("tests: %s" % ("PASS" if fails == 0 else "%d FAILED" % fails))
 	quit(1 if fails > 0 else 0)
+
+class BusyLevel extends ZoomLevel:
+	var b := true
+	func busy() -> bool:
+		return b

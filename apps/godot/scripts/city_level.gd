@@ -25,7 +25,8 @@ var _searched_f := Vector2.INF   # the last focus a rebuild search ran for
 var _task := -1
 var _result: Dictionary
 var _task_anchor := Vector2.ZERO
-var _mesh_off := Vector3.ZERO   # how far the drawn city is moved while a re-centred field rebuilds it
+var _mesh_off := Vector3.ZERO
+var _stale := false   # the drawn buildings, trees and cars are another place's (a globe jump is rebuilding)   # how far the drawn city is moved while a re-centred field rebuilds it
 var builds := 0
 
 func _ready() -> void:
@@ -241,7 +242,7 @@ func _apply(r: Dictionary) -> void:
 	trees.multimesh = _multimesh(tree_mesh, r["txf"], func(i): return Color(r["trnd"][i], 0, 0, 0))
 	cars.multimesh = _multimesh(cmesh, r["cxf"], func(i): return r["cd"][i])
 	built_anchor = r["anchor"]
-	_mesh_off = Vector3.ZERO
+	_mesh_off = Vector3.ZERO; _stale = false
 	for n in [buildings, trees, cars]: n.position = Vector3.ZERO
 	if rig: rig.anchor_g = built_anchor; rig.anchor_ok = street_ok(built_anchor)
 	builds += 1
@@ -256,9 +257,13 @@ static func _multimesh(mesh: Mesh, xf: Array[Transform3D], custom: Callable) -> 
 ## Builds round the focus at once (start-up flags that place the focus away from the start).
 ## The terrain field moved (zoom_rig._use_terrain): forget searches made on the old field, give
 ## the ground its block offset, and build round the focus at once.
-## A build is running (the shot runner waits for it).
+## A build is running (the rig holds terrain swaps for it; the shot runner waits for it).
 func busy() -> bool:
 	return _task >= 0
+
+## Collects a finished build, whether or not the city is in view (zoom_rig calls it every frame).
+func poll() -> void:
+	if _task >= 0 and WorkerThreadPool.is_task_completed(_task): _finish_task()
 
 ## Called with the old field still in place: a running build must not read the field mid-swap.
 func before_terrain_swap() -> void:
@@ -274,6 +279,8 @@ func terrain_moved() -> void:
 	var s: Vector2 = rig.terrain_shift
 	_mesh_off += Vector3(-s.y, 0.0, s.x) / unit_m
 	for n in [buildings, trees, cars]: n.position = _mesh_off
+	# After a globe jump the drawn city belongs to another place: hide it until the new one lands.
+	_stale = s == Vector2.ZERO
 	# The street search and the build run on a worker, off the frame that swapped the field.
 	var f := Vector2(rig.world_e, -rig.world_n); var keep := built_anchor; var um := unit_m
 	_task = WorkerThreadPool.add_task(func(): var c := anchor_for(f, keep); _task_anchor = c; _result = generate(c, um))
@@ -311,6 +318,7 @@ func _stream(l: float) -> void:
 		if WorkerThreadPool.is_task_completed(_task): _finish_task()
 		return
 	if l > 4.3 or l < 3.05: return   # buildings are not drawn above 4.2; below 3.05 the street is in view
+	if rig.terrain_building(): return   # a field swap is coming; it waits for city builds to finish
 	var f := Vector2(rig.world_e, -rig.world_n)
 	var far := f.distance_to(built_anchor)
 	if far < (REBUILD_FAR if l > 3.3 else REBUILD_NEAR): return
@@ -338,18 +346,18 @@ func update(l: float, _view_m: float, px_m: float, a: float) -> void:
 	_stream(l)
 	ground.set_shader_parameter("px_m", px_m); ground.set_shader_parameter("g_outbreak", rig.outbreak); ground.set_shader_parameter("alpha", smoothstep(hi, hi - 0.35, l))
 	bmat.set_shader_parameter("px_m", px_m); bmat.set_shader_parameter("outbreak", rig.outbreak)
-	var ob := Terrain.ground_of(rig.ob_lat, rig.ob_lon)
+	var ob := Terrain.far_ground_of(rig.ob_lat, rig.ob_lon)
 	ground.set_shader_parameter("g_ob", ob); bmat.set_shader_parameter("ob_g", ob)
 	var pr: float = maxf(rig.vax_k, rig.mask_k * 0.6)
 	bmat.set_shader_parameter("protect", pr); ground.set_shader_parameter("g_protect", pr)
 	var ba := smoothstep(4.2, 3.7, l)
-	buildings.visible = ba > 0.0
+	buildings.visible = ba > 0.0 and not _stale
 	bmat.set_shader_parameter("alpha", ba)
 	var tg := smoothstep(3.5, 3.0, l)
-	trees.visible = tg > 0.0
+	trees.visible = tg > 0.0 and not _stale
 	tmat.set_shader_parameter("grow", tg)
 	var cg := smoothstep(3.3, 2.8, l)
-	cars.visible = cg > 0.0
+	cars.visible = cg > 0.0 and not _stale
 	carmat.set_shader_parameter("grow", cg)
 	trees.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if l < 2.4 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	buildings.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if l < 3.0 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

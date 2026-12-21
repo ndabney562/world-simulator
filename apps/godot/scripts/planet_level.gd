@@ -57,6 +57,6 @@ func update(l: float, view_m: float, px_m: float, a: float) -> void:
 	mat.set_shader_parameter("protect", pr); mat.set_shader_parameter("g_protect", pr)
 	mat.set_shader_parameter("alpha", a)
 	mat.set_shader_parameter("outbreak", rig.outbreak); mat.set_shader_parameter("g_outbreak", rig.outbreak)
-	mat.set_shader_parameter("ob_dir", rig.outbreak_dir()); mat.set_shader_parameter("g_ob", Terrain.ground_of(rig.ob_lat, rig.ob_lon))
+	mat.set_shader_parameter("ob_dir", rig.outbreak_dir()); mat.set_shader_parameter("g_ob", Terrain.far_ground_of(rig.ob_lat, rig.ob_lon))
 	get_child(0).position.y = -R - 40.0 / unit_m * smoothstep(4.9, 4.5, l)
 	atmo.set_shader_parameter("alpha", smoothstep(5.0, 6.0, l))
