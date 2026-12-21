@@ -258,7 +258,8 @@ func update(l: float, view_m: float) -> void:
 		if l >= b[0]:
 			title.text = place_title(b[1], rig.anchor_g, Vector2(rig.world_e, rig.world_n), _near())
 			# Long titles (the Planck foam's) step down a size so they stay clear of Credits.
-			title.add_theme_font_size_override("font_size", 34 if title.text.length() <= 24 else 27)
+			var fs := 34 if title.text.length() <= 24 else 27
+			if title.get_theme_font_size("font_size") != fs: title.add_theme_font_size_override("font_size", fs)   # unchanged: no theme invalidation
 			var parts: Array[String] = []
 			if rig.mask_k > 0.3 and b[3] != "": parts.append(b[3])
 			if rig.vax_k > 0.3 and b[4] != "" and not parts.has(b[4]): parts.append(b[4])

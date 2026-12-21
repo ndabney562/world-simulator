@@ -482,7 +482,8 @@ func update(l: float, view_m: float, px_m: float, _a: float) -> void:
 	# from, whatever date the orbits have run to: Moon and globe share one Sun without the date
 	# rewinding (which would spin the Moon round its orbit). A rigid turn, so phases are unchanged.
 	var e_lon := func(d: float) -> float: return deg_to_rad(PLANETS[2][3] + PLANETS[2][4] * d)
-	var turn: float = (e_lon.call(DAYS_J2000) - e_lon.call(day)) * (1.0 - smoothstep(9.8, 10.8, l))
+	# The shortest turn (at most half a revolution), so a long stay out never spins it round on the way back.
+	var turn: float = wrapf(e_lon.call(DAYS_J2000) - e_lon.call(day), -PI, PI) * (1.0 - smoothstep(9.8, 10.8, l))
 	var eb := ecl_basis * Basis(Vector3(0, 0, 1), turn)
 	var sun_m := eb * (-earth_h)
 	var c := centre_m(l, sun_m)

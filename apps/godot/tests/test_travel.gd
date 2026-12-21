@@ -355,16 +355,19 @@ func _run() -> void:
 	check(sp.web == null and sp._web_task >= 0, "the cosmic web starts building in the background long before it shows")
 	# A fresh space level started at the top of the zoom renders at once and builds the web behind it.
 	var sp_top = Space.new(); sp_top.rig = rs; root.add_child(sp_top)
-	var tw0 := Time.get_ticks_usec()
 	sp_top.update(25.9, 10.0 ** 25.9, 10.0 ** 25.9 / 1278.0, 1.0)
-	var first_ms := (Time.get_ticks_usec() - tw0) / 1000.0
-	check(sp_top.web == null and first_ms < 30.0, "a direct start at the top never waits for the cosmic web (%.1f ms)" % first_ms)
-	while sp_top.web == null:
+	# The worker was started by this very call and takes far longer than it, so a mesh here would
+	# mean update() joined the worker (no timing involved).
+	check(sp_top.web == null and sp_top._web_task >= 0, "a direct start at the top never waits for the cosmic web")
+	for wi in 2000:   # bounded: at most ~10 s
+		if sp_top.web != null: break
 		OS.delay_msec(5); sp_top.update(25.9, 10.0 ** 25.9, 10.0 ** 25.9 / 1278.0, 1.0)
-	check(sp_top.web.visible, "the cosmic web appears once the worker has it")
+	check(sp_top.web != null and sp_top.web.visible, "the cosmic web appears once the worker has it")
 	sp_top.queue_free()
-	while sp.web == null:
+	for wi2 in 2000:   # bounded: at most ~10 s
+		if sp.web != null: break
 		OS.delay_msec(5); sp.update(25.9, 10.0 ** 25.9, 10.0 ** 25.9 / 1278.0, 1.0)
+	check(sp.web != null, "the cosmic web is built at the top")
 	sp.update(25.9, 10.0 ** 25.9, 10.0 ** 25.9 / 1278.0, 1.0)
 	var mw = sp.labels.filter(func(e): return e[1] == "mw_far")
 	check(mw.size() == 1 and (mw[0][0] as Label3D).modulate.a > 0.9, "the Milky Way stays marked at the top of the zoom")
@@ -538,6 +541,24 @@ func _run() -> void:
 		for ak_ii in range(Terrain.N / 2 - 2, Terrain.N / 2 + 2): ak_nearest = minf(ak_nearest, absf(ak_d[ak_jj * Terrain.N + ak_ii]))
 		ak_worst = maxf(ak_worst, ak_nearest)
 	check(ak_worst < ak_cellm, "beside a shore on a tile edge the distance is exact (worst %.0f m, cell %.0f m)" % [ak_worst, ak_cellm])
+	# A clipping seam with land on both sides (47.496 N, 70 W; only part of that tile edge is
+	# shared) is not shore: about 100 m east of it the real shore is some 330 m off.
+	var qc_d: PackedFloat32Array = Terrain._coast_field(Vector4(47.496, -70.0, 0.0, 0.0), 0.0, 0.0)
+	var qc_i := Terrain.N / 2   # the cell centred ~98 m east of the meridian
+	var qc_v := absf(qc_d[(Terrain.N / 2) * Terrain.N + qc_i])
+	check(qc_v > 200.0, "a part-shared tile edge through land is not taken for shore (%.0f m)" % qc_v)
+	# Back from a long stay out: the turn that lines the Sun up near Earth is at most half a turn.
+	var mv_rig = Rig.new(); mv_rig.cam = cam
+	var mv_sp = Space.new(); mv_sp.rig = mv_rig; root.add_child(mv_sp)
+	var mv_max := 0.0; var mv_prev := Vector3.ZERO
+	for st_i in 41:
+		var ml_l := 10.8 - st_i * 0.025
+		mv_sp.d_off = 4000.0; mv_rig.L = ml_l; mv_sp.update(ml_l, pow(10.0, ml_l), pow(10.0, ml_l) / 1278.0, 0.0)
+		var mdir: Vector3 = (mv_sp.moon.position - mv_sp.moon_orbit.position).normalized()   # round Earth
+		if st_i > 0: mv_max = maxf(mv_max, rad_to_deg(mv_prev.angle_to(mdir)))
+		mv_prev = mdir
+	check(mv_max < 15.0, "zooming back to Earth the Moon never whips round (largest step %.1f deg)" % mv_max)
+	mv_sp.queue_free(); mv_rig.free()
 	# Countryside: the middle of Kansas is fields, not town.
 	var ks_o: Vector2 = Terrain.offset_of(38.5, -98.5)
 	Terrain.use(Terrain.build(38.5, -98.5, ks_o.x, ks_o.y))

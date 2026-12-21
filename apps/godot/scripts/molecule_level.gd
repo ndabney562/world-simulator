@@ -91,7 +91,7 @@ func _notification(what: int) -> void:
 ## Where a render-space ray meets the membrane, in scene coordinates (nm), or null.
 ## With grow, the scene as it will be drawn once the view has zoomed in by that factor (this level
 ## sits at the origin, so a zoom scales it about the origin). Hits off the drawn membrane are null.
-func membrane_point(o: Vector3, d: Vector3, grow := 1.0) -> Variant:
+func membrane_point(o: Vector3, d: Vector3, grow := 1.0, bounded := true) -> Variant:
 	var gt := Transform3D(Basis.from_scale(Vector3.ONE * grow), Vector3.ZERO) * pivot.global_transform
 	var inv := gt.affine_inverse()
 	var lo := inv * o; var ld := inv.basis * d
@@ -99,7 +99,7 @@ func membrane_point(o: Vector3, d: Vector3, grow := 1.0) -> Variant:
 	var t := (-REC_H - lo.y) / ld.y
 	if t <= 0.0: return null
 	var hit := lo + ld * t
-	if absf(hit.x) > MEM_HALF or absf(hit.z) > MEM_HALF: return null
+	if bounded and (absf(hit.x) > MEM_HALF or absf(hit.z) > MEM_HALF): return null
 	return hit
 
 ## The change in skin offset (metres, as rig.micro_y, micro_z) that brings the membrane under
@@ -120,7 +120,9 @@ func membrane_zoom_delta(p: Vector2, l_target: float) -> Variant:
 	var cam: Camera3D = rig.cam
 	var o := cam.project_ray_origin(p); var d := cam.project_ray_normal(p)
 	var q = membrane_point(o, d)
-	var qt = membrane_point(o, d, pow(10.0, rig.L - l_target))
+	# Only the lipid under the fingers now must be on the drawn membrane; after a zoom out the same
+	# ray may pass its unshifted edge, and the pan that keeps that lipid in place is still wanted.
+	var qt = membrane_point(o, d, pow(10.0, rig.L - l_target), false)
 	if q == null or qt == null: return null
 	var dq: Vector3 = (qt as Vector3) - (q as Vector3)
 	return Vector2(dq.x / (DRAG_GAIN * 1e9), -dq.z / 1e9)

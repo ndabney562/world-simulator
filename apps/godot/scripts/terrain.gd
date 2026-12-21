@@ -83,20 +83,14 @@ static func _fill(m: PackedByteArray, tiles: Dictionary, full: Dictionary, an: V
 					var ax: float = ox0 + float(qax) / _coast_q * mx; var ay: float = oy0 - float(qay) / _coast_q * 111320.0
 					var bx: float = ox0 + float(qbx) / _coast_q * mx; var by: float = oy0 - float(qby) / _coast_q * 111320.0
 					var on_square := (qax == qbx and (qax == 0 or qax == q)) or (qay == qby and (qay == 0 or qay == q))
-					# A tile-edge segment is a clipping seam when the tile across it is covered there
-					# too; where coverage changes across the edge it is real shore and is kept.
-					if on_square and not _covered_across(tiles, full, ty, wx, qax, qay, qbx, qby, q): on_square = false
-					if not on_square:
-						var bi0 := floori((minf(ax, bx) + h) / (cell * SEG_B)); var bi1 := floori((maxf(ax, bx) + h) / (cell * SEG_B))
-						var bj0 := floori((minf(ay, by) + h) / (cell * SEG_B)); var bj1 := floori((maxf(ay, by) + h) / (cell * SEG_B))
-						if bi1 >= -1 and bi0 <= N / SEG_B and bj1 >= -1 and bj0 <= N / SEG_B:
-							for bj in range(maxi(bj0, -1), mini(bj1, N / SEG_B) + 1):
-								for bi in range(maxi(bi0, -1), mini(bi1, N / SEG_B) + 1):
-									var key := Vector2i(bi, bj)
-									if not segs.has(key): segs[key] = PackedFloat32Array()
-									var arr: PackedFloat32Array = segs[key]
-									arr.append(ax); arr.append(ay); arr.append(bx); arr.append(by)
-									segs[key] = arr
+					if not on_square: _add_seg(segs, ax, ay, bx, by, h, cell)
+					else:
+						# A tile-edge segment is a clipping seam where the tile across it is covered too;
+						# the intervals where coverage changes across the edge are real shore and are kept.
+						for pc in _edge_pieces(tiles, full, ty, wx, qax, qay, qbx, qby, q):
+							var p0: Vector2 = pc[0]; var p1: Vector2 = pc[1]
+							_add_seg(segs, ox0 + p0.x / _coast_q * mx, oy0 - p0.y / _coast_q * 111320.0,
+								ox0 + p1.x / _coast_q * mx, oy0 - p1.y / _coast_q * 111320.0, h, cell)
 					if ay == by: continue
 					# rows whose centre y is in [min, max): each vertex counted once
 					var y0 := minf(ay, by); var y1 := maxf(ay, by)
@@ -112,10 +106,54 @@ static func _fill(m: PackedByteArray, tiles: Dictionary, full: Dictionary, an: V
 			var i0 := maxi(0, ceili((cs[p] + h) / cell - 0.5)); var i1 := mini(N - 1, ceili((cs[p + 1] + h) / cell - 0.5) - 1)
 			for i in range(i0, i1 + 1): m[j * N + i] = 1
 
+## Files shore segment a-b (metres from the field centre) in every SEG_B bucket its box touches.
+static func _add_seg(segs: Dictionary, ax: float, ay: float, bx: float, by: float, h: float, cell: float) -> void:
+	var bi0 := floori((minf(ax, bx) + h) / (cell * SEG_B)); var bi1 := floori((maxf(ax, bx) + h) / (cell * SEG_B))
+	var bj0 := floori((minf(ay, by) + h) / (cell * SEG_B)); var bj1 := floori((maxf(ay, by) + h) / (cell * SEG_B))
+	if bi1 < -1 or bi0 > N / SEG_B or bj1 < -1 or bj0 > N / SEG_B: return
+	for bj in range(maxi(bj0, -1), mini(bj1, N / SEG_B) + 1):
+		for bi in range(maxi(bi0, -1), mini(bi1, N / SEG_B) + 1):
+			var key := Vector2i(bi, bj)
+			if not segs.has(key): segs[key] = PackedFloat32Array()
+			var arr: PackedFloat32Array = segs[key]
+			arr.append(ax); arr.append(ay); arr.append(bx); arr.append(by)
+			segs[key] = arr
+
+## The pieces of tile-edge segment (qa, qb) of tile (ty, wx) where the tile across is not covered,
+## as [start, end] in this tile's quantised coordinates. Coverage across can only change at the
+## other tile's ring vertices on the shared edge, so the segment is split there and each piece's
+## midpoint tested.
+static func _edge_pieces(tiles: Dictionary, full: Dictionary, ty: int, wx: int, qax: int, qay: int, qbx: int, qby: int, q: int) -> Array:
+	var vert := qax == qbx   # along a meridian (west or east edge): pieces run in y
+	var a := float(qay if vert else qax); var b := float(qby if vert else qbx)
+	var cuts := [a, b]
+	var nty := ty; var nwx := wx; var other := 0   # the neighbour's coordinate of the shared line
+	if vert: nwx = wx - 1 if qax == 0 else wx + 1; other = q if qax == 0 else 0
+	else: nty = ty - 1 if qay == 0 else ty + 1; other = q if qay == 0 else 0
+	nwx = wrapi(nwx + 180, 0, 360) - 180
+	if not full.has(Vector2i(nty, nwx)):
+		for r in tiles.get("%d,%d" % [nty, nwx], []):
+			for k in range(0, (r as Array).size(), 2):
+				var on: int = r[k] if vert else r[k + 1]
+				var t := float(r[k + 1] if vert else r[k])
+				if on == other and t > minf(a, b) and t < maxf(a, b): cuts.append(t)
+	cuts.sort()
+	var out := []
+	for c in cuts.size() - 1:
+		var t0: float = cuts[c]; var t1: float = cuts[c + 1]
+		if t1 - t0 <= 0.0: continue
+		var tm := (t0 + t1) * 0.5
+		var covered := _covered_across(tiles, full, ty, wx, qax, qay, qbx, qby, q, tm)
+		if covered: continue
+		var p0 := Vector2(qax, t0) if vert else Vector2(t0, qay)
+		var p1 := Vector2(qax, t1) if vert else Vector2(t1, qay)
+		out.append([p0, p1])
+	return out
+
 ## Whether the tile across the edge segment (qa, qb) of tile (ty, wx) is covered at the point
-## facing the segment's midpoint: full, or inside its rings (even-odd), in quantised coordinates.
-static func _covered_across(tiles: Dictionary, full: Dictionary, ty: int, wx: int, qax: int, qay: int, qbx: int, qby: int, q: int) -> bool:
-	var mx := (qax + qbx) * 0.5; var my := (qay + qby) * 0.5
+## facing position `at` along it: full, or inside its rings (even-odd), in quantised coordinates.
+static func _covered_across(tiles: Dictionary, full: Dictionary, ty: int, wx: int, qax: int, qay: int, qbx: int, qby: int, q: int, at: float) -> bool:
+	var mx := float(qax) if qax == qbx else at; var my := at if qax == qbx else float(qay)
 	var nty := ty; var nwx := wx; var px := mx; var py := my
 	if qax == qbx and qax == 0: nwx = wx - 1; px = q - 0.25
 	elif qax == qbx and qax == q: nwx = wx + 1; px = 0.25
