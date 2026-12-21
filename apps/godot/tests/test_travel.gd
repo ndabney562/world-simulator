@@ -685,11 +685,23 @@ func _run() -> void:
 		var gt: Texture2D = city_p.ground.get_shader_parameter(k[1])
 		check(gt != null and gt.get_image().has_mipmaps() and gt.get_image().is_compressed(), "ground %s: textured, mipmapped, compressed" % k[1])
 		_check_divisor(city_p.ground.shader.code, k[0], gt)
-	_check_divisor((load("res://shaders/asphalt.gdshader") as Shader).code, "M_ASPH", city_p.ground.get_shader_parameter("t_asph"))
-	# The shaders compile: each exposes its texture uniforms (a failed compile lists none).
-	for gsh in [city_p.bmat.shader, city_p.ground.shader, load("res://shaders/asphalt.gdshader")]:
-		var names := (gsh as Shader).get_shader_uniform_list().map(func(u): return u["name"])
-		check(names.has("t_asph") or names.has("t_brick"), "%s compiles with its textures" % (gsh as Shader).resource_path.get_file())
+	var sasph: ShaderMaterial = load("res://scripts/street_level.gd").asphalt_material()
+	_check_divisor(sasph.shader.code, "M_ASPH", sasph.get_shader_parameter("t_asph"))
+	# The shaders compile: each lists its own texture uniforms (a failed compile lists none).
+	for e in [[city_p.bmat.shader, ["t_brick", "t_wbrick", "t_plaster", "t_roof", "n_brick", "n_roof"]],
+			[city_p.ground.shader, ["t_asph", "t_walk", "g_mask"]], [sasph.shader, ["t_asph", "to_model"]]]:
+		var names := (e[0] as Shader).get_shader_uniform_list().map(func(u): return u["name"])
+		for un in e[1]:
+			check(names.has(un), "%s compiles and has %s" % [(e[0] as Shader).resource_path.get_file(), un])
+	# The ground's detail shows at street level: the plate's footprint there (view / screen height,
+	# set each frame by city_level.update) is under the shader's fade-out start.
+	var gcode: String = city_p.ground.shader.code
+	var ni := gcode.find("float near = 1.0 - smoothstep(")
+	check(ni >= 0, "the ground declares its near-detail fade")
+	if ni >= 0:
+		var nargs := gcode.substr(ni + 30, gcode.find(")", ni + 30) - ni - 30).split(",")
+		var street_px := pow(10.0, 1.4) / 1278.0
+		check(street_px < float(nargs[0]) and pow(10.0, 2.3) / 1278.0 < float(nargs[1]), "road and sidewalk texture is full at street level (px %.3f m) and still shows from 200 m" % street_px)
 	city_p.free()
 	# Real coasts (Natural Earth): straits, lagoons and open ocean are water; city centres are land.
 	for c in [[41.085, 29.056, false, "the Bosporus"], [45.42, 12.29, false, "the Venice lagoon"],
