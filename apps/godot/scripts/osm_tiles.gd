@@ -39,14 +39,6 @@ static func tiles_round(lat: float, lon: float, r_m: float) -> Array[Vector2i]:
 static func cache_path(t: Vector2i) -> String:
 	return "%s/%d_%d_%d.pbf" % [CACHE, Z, t.x, t.y]
 
-## The map build (tile URL template) a cached tile came from: "" when unknown.
-static func cache_build(t: Vector2i) -> String:
-	var p := cache_path(t) + ".build"
-	return FileAccess.get_file_as_string(p).strip_edges() if FileAccess.file_exists(p) else ""
-
-static func set_cache_build(t: Vector2i, url: String) -> void:
-	var f := FileAccess.open(cache_path(t) + ".build", FileAccess.WRITE)
-	if f: f.store_string(url); f.close()
 
 # --- Mapbox Vector Tile (protobuf) decoding -------------------------------------------------------
 
@@ -188,28 +180,15 @@ static func polygons(rings: Array) -> Array:
 		elif not out.is_empty(): out[-1].append(r)
 	return out
 
-## A polygon (outline then holes, tile units) cut to the tile's square 0..ext: its pieces, each
-## an outline (same winding as the input's) with the holes that fall inside it.
-static func clip_to_tile(pg: Array, ext: float) -> Array:
+## Whether a building (outline then holes, tile units) belongs to this tile: tiles carry copies of
+## their neighbours' buildings in a buffer round the edge, so a building is built only by the tile
+## holding its outline's centre, whole (courtyards and all) from that tile's copy.
+static func owns(pg: Array, ext: float) -> bool:
 	var outer: PackedVector2Array = pg[0]
-	var bb := Rect2(outer[0], Vector2.ZERO)
-	for q in outer: bb = bb.expand(q)
-	var sq := Rect2(0.0, 0.0, ext, ext)
-	if sq.encloses(bb): return [pg]
-	if not sq.intersects(bb): return []
-	var sqp := PackedVector2Array([Vector2(0, 0), Vector2(ext, 0), Vector2(ext, ext), Vector2(0, ext)])
-	var sgn := signf(ring_area(outer))
-	var out := []
-	for piece in Geometry2D.intersect_polygons(outer, sqp):
-		var pc: PackedVector2Array = piece
-		if pc.size() < 3: continue
-		if signf(ring_area(pc)) != sgn: pc.reverse()
-		var one := [pc]
-		for hi in range(1, pg.size()):
-			var h: PackedVector2Array = pg[hi]
-			if Geometry2D.is_point_in_polygon(h[0], pc) and sq.has_point(h[0]): one.append(h)
-		out.append(one)
-	return out
+	var c := Vector2.ZERO
+	for q in outer: c += q
+	c /= maxf(1.0, outer.size())
+	return c.x >= 0.0 and c.y >= 0.0 and c.x < ext and c.y < ext
 
 ## Decoded tile -> features in ground metres of the current field (Terrain.ground_of):
 ## {"buildings": [[rings, h, min_h]], "roads": [[line, class]], "water": [rings], "park": [rings]},
@@ -228,15 +207,13 @@ static func to_ground(t: Vector2i, d: Dictionary) -> Dictionary:
 		var ext: float = d[lay]["extent"]
 		for f in d[lay]["features"]:
 			if f["type"] != 3 or not keep.call(f["tags"]): continue
-			for pg0 in polygons(f["geom"]):
-				# Buildings are cut at the tile's own edge: the copy in the next tile's buffer is
-				# that tile's, so a building across the seam is built once, in two halves.
-				for pg in (clip_to_tile(pg0, ext) if into == "buildings" else [pg0]):
-					var rr := []
-					for r in pg: rr.append(conv.call(r, ext))
-					if into == "buildings":
-						var hm := building_h(f["tags"]); out[into].append([rr, hm.x, hm.y])
-					else: out[into].append(rr)
+			for pg in polygons(f["geom"]):
+				if into == "buildings" and not owns(pg, ext): continue   # the neighbour tile builds it
+				var rr := []
+				for r in pg: rr.append(conv.call(r, ext))
+				if into == "buildings":
+					var hm := building_h(f["tags"]); out[into].append([rr, hm.x, hm.y])
+				else: out[into].append(rr)
 	polys.call("building", func(tg): return not tg.get("hide_3d", false), "buildings")
 	polys.call("water", func(_tg): return true, "water")
 	polys.call("park", func(_tg): return true, "park")

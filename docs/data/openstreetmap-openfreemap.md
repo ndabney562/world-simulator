@@ -6,7 +6,7 @@
 | Dataset | TileJSON <https://tiles.openfreemap.org/planet>, whose `tiles` URL names the current planet build; zoom 14 Mapbox Vector Tiles, OpenMapTiles schema <https://openmaptiles.org/schema/> |
 | Licence | Data: Open Database License (ODbL) 1.0, <https://www.openstreetmap.org/copyright>. Schema: OpenMapTiles, CC-BY 4.0. OpenFreeMap: free, no key, no registration |
 | Attribution (credits text) | On screen whenever map data is drawn: "© OpenStreetMap contributors · © OpenMapTiles · OpenFreeMap". In Credits: "Streets, buildings, water and parks: © OpenStreetMap contributors, ODbL (openstreetmap.org/copyright), as vector tiles © OpenMapTiles, served by OpenFreeMap." |
-| Version | Live: the app reads the TileJSON each run and uses the planet build it names (2026-12-21: `20261214_190122_pt`). Tiles are cached on the device in `user://osm` |
+| Version | Live: the app reads the TileJSON each run and uses the planet build it names (2026-12-21: `20261214_190122_pt`). Tiles are cached on the device in `user://osm` and kept; refreshing them for a newer build is issue #305 |
 | Account or key | None. Requests carry a generic User-Agent and no personal data; one tile at a time, only near the city scale (L 4.6 and below) |
 
 ## Fields used

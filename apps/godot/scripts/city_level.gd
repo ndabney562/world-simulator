@@ -48,7 +48,8 @@ var _dec_queue: Array = []  # [tile, bytes] waiting to be decoded
 var built_osm := false      # the drawn city is built from map data
 var built_street := true    # the drawn street can be visited (on land, or on a real street)
 var _snap_owed := false     # map city built with the street in view: move it onto a real street later
-var _fresh := {}             # tiles known to be from the current map build (this run)
+var osm_gen := 0             # counts tiles decoded into osm (a search reruns when it changes)
+var _searched_gen := -1
 var _refresh := false       # the running build is the same-anchor map-data refresh
 var _streamed := false      # the running build was started by _stream (it may move the street)
 var _osm_rect := Vector4(0.0, 0.0, 1.0, 0.0)
@@ -378,7 +379,7 @@ func rebuild_now() -> void:
 ## found, the rig's reach clamp brings the focus onto it.
 func settle_anchor(f: Vector2, reach: float) -> bool:
 	if _task >= 0:
-		if not WorkerThreadPool.is_task_completed(_task): return false   # hold the zoom until it lands
+		if not WorkerThreadPool.is_task_completed(_task): return false   # hold the zoom until it lands (pending())
 		_finish_task()
 	if f.distance_to(built_anchor) <= reach and built_street: return true
 	var c := _search_centre(f, nearest_street(f))
@@ -394,12 +395,18 @@ func settle_anchor(f: Vector2, reach: float) -> bool:
 	_apply(generate(c, unit_m, osm.duplicate()))
 	return built_street
 
+## Focus f on a 100 m grid: where a build at the focus is asked for (and its tiles loaded).
+static func focus_q(f: Vector2) -> Vector2: return (f / 100.0).round() * 100.0
+
+## A build is running: a settle that returned false is waiting, not refused.
+func pending() -> bool: return _task >= 0 and not WorkerThreadPool.is_task_completed(_task)
+
 ## Where a build round focus f should be asked for: the generated town search's answer c, or,
 ## when the map data round f is in and c is far from it, f itself (on a 100 m grid, so a still
 ## view asks for the same place), where the map's own roads give the street.
 func _search_centre(f: Vector2, c: Vector2) -> Vector2:
 	if c != Vector2.INF and c.distance_to(f) <= REBUILD_NEAR: return c
-	var fq := (f / 100.0).round() * 100.0
+	var fq := focus_q(f)
 	if osm_need(fq).all(func(t): return osm.has(t)): return fq
 	return c
 
@@ -410,7 +417,10 @@ func _finish_task() -> void:
 	var streamed := _streamed; _refresh = false; _streamed = false
 	# A streamed build that would move the drawn street, landing after the player zoomed onto it:
 	# drop it. Zooming back out searches again (a map-data refresh is redone in place next frame).
-	if streamed and rig and rig.L < 3.05 and _result.get("anchor", built_anchor) != built_anchor:
+	var moves: bool = _result.get("anchor", built_anchor) != built_anchor
+	var on_street: bool = rig != null and rig.L < 3.05 and built_street \
+		and Vector2(rig.world_e_t, -rig.world_n_t).distance_to(built_anchor) <= rig.world_reach(rig.L_target) + 1.0
+	if moves and rig and rig.L < 3.05 and (streamed or on_street):
 		_result = {}; _searched_f = Vector2.INF; return
 	_apply(_result)
 
@@ -435,8 +445,8 @@ func _stream(l: float) -> void:
 	var f := Vector2(rig.world_e, -rig.world_n)
 	var far := f.distance_to(built_anchor)
 	if far < (REBUILD_FAR if l > 3.3 else REBUILD_NEAR): return
-	if f.distance_to(_searched_f) < 100.0: return   # searched here already and found nothing new
-	_searched_f = f
+	if f.distance_to(_searched_f) < 100.0 and osm_gen == _searched_gen: return   # searched here already, nothing new since
+	_searched_f = f; _searched_gen = osm_gen
 	var c := _search_centre(f, anchor_for(f, built_anchor))
 	if c == built_anchor or c == built_req: return   # the drawn build already answers this request
 	_task_anchor = c; _streamed = true
@@ -747,7 +757,7 @@ func _osm_pump(l: float) -> void:
 		WorkerThreadPool.wait_for_task_completion(_dec_task); _dec_task = -1
 		if _dec_out.has("error"):   # a broken tile (a cut-off download): fetch it again next run
 			osm_bad[_dec_tile] = true; DirAccess.remove_absolute(ProjectSettings.globalize_path(OsmTiles.cache_path(_dec_tile)))
-		else: osm[_dec_tile] = _dec_out
+		else: osm[_dec_tile] = _dec_out; osm_gen += 1
 		_dec_out = {}; _dec_in = PackedByteArray()
 	if not _dec_queue.is_empty():
 		var nx: Array = _dec_queue.pop_front()
@@ -756,7 +766,7 @@ func _osm_pump(l: float) -> void:
 		return
 	if l > 4.6 or not osm_enabled(): return
 	var need := osm_need(built_anchor)
-	for t in osm_need(Vector2(rig.world_e, -rig.world_n)):
+	for t in osm_need(focus_q(Vector2(rig.world_e, -rig.world_n))):
 		if not need.has(t): need.append(t)
 	for t in need:
 		if osm.has(t) or osm_bad.has(t) or t == _http_tile or _dec_queue.any(func(e): return e[0] == t): continue
@@ -766,14 +776,6 @@ func _osm_pump(l: float) -> void:
 		if _osm_off: continue   # no map service this run: cached tiles only
 		if _http_tile == Vector2i(-2, -2): _fetch(t)
 		return
-	# Every needed tile is in. Online, a cached tile from an older map build is fetched again (the
-	# cached copy stays in use, and offline, until the new one lands).
-	if not _osm_off and _http_tile == Vector2i(-2, -2):
-		for t in need:
-			if _fresh.has(t) or not osm.has(t): continue
-			if _osm_url == "": _fetch(t); return   # learn the current build first
-			if OsmTiles.cache_build(t) == _osm_url: _fresh[t] = true; continue
-			_fetch(t); return
 	if osm.size() > 30:   # keep the tiles round here
 		for t in osm.keys():
 			if not need.has(t) and osm.size() > 20: osm.erase(t)
@@ -795,14 +797,10 @@ func _on_http(result: int, code: int, _headers: PackedStringArray, body: PackedB
 		if j is Dictionary and (j.get("tiles", []) as Array).size() > 0: _osm_url = str(j["tiles"][0])
 		else: _osm_off = true   # no map service: the generated city this run
 		return
-	if not ok:
-		if not osm.has(t): osm_bad[t] = true   # a failed refresh keeps the cached copy
-		else: _fresh[t] = true
-		return
+	if not ok: osm_bad[t] = true; return
 	DirAccess.make_dir_recursive_absolute(OsmTiles.CACHE)
 	var f := FileAccess.open(OsmTiles.cache_path(t), FileAccess.WRITE)
 	if f: f.store_buffer(body); f.close()
-	OsmTiles.set_cache_build(t, _osm_url); _fresh[t] = true
 	_dec_queue.append([t, body])
 
 ## Shots wait (up to OSM_WAIT_MS) for the map data the street's build needs.

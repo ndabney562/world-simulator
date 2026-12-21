@@ -248,6 +248,8 @@ const WALK_HOLD_L := WALK_LO + 0.05   # where a zoom in from a walk waits for th
 const WALK_HOLD_M := 0.1   # how close (m) the view must be back on her before zooming in past the street
 const WALK_REACH := 250.0
 const WALK_STEP := 5.0   # metres between the road-end checks
+const HOLD_L := 3.0 + 1.0e-3   # the zoom holds here, just above the street, when it cannot go in
+var _resume_L := INF            # the zoom asked for while a street was being built
 var walk_lim := Vector2(INF, INF)   # west/east walk limits from the city's mapped street (INF: none)
 const WALK_PACE := 2.0   # metres walked per metre of view a drag crosses
 var walk_e := 0.0   # metres walked east of the person along the road; back to 0 off the street scales
@@ -378,7 +380,13 @@ func _clamp_targets() -> void:
 	# otherwise a long walk would pick the next block's anchor and walk on from there.
 	world_e_t -= walk_applied; walk_applied = 0.0
 	# No street here: stay above the streets. (While a new field builds, the check waits for it.)
-	if L_target <= 3.0 and terrain_ready() and not _settle_anchor(): L_target = 3.0 + 1.0e-3
+	# A street still being built holds the zoom just above it and carries on to the zoom asked for
+	# once it lands (unless the player has zoomed elsewhere meanwhile).
+	if _resume_L < INF and L_target == HOLD_L and not _build_pending(): L_target = _resume_L
+	if L_target != HOLD_L: _resume_L = INF
+	if L_target <= 3.0 and terrain_ready() and not _settle_anchor():
+		if _build_pending(): _resume_L = L_target
+		L_target = HOLD_L
 	var ae := anchor_g.x if L_target <= 3.0 else 0.0
 	var an := -anchor_g.y if L_target <= 3.0 else 0.0
 	var k := _clamp_k(world_e_t - ae, world_n_t - an, world_reach(L_target))
@@ -400,6 +408,11 @@ func _clamp_targets() -> void:
 ## there before the city has rebuilt round the focus, the city builds at once (city_level), so the
 ## focus is never pulled back to an anchor it has left.
 ## Returns false when there is no street near the focus (open water).
+func _build_pending() -> bool:
+	for lv in levels:
+		if lv.has_method("pending") and lv.pending(): return true
+	return false
+
 func _settle_anchor() -> bool:
 	var f := Vector2(world_e_t, -world_n_t)
 	var reach := world_reach(L_target)
