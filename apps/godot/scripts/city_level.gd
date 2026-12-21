@@ -82,6 +82,10 @@ func _ready() -> void:
 	add_child(gi)
 	tree_mesh = _tree_mesh(); cmesh = car_mesh()
 	bmat = ShaderMaterial.new(); bmat.shader = load("res://shaders/building.gdshader")
+	bmat.set_shader_parameter("unit_m", unit_m)
+	for k in [["brick", "bricks097"], ["wbrick", "bricks060"], ["plaster", "plaster001"], ["roof", "concrete034"]]:
+		bmat.set_shader_parameter("t_" + k[0], load("res://assets/textures/%s_color.jpg" % k[1]))
+		bmat.set_shader_parameter("n_" + k[0], load("res://assets/textures/%s_normalgl.jpg" % k[1]))
 	buildings = MeshInstance3D.new(); buildings.material_override = bmat
 	add_child(buildings)
 	tmat = ShaderMaterial.new(); tmat.shader = load("res://shaders/tree.gdshader")

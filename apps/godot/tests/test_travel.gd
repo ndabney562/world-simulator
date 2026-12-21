@@ -668,6 +668,31 @@ func _run() -> void:
 	var city_p: ZoomLevel = load("res://scripts/city_level.gd").new()
 	city_p.rig = rig3; root.add_child(city_p)
 	check(city_p.ground.render_priority < city_p.bmat.render_priority, "the ground plate draws under the buildings")
+	# Buildings wear photographed brick, stucco and concrete, mipmapped (no sparkle from afar) and
+	# GPU-compressed (iPhone memory).
+	for k in ["brick", "wbrick", "plaster", "roof"]:
+		var t: Texture2D = city_p.bmat.get_shader_parameter("t_" + k)
+		var nt: Texture2D = city_p.bmat.get_shader_parameter("n_" + k)
+		check(t != null and nt != null and t.get_image().has_mipmaps() and t.get_image().is_compressed() and nt.get_image().has_mipmaps(), "building surface %s: textured, mipmapped, compressed" % k)
+	check(is_equal_approx(city_p.bmat.get_shader_parameter("unit_m"), city_p.unit_m), "the roof texture scale knows the city's unit")
+	# Each map's mean (linear) matches the shader's divisor, so a textured wall averages its style colour.
+	var code: String = city_p.bmat.shader.code
+	for k in [["M_BRICK", "brick"], ["M_WBRICK", "wbrick"], ["M_PLASTER", "plaster"], ["M_ROOF", "roof"]]:
+		var im: Image = (city_p.bmat.get_shader_parameter("t_" + k[1]) as Texture2D).get_image()
+		im = im.duplicate(); if im.is_compressed(): im.decompress()
+		im.clear_mipmaps()
+		# Linear mean over the full-size map (every other pixel: unbiased, no resampling).
+		var m := Vector3.ZERO; var n := 0
+		for y in range(0, im.get_height(), 2):
+			for x in range(0, im.get_width(), 2):
+				var c := im.get_pixel(x, y).srgb_to_linear(); m += Vector3(c.r, c.g, c.b); n += 1
+		m /= float(n)
+		var nm0: String = k[0]
+		var i0: int = code.find(nm0 + " = vec3(") + nm0.length() + 8
+		var parts := code.substr(i0, code.find(")", i0) - i0).split(",")
+		for ch in 3:
+			var g := float(parts[mini(ch, parts.size() - 1)])
+			check(absf(m[ch] / g - 1.0) < 0.12, "%s channel %d divisor %.3f matches the map's linear mean %.3f" % [k[0], ch, g, m[ch]])
 	city_p.free()
 	# Real coasts (Natural Earth): straits, lagoons and open ocean are water; city centres are land.
 	for c in [[41.085, 29.056, false, "the Bosporus"], [45.42, 12.29, false, "the Venice lagoon"],

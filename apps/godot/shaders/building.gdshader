@@ -8,6 +8,26 @@ uniform vec2 ob_g = vec2(0.0);   // ground point where the outbreak started
 uniform float near_cut = 0.0;        // 0..1 at street scale: buildings between the camera and the focus are left out
 uniform vec2 focus_g = vec2(0.0);    // the focus, ground metres (x east, y south)
 uniform vec2 cam_g = vec2(0.0, 1.0); // unit ground direction from the focus toward the camera
+uniform float unit_m = 1.0;          // metres per local unit (roof texture scale)
+// Photographed surfaces (ambientCG, CC0): red brick, white brick, stucco walls; concrete roofs.
+// Each is divided by its mean colour, so it adds detail and keeps the block's style colour.
+uniform sampler2D t_brick : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D n_brick : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D t_wbrick : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D n_wbrick : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D t_plaster : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D n_plaster : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D t_roof : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D n_roof : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+// Mean colours in linear space (source_color samples come back linear).
+const vec3 M_BRICK = vec3(0.251, 0.166, 0.104);
+const vec3 M_WBRICK = vec3(0.723, 0.683, 0.656);
+const vec3 M_PLASTER = vec3(0.679, 0.653, 0.630);
+const vec3 M_ROOF = vec3(0.482);
+varying vec3 lp;
+void vertex() {
+	lp = VERTEX;
+}
 // UV: metres along the wall, metres up. UV2: the building's ground centre, y + 1e7 on roofs. COLOR: wall tint, a = random.
 void fragment() {
 	vec3 wall = COLOR.rgb;
@@ -25,9 +45,34 @@ void fragment() {
 	pane *= detail * (1.0 - roof);
 	float rnd = fract(sin(dot(floor(vec2(UV.x / 2.6, UV.y / 3.3)) + COLOR.a * 91.0, vec2(12.9898, 78.233))) * 43758.5453);
 	vec3 glass = mix(vec3(0.03, 0.05, 0.08), vec3(0.20, 0.30, 0.42), rnd * rnd);
-	// Brick courses when very close.
-	float course = (1.0 - smoothstep(0.02, 0.12, px_m)) * (step(0.9, fract(UV.y / 0.075)) * 0.18);
-	vec3 col = wall * (1.0 - course) * mix(1.0, 0.72, ground_floor * (1.0 - roof) * detail * 0.5);
+	// The wall's surface: red brick on reddish styles, else white brick or stucco by building.
+	float redness = wall.r - wall.b;
+	int kind = roof > 0.5 ? 0 : (redness > 0.12 ? 1 : (fract(COLOR.a * 3.91) < 0.4 ? 2 : 3));
+	float sc = kind == 3 ? 2.5 : 1.5;
+	// Derivatives of the continuous inputs, taken once outside the branches, then picked: mip choice
+	// stays sound where a roof meets a wall or one surface meets another.
+	vec2 ruv = lp.xz * unit_m / 4.0; vec2 wuv = vec2(UV.x, -UV.y);
+	vec2 rgx = dFdx(ruv); vec2 rgy = dFdy(ruv); vec2 wgx = dFdx(wuv); vec2 wgy = dFdy(wuv);
+	vec2 tuv = roof > 0.5 ? ruv : wuv / sc;
+	vec2 gx = roof > 0.5 ? rgx : wgx / sc; vec2 gy = roof > 0.5 ? rgy : wgy / sc;
+	// Tangent frame from the screen-space derivatives (works for any wall winding, and roofs).
+	vec3 dp1 = dFdx(VERTEX); vec3 dp2 = dFdy(VERTEX);
+	vec3 dp2p = cross(dp2, NORMAL); vec3 dp1p = cross(NORMAL, dp1);
+	vec3 tg = dp2p * gx.x + dp1p * gy.x; vec3 bn = dp2p * gx.y + dp1p * gy.y;
+	// The sign keeps the frame right-handed whichever way the renderer's screen y runs.
+	float inv = inversesqrt(max(max(dot(tg, tg), dot(bn, bn)), 1e-20)) * (dot(cross(dp1, dp2), NORMAL) < 0.0 ? -1.0 : 1.0);
+	TANGENT = tg * inv; BINORMAL = bn * inv;
+	vec3 surf; vec3 nm;
+	if (kind == 0) {
+		surf = textureGrad(t_roof, tuv, gx, gy).rgb / M_ROOF; nm = textureGrad(n_roof, tuv, gx, gy).rgb;
+	} else if (kind == 1) {
+		surf = textureGrad(t_brick, tuv, gx, gy).rgb / M_BRICK; nm = textureGrad(n_brick, tuv, gx, gy).rgb;
+	} else if (kind == 2) {
+		surf = textureGrad(t_wbrick, tuv, gx, gy).rgb / M_WBRICK; nm = textureGrad(n_wbrick, tuv, gx, gy).rgb;
+	} else {
+		surf = textureGrad(t_plaster, tuv, gx, gy).rgb / M_PLASTER; nm = textureGrad(n_plaster, tuv, gx, gy).rgb;
+	}
+	vec3 col = wall * surf * mix(1.0, 0.72, ground_floor * (1.0 - roof) * detail * 0.5);
 	col = mix(col, glass, pane);
 	// Street-level detail when you walk past: stone sills and lintels, a dark base course, and on the
 	// ground floor either a shop front (glass, mullions, a coloured awning) or a front door.
@@ -59,6 +104,8 @@ void fragment() {
 	col = mix(col, mix(vec3(0.50, 0.08, 0.05), vec3(0.12, 0.24, 0.45), prot), sick * roof * 0.5);
 	EMISSION = mix(vec3(0.8, 0.12, 0.04), vec3(0.15, 0.35, 0.8), prot) * sick * (roof * 0.12 + pane * 0.6);
 	ALBEDO = col;
+	NORMAL_MAP = nm;
+	NORMAL_MAP_DEPTH = (1.0 - smoothstep(0.05, 0.6, px_m)) * (1.0 - pane);
 	ROUGHNESS = mix(0.9, 0.08, pane);
 	METALLIC = pane * 0.5;
 	ALPHA = alpha;
