@@ -19,16 +19,14 @@ uniform sampler2D t_plaster : source_color, filter_linear_mipmap_anisotropic, re
 uniform sampler2D n_plaster : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D t_roof : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D n_roof : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
-const vec3 M_BRICK = vec3(0.522, 0.416, 0.329);
-const vec3 M_WBRICK = vec3(0.867, 0.843, 0.827);
-const vec3 M_PLASTER = vec3(0.843, 0.827, 0.816);
-const vec3 M_ROOF = vec3(0.722);
+// Mean colours in linear space (source_color samples come back linear).
+const vec3 M_BRICK = vec3(0.251, 0.166, 0.104);
+const vec3 M_WBRICK = vec3(0.723, 0.683, 0.656);
+const vec3 M_PLASTER = vec3(0.679, 0.653, 0.630);
+const vec3 M_ROOF = vec3(0.482);
 varying vec3 lp;
 void vertex() {
 	lp = VERTEX;
-	// Walls: tangent along the wall, binormal up (UV.x metres along, UV.y metres up).
-	TANGENT = abs(NORMAL.y) > 0.5 ? vec3(1.0, 0.0, 0.0) : normalize(cross(vec3(0.0, 1.0, 0.0), NORMAL));
-	BINORMAL = abs(NORMAL.y) > 0.5 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, -1.0, 0.0);
 }
 // UV: metres along the wall, metres up. UV2: the building's ground centre, y + 1e7 on roofs. COLOR: wall tint, a = random.
 void fragment() {
@@ -49,17 +47,26 @@ void fragment() {
 	vec3 glass = mix(vec3(0.03, 0.05, 0.08), vec3(0.20, 0.30, 0.42), rnd * rnd);
 	// The wall's surface: red brick on reddish styles, else white brick or stucco by building.
 	float redness = wall.r - wall.b;
-	vec2 tuv = vec2(UV.x, -UV.y);
+	int kind = roof > 0.5 ? 0 : (redness > 0.12 ? 1 : (fract(COLOR.a * 3.91) < 0.4 ? 2 : 3));
+	float sc = kind == 3 ? 2.5 : 1.5;
+	vec2 tuv = roof > 0.5 ? lp.xz * unit_m / 4.0 : vec2(UV.x, -UV.y) / sc;
+	// Derivatives taken once, outside the branches, so mip choice stays sound at roof/wall edges.
+	vec2 gx = dFdx(tuv); vec2 gy = dFdy(tuv);
+	// Tangent frame from the screen-space derivatives (works for any wall winding, and roofs).
+	vec3 dp1 = dFdx(VERTEX); vec3 dp2 = dFdy(VERTEX);
+	vec3 dp2p = cross(dp2, NORMAL); vec3 dp1p = cross(NORMAL, dp1);
+	vec3 tg = dp2p * gx.x + dp1p * gy.x; vec3 bn = dp2p * gx.y + dp1p * gy.y;
+	float inv = inversesqrt(max(max(dot(tg, tg), dot(bn, bn)), 1e-20));
+	TANGENT = tg * inv; BINORMAL = bn * inv;
 	vec3 surf; vec3 nm;
-	if (roof > 0.5) {
-		vec2 ruv = lp.xz * unit_m / 4.0;
-		surf = texture(t_roof, ruv).rgb / M_ROOF; nm = texture(n_roof, ruv).rgb;
-	} else if (redness > 0.12) {
-		surf = texture(t_brick, tuv / 1.5).rgb / M_BRICK; nm = texture(n_brick, tuv / 1.5).rgb;
-	} else if (fract(COLOR.a * 3.91) < 0.4) {
-		surf = texture(t_wbrick, tuv / 1.5).rgb / M_WBRICK; nm = texture(n_wbrick, tuv / 1.5).rgb;
+	if (kind == 0) {
+		surf = textureGrad(t_roof, tuv, gx, gy).rgb / M_ROOF; nm = textureGrad(n_roof, tuv, gx, gy).rgb;
+	} else if (kind == 1) {
+		surf = textureGrad(t_brick, tuv, gx, gy).rgb / M_BRICK; nm = textureGrad(n_brick, tuv, gx, gy).rgb;
+	} else if (kind == 2) {
+		surf = textureGrad(t_wbrick, tuv, gx, gy).rgb / M_WBRICK; nm = textureGrad(n_wbrick, tuv, gx, gy).rgb;
 	} else {
-		surf = texture(t_plaster, tuv / 2.5).rgb / M_PLASTER; nm = texture(n_plaster, tuv / 2.5).rgb;
+		surf = textureGrad(t_plaster, tuv, gx, gy).rgb / M_PLASTER; nm = textureGrad(n_plaster, tuv, gx, gy).rgb;
 	}
 	vec3 col = wall * surf * mix(1.0, 0.72, ground_floor * (1.0 - roof) * detail * 0.5);
 	col = mix(col, glass, pane);

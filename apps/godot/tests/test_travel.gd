@@ -674,6 +674,23 @@ func _run() -> void:
 		var t: Texture2D = city_p.bmat.get_shader_parameter("t_" + k)
 		var nt: Texture2D = city_p.bmat.get_shader_parameter("n_" + k)
 		check(t != null and nt != null and t.get_image().has_mipmaps() and t.get_image().is_compressed() and nt.get_image().has_mipmaps(), "building surface %s: textured, mipmapped, compressed" % k)
+	check(is_equal_approx(city_p.bmat.get_shader_parameter("unit_m"), city_p.unit_m), "the roof texture scale knows the city's unit")
+	# Each map's mean (linear) matches the shader's divisor, so a textured wall averages its style colour.
+	var code: String = city_p.bmat.shader.code
+	for k in [["M_BRICK", "brick"], ["M_WBRICK", "wbrick"], ["M_PLASTER", "plaster"], ["M_ROOF", "roof"]]:
+		var im: Image = (city_p.bmat.get_shader_parameter("t_" + k[1]) as Texture2D).get_image()
+		im = im.duplicate(); if im.is_compressed(): im.decompress()
+		im.clear_mipmaps(); im.resize(64, 64, Image.INTERPOLATE_BILINEAR)
+		var m := Vector3.ZERO
+		for y in 64:
+			for x in 64:
+				var c := im.get_pixel(x, y).srgb_to_linear(); m += Vector3(c.r, c.g, c.b)
+		m /= 4096.0
+		var nm0: String = k[0]
+		var i0: int = code.find(nm0 + " = vec3(") + nm0.length() + 8
+		var parts := code.substr(i0, code.find(")", i0) - i0).split(",")
+		var g := float(parts[0])
+		check(absf(m.x / g - 1.0) < 0.12, "%s divisor %.3f matches the map's linear mean %.3f" % [k[0], g, m.x])
 	city_p.free()
 	# Real coasts (Natural Earth): straits, lagoons and open ocean are water; city centres are land.
 	for c in [[41.085, 29.056, false, "the Bosporus"], [45.42, 12.29, false, "the Venice lagoon"],
