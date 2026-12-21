@@ -18,9 +18,47 @@ func apply(l: float, view_m: float, m_per_unit: float, px_m: float) -> void:
 func update(_l: float, _view_m: float, _px_m: float, _alpha: float) -> void:
 	pass
 
+## Fades a subtree. The Mobile renderer ignores GeometryInstance3D.transparency, so this swaps each
+## standard material for an alpha-hash copy (dithered, still in the opaque pass: no sorting) while
+## 0 < a < 1, and puts the original back at a = 1. Shader materials with a "fade" uniform dither too.
 static func set_tree_alpha(n: Node, a: float) -> void:
-	if n is GeometryInstance3D: n.transparency = 1.0 - a
-	for c in n.get_children(): set_tree_alpha(c, a)
+	a = clampf(a, 0.0, 1.0)
+	if is_equal_approx(float(n.get_meta("tree_alpha", -1.0)), a): return
+	n.set_meta("tree_alpha", a)
+	_fade(n, a)
+
+static func _fade(n: Node, a: float) -> void:
+	if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
+		var mi: MeshInstance3D = n
+		mi.visible = a > 0.0
+		if not mi.has_meta("fade_orig"):
+			var orig := []; var copies := []
+			for i in mi.mesh.get_surface_count():
+				var o: Material = mi.get_surface_override_material(i)
+				orig.append(o)
+				var m: Material = o if o != null else mi.mesh.surface_get_material(i)
+				if mi.material_override != null: m = mi.material_override
+				if m is BaseMaterial3D:
+					var c: BaseMaterial3D = m.duplicate()
+					c.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_HASH
+					copies.append(c)
+				else: copies.append(null)
+			mi.set_meta("fade_orig", orig); mi.set_meta("fade_copies", copies)
+		var orig: Array = mi.get_meta("fade_orig"); var copies: Array = mi.get_meta("fade_copies")
+		for i in copies.size():
+			var c = copies[i]
+			if c is BaseMaterial3D:
+				if a >= 0.999: mi.set_surface_override_material(i, orig[i])
+				else:
+					var base: BaseMaterial3D = c
+					base.albedo_color.a = a * (orig[i].albedo_color.a if orig[i] is BaseMaterial3D else 1.0)
+					mi.set_surface_override_material(i, base)
+			else:
+				var sm: Material = mi.material_override if mi.material_override != null else mi.get_active_material(i)
+				if sm is ShaderMaterial: (sm as ShaderMaterial).set_shader_parameter("fade", a)
+	elif n is GeometryInstance3D:
+		(n as GeometryInstance3D).visible = a > 0.0
+	for c in n.get_children(): _fade(c, a)
 
 ## Adds a primitive's triangles with one vertex colour (SurfaceTool.append_from would copy the
 ## source's own colours). Call st.index() before commit to share vertices again.
@@ -30,3 +68,19 @@ static func add_prim(st: SurfaceTool, m: PrimitiveMesh, xf: Transform3D, col: Co
 	var nb := xf.basis.inverse().transposed()   # correct normals under non-uniform scale
 	for i in a[Mesh.ARRAY_INDEX]:
 		st.set_color(col); st.set_normal((nb * nr[i]).normalized()); st.add_vertex(xf * v[i])
+
+## A small car in metres, forward +X, wheels on y = 0. Vertex colour: g glass, b wheels.
+static func car_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var body := BoxMesh.new(); body.size = Vector3(4.4, 0.75, 1.8)
+	var cab := BoxMesh.new(); cab.size = Vector3(2.3, 0.62, 1.62)
+	var wheel := CylinderMesh.new(); wheel.top_radius = 0.33; wheel.bottom_radius = 0.33; wheel.height = 0.24
+	wheel.radial_segments = 10; wheel.rings = 1
+	add_prim(st, body, Transform3D(Basis(), Vector3(0, 0.62, 0)), Color(0, 0, 0))
+	add_prim(st, cab, Transform3D(Basis(), Vector3(-0.25, 1.3, 0)), Color(0, 1, 0))
+	var wb := Basis(Vector3.RIGHT, PI / 2.0)
+	for x in [-1.4, 1.4]:
+		for z in [-0.82, 0.82]:
+			add_prim(st, wheel, Transform3D(wb, Vector3(x, 0.33, z)), Color(0, 0, 1))
+	st.index()
+	return st.commit()

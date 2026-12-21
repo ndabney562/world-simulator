@@ -3,7 +3,9 @@ shader_type spatial;
 varying vec3 v_obj;
 void vertex() { v_obj = VERTEX; }
 float h(float x) { return fract(sin(x * 91.7) * 43758.5453); }
+uniform float fade = 1.0;   // < 1 while the street fades: dithered, stays in the opaque pass
 void fragment() {
+	if (fade < 0.999 && fade < fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))))) discard;
 	float y = v_obj.y + 1.3;           // ~0 at the sill, ~2.6 at the top
 	float x = v_obj.x;
 	vec3 inside = mix(vec3(0.55, 0.36, 0.20), vec3(0.20, 0.13, 0.09), smoothstep(0.2, 2.4, y));

@@ -8,21 +8,43 @@ var caption: Label
 var button: Button
 var status: Label
 var credits: Label
+var compare: Label
+var vax_btn: Button
+var mask_btn: Button
+var ladder: Control
+var lad_marker: Label
+var flash_t := {}
+const LAD_TOP := 170.0
+const LAD_BOT := 900.0
+## Familiar things for the scale readout: size in metres, name.
+const THINGS := [
+	[1.2742e7, "Earth's width"], [4.5e6, "the USA, coast to coast"], [1.9e5, "Long Island"],
+	[2.1e4, "Manhattan"], [4.0e3, "Central Park"], [1.8e3, "Brooklyn Bridge"],
+	[110.0, "a football field"], [12.0, "a city bus"], [1.7, "a person"], [0.19, "a hand"],
+	[0.024, "a quarter coin"], [0.006, "a grain of rice"], [5.0e-4, "a grain of sand"],
+	[7.0e-5, "a hair's width"], [3.0e-5, "a skin cell"], [8.0e-6, "a red blood cell"],
+	[2.0e-6, "a bacterium"], [1.0e-7, "a virus"],
+]
+const LAD_NAMES := {7: "10,000 km", 6: "1,000 km", 5: "100 km", 4: "10 km", 3: "1 km", 2: "100 m",
+	1: "10 m", 0: "1 m", -1: "10 cm", -2: "1 cm", -3: "1 mm", -4: "100 µm", -5: "10 µm", -6: "1 µm"}
 
 ## Third-party assets bundled in this build (CC BY 4.0 asks for credit where the work is shown).
-const CREDITS := "Earth, night, cloud and Milky Way textures: Solar System Scope (solarsystemscope.com/textures), based on NASA data, resized and recoloured.\n\nPeople: derived from HSRD-100 scans by Digital Reality Lab (humanscanrepository.com), converted and reduced for this app.\n\nBoth licensed CC BY 4.0: creativecommons.org/licenses/by/4.0\n\nTap to close."
+const CREDITS := "Earth, night, cloud and Milky Way textures: Solar System Scope (solarsystemscope.com/textures), based on NASA data, resized and recoloured.\n\nPeople: derived from HSRD-100 scans by Digital Reality Lab (humanscanrepository.com), converted and reduced for this app.\n\nBoth licensed CC BY 4.0: creativecommons.org/licenses/by/4.0\n\nWalkers: Microsoft Rocketbox avatar library, MIT licence (github.com/microsoft/Microsoft-Rocketbox).\n\nTap to close."
 
-## Bands from far to near: lower bound of L, name, caption.
+## Bands from far to near: lower bound of L, name, caption, caption once an intervention is on.
 const BANDS := [
-	[5.5, "Earth", "Red glow: places the virus has reached. Zoom in on New York."],
-	[3.9, "New York", "Each red patch is a town with cases."],
-	[2.0, "Brooklyn", "Red roofs: buildings with someone sick inside."],
-	[0.6, "Bay Ridge, 72nd St", "A red outline means that person is infected."],
-	[-0.6, "One person", "Infected people cough droplets. Some land on her hand."],
-	[-2.9, "Her skin", "The virus is still far too small to see. Keep going."],
-	[-3.9, "Skin surface", "Flat, dead cells. Viruses must slip past them to living cells."],
-	[-5.0, "Living skin cells", "Red cells are infected. Spiked dots are virus particles."],
-	[-99.0, "One virus", "Its spikes grab the cell's surface. That is how infection starts."],
+	[6.4, "Earth", "Red glow: places the virus has reached.", "Blue: protected places. The red front has stopped growing."],
+	[5.0, "US East Coast", "The outbreak follows the cities, lit at night.", "Spread slows: fewer new places turn red."],
+	[3.9, "New York City", "Each red patch is a neighbourhood with cases.", "Blue patches: people protected."],
+	[2.4, "Bay Ridge, Brooklyn", "Red roofs: buildings with someone sick inside. Cars keep moving.", "Fewer red roofs as spread slows."],
+	[1.0, "One block, 72nd St", "A red outline means that person is infected.", "Masks on, people keep apart, fewer droplets reach others."],
+	[-0.3, "One person", "Infected people cough droplets. Some land on her hand.", "Masks on: hers stops most of the droplets. People step apart."],
+	[-1.6, "Her hand", "Skin rises and falls with her pulse.", "Skin rises and falls with her pulse."],
+	[-2.6, "Her skin", "Fine hairs and creases. A virus is still 100,000 times smaller.", "Fine hairs and creases. A virus is still 100,000 times smaller."],
+	[-3.5, "Skin surface", "Flat, dead cells, like roof tiles. Viruses slip between them.", "Flat, dead cells, like roof tiles. Viruses slip between them."],
+	[-4.6, "Under the skin", "Living cells, each with a dark nucleus. Some are dividing.", "Living cells, each with a dark nucleus. Some are dividing."],
+	[-5.5, "Living skin cells", "Red cells are infected. Spiked dots are virus particles.", "Fewer red cells: antibodies catch viruses before they get in."],
+	[-99.0, "One virus", "Its spikes grab the cell, then it slips inside.", "Y-shaped antibodies cover its spikes, so it cannot grab the cell."],
 ]
 
 func _ready() -> void:
@@ -30,16 +52,18 @@ func _ready() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
 	title = _label(root, 34, Vector2(28, 54))
-	scale_lbl = _label(root, 20, Vector2(30, 98)); scale_lbl.modulate = Color(1, 1, 1, 0.8)
+	scale_lbl = _label(root, 22, Vector2(30, 98))
+	compare = _label(root, 19, Vector2(30, 128)); compare.modulate = Color(1, 1, 1, 0.85)
+	_build_ladder(root)
 	caption = _label(root, 22, Vector2(28, 0))
 	caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	caption.anchor_top = 1.0; caption.anchor_bottom = 1.0; caption.anchor_right = 1.0
-	caption.offset_left = 28; caption.offset_right = -28; caption.offset_top = -250; caption.offset_bottom = -170
+	caption.offset_left = 28; caption.offset_right = -28; caption.offset_top = -250; caption.offset_bottom = -146
 	caption.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 
 	button = Button.new(); button.text = "Start outbreak"
 	button.anchor_left = 0.5; button.anchor_right = 0.5; button.anchor_top = 1.0; button.anchor_bottom = 1.0
-	button.offset_left = -150; button.offset_right = 150; button.offset_top = -150; button.offset_bottom = -82
+	button.offset_left = -150; button.offset_right = 150; button.offset_top = -94; button.offset_bottom = -26
 	button.add_theme_font_size_override("font_size", 26)
 	for st in ["normal", "hover", "pressed", "focus"]:
 		var sb := StyleBoxFlat.new(); sb.bg_color = Color(0.82, 0.12, 0.10) if st != "pressed" else Color(0.6, 0.08, 0.06)
@@ -50,9 +74,13 @@ func _ready() -> void:
 	root.add_child(button)
 	status = _label(root, 24, Vector2(0, 0))
 	status.anchor_left = 0.0; status.anchor_right = 1.0; status.anchor_top = 1.0; status.anchor_bottom = 1.0
-	status.offset_top = -140; status.offset_bottom = -90
+	status.offset_top = -134; status.offset_bottom = -92
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	status.visible = false
+	vax_btn = _toggle(root, "Vaccinate", -1, Color(0.10, 0.45, 0.85))
+	mask_btn = _toggle(root, "Masks + distance", 1, Color(0.10, 0.62, 0.45))
+	vax_btn.toggled.connect(func(on): rig.set_vaccine(on))
+	mask_btn.toggled.connect(func(on): rig.set_masks(on))
 
 	var cb := Button.new(); cb.text = "Credits"; cb.flat = true
 	cb.anchor_left = 1.0; cb.anchor_right = 1.0
@@ -70,6 +98,67 @@ func _ready() -> void:
 	credits.mouse_filter = Control.MOUSE_FILTER_STOP
 	credits.gui_input.connect(func(ev): if ev is InputEventMouseButton and ev.pressed: credits.visible = false)
 	cb.pressed.connect(func(): credits.visible = not credits.visible)
+
+## A pill toggle at the bottom: side -1 left, +1 right. Lit when on.
+func _toggle(root: Control, text: String, side: int, col: Color) -> Button:
+	var b := Button.new(); b.text = text; b.toggle_mode = true
+	b.anchor_left = 0.5; b.anchor_right = 0.5; b.anchor_top = 1.0; b.anchor_bottom = 1.0
+	b.offset_top = -84; b.offset_bottom = -30
+	if side < 0: b.offset_left = -278; b.offset_right = -10
+	else: b.offset_left = 10; b.offset_right = 278
+	b.add_theme_font_size_override("font_size", 22)
+	for st in ["normal", "hover", "focus"]:
+		var sb := StyleBoxFlat.new(); sb.bg_color = Color(0.08, 0.09, 0.11, 0.72)
+		sb.border_color = col; sb.set_border_width_all(3); sb.set_corner_radius_all(27)
+		b.add_theme_stylebox_override(st, sb)
+	for st in ["pressed", "hover_pressed"]:
+		var sb := StyleBoxFlat.new(); sb.bg_color = col; sb.set_corner_radius_all(27)
+		sb.border_color = Color.WHITE; sb.set_border_width_all(3)
+		b.add_theme_stylebox_override(st, sb)
+	b.add_theme_color_override("font_color", Color.WHITE)
+	b.add_theme_color_override("font_pressed_color", Color.WHITE)
+	b.visible = false
+	root.add_child(b)
+	return b
+
+## Powers of ten from Earth to a virus, with a marker at the current view height.
+func _build_ladder(root: Control) -> void:
+	ladder = Control.new(); ladder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ladder.anchor_left = 1.0; ladder.anchor_right = 1.0
+	ladder.offset_left = -118; ladder.offset_right = -8; ladder.offset_top = 0; ladder.offset_bottom = 1000
+	root.add_child(ladder)
+	var bar := ColorRect.new(); bar.color = Color(1, 1, 1, 0.35)
+	bar.position = Vector2(96, LAD_TOP); bar.size = Vector2(3, LAD_BOT - LAD_TOP)
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ladder.add_child(bar)
+	for k in LAD_NAMES:
+		var y := _lad_y(float(k))
+		var tick := ColorRect.new(); tick.color = Color(1, 1, 1, 0.6)
+		tick.position = Vector2(88, y - 1); tick.size = Vector2(11, 2); tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ladder.add_child(tick)
+		var l := _label(ladder, 14, Vector2(0, y - 10)); l.text = LAD_NAMES[k]
+		l.size = Vector2(84, 20); l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		l.modulate = Color(1, 1, 1, 0.7)
+	lad_marker = _label(ladder, 22, Vector2(96, 0)); lad_marker.text = "◀"
+	lad_marker.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
+
+func _lad_y(l: float) -> float:
+	return lerpf(LAD_TOP, LAD_BOT, (7.0 - clampf(l, -6.0, 7.0)) / 13.0)
+
+## Briefly highlights the control the demo is using, so a viewer sees what was tapped.
+func flash(act: String) -> void:
+	flash_t[act] = 1.0
+	if act == "vaccine": vax_btn.set_pressed_no_signal(true)
+	elif act == "masks": mask_btn.set_pressed_no_signal(true)
+
+static func compare_text(view_m: float) -> String:
+	for t in THINGS:
+		if view_m >= t[0] * 0.95:
+			var r: float = view_m / t[0]
+			var n := "%.1f" % r if r < 9.95 else "%d" % int(round(r))
+			if n == "1.0": return "Screen ≈ %s" % t[1]
+			return "Screen ≈ %s × %s" % [n, t[1]]
+	return "Screen ≈ %s × a virus" % ("%.1f" % (view_m / 1.0e-7))
 
 func _label(parent: Control, size: int, pos: Vector2) -> Label:
 	var l := Label.new(); l.position = pos
@@ -95,13 +184,30 @@ static func _num(v: float) -> String:
 func update(l: float, view_m: float) -> void:
 	for b in BANDS:
 		if l >= b[0]:
-			title.text = b[1]; caption.text = b[2]; break
-	scale_lbl.text = scale_text(view_m)
+			var on: bool = rig.vax_k > 0.3 if l < -5.0 else (rig.vax_k > 0.3 or rig.mask_k > 0.3)
+			title.text = b[1]; caption.text = b[3] if on else b[2]
+			if on and rig.vax_k > 0.3 and l > -1.6 and l < 2.4: caption.text += " Green outline: vaccinated."
+			break
+	scale_lbl.text = "View: " + scale_text(view_m)
+	compare.text = compare_text(view_m)
+	lad_marker.position.y = _lad_y(l) - 15.0
 	if rig.outbreak_on:
 		button.visible = false; status.visible = true
+		vax_btn.visible = true; mask_btn.visible = true
+		vax_btn.set_pressed_no_signal(rig.vaccine); mask_btn.set_pressed_no_signal(rig.masks)
 		var o: float = rig.outbreak
 		var cases := int(pow(10.0, 1.0 + 6.5 * o))
-		status.text = "Day %d  ·  %s cases" % [int(1 + o * 59.0), _thousands(cases)]
+		var r: float = rig.r_now()
+		var trend := "spreading" if r > 1.05 else ("shrinking" if r < 0.95 else "level")
+		status.text = "Day %d · %s sick · R %.1f %s" % [int(1 + rig.day), _thousands(cases), r, trend]
+		status.add_theme_color_override("font_color", Color(1, 0.55, 0.45) if r > 1.05 else Color(0.55, 1, 0.7))
+	var dt := get_process_delta_time()
+	for k in flash_t.keys():
+		flash_t[k] = maxf(flash_t[k] - dt / 1.2, 0.0)
+		var b: Button = vax_btn if k == "vaccine" else (mask_btn if k == "masks" else button)
+		var f: float = flash_t[k]
+		b.scale = Vector2.ONE * (1.0 + 0.12 * sin(f * PI))
+		b.pivot_offset = b.size * 0.5
 
 static func _thousands(n: int) -> String:
 	var s := str(n); var out := ""

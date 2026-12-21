@@ -14,6 +14,7 @@ uniform float px_m = 1.0e4;     // metres per screen pixel at the focus
 uniform float cloud_shift = 0.0;
 uniform float alpha = 1.0;
 uniform float outbreak = 0.0;   // 0..1: spread of the outbreak from the focus
+uniform float protect = 0.0;    // 0..1: interventions on: reached places turn protected blue
 
 varying vec3 lpos;
 
@@ -101,8 +102,12 @@ void fragment() {
 	people = mix(people, towns, sharp) * (1.0 - ocean) * (1.0 - patch);
 	float inf = reach * people * step(0.0005, outbreak);
 	float pulse = 0.85 + 0.15 * sin(cloud_shift * 6000.0);
-	col = mix(col, mix(vec3(0.75, 0.05, 0.02), vec3(0.42, 0.035, 0.02), sharp) * mix(1.0, 0.9, sharp), inf * mix(0.55, 0.45, sharp) * smoothstep(3.6, 4.6, lv));
-	col += vec3(1.0, 0.12, 0.04) * inf * (mix(0.25, 0.02, sharp) + 0.9 * (1.0 - lit)) * pulse * smoothstep(3.6, 4.6, lv);
+	// Protected places: a patchy share of the reached area turns blue, growing with the interventions.
+	float pr = smoothstep(-0.04, 0.04, protect * 0.55 - g_fbm(e.xz * 90.0 + 3.0));   // patches turn blue, never purple
+	vec3 sick_col = mix(mix(vec3(0.75, 0.05, 0.02), vec3(0.42, 0.035, 0.02), sharp), vec3(0.08, 0.32, 0.85), pr);
+	vec3 glow_col = mix(vec3(1.0, 0.12, 0.04), vec3(0.15, 0.45, 1.0), pr);
+	col = mix(col, sick_col * mix(1.0, 0.9, sharp), inf * mix(0.55, 0.45, sharp) * mix(1.0, 0.4, pr) * smoothstep(3.6, 4.6, lv));
+	col += glow_col * inf * (mix(0.25, 0.02, sharp) + 0.9 * (1.0 - lit)) * mix(pulse, 0.5, pr) * smoothstep(3.6, 4.6, lv);
 	ALBEDO = col;
 	ALPHA = alpha;
 }

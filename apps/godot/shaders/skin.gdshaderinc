@@ -38,31 +38,48 @@ float vn(vec2 p) {
 	float a = hash2(i).x; float b = hash2(i + vec2(1, 0)).x; float c = hash2(i + vec2(0, 1)).x; float d = hash2(i + vec2(1, 1)).x;
 	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
-// One family of soft, slightly wavy parallel creases: 1 in a crease, 0 between.
-float creases(vec2 p, vec2 d, float spacing, float width, float seed) {
-	vec2 nrm = vec2(-d.y, d.x);
-	float along = dot(p, d) / (spacing * 6.0);
-	float s = dot(p, nrm) / spacing + 0.6 * (vn(vec2(along, seed)) - 0.5) + 0.3 * (vn(p / (spacing * 2.0) + seed) - 0.5);
-	float dist = abs(fract(s) - 0.5) * spacing;
-	float strength = smoothstep(0.25, 0.6, vn(vec2(floor(s) * 3.7 + seed, along * 0.5)));  // creases fade in and out
-	return (1.0 - smoothstep(0.0, width, dist)) * strength;
+// Cheap Voronoi in one 3x3 pass: x = F2 - F1 (0 on a cell edge), y = cell id.
+vec2 voro_fast(vec2 p) {
+	vec2 n = floor(p); vec2 f = fract(p);
+	float d1 = 8.0; float d2 = 8.0; float id = 0.0;
+	for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+		vec2 g = vec2(float(i), float(j)); vec2 o = hash2(n + g);
+		float d = length(g + o - f);
+		if (d < d1) { d2 = d1; d1 = d; id = o.x; } else if (d < d2) { d2 = d; }
+	}
+	return vec2(d2 - d1, id);
+}
+
+// The vein across the back of the hand: distance (mm) from its wavy centre line.
+float vein_d(vec2 p) {
+	float c = 4.0 + 3.0 * sin(p.x / 23.0) + 1.5 * sin(p.x / 9.0 + 1.3);
+	return abs(p.y - c);
+}
+float heartbeat() {   // ~72 beats a minute: a sharp rise and a slower fall
+	float ph = fract(TIME * 1.2);
+	return smoothstep(0.0, 0.08, ph) * (1.0 - smoothstep(0.08, 0.45, ph));
 }
 
 // Height in mm (negative = furrow) and colour variation.
 float height(vec2 p, out float pore, out float flake_id) {
 	float h = 0.0;
-	// Primary lines: three crease families cross into the rhomboid net of the back of the hand.
-	float c1 = creases(p, normalize(vec2(1.0, 0.15)), 0.9, 0.11, 1.0);
-	float c2 = creases(p, normalize(vec2(0.55, 1.0)), 1.1, 0.10, 5.0);
-	float c3 = creases(p, normalize(vec2(-0.6, 1.0)), 1.3, 0.09, 9.0);
-	float prim = max(c1, max(c2, c3));
-	h -= 0.045 * prim * vis(0.12);
-	// Secondary fine creases.
-	float c4 = max(creases(p, normalize(vec2(1.0, 0.7)), 0.28, 0.035, 13.0), creases(p, normalize(vec2(-1.0, 0.5)), 0.33, 0.035, 17.0));
-	h -= 0.012 * c4 * vis(0.035);
-	// Soft domes between creases.
-	h += 0.010 * (vn(p / 0.35) - 0.5) * vis(0.08);
-	// Pores and fine hair follicles, ~1 mm apart, sitting in crease crossings more often than not.
+	// Primary furrows: a warped polygon net (the real microrelief of the back of the hand), with
+	// some edges deep and some faint, so it never reads as a grid.
+	vec2 w = vec2(vn(p / 1.7), vn(p / 1.7 + 5.3)) - 0.5;
+	vec2 pv = vec2(p.x * 0.8, p.y * 1.15) / 0.85 + w * 0.9;   // stretched along the hand's long axis
+	vec2 v1 = voro_fast(pv);
+	float deep = smoothstep(0.2, 0.75, vn(pv * 0.6 + v1.y * 3.0));
+	float prim = (1.0 - smoothstep(0.0, 0.16, v1.x)) * (0.35 + 0.65 * deep);
+	h -= 0.05 * prim * vis(0.12);
+	// Secondary fine furrows inside each polygon.
+	vec2 v2 = voro_fast(p / 0.3 + w * 2.0 + 17.0);
+	h -= 0.012 * (1.0 - smoothstep(0.0, 0.14, v2.x)) * vis(0.035);
+	// Soft domes between furrows.
+	h += 0.012 * (vn(p / 0.35) - 0.5) * vis(0.08);
+	// The vein: a raised soft ridge that swells a little with each heartbeat.
+	float vd = vein_d(p);
+	h += (0.35 + 0.08 * heartbeat()) * exp(-vd * vd / 3.2) * vis(0.5);
+	// Pores and fine hair follicles, ~1 mm apart.
 	vec2 pc = p / 1.1 + 7.7;
 	pore = 0.0;
 	{
@@ -73,38 +90,70 @@ float height(vec2 p, out float pore, out float flake_id) {
 		pore = (1.0 - smoothstep(0.0, 0.0035, md)) * vis(0.03) * smoothstep(0.0004, 0.0016, px_mm);
 	}
 	h -= 0.03 * pore;
-	// Dead skin cells (corneocytes): flat plates ~40 um, each at its own height, so their edges
-	// show as fine steps; overlapping like shingles.
-	vec2 v4 = voro(p / 0.04 + 11.0);
+	// Dead skin cells (corneocytes): flat plates ~40 um, each at its own height, overlapping like shingles.
+	vec2 v4 = voro_fast(p / 0.04 + 11.0);
 	flake_id = v4.y;
-	float plate = v4.y * 0.0012 + 0.0006 * smoothstep(0.0, 0.08, v4.x);
-	h += plate * vis(0.012);
+	h += (v4.y * 0.0012 + 0.0006 * smoothstep(0.0, 0.12, v4.x)) * vis(0.012);
 	return h;
+}
+
+// Fine hairs lying on the skin, all combed roughly one way. x: coverage, y: shadow under them.
+vec2 hairs(vec2 p) {
+	const float C = 3.2;   // mm between follicles
+	vec2 q = p / C; vec2 n = floor(q);
+	float cov = 0.0; float sh = 0.0;
+	float wdt = 0.035;      // hair radius in mm
+	for (int j = -1; j <= 1; j++) for (int i = -2; i <= 0; i++) {
+		vec2 cell = n + vec2(float(i), float(j));
+		vec2 r = hash2(cell + 41.0);
+		if (r.y > 0.55) continue;
+		vec2 a = (cell + r) * C;
+		float ang = 0.25 + 0.5 * (hash2(cell + 7.0).x - 0.5);
+		vec2 d = vec2(cos(ang), sin(ang));
+		float len = 3.5 + 4.0 * hash2(cell + 3.0).y;
+		vec2 ap = p - a;
+		float t = clamp(dot(ap, d) / len, 0.0, 1.0);
+		vec2 perp = ap - d * t * len;
+		perp -= vec2(-d.y, d.x) * 0.5 * t * t * (hash2(cell + 9.0).x - 0.5) * len * 0.3;   // gentle curl
+		float rr = wdt * (1.0 - 0.6 * t);
+		float aa = max(px_mm * 0.7, 0.002);
+		cov = max(cov, 1.0 - smoothstep(rr - aa, rr + aa, length(perp)));
+		sh = max(sh, 1.0 - smoothstep(rr, rr * 3.0 + aa, length(perp - vec2(0.03, -0.05))));
+	}
+	return vec2(cov, sh) * smoothstep(0.0005, 0.004, px_mm) * smoothstep(0.12, 0.05, px_mm);
 }
 
 void fragment() {
 	float pore; float fid;
 	float h0 = height(p_mm, pore, fid);
-	// Height gradient from screen-space derivatives: one height() per pixel instead of three.
-	vec2 dpx = dFdx(p_mm); vec2 dpy = dFdy(p_mm);
-	float dhx = dFdx(h0); float dhy = dFdy(h0);
-	float det = dpx.x * dpy.y - dpx.y * dpy.x;
-	vec2 grad = abs(det) > 1e-14 ? vec2(dpy.y * dhx - dpx.y * dhy, -dpy.x * dhx + dpx.x * dhy) / det : vec2(0.0);
+	// Height gradient by finite differences half a pixel apart in surface space: smooth at every
+	// scale (screen-space derivatives step in 2x2 pixel blocks).
+	float e = clamp(px_mm * 0.5, 0.00005, 0.05);
+	float pd; float fd;
+	float hx = height(p_mm + vec2(e, 0.0), pd, fd);
+	float hy = height(p_mm + vec2(0.0, e), pd, fd);
+	vec2 grad = vec2(hx - h0, hy - h0) / e;
 	vec3 nrm_t = normalize(vec3(-grad.x, 1.0, -grad.y));   // tangent space: plane normal is +Y
 	NORMAL = normalize((VIEW_MATRIX * MODEL_MATRIX * vec4(nrm_t.x, nrm_t.y, nrm_t.z, 0.0)).xyz);
 	if (!FRONT_FACING) NORMAL = -NORMAL;
-	vec3 skin = vec3(0.58, 0.36, 0.28);
+	float beat = heartbeat();
+	vec3 skin = vec3(0.58, 0.36, 0.28) * (1.0 + 0.04 * beat);
 	skin *= 1.0 + 0.10 * (fid - 0.5) * vis(0.012);
 	skin = mix(skin, vec3(0.47, 0.25, 0.20), smoothstep(0.0, -0.04, h0) * 0.5);
 	skin = mix(skin, vec3(0.20, 0.10, 0.08), pore * 0.8);
+	float vd = vein_d(p_mm);
+	skin = mix(skin, vec3(0.42, 0.36, 0.42), exp(-vd * vd / 2.0) * (0.35 + 0.1 * beat) * vis(0.5));
+	vec2 hr = hairs(p_mm);
+	skin *= 1.0 - 0.35 * hr.y;
+	skin = mix(skin, vec3(0.10, 0.06, 0.04), hr.x);
 	// Virus specks after the outbreak: tiny, exaggerated so they read at this scale.
 	vec2 vs = p_mm / 0.25;
-	vec2 vn = floor(vs); vec2 vr = hash2(vn + 31.0);
+	vec2 vn2 = floor(vs); vec2 vr = hash2(vn2 + 31.0);
 	float speck = (1.0 - smoothstep(0.02, 0.06, length(fract(vs) - vr))) * step(vr.x, 0.18) * outbreak * vis(0.02);
 	skin = mix(skin, vec3(0.9, 0.12, 0.06), speck);
 	EMISSION = vec3(0.9, 0.1, 0.03) * speck * 0.6;
 	ALBEDO = skin;
-	ROUGHNESS = 0.55;
+	ROUGHNESS = mix(0.55, 0.35, hr.x);
 	SPECULAR = 0.35;
 	BACKLIGHT = vec3(0.35, 0.10, 0.06);
 	float r = length(p_mm);

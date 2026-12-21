@@ -3,6 +3,7 @@ render_mode depth_prepass_alpha;   // ALPHA puts it in the transparent pass; kee
 uniform float px_m = 1.0;
 uniform float alpha = 1.0;
 uniform float outbreak = 0.0;
+uniform float protect = 0.0;
 // UV: metres along the wall, metres up. UV2.x: 1 on roofs, UV2.y: metres from the focus. COLOR: wall tint, a = random.
 void fragment() {
 	vec3 wall = COLOR.rgb;
@@ -22,8 +23,9 @@ void fragment() {
 	// Outbreak: the same patchy, growing set of sick buildings as the ground shader paints.
 	float reach = 1.0 - smoothstep(0.0, 1.0, UV2.y / (300.0 + 200000.0 * outbreak));
 	float sick = step(fract(COLOR.a * 7.31), 0.4 * reach) * step(0.0005, outbreak);
-	col = mix(col, vec3(0.55, 0.04, 0.02), sick * roof * 0.7);
-	EMISSION = vec3(1.0, 0.15, 0.05) * sick * (roof * 0.25 + pane * 0.8);
+	float prot = step(fract(COLOR.a * 3.17), protect * 0.8);
+	col = mix(col, mix(vec3(0.50, 0.08, 0.05), vec3(0.12, 0.24, 0.45), prot), sick * roof * 0.5);
+	EMISSION = mix(vec3(0.8, 0.12, 0.04), vec3(0.15, 0.35, 0.8), prot) * sick * (roof * 0.12 + pane * 0.6);
 	ALBEDO = col;
 	ROUGHNESS = mix(0.9, 0.08, pane);
 	METALLIC = pane * 0.5;

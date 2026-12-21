@@ -8,6 +8,8 @@ var bmat: ShaderMaterial
 var buildings: MeshInstance3D
 var trees: MultiMeshInstance3D
 var tmat: ShaderMaterial
+var cars: MultiMeshInstance3D
+var carmat: ShaderMaterial
 
 func _ready() -> void:
 	unit_m = 10.0; lo = 0.6; hi = 4.75; fade = 0.3
@@ -26,6 +28,10 @@ func _ready() -> void:
 	tmat = ShaderMaterial.new(); tmat.shader = load("res://shaders/tree.gdshader")
 	trees = MultiMeshInstance3D.new(); trees.multimesh = _trees(); trees.material_override = tmat
 	add_child(trees)
+	carmat = ShaderMaterial.new(); carmat.shader = load("res://shaders/car.gdshader")
+	cars = MultiMeshInstance3D.new(); cars.multimesh = _cars(); cars.material_override = carmat
+	cars.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(cars)
 
 func _box(v: PackedVector3Array, nrm: PackedVector3Array, uv: PackedVector2Array, uv2: PackedVector2Array, col: PackedColorArray,
 		g0: Vector2, g1: Vector2, h: float, c: Color) -> void:
@@ -127,14 +133,56 @@ func _trees() -> MultiMesh:
 	print("city: %d trees" % xf.size())
 	return mm
 
+## Traffic: cars drive one block at a time along every street and avenue, both directions.
+func _cars() -> MultiMesh:
+	var rng := RandomNumberGenerator.new(); rng.seed = 11
+	var B := Vector2(260.0, 84.0); var R := 1000.0
+	var xf: Array[Transform3D] = []; var cd := PackedColorArray()
+	var ci0 := int(floor((-R - Terrain.ORIGIN.x) / B.x)); var ci1 := int(ceil((R - Terrain.ORIGIN.x) / B.x))
+	var cj0 := int(floor((-R - Terrain.ORIGIN.y) / B.y)); var cj1 := int(ceil((R - Terrain.ORIGIN.y) / B.y))
+	for cj in range(cj0, cj1):
+		for ci in range(ci0, ci1):
+			var o := Terrain.ORIGIN + Vector2(ci, cj) * B
+			# Street along the block's north edge (east-west), then the avenue on its west edge.
+			for seg in [[o, Vector2(1, 0), B.x], [o, Vector2(0, 1), B.y]]:
+				var a: Vector2 = seg[0]; var d: Vector2 = seg[1]; var len: float = seg[2]
+				for dirn in [1.0, -1.0]:
+					var n := 2 if len > 100.0 else 1
+					for k in n:
+						if rng.randf() < 0.3: continue
+						var side: Vector2 = Vector2(-d.y, d.x) * 1.9 * dirn   # drive on the right
+						var start: Vector2 = a + side + (d * len if dirn < 0.0 else Vector2.ZERO)
+						var mid: Vector2 = start + d * dirn * len * 0.5
+						if mid.length() > R or Terrain.land(mid) < 20.0: continue
+						if STREET_RECT.grow(8.0).intersects(Rect2(a - Vector2(5, 5), d * len + Vector2(10, 10))): continue
+						# Ground (east, south) -> local (+X south, +Z west); the car's +X points along its travel.
+						var gd: Vector2 = d * dirn
+						var fwd := Vector3(gd.y, 0.0, -gd.x)
+						var b := Basis(fwd, Vector3.UP, fwd.cross(Vector3.UP)).scaled(Vector3.ONE / unit_m)
+						var p := Terrain.to_local(start) / unit_m
+						xf.append(Transform3D(b, p + Vector3(0, -1.05 / unit_m, 0)))
+						cd.append(Color(rng.randf(), rng.randf_range(7.0, 12.0) / 20.0, rng.randf(), len / 400.0))
+	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true
+	mm.mesh = car_mesh(); mm.instance_count = xf.size()
+	for i in xf.size():
+		mm.set_instance_transform(i, xf[i]); mm.set_instance_custom_data(i, cd[i])
+	var near := 0
+	for t in xf: if t.origin.length() * unit_m < 300.0: near += 1
+	return mm
+
 func update(l: float, _view_m: float, px_m: float, a: float) -> void:
 	ground.set_shader_parameter("px_m", px_m); ground.set_shader_parameter("g_outbreak", rig.outbreak); ground.set_shader_parameter("alpha", smoothstep(hi, hi - 0.35, l))
 	bmat.set_shader_parameter("px_m", px_m); bmat.set_shader_parameter("outbreak", rig.outbreak)
+	var pr: float = maxf(rig.vax_k, rig.mask_k * 0.6)
+	bmat.set_shader_parameter("protect", pr); ground.set_shader_parameter("g_protect", pr)
 	var ba := smoothstep(4.2, 3.7, l)
 	buildings.visible = ba > 0.0
 	bmat.set_shader_parameter("alpha", ba)
 	var tg := smoothstep(3.5, 3.0, l)
 	trees.visible = tg > 0.0
 	tmat.set_shader_parameter("grow", tg)
+	var cg := smoothstep(3.3, 2.8, l)
+	cars.visible = cg > 0.0
+	carmat.set_shader_parameter("grow", cg)
 	trees.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if l < 2.4 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	buildings.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if l < 3.0 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
