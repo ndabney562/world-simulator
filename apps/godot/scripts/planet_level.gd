@@ -42,5 +42,6 @@ func update(l: float, view_m: float, px_m: float, a: float) -> void:
 	mat.set_shader_parameter("view_m", view_m); mat.set_shader_parameter("px_m", px_m)
 	mat.set_shader_parameter("cloud_shift", t * 0.0004)
 	mat.set_shader_parameter("alpha", a)
+	mat.set_shader_parameter("outbreak", rig.outbreak); mat.set_shader_parameter("g_outbreak", rig.outbreak)
 	get_child(0).position.y = -R - 40.0 / unit_m * smoothstep(4.9, 4.5, l)
 	atmo.set_shader_parameter("alpha", smoothstep(5.0, 6.0, l))

@@ -15,6 +15,7 @@ const float G_ROAD = 9.0;
 const float G_EXTENT = 100000.0;       // metres covered by g_mask
 uniform sampler2D g_mask : filter_linear, repeat_disable; // r: metres of land (+) or water (-) / 1000, g: park field
 uniform vec2 g_origin = vec2(0.0);     // ground-space position of a road crossing
+uniform float g_outbreak = 0.0;        // 0..1: infected blocks spread from the focus
 
 float g_land(vec2 p) {
 	return texture(g_mask, p / G_EXTENT + 0.5).r * 1000.0 + 14.0 * (g_fbm(p / 45.0) - 0.5);
@@ -50,6 +51,13 @@ vec4 g_ground(vec2 p, float fw) {
 	vec3 urban_far = vec3(0.095, 0.090, 0.082) * (0.75 + 0.5 * g_fbm(p / 2500.0));
 	urban = mix(urban, urban_far, smoothstep(6.0, 70.0, fw));
 	vec3 park = vec3(0.022, 0.055, 0.018) * (0.8 + 0.5 * g_fbm(p / 35.0));
+	// Infected blocks: a growing, patchy share of blocks near the focus get a red roof tint.
+	float reach = 1.0 - smoothstep(0.0, 1.0, length(p) / (300.0 + 200000.0 * g_outbreak));
+	float sick = step(g_hash(cell + 3.7), 0.4 * reach) * step(0.0005, g_outbreak) * (1.0 - road);
+	// Far away the blocks are sub-pixel: paint their average instead of letting them vanish.
+	float sick_avg = 0.4 * reach * 0.8 * step(0.0005, g_outbreak);
+	sick = mix(sick, sick_avg, smoothstep(30.0, 400.0, fw));
+	urban = mix(urban, vec3(0.42, 0.035, 0.02), sick * 0.6);
 	vec3 ground = mix(urban, park, g_park(p, fw));
 	return vec4(mix(water, ground, land), 1.0 - land);
 }

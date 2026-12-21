@@ -1,7 +1,8 @@
 shader_type spatial;
 uniform float px_m = 1.0;
 uniform float alpha = 1.0;
-// UV: metres along the wall, metres up. UV2.x: 1 on roofs. COLOR: wall tint, a = random.
+uniform float outbreak = 0.0;
+// UV: metres along the wall, metres up. UV2.x: 1 on roofs, UV2.y: metres from the focus. COLOR: wall tint, a = random.
 void fragment() {
 	vec3 wall = COLOR.rgb;
 	float roof = step(0.5, UV2.x);
@@ -17,6 +18,11 @@ void fragment() {
 	vec3 col = wall * (1.0 - course) * mix(1.0, 0.72, ground_floor * (1.0 - roof) * detail * 0.5);
 	col = mix(col, glass, pane);
 	col = mix(col, wall * 0.45 + vec3(0.02), roof);
+	// Outbreak: the same patchy, growing set of sick buildings as the ground shader paints.
+	float reach = 1.0 - smoothstep(0.0, 1.0, UV2.y / (300.0 + 200000.0 * outbreak));
+	float sick = step(fract(COLOR.a * 7.31), 0.4 * reach) * step(0.0005, outbreak);
+	col = mix(col, vec3(0.55, 0.04, 0.02), sick * roof * 0.7);
+	EMISSION = vec3(1.0, 0.15, 0.05) * sick * (roof * 0.25 + pane * 0.8);
 	ALBEDO = col;
 	ROUGHNESS = mix(0.9, 0.08, pane);
 	METALLIC = pane * 0.5;
