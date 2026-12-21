@@ -436,6 +436,16 @@ func _run() -> void:
 	check(ordered and tk[0][1] == Scales.BUILT_MAX and tk[-1][1] == Scales.PLANCK_L and plan[1].size() == 3, "the tour runs top to bottom with the three actions")
 	# Globe travel. The globe pick ray finds the focus where it is drawn, and a drag keeps the
 	# place under the finger: dragging down brings the land to the north toward the focus.
+	# Light: a warm sun that casts soft shadows from the sun direction the globe uses, a cooler sky fill
+	# well under it, and a filmic tone with haze in the sky's colour.
+	var lsun: DirectionalLight3D = Rig.make_sun()
+	check(lsun.shadow_enabled and lsun.light_color.r > lsun.light_color.b and lsun.light_energy > 1.0 and lsun.shadow_blur > 0.0, "the sun is warm, strong and casts soft shadows")
+	check((-lsun.transform.basis.z).normalized().dot(-(Rig.SUN as Vector3).normalized()) > 0.999, "street sunlight comes from the globe's sun direction")
+	var lenv: Environment = Rig.make_env(ShaderMaterial.new())
+	check(lenv.ambient_light_energy < lsun.light_energy * 0.5, "sky fill is well under the sun, so shadows read")
+	check(lenv.tonemap_mode == Environment.TONE_MAPPER_AGX and lenv.adjustment_enabled and lenv.fog_aerial_perspective > 0.0, "filmic tone, graded, haze in the sky's colour")
+	check(not lenv.ssao_enabled and not lenv.ssr_enabled, "no effects the mobile renderer lacks")
+	lsun.free()
 	var rig3 = Rig.new(); rig3.cam = cam
 	cam.position = Vector3(cos(deg_to_rad(70.0)), sin(deg_to_rad(70.0)), 0.0) * 10.0
 	cam.look_at(Vector3.ZERO, Vector3.UP)
@@ -695,6 +705,7 @@ func _run() -> void:
 			check(names.has(un), "%s compiles and has %s" % [(e[0] as Shader).resource_path.get_file(), un])
 	# The ground's detail shows at street level: the plate's footprint there (view / screen height,
 	# set each frame by city_level.update) is under the shader's fade-out start.
+	check(city_p.bmat.shader.code.contains("ALBEDO = col * contact;"), "walls darken toward the pavement (contact shading)")
 	# Painted-on shop fronts, awnings, doors and trim carry no brick relief.
 	var bcode: String = city_p.bmat.shader.code
 	var fp := bcode.find("float flat_part = ")

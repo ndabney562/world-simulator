@@ -105,7 +105,9 @@ void fragment() {
 	float prot = step(fract(COLOR.a * 3.17), protect * 0.8);
 	col = mix(col, mix(vec3(0.50, 0.08, 0.05), vec3(0.12, 0.24, 0.45), prot), sick * roof * 0.5);
 	EMISSION = mix(vec3(0.8, 0.12, 0.04), vec3(0.15, 0.35, 0.8), prot) * sick * (roof * 0.12 + pane * 0.6);
-	ALBEDO = col;
+	// Ground contact: walls darken toward the pavement (no SSAO on the mobile renderer).
+	float contact = mix(0.62, 1.0, smoothstep(0.0, 2.2, UV.y)) * (1.0 - roof) + roof;
+	ALBEDO = col * contact;
 	NORMAL_MAP = nm;
 	NORMAL_MAP_DEPTH = (1.0 - smoothstep(0.05, 0.6, px_m)) * (1.0 - pane) * (1.0 - flat_part);
 	ROUGHNESS = mix(0.9, 0.08, pane);

@@ -110,25 +110,41 @@ static func tour_plan() -> Array:
 	return [keys, acts]
 var demo_act := 0
 
-func _ready() -> void:
-	cam = Camera3D.new(); cam.fov = FOV; cam.near = 0.05; cam.far = 20000.0
-	add_child(cam)
-	sun = DirectionalLight3D.new()
+## The sunlight (its direction is SUN, the same light the globe is lit by).
+static func make_sun() -> DirectionalLight3D:
+	var sun := DirectionalLight3D.new()
 	sun.look_at_from_position(SUN * 10.0, Vector3.ZERO)
-	sun.light_energy = 1.0; sun.light_color = Color(1.0, 0.96, 0.9)
-	sun.shadow_enabled = true; sun.directional_shadow_max_distance = 60.0
+	# Late-afternoon sun: warm and strong, so lit faces glow against cool, sky-lit shadows.
+	sun.light_energy = 1.55; sun.light_color = Color(1.0, 0.88, 0.72)
+	sun.shadow_enabled = true; sun.directional_shadow_max_distance = 80.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	add_child(sun)
-	var we := WorldEnvironment.new(); env = Environment.new()
-	sky_mat = ShaderMaterial.new(); sky_mat.shader = load("res://shaders/sky.gdshader")
-	sky_mat.set_shader_parameter("stars", load("res://assets/earth/sky-milky-way.jpg"))
-	sky_mat.set_shader_parameter("sun_dir", SUN)
+	sun.shadow_blur = 1.5; sun.shadow_bias = 0.03; sun.shadow_normal_bias = 1.2
+	return sun
+
+## Sky, ambient, tone and haze. Mobile renderer: no SSAO or SSR, so contact shading is in the shaders.
+static func make_env(sky_mat: ShaderMaterial) -> Environment:
+	var env := Environment.new()
 	var sky := Sky.new(); sky.sky_material = sky_mat; sky.process_mode = Sky.PROCESS_MODE_REALTIME
 	env.background_mode = Environment.BG_SKY; env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC; env.tonemap_exposure = 0.9
+	env.ambient_light_energy = 0.6   # shadows stay readable but darker than the sunlit side
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX; env.tonemap_exposure = 0.85
+	env.adjustment_enabled = true; env.adjustment_contrast = 1.15; env.adjustment_saturation = 1.1
 	env.glow_enabled = true; env.glow_intensity = 0.35; env.glow_hdr_threshold = 1.1
-	env.fog_light_color = Color(0.62, 0.72, 0.84); env.fog_sun_scatter = 0.15; env.fog_sky_affect = 0.0
+	# Haze takes the sky's own colour toward the horizon (aerial perspective), lit warm toward the sun.
+	env.fog_light_color = Color(0.62, 0.72, 0.84); env.fog_sun_scatter = 0.3; env.fog_sky_affect = 0.0
+	env.fog_aerial_perspective = 0.6
+	return env
+
+func _ready() -> void:
+	cam = Camera3D.new(); cam.fov = FOV; cam.near = 0.05; cam.far = 20000.0
+	add_child(cam)
+	sun = make_sun(); add_child(sun)
+	var we := WorldEnvironment.new()
+	sky_mat = ShaderMaterial.new(); sky_mat.shader = load("res://shaders/sky.gdshader")
+	sky_mat.set_shader_parameter("stars", load("res://assets/earth/sky-milky-way.jpg"))
+	sky_mat.set_shader_parameter("sun_dir", SUN)
+	env = make_env(sky_mat)
 	we.environment = env; add_child(we)
 
 	for script_path in ["space_level", "planet_level", "city_level", "street_level", "skin_level", "cell_level", "molecule_level", "subatomic_level"]:
