@@ -53,6 +53,43 @@ Planet: drifting clouds and day/night turning while the whole Earth is in view. 
 pulse in the vein on the back of the hand. Cells: churning, drifting and one dividing cell in view.
 Virus: the focus virus glides in, docks and slips into the cell every 8 s; free viruses drift.
 
+## Every scale: the plan (Noah, 2026-12-20)
+
+Noah's five requirements apply at every scale: something real on screen, finished and equal detail
+everywhere the player can go, movement, free traversal, and interventions with a visible effect (or a
+stated reason there is none). One row per scale, L = log10 of the view height in metres.
+
+| Scale (L) | On screen | How you move | What moves | Interventions (outbreak, vaccine, masks) | State |
+|---|---|---|---|---|---|
+| Cosmic web (26 to 23) | Filaments and voids of galaxy clusters, generated from a seeded field; a marker for the Milky Way | Fly freely in 3D; drag turns, pinch zooms at the point you look at | Slow drift along filaments, clusters turning | None visible: no human-scale signal reaches this far. The HUD keeps the outbreak status and points to Earth | Not built |
+| Galaxy (22 to 19) | The Milky Way's arms, bulge and dust lanes, star fields; the Sun's position marked | Orbit and pan across the disc | Rotation, twinkle, a pulsar | None visible (same reason); marker and status only | Not built |
+| Stellar neighbourhood (18 to 14) | Nearby stars at real positions and colours, nebulae | Fly between stars; tap a star to travel | Stars' proper motion, flares | None visible (same reason) | Not built |
+| Solar system (13 to 9) | Sun, planets on real orbits, the Moon, asteroid belt | Orbit any body; tap to travel | Planets orbiting, spin, comet tails | None visible on other bodies; Earth glows faintly at night where the outbreak is | Not built |
+| Planet (9 to 6.4) | Earth with clouds, night lights, atmosphere | Drag turns the globe; tap anywhere to set where the zoom goes | Clouds, day/night | Red glow where it has spread; blue protected places; the front stops or shrinks with R | Built (v3), turns only about one focus |
+| Region (6.4 to 3.9) | Coasts, towns and cities from the Earth map, anywhere on land | Pan across the map; content streams in around you | Clouds' shadows, traffic glow at night | Red towns, blue protected towns, front speed from R | Built for the New York area only |
+| City (3.9 to 2.4) | Blocks, buildings, parks, roads, generated per block for any city | Pan and fly over the city | Traffic, roof lights | Red roofs (someone sick inside), blue roofs (protected) | Built within 1 km of the focus |
+| Street (2.4 to -0.3) | Any block: buildings, shops, trees, cars, people | Walk or fly along any street and around the block | Cars, walkers, coughs | Red and green outlines, masks, people stepping apart, weaker coughs | One hand-built block |
+| Body (-0.3 to -2.6) | One person, chosen by tapping; her hand and arm | Orbit the person; travel along the skin | Breathing, pulse | Mask on her face; green outline when vaccinated | One person, fixed point |
+| Skin (-2.6 to -4.6) | Furrows, hairs, pores, flaking skin cells | Pan over the skin in any direction (unbounded) | Pulse, virus specks landing | Fewer specks with masks | Built, fixed plane of 12 cm |
+| Cell (-4.6 to -6.5) | Living skin cells with nuclei, viruses in the gaps | Pan through the tissue in any direction | Cells drifting and dividing, a virus docking | Infected cells red; antibodies bind viruses; fewer viruses with masks | Built around the focus only |
+| Molecular (-6.5 to -8.5) | One virus: envelope, spike proteins, an antibody, a drug molecule | Orbit the virus, pan to its neighbours | Spikes flexing, binding and unbinding | Antibody covers the spike's binding tip; the drug sits in its pocket | Not built |
+| Atomic (-8.5 to -11) | Atoms of the binding site with electron clouds and hydrogen bonds | Orbit and pan along the protein surface | Thermal jiggle, bonds forming and breaking | The drug's hydrogen bonds hold it in the pocket (vaccine and masks show no change here, stated) | Not built |
+| Nucleus (-11 to -14.5) | A carbon-12 nucleus: protons and neutrons | Orbit; pan to neighbouring atoms' nuclei | Nucleons jostling | None: biology has no effect on nuclei (stated) | Not built |
+| Proton (-14.5 to -18) | Three valence quarks, gluon flux tube, sea quarks | Orbit | Flux tube flickering, sea quarks popping | None (stated) | Not built |
+| Below 10^-18 m (-18 to -35.2) | Nothing has been observed here; a labelled run down to the Planck length, then a foam marked THEORETICAL | Zoom only, with the scale ladder counting | The theoretical foam churns | None (stated) | Not built |
+
+How the zoom covers all of it: L stays a 64-bit float from +26 to -35.2 (checked: pow and log round-trip
+at both ends), and each level keeps its own unit, so the per-level node scale stays within float32. Travel
+positions are stored as an integer chunk plus a local offset, because `Vector3` is 32-bit and loses
+millimetres beyond about 1,000 units. Content away from the start point is generated per chunk from
+seeded hashes (Tier 1 determinism) at the same detail as the start, and zooming goes to wherever the
+player is looking.
+
+Build order: (1) rig over the full range, movable focus, pan, zoom at the touched point, HUD units from
+gigaparsecs to the Planck length; (2) traversal and streamed content for the built scales; (3) molecular
+and atomic; (4) solar system, stellar neighbourhood, galaxy, cosmic web; (5) nucleus, proton, below
+10^-18 m. Recordings show only finished scales and name the ones not built yet.
+
 ## State (2026-12-20)
 
 Built: all five levels, the outbreak at every level, HUD, scripted demo.
