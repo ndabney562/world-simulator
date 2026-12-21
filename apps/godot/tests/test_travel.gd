@@ -197,6 +197,27 @@ func _run() -> void:
 	check(walked > 1.0 and rig2.world_n_t == -rig2.anchor_g.y, "a sideways drag walks east along the road (%.1f m)" % walked)
 	for i in 400: rig2.walk(Vector2(-400.0, 0.0))
 	check(is_equal_approx(rig2.world_e_t - rig2.anchor_g.x, Rig.WALK_REACH), "walking stops at the end of the reach (%.1f m)" % (rig2.world_e_t - rig2.anchor_g.x))
+	# A street that ends short of the reach (water or a park ahead): the walk stops at its end.
+	var short_a := Vector2.INF; var short_e := Vector2.ZERO
+	for gy in range(-4000, 4001, 40):
+		for gx in range(2000, 10001, 40):
+			var ga := Vector2(gx, gy)
+			if not City.street_ok(ga): continue
+			var en: Vector2 = Rig.walk_ends(ga)
+			if en.y > 20.0 and en.y < Rig.WALK_REACH - 20.0: short_a = ga; short_e = en; break
+		if short_a != Vector2.INF: break
+	check(short_a != Vector2.INF, "a street that ends within the reach exists in this field")
+	if short_a != Vector2.INF:
+		var pe := short_a + Vector2(short_e.y, 0.0); var pb := pe + Vector2(Rig.WALK_STEP, 0.0)
+		check(Terrain.land(pe) >= 45.0 and Terrain.park(pe) <= -0.03 and (Terrain.land(pb) < 45.0 or Terrain.park(pb) > -0.03),
+			"the road end is the last step on open land (%.0f m)" % short_e.y)
+		var keep_a: Vector2 = rig2.anchor_g; var keep_w: float = rig2.walk_e
+		rig2.world_e_t -= rig2.walk_applied; rig2.walk_applied = 0.0; rig2.walk_e = 0.0
+		rig2.anchor_g = short_a; rig2.world_e_t = short_a.x; rig2.world_n_t = -short_a.y
+		for i in 400: rig2.walk(Vector2(-400.0, 0.0))
+		check(absf(rig2.world_e_t - short_a.x - short_e.y) < 1e-6, "walking stops at the end of the road (%.1f of %.1f m)" % [rig2.world_e_t - short_a.x, short_e.y])
+		rig2.world_e_t -= rig2.walk_applied; rig2.walk_applied = 0.0; rig2.walk_e = keep_w
+		rig2.anchor_g = keep_a; rig2.world_e_t = keep_a.x; rig2.world_n_t = -keep_a.y; rig2._clamp_targets()
 	var anc: Vector2 = rig2.anchor_g; var nb: int = city.builds; var we: float = rig2.world_e_t
 	for i in 30: rig2._clamp_targets()
 	check(rig2.anchor_g == anc and city.builds == nb and rig2.world_e_t == we, "after a walk the anchor, the city and the walk stay put")
@@ -204,6 +225,12 @@ func _run() -> void:
 	rig2.L_target = 0.3; rig2._update_focus(0.016)
 	check(rig2.L >= Rig.WALK_LO, "zooming in from a walk holds at the street until the view is back on her (L %.2f)" % rig2.L)
 	check(Vector2(rig2.world_e_t, -rig2.world_n_t) == rig2.anchor_g and rig2.walk_e == 0.0, "zooming in to the person walks back to her")
+	rig2.world_e = rig2.world_e_t + 0.3; rig2.world_n = rig2.world_n_t; rig2.L = 0.5; rig2._update_focus(0.0)
+	check(rig2.L >= Rig.WALK_LO, "still 0.3 m off her: the hold keeps the street (L %.2f)" % rig2.L)
+	rig2.world_e = rig2.world_e_t; rig2.world_n = rig2.world_n_t + 2.0; rig2.L = 0.5; rig2._update_focus(0.0)
+	check(rig2.L >= Rig.WALK_LO, "off her to the north only: the hold keeps the street (L %.2f)" % rig2.L)
+	rig2.world_e = rig2.world_e_t; rig2.world_n = rig2.world_n_t; rig2.L = 0.5; rig2._update_focus(0.0)
+	check(rig2.L == 0.5, "back on her: the zoom carries on in")
 	rig2.L_target = 1.2; rig2._clamp_targets()
 	check(rig2.world_e_t == rig2.anchor_g.x, "zooming back out to the street starts at her again")
 	city.queue_free()
@@ -266,6 +293,9 @@ func _run() -> void:
 	ml.update(-8.6, 2.5e-9, 2e-12, 1.0)
 	check(ml.arrive == 0.0 and not ml.bug.visible, "back down on healthy tissue: no virus from the last visit")
 	check(Mol.handoff(-6.3) == 0.0 and Mol.handoff(-6.7) == 1.0, "one docking virus: the cell's hands over to the molecule's")
+	ml.arrive = 1.0; ml.update(-6.3, 5e-7, 4e-10, 1.0)
+	check(float(ml.focus_mat.get_shader_parameter("fade")) == 0.0 and ml.abm.albedo_color.a == 0.0 and float(ml.rec_mat.get_shader_parameter("fade")) > 0.5,
+		"above the handoff the virion's focus spike and antibodies are hidden; the receptor is not")
 	# A pinch among molecules keeps the membrane under the fingers: the change membrane_delta
 	# gives brings that lipid to the centre of the view.
 	cam.position = Vector3(cos(deg_to_rad(50.0)), sin(deg_to_rad(50.0)), 0.0) * Rig.CAM_DIST
@@ -283,8 +313,25 @@ func _run() -> void:
 	rig2.micro_y -= md.x; rig2.micro_z -= md.y; rig2.micro_y_t = rig2.micro_y; rig2.micro_z_t = rig2.micro_z
 	ml.apply(-7.6, vm, vm / Rig.VIEW_UNITS, vm / 1278.0)
 	rig2.zoom_at(pp, -0.2)
-	var fz := 1.0 - pow(10.0, -0.2)
-	check(absf((rig2.micro_y_t - rig2.micro_y) - md.x * fz) < 1e-12, "a pinch among molecules moves the focus toward the membrane under it")
+	rig2.L = rig2.L_target; rig2.micro_y = rig2.micro_y_t; rig2.micro_z = rig2.micro_z_t
+	var vt := pow(10.0, rig2.L); ml.apply(rig2.L, vt, vt / Rig.VIEW_UNITS, vt / 1278.0)
+	var q1 = ml.membrane_point(cam.project_ray_origin(pp), cam.project_ray_normal(pp))
+	check(q1 != null and (q1 - q0).length() < 0.5, "after a pinch among molecules the same lipid is still under the fingers (%.2f nm off)" % ((q1 - q0).length() if q1 != null else -1.0))
+	# Just below the membrane's horizon the ray meets the plane far off the drawn membrane: no pan.
+	rig2.micro_y_t = rig2.micro_y; rig2.micro_z_t = rig2.micro_z
+	# Find the first pixel up the screen whose ray meets the membrane's plane beyond the drawn mesh.
+	var hz := Vector2(-1.0, -1.0)
+	var inv_p: Transform3D = ml.pivot.global_transform.affine_inverse()
+	for yy in range(int(mid2.y), 0, -1):
+		var ro := inv_p * cam.project_ray_origin(Vector2(mid2.x, yy)); var rd := inv_p.basis * cam.project_ray_normal(Vector2(mid2.x, yy))
+		var hp: Vector3 = ro + rd * ((-Mol.REC_H - ro.y) / rd.y) if rd.y < 0.0 else Vector3.ZERO
+		if rd.y < 0.0 and maxf(absf(hp.x), absf(hp.z)) > Mol.MEM_HALF:
+			hz = Vector2(mid2.x, yy); break
+	check(hz.y > 0.0, "the membrane's far edge is on screen at this pitch (y %d)" % hz.y)
+	check(ml.membrane_point(cam.project_ray_origin(hz), cam.project_ray_normal(hz)) == null, "a ray past the edge of the drawn membrane finds no lipid")
+	var my0: float = rig2.micro_y_t
+	rig2.zoom_at(hz, -0.2)
+	check(rig2.micro_y_t == my0, "a pinch over empty space does not pan toward an invisible point")
 	ml.queue_free(); rig2.free()
 	# Space: real places for the date, the view's centre moving out, orbiting drags.
 	var Space = load("res://scripts/space_level.gd")
@@ -306,11 +353,33 @@ func _run() -> void:
 	check(not sp.ring.visible or float(sp.ring_mat.get_shader_parameter("fade")) > 0.5, "Saturn drawn as a dot still has its rings")
 	sp.update(17.0, 1e17, 1e17 / 1278.0, 1.0)
 	check(sp.web == null and sp._web_task >= 0, "the cosmic web starts building in the background long before it shows")
+	# A fresh space level started at the top of the zoom renders at once and builds the web behind it.
+	var sp_top = Space.new(); sp_top.rig = rs; root.add_child(sp_top)
+	var tw0 := Time.get_ticks_usec()
+	sp_top.update(25.9, 10.0 ** 25.9, 10.0 ** 25.9 / 1278.0, 1.0)
+	var first_ms := (Time.get_ticks_usec() - tw0) / 1000.0
+	check(sp_top.web == null and first_ms < 30.0, "a direct start at the top never waits for the cosmic web (%.1f ms)" % first_ms)
+	while sp_top.web == null:
+		OS.delay_msec(5); sp_top.update(25.9, 10.0 ** 25.9, 10.0 ** 25.9 / 1278.0, 1.0)
+	check(sp_top.web.visible, "the cosmic web appears once the worker has it")
+	sp_top.queue_free()
+	while sp.web == null:
+		OS.delay_msec(5); sp.update(25.9, 10.0 ** 25.9, 10.0 ** 25.9 / 1278.0, 1.0)
 	sp.update(25.9, 10.0 ** 25.9, 10.0 ** 25.9 / 1278.0, 1.0)
 	var mw = sp.labels.filter(func(e): return e[1] == "mw_far")
 	check(mw.size() == 1 and (mw[0][0] as Label3D).modulate.a > 0.9, "the Milky Way stays marked at the top of the zoom")
 	sp.update(25.0, 1e25, 1e25 / 1278.0, 1.0)
 	check(sp.web.visible and sp.web_out.visible and not sp.planet_nodes[4].visible and not sp.stars.visible, "top of the zoom: the cosmic web alone")
+	# Back near Earth after a long stay out: the Moon is lit from the globe's Sun while both show,
+	# and the date does not rewind (which spun the Moon round its orbit).
+	sp.d_off = 4000.0; rs.L = 9.0
+	sp.update(9.0, 1e9, 1e9 / 1278.0, 1.0)
+	var mld: Vector3 = sp.moon_mat.get_shader_parameter("light_dir")
+	var gsun: Vector3 = (sp.content.basis * (Rig.SUN as Vector3)).normalized()
+	check(sp.moon.visible and mld.normalized().dot(gsun) > 0.999, "near Earth the Moon and the globe share one Sun (%.4f)" % mld.normalized().dot(gsun))
+	var mp0: Vector3 = sp.moon.position
+	sp.update(9.0, 1e9, 1e9 / 1278.0, 1.0)
+	check(sp.d_off >= 4000.0 and rad_to_deg(mp0.angle_to(sp.moon.position)) < 1.0, "the Moon holds its place as the view settles near Earth (%.2f deg)" % rad_to_deg(mp0.angle_to(sp.moon.position)))
 	sp.d_off = 4000.0; rs.L = 7.5; sp.visible = false
 	check(sp.d_off == 0.0, "back down to Earth the date is today again, so the Moon and the globe share one Sun")
 	sp.visible = true
@@ -447,6 +516,28 @@ func _run() -> void:
 	# Country roads: the painted grid and the cars use the same offsets.
 	Terrain.grid_off = Vector2i(80, -83)
 	check(Terrain.road_off() == Vector2(0, 7), "road offset is the block offset modulo the road periods (%s)" % Terrain.road_off())
+	# A re-centre keeps the anchored projection: the day tint at a ground point is the same from
+	# both fields, even far east of centre at high latitude (it used the new centre's latitude).
+	var sv_an := Vector4(78.2, 15.6, 0.0, 0.0)
+	var sv_a: Dictionary = Terrain.build(78.2, 15.6, 0.0, 0.0, sv_an)
+	var sv_sh := 12.0 * Terrain.EXTENT / Terrain.TN   # whole tint pixels north
+	var sv_b: Dictionary = Terrain.build(78.2 + sv_sh / 111320.0, 15.6, 0.0, -sv_sh, sv_an)
+	var ta: Image = sv_a["tint"]; var tb: Image = sv_b["tint"]; var tdiff := 0.0
+	for tj in range(0, Terrain.TN - 12):
+		for ti in Terrain.TN:
+			var ca := ta.get_pixel(ti, tj); var cb := tb.get_pixel(ti, tj + 12)
+			tdiff = maxf(tdiff, maxf(absf(ca.r - cb.r), maxf(absf(ca.g - cb.g), absf(ca.b - cb.b))))
+	check(tdiff < 1e-6, "after a re-centre the day tint stays registered to the ground (max diff %.4f)" % tdiff)
+	# A real shore along a tile edge (near 59.81 N, 153 W the coast runs 1.4 km down the meridian)
+	# keeps exact distances: the cells either side of it are within a cell of the shore.
+	var ak_an := Vector4(59.807, -153.0, 0.0, 0.0)
+	var ak_d: PackedFloat32Array = Terrain._coast_field(ak_an, 0.0, 0.0)
+	var ak_cellm := Terrain.EXTENT / Terrain.N; var ak_worst := 0.0
+	for ak_jj in range(Terrain.N / 2 - 2, Terrain.N / 2 + 3):
+		var ak_nearest := INF
+		for ak_ii in range(Terrain.N / 2 - 2, Terrain.N / 2 + 2): ak_nearest = minf(ak_nearest, absf(ak_d[ak_jj * Terrain.N + ak_ii]))
+		ak_worst = maxf(ak_worst, ak_nearest)
+	check(ak_worst < ak_cellm, "beside a shore on a tile edge the distance is exact (worst %.0f m, cell %.0f m)" % [ak_worst, ak_cellm])
 	# Countryside: the middle of Kansas is fields, not town.
 	var ks_o: Vector2 = Terrain.offset_of(38.5, -98.5)
 	Terrain.use(Terrain.build(38.5, -98.5, ks_o.x, ks_o.y))
@@ -454,6 +545,21 @@ func _run() -> void:
 	# Countryside has farmsteads (a house and a barn on some blocks), in the local style.
 	var ks_city: Dictionary = City.generate(Vector2.ZERO, 10.0)
 	check((ks_city["bv"] as PackedVector3Array).size() > 0 and ks_city["style"] == "brick", "Kansas countryside has farmsteads (%d vertices, %s)" % [(ks_city["bv"] as PackedVector3Array).size(), ks_city["style"]])
+	# Styles meet block by block: just east of the 100th meridian the field is "brick", but its
+	# western blocks stand in "stucco_west" and their roofs must carry that style's roof.
+	var bd_o: Vector2 = Terrain.offset_of(38.5, -99.99)
+	Terrain.use(Terrain.build(38.5, -99.99, bd_o.x, bd_o.y))
+	var bd: Dictionary = City.generate(Vector2.ZERO, 10.0)
+	var bd_uv: PackedVector2Array = bd["buv"]; var bd_uv2: PackedVector2Array = bd["buv2"]
+	var bd_seen := {}; var wrong := 0
+	for bd_vi in bd_uv2.size():
+		if bd_uv2[bd_vi].y < 5.0e6: continue
+		var bd_cg := Vector2(bd_uv2[bd_vi].x, bd_uv2[bd_vi].y - 1.0e7)
+		var bd_bo: Vector2 = Terrain.ORIGIN + ((bd_cg - Terrain.ORIGIN) / City.B).floor() * City.B
+		var rk_want: float = City.block_style(bd_bo)["roof_k"]
+		bd_seen[rk_want] = true
+		if absf(bd_uv[bd_vi].x - rk_want) > 1e-4: wrong += 1
+	check(wrong == 0 and bd_seen.has(0.0) and bd_seen.has(0.5), "across the 100th meridian each block roofs take its own style (%d wrong, styles %s)" % [wrong, bd_seen.keys()])
 	# Local building styles by where the field is.
 	var BS := preload("res://scripts/building_style.gd")
 	for c in [[Terrain.LAT, Terrain.LON, "brick"], [41.01, 28.98, "mediterranean"], [60.39, 5.32, "nordic"], [35.69, 139.70, "east_asian"],

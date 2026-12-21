@@ -5,11 +5,9 @@ uniform float alpha = 1.0;
 uniform float outbreak = 0.0;
 uniform float protect = 0.0;
 uniform vec2 ob_g = vec2(0.0);   // ground point where the outbreak started
-uniform vec3 roof_col = vec3(0.1);   // the local style's roof colour (tiles, slate), linear
-uniform float roof_k = 0.0;
 uniform float near_cut = 0.0;        // 0..1 at street scale: buildings between the camera and the focus are left out
 uniform vec2 focus_g = vec2(0.0);    // the focus, ground metres (x east, y south)
-uniform vec2 cam_g = vec2(0.0, 1.0); // unit ground direction from the focus toward the camera          // how much of it covers the roof (0: the wall's own darkened material)
+uniform vec2 cam_g = vec2(0.0, 1.0); // unit ground direction from the focus toward the camera
 // UV: metres along the wall, metres up. UV2: the building's ground centre, y + 1e7 on roofs. COLOR: wall tint, a = random.
 void fragment() {
 	vec3 wall = COLOR.rgb;
@@ -52,7 +50,8 @@ void fragment() {
 	col = mix(col, vec3(0.16, 0.09, 0.05), door * house);
 	col = mix(col, wall * 0.55, step(UV.y, 0.35) * house * (1.0 - door));
 	pane *= 1.0 - (shop + door * house) * close;
-	col = mix(col, mix(wall * 0.45 + vec3(0.02), roof_col * (0.85 + 0.3 * fract(COLOR.a * 13.7)), roof_k), roof);
+	// Roof faces carry their block's roof colour in COLOR.rgb and its share in UV.x (city_level._box).
+	col = mix(col, wall * mix(1.0, 0.85 + 0.3 * fract(COLOR.a * 13.7), UV.x), roof);
 	// Outbreak: the same patchy, growing set of sick buildings as the ground shader paints.
 	float reach = 1.0 - smoothstep(0.0, 1.0, length(centre - ob_g) / (300.0 + 200000.0 * outbreak + 7.0e6 * outbreak * outbreak));
 	float sick = step(fract(COLOR.a * 7.31), 0.4 * reach) * step(0.0005, outbreak);

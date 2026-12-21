@@ -83,6 +83,9 @@ static func _fill(m: PackedByteArray, tiles: Dictionary, full: Dictionary, an: V
 					var ax: float = ox0 + float(qax) / _coast_q * mx; var ay: float = oy0 - float(qay) / _coast_q * 111320.0
 					var bx: float = ox0 + float(qbx) / _coast_q * mx; var by: float = oy0 - float(qby) / _coast_q * 111320.0
 					var on_square := (qax == qbx and (qax == 0 or qax == q)) or (qay == qby and (qay == 0 or qay == q))
+					# A tile-edge segment is a clipping seam when the tile across it is covered there
+					# too; where coverage changes across the edge it is real shore and is kept.
+					if on_square and not _covered_across(tiles, full, ty, wx, qax, qay, qbx, qby, q): on_square = false
 					if not on_square:
 						var bi0 := floori((minf(ax, bx) + h) / (cell * SEG_B)); var bi1 := floori((maxf(ax, bx) + h) / (cell * SEG_B))
 						var bj0 := floori((minf(ay, by) + h) / (cell * SEG_B)); var bj1 := floori((maxf(ay, by) + h) / (cell * SEG_B))
@@ -108,6 +111,26 @@ static func _fill(m: PackedByteArray, tiles: Dictionary, full: Dictionary, an: V
 		for p in range(0, cs.size() - 1, 2):
 			var i0 := maxi(0, ceili((cs[p] + h) / cell - 0.5)); var i1 := mini(N - 1, ceili((cs[p + 1] + h) / cell - 0.5) - 1)
 			for i in range(i0, i1 + 1): m[j * N + i] = 1
+
+## Whether the tile across the edge segment (qa, qb) of tile (ty, wx) is covered at the point
+## facing the segment's midpoint: full, or inside its rings (even-odd), in quantised coordinates.
+static func _covered_across(tiles: Dictionary, full: Dictionary, ty: int, wx: int, qax: int, qay: int, qbx: int, qby: int, q: int) -> bool:
+	var mx := (qax + qbx) * 0.5; var my := (qay + qby) * 0.5
+	var nty := ty; var nwx := wx; var px := mx; var py := my
+	if qax == qbx and qax == 0: nwx = wx - 1; px = q - 0.25
+	elif qax == qbx and qax == q: nwx = wx + 1; px = 0.25
+	elif qay == qby and qay == 0: nty = ty - 1; py = q - 0.25
+	else: nty = ty + 1; py = 0.25
+	nwx = wrapi(nwx + 180, 0, 360) - 180
+	if full.has(Vector2i(nty, nwx)): return true
+	var inside := false
+	for r in tiles.get("%d,%d" % [nty, nwx], []):
+		var n := (r as Array).size() / 2
+		for k in n:
+			var k0 := ((k + n - 1) % n) * 2; var k1 := k * 2
+			var ax := float(r[k0]); var ay := float(r[k0 + 1]); var bx := float(r[k1]); var by := float(r[k1 + 1])
+			if (ay > py) != (by > py) and px < ax + (bx - ax) * (py - ay) / (by - ay): inside = not inside
+	return inside
 
 ## Signed distance to the shore in metres (land positive) for the field centred ox_, oy_ metres
 ## from home: land inside the coast outlines and outside every lake. Cells beside the shore take
@@ -174,11 +197,13 @@ static func _coast_field(an: Vector4, ox_: float, oy_: float) -> PackedFloat32Ar
 		d[k] = v if m[k] == 1 else -v
 	return d
 
-## Bilinear read of an equirectangular Earth image at a ground point round (la, lo).
+## Bilinear read of an equirectangular Earth image at ground point (gx, gy): metres east and south
+## of the projection anchor an's centre, through the same anchored projection as lat_lon() and the
+## shore, so the layers stay registered with the coast after a re-centre.
 ## what: 0..2 = linear red, green, blue; 3 = ocean share; 4 = night-light brightness.
-static func _sample(img: Image, la: float, lo: float, x: float, y: float, what: int) -> float:
-	var plat := la - y / 111320.0
-	var plon := wrapf(lo + x / (111320.0 * cos(deg_to_rad(la))), -180.0, 180.0)
+static func _sample(img: Image, an: Vector4, gx: float, gy: float, what: int) -> float:
+	var plat := an.x - gy / 111320.0
+	var plon := wrapf(an.y + gx / (111320.0 * cos(deg_to_rad(an.x))), -180.0, 180.0)
 	var u := (plon / 360.0 + 0.5) * img.get_width() - 0.5
 	var v := (0.5 - plat / 180.0) * img.get_height() - 0.5
 	var i := int(floor(u)); var j := int(floor(v)); var fu := u - i; var fv := v - j
@@ -224,14 +249,14 @@ static func build(la: float, lo: float, ox_: float, oy_: float, an := Vector4(IN
 				land = lerpf(land, minf(land, channel) + 2500.0 * exp(-r2 / (1400.0 * 1400.0)), hw)
 			var park := n5.get_noise_2d(X, Y) - 0.42 - 1.2 * exp(-r2 / (700.0 * 700.0))
 			# Towns where the Earth is lit at night; the home city is dense throughout.
-			var urb := maxf(hw, smoothstep(0.03, 0.35, _sample(_night, la, lo, x, y, 4)))
+			var urb := maxf(hw, smoothstep(0.03, 0.35, _sample(_night, an, X - an.z, Y - an.w, 4)))
 			land_a[j * N + i] = land; park_a[j * N + i] = park; urb_a[j * N + i] = urb
 			img.set_pixel(i, j, Color(land / 1000.0, park, urb))
 	var tint := Image.create(TN, TN, false, Image.FORMAT_RGB8)
 	for j in TN:
 		for i in TN:
-			var x := (float(i) + 0.5) / TN * EXTENT - EXTENT * 0.5; var y := (float(j) + 0.5) / TN * EXTENT - EXTENT * 0.5
-			tint.set_pixel(i, j, Color(_sample(_earth, la, lo, x, y, 0), _sample(_earth, la, lo, x, y, 1), _sample(_earth, la, lo, x, y, 2)).linear_to_srgb())
+			var gx := (float(i) + 0.5) / TN * EXTENT - EXTENT * 0.5 + ox_ - an.z; var gy := (float(j) + 0.5) / TN * EXTENT - EXTENT * 0.5 + oy_ - an.w
+			tint.set_pixel(i, j, Color(_sample(_earth, an, gx, gy, 0), _sample(_earth, an, gx, gy, 1), _sample(_earth, an, gx, gy, 2)).linear_to_srgb())
 	return {"tint": tint, "lat": la, "lon": lo, "ox": ox_, "oy": oy_, "land": land_a, "park": park_a, "urban": urb_a, "img": img, "proj": an}
 
 ## Makes a built field current: the arrays for placement and the shared texture for the shaders

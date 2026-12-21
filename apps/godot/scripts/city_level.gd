@@ -119,7 +119,11 @@ static func _block_rng(ci: int, cj: int, salt: int) -> RandomNumberGenerator:
 	var rng := RandomNumberGenerator.new(); rng.seed = hash([ci + Terrain.grid_off.x, cj + Terrain.grid_off.y, salt]); return rng
 
 static func _box(v: PackedVector3Array, nrm: PackedVector3Array, uv: PackedVector2Array, uv2: PackedVector2Array, col: PackedColorArray,
-		g0: Vector2, g1: Vector2, h: float, c: Color, unit_m: float) -> void:
+		g0: Vector2, g1: Vector2, h: float, c: Color, unit_m: float, st: Dictionary) -> void:
+	# Roofs carry their own block's style: colour in COLOR.rgb, its share in UV.x (building shader),
+	# so styles meet block by block and nothing changes when the field is rebuilt elsewhere.
+	var rc: Color = st["roof"]; var rk: float = st["roof_k"]
+	var roof_c := Color(c.r * 0.45 + 0.02, c.g * 0.45 + 0.02, c.b * 0.45 + 0.02).lerp(rc, rk); roof_c.a = c.a
 	# Corners in local units (x south, z west), from ground-space metres.
 	var x0 := g0.y / unit_m; var x1 := g1.y / unit_m; var z0 := -g1.x / unit_m; var z1 := -g0.x / unit_m
 	var hh := h / unit_m
@@ -132,9 +136,10 @@ static func _box(v: PackedVector3Array, nrm: PackedVector3Array, uv: PackedVecto
 	]
 	for q in quads:
 		var w: float = q[5]; var r: float = q[6]
-		var uvs := [Vector2(0, 0), Vector2(w, 0), Vector2(w, h), Vector2(0, h)]
+		var uvs := [Vector2(0, 0), Vector2(w, 0), Vector2(w, h), Vector2(0, h)] if r == 0.0 else [Vector2(rk, h), Vector2(rk, h), Vector2(rk, h), Vector2(rk, h)]
+		var fc := c if r == 0.0 else roof_c
 		for k in [0, 1, 2, 0, 2, 3]:
-			v.append(q[k]); nrm.append(q[4]); uv.append(uvs[k]); uv2.append(_uv2(r, (g0 + g1) * 0.5)); col.append(c)
+			v.append(q[k]); nrm.append(q[4]); uv.append(uvs[k]); uv2.append(_uv2(r, (g0 + g1) * 0.5)); col.append(fc)
 
 ## UV2 of a building face: the building's ground centre, with roofs lifted 1e7 m in y (the
 ## building shader takes the roof flag back off, ~1 m precision, plenty for the outbreak front).
@@ -159,7 +164,12 @@ static func _farmstead(v: PackedVector3Array, nrm: PackedVector3Array, uv: Packe
 		var m := (g0 + g1) * 0.5
 		if Terrain.land(m) < 45.0 or Terrain.park(m) > -0.03: continue
 		if hole.grow(4.0).intersects(Rect2(g0, g1 - g0)): continue
-		_box(v, nrm, uv, uv2, col, g0, g1, pt[2], pt[3], unit_m)
+		_box(v, nrm, uv, uv2, col, g0, g1, pt[2], pt[3], unit_m, st)
+
+## The building style of the block whose north-west corner is o, from where that block stands.
+static func block_style(o: Vector2) -> Dictionary:
+	var ll := Terrain.lat_lon(o + B * 0.5)
+	return BuildingStyle.STYLES[BuildingStyle.name_for(ll.x, ll.y)]
 
 ## Everything the city draws round anchor c, as plain arrays: runs on a worker thread, so it
 ## touches no nodes. Each block has its own seed (buildings, trees, cars) and so does not depend on
@@ -167,19 +177,18 @@ static func _farmstead(v: PackedVector3Array, nrm: PackedVector3Array, uv: Packe
 static func generate(c: Vector2, unit_m: float) -> Dictionary:
 	var out := {"anchor": c}
 	var hole := Rect2(STREET_RECT.position + c, STREET_RECT.size)
-	# Buildings, in the local style of where the field is (brick row houses at home).
-	var sname: String = BuildingStyle.name_for(Terrain.lat, Terrain.lon)
-	var st: Dictionary = BuildingStyle.STYLES[sname]
-	out["style"] = sname
+	# Buildings, each block in the local style of where it stands (brick row houses at home).
+	out["style"] = BuildingStyle.name_for(Terrain.lat, Terrain.lon)
 	var v := PackedVector3Array(); var nrm := PackedVector3Array(); var uv := PackedVector2Array()
 	var uv2 := PackedVector2Array(); var col := PackedColorArray()
-	var tints: Array = st["walls"]
-	var hr: Vector2 = st["h"]; var thr: Vector2 = st["tall_h"]; var tall_p: float = st["tall"]
 	var R := RADIUS_M
 	for cj in range(floori((c.y - R - Terrain.ORIGIN.y) / B.y), ceili((c.y + R - Terrain.ORIGIN.y) / B.y)):
 		for ci in range(floori((c.x - R - Terrain.ORIGIN.x) / B.x), ceili((c.x + R - Terrain.ORIGIN.x) / B.x)):
 			var o := Terrain.ORIGIN + Vector2(ci, cj) * B
 			if (o + B * 0.5).distance_to(c) > R: continue
+			var st: Dictionary = block_style(o)
+			var tints: Array = st["walls"]
+			var hr: Vector2 = st["h"]; var thr: Vector2 = st["tall_h"]; var tall_p: float = st["tall"]
 			if not town_block(ci, cj):
 				_farmstead(v, nrm, uv, uv2, col, ci, cj, o, hole, st, unit_m)
 				continue
@@ -199,7 +208,7 @@ static func generate(c: Vector2, unit_m: float) -> Dictionary:
 					var m := (g0 + g1) * 0.5
 					if Terrain.land(m) < 45.0 or Terrain.park(m) > -0.03: continue
 					if hole.grow(4.0).intersects(Rect2(g0, g1 - g0)): continue
-					_box(v, nrm, uv, uv2, col, g0, g1, h, t, unit_m)
+					_box(v, nrm, uv, uv2, col, g0, g1, h, t, unit_m, st)
 	out["bv"] = v; out["bn"] = nrm; out["buv"] = uv; out["buv2"] = uv2; out["bc"] = col
 	# Trees: street trees on both kerbs of each block's north street, a few in the back yards.
 	var txf: Array[Transform3D] = []; var trnd := PackedFloat32Array()
@@ -269,9 +278,6 @@ func _apply(r: Dictionary) -> void:
 	var m := ArrayMesh.new()
 	if (r["bv"] as PackedVector3Array).size() > 0: m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	buildings.mesh = m
-	var st: Dictionary = BuildingStyle.STYLES[r.get("style", "brick")]
-	var rc: Color = st["roof"]
-	bmat.set_shader_parameter("roof_col", Vector3(rc.r, rc.g, rc.b)); bmat.set_shader_parameter("roof_k", st["roof_k"])
 	trees.multimesh = _multimesh(tree_mesh, r["txf"], func(i): return Color(r["trnd"][i], 0, 0, 0))
 	cars.multimesh = _multimesh(cmesh, r["cxf"], func(i): return r["cd"][i])
 	built_anchor = r["anchor"]

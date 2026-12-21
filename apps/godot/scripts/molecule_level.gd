@@ -10,6 +10,7 @@ const TIP := 18.1                     # spike length, foot to tip (nm)
 const HEAD_R := 4.0                   # radius of the spike's top lobe
 const ENV_R := 45.0                   # envelope radius
 const REC_H := 14.0                   # receptor height above the membrane
+const MEM_HALF := 3000.0               # half the drawn membrane's width (nm)
 const REC_R := 3.5                    # radius of the receptor's top lobe
 const PATCH_R := 3.0                  # atoms are built over this radius round the contact
 const GAP_BOUND := 0.32               # nm between the two surfaces' atom centres when gripping
@@ -35,6 +36,7 @@ var bug: Node3D                       # the virion with its focus spike, tip ato
 var rec_mat: ShaderMaterial
 var spike_mat: ShaderMaterial
 var focus_mat: ShaderMaterial
+var abm: StandardMaterial3D           # the antibodies on the virion (vaccine)
 var env_mat: ShaderMaterial
 var mem_mat: ShaderMaterial
 var blob_mat: ShaderMaterial
@@ -87,12 +89,18 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_VISIBILITY_CHANGED and not visible: _reentered = true
 
 ## Where a render-space ray meets the membrane, in scene coordinates (nm), or null.
-func membrane_point(o: Vector3, d: Vector3) -> Variant:
-	var inv := pivot.global_transform.affine_inverse()
+## With grow, the scene as it will be drawn once the view has zoomed in by that factor (this level
+## sits at the origin, so a zoom scales it about the origin). Hits off the drawn membrane are null.
+func membrane_point(o: Vector3, d: Vector3, grow := 1.0) -> Variant:
+	var gt := Transform3D(Basis.from_scale(Vector3.ONE * grow), Vector3.ZERO) * pivot.global_transform
+	var inv := gt.affine_inverse()
 	var lo := inv * o; var ld := inv.basis * d
 	if ld.y >= 0.0: return null
 	var t := (-REC_H - lo.y) / ld.y
-	return lo + ld * t if t > 0.0 else null
+	if t <= 0.0: return null
+	var hit := lo + ld * t
+	if absf(hit.x) > MEM_HALF or absf(hit.z) > MEM_HALF: return null
+	return hit
 
 ## The change in skin offset (metres, as rig.micro_y, micro_z) that brings the membrane under
 ## screen point p to the centre of the view. Pinches use it so the lipid under the fingers stays
@@ -103,6 +111,18 @@ func membrane_delta(p: Vector2) -> Variant:
 	var c = membrane_point(cam.global_position, -cam.global_position.normalized())
 	if q == null or c == null: return null
 	var dq: Vector3 = (c as Vector3) - (q as Vector3)
+	return Vector2(dq.x / (DRAG_GAIN * 1e9), -dq.z / 1e9)
+
+## The change in skin offset that keeps the lipid under screen point p under it once the view has
+## zoomed from rig.L to l_target. The membrane lies below the zoom's centre, so its apparent scale
+## does not follow the zoom factor: compare the pinch ray's hits before and after the zoom.
+func membrane_zoom_delta(p: Vector2, l_target: float) -> Variant:
+	var cam: Camera3D = rig.cam
+	var o := cam.project_ray_origin(p); var d := cam.project_ray_normal(p)
+	var q = membrane_point(o, d)
+	var qt = membrane_point(o, d, pow(10.0, rig.L - l_target))
+	if q == null or qt == null: return null
+	var dq: Vector3 = (qt as Vector3) - (q as Vector3)
 	return Vector2(dq.x / (DRAG_GAIN * 1e9), -dq.z / 1e9)
 
 ## Keeps the drag target inside what travel() can show at this L, so drags never pile up past the
@@ -243,7 +263,7 @@ func _build_virus() -> void:
 	focus_spike.position = Vector3(0, -TIP, 0)
 	bug.add_child(focus_spike)
 	# Antibodies (vaccine): one on the focus spike's tip, others on every fifth spike.
-	var abm := StandardMaterial3D.new(); abm.albedo_color = Color(0.95, 0.85, 0.45); abm.roughness = 0.5
+	abm = StandardMaterial3D.new(); abm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_HASH; abm.albedo_color = Color(0.95, 0.85, 0.45); abm.roughness = 0.5
 	abm.emission_enabled = true; abm.emission = Color(0.9, 0.75, 0.3); abm.emission_energy_multiplier = 0.25
 	var side := Vector3(0, 0, 1)
 	_add_antibody(Vector3(0, -HEAD_R, 0) + (Vector3.UP * 0.35 + side).normalized() * HEAD_R, (Vector3.UP * 0.25 + side).normalized())
@@ -427,7 +447,10 @@ func update(l: float, view_m: float, px_m: float, a: float) -> void:
 	spike_mat.set_shader_parameter("vax", vk)
 	var mesh_k := a * smoothstep(-8.7, -8.0, l)
 	mem_node.visible = l > -9.6; blobs.visible = l > -9.6
-	focus_mat.set_shader_parameter("fade", mesh_k); rec_mat.set_shader_parameter("fade", mesh_k)
+	# The focus spike and the antibodies belong to the virion, so they take its handoff too; the
+	# receptor is the cell's and does not.
+	focus_mat.set_shader_parameter("fade", mesh_k * handoff(l)); rec_mat.set_shader_parameter("fade", mesh_k)
+	abm.albedo_color.a = a * handoff(l)
 	focus_mat.set_shader_parameter("flex", 0.4 * smoothstep(-8.0, -7.2, l) * (1.0 - down * (1.0 - vk)))
 	focus_spike.visible = mesh_k > 0.0; receptor.visible = mesh_k > 0.0
 	for k in ab_pose.size():
