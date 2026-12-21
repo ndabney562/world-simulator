@@ -474,8 +474,16 @@ static func street_hole(c: Vector2) -> Rect2:
 ## The map tiles a build round anchor c needs.
 ## The tiles a build round c needs: its radius plus the distance its street may move (SNAP_R).
 static func osm_need(c: Vector2) -> Array[Vector2i]:
-	var ll := Terrain.lat_lon(c)
-	return OsmTiles.tiles_round(ll.x, ll.y, RADIUS_M + SNAP_R)
+	var r := RADIUS_M + SNAP_R
+	var x0 := INF; var x1 := -INF; var y0 := INF; var y1 := -INF
+	for k in 8:   # the padded square's corners and edge midpoints, in the field's own projection
+		var ll := Terrain.lat_lon(c + Vector2(r, 0.0).rotated(k * PI / 4.0) * (1.4143 if k % 2 == 1 else 1.0))
+		var t := OsmTiles.tile_of(ll.x, ll.y)
+		x0 = minf(x0, t.x); x1 = maxf(x1, t.x); y0 = minf(y0, t.y); y1 = maxf(y1, t.y)
+	var out: Array[Vector2i] = []
+	for ty in range(int(y0), int(y1) + 1):
+		for tx in range(int(x0), int(x1) + 1): out.append(Vector2i(wrapi(tx, 0, 1 << OsmTiles.Z), ty))
+	return out
 
 static var _gcache := {}            # tile -> [Terrain.generation, to_ground result]
 static var _gmutex := Mutex.new()
@@ -508,8 +516,18 @@ static func _osm_anchor(c: Vector2, grounds: Array) -> Vector2:
 				if len < 30.0 or absf(ab.y) > len * 0.34: continue
 				var q := a + ab * clampf((want - a).dot(ab) / (len * len), 15.0 / len, 1.0 - 15.0 / len)
 				var d := q.distance_to(want)
-				if d < best_d: best_d = d; best = q
+				if d < best_d and _fits(ln, q, OsmTiles.road_half_w(rd[1])): best_d = d; best = q
 	return c if best == Vector2.INF else best - ROAD_C
+
+## True when the hand-built road (east-west, centred on q) lies on the mapped street ln from end to
+## end: both ends and the middle within the street's half width (plus 2.5 m) of its centre line.
+static func _fits(ln: PackedVector2Array, q: Vector2, hw: float) -> bool:
+	for dx in [ROAD_RECT.position.x - ROAD_C.x + 1.0, 0.0, ROAD_RECT.end.x - ROAD_C.x - 1.0]:
+		var e := q + Vector2(dx, 0.0)
+		var near := INF
+		for i in ln.size() - 1: near = minf(near, Geometry2D.get_closest_point_to_segment(e, ln[i], ln[i + 1]).distance_to(e))
+		if near > hw + 2.5: return false   # the model's sidewalks may run over the mapped kerb
+	return true
 
 ## The city round anchor c from map data: real buildings at their heights, the street on a real
 ## street, trees along streets and in parks, cars on the roads, and the ground image.
@@ -638,22 +656,33 @@ static func _osm_building(v: PackedVector3Array, nrm: PackedVector3Array, uv: Pa
 				_tri(v, nrm, uv, uv2, col, [q[k[0]], q[k[1]], q[k[2]]], n3, [u[k[0]], u[k[1]], u[k[2]]], wall2, t)
 			run += len
 	# Roof: the outline triangulated, holes cut out.
-	var pts := PackedVector2Array(); var idx := PackedInt32Array()
-	if rings.size() == 1:
-		pts = outer; idx = Geometry2D.triangulate_polygon(outer)
-	else:
-		for r in rings: pts.append_array(r)
-		var all := Geometry2D.triangulate_delaunay(pts)
-		for k in range(0, all.size(), 3):
-			var m := (pts[all[k]] + pts[all[k + 1]] + pts[all[k + 2]]) / 3.0
-			if not Geometry2D.is_point_in_polygon(m, outer): continue
-			var in_hole := false
-			for hi in range(1, rings.size()):
-				if Geometry2D.is_point_in_polygon(m, rings[hi]): in_hole = true; break
-			if not in_hole: idx.append_array([all[k], all[k + 1], all[k + 2]])
 	var ru := Vector2(rk, h)
-	for k in range(0, idx.size(), 3):
-		_tri(v, nrm, uv, uv2, col, [lp.call(pts[idx[k]], h), lp.call(pts[idx[k + 1]], h), lp.call(pts[idx[k + 2]], h)], Vector3.UP, [ru, ru, ru], roof2, roof_c)
+	for piece in roof_pieces(rings):
+		var idx := Geometry2D.triangulate_polygon(piece)
+		for k in range(0, idx.size(), 3):
+			_tri(v, nrm, uv, uv2, col, [lp.call(piece[idx[k]], h), lp.call(piece[idx[k + 1]], h), lp.call(piece[idx[k + 2]], h)], Vector3.UP, [ru, ru, ru], roof2, roof_c)
+
+## A roof outline with courtyards as simple polygons: each courtyard is opened to the outside by a
+## 2 cm slit east of it, so the pieces triangulate without covering a courtyard or leaving the walls.
+static func roof_pieces(rings: Array) -> Array[PackedVector2Array]:
+	var pieces: Array[PackedVector2Array] = [rings[0]]
+	var cw := Geometry2D.is_polygon_clockwise(rings[0])
+	var xmax := -INF
+	for p in rings[0]: xmax = maxf(xmax, p.x)
+	for hi in range(1, rings.size()):
+		var hole: PackedVector2Array = rings[hi]
+		var e := hole[0]
+		for p in hole: if p.x > e.x: e = p
+		var slit := PackedVector2Array([e + Vector2(-0.5, -0.01), Vector2(xmax + 1.0, e.y - 0.01), Vector2(xmax + 1.0, e.y + 0.01), e + Vector2(-0.5, 0.01)])
+		var cut := Geometry2D.merge_polygons(hole, slit)
+		if cut.is_empty(): continue
+		var cutter: PackedVector2Array = cut[0]
+		var next: Array[PackedVector2Array] = []
+		for pc in pieces:
+			for r in Geometry2D.clip_polygons(pc, cutter):
+				if Geometry2D.is_polygon_clockwise(r) == cw: next.append(r)   # opposite winding = a hole left over
+		pieces = next
+	return pieces
 
 ## One triangle facing n (front faces wind clockwise as seen from the side n points to).
 static func _tri(v: PackedVector3Array, nrm: PackedVector3Array, uv: PackedVector2Array, uv2: PackedVector2Array, col: PackedColorArray,

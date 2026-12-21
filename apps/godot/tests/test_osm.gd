@@ -4,6 +4,17 @@ var fails := 0
 func check(ok: bool, what: String) -> void:
 	if not ok: fails += 1; print("FAIL: ", what)
 
+## Runs the city's stream at zoom l until a started build has landed.
+func _settle(city, l: float) -> void:
+	city._stream(l)
+	for i in 600:
+		await process_frame
+		if city._task < 0: break
+	city._stream(l)
+	for i in 600:
+		await process_frame
+		if city._task < 0: break
+
 func _initialize() -> void:
 	var t := OsmTiles.tile_of(40.627, -74.03)
 	check(t == Vector2i(4822, 6165), "Bay Ridge is in z14 tile 4822/6165 (%s)" % t)
@@ -122,5 +133,48 @@ func _initialize() -> void:
 	ZoomLevel.set_tree_alpha(root3, 0.5); ZoomLevel.set_tree_alpha(root3, 1.0)
 	check(not mi.visible, "a fade does not show a hidden part")
 	root3.free()
+	# A roof with a courtyard: the pieces cover the ring minus the courtyard, never the courtyard.
+	var City2 = load("res://scripts/city_level.gd")
+	var sq := PackedVector2Array([Vector2(0, 0), Vector2(30, 0), Vector2(30, 30), Vector2(0, 30)])
+	if Geometry2D.is_polygon_clockwise(sq): sq.reverse()
+	var yard := PackedVector2Array([Vector2(10, 10), Vector2(10, 20), Vector2(20, 20), Vector2(20, 10)])
+	var area := 0.0; var in_yard := 0; var out_wall := 0
+	for pc in City2.roof_pieces([sq, yard]):
+		var idx := Geometry2D.triangulate_polygon(pc)
+		for k in range(0, idx.size(), 3):
+			var a3: Vector2 = pc[idx[k]]; var b3: Vector2 = pc[idx[k + 1]]; var c3: Vector2 = pc[idx[k + 2]]
+			area += absf((b3 - a3).cross(c3 - a3)) / 2.0
+			for w in [Vector3(1, 1, 1), Vector3(4, 1, 1), Vector3(1, 4, 1), Vector3(1, 1, 4)]:
+				var m3: Vector2 = (a3 * w.x + b3 * w.y + c3 * w.z) / (w.x + w.y + w.z)
+				if Geometry2D.is_point_in_polygon(m3, yard): in_yard += 1
+				if not Geometry2D.is_point_in_polygon(m3, sq): out_wall += 1
+	check(absf(area - 800.0) < 2.0 and in_yard == 0 and out_wall == 0, "courtyard roofs leave the courtyard open (area %.1f, %d in yard, %d outside)" % [area, in_yard, out_wall])
+	# The street only snaps onto a mapped road it lies on from end to end.
+	var straight := PackedVector2Array([Vector2(-100, 0), Vector2(100, 0)])
+	var steep := PackedVector2Array([Vector2(-30, -10), Vector2(30, 10)])
+	check(City2._fits(straight, Vector2.ZERO, 4.0) and not City2._fits(steep, Vector2.ZERO, 4.0), "the hand-built road must lie along the mapped road")
+	# A refresh that would move the street, landing after the player zoomed onto it, is redone in place;
+	# the move comes after zooming back out.
+	Terrain.use(Terrain.build(Terrain.LAT, Terrain.LON, 0.0, 0.0))
+	var c1 := Terrain.ground_of(tc.x, tc.y)
+	var tl1 := {}
+	for nt in City2.osm_need(c1): tl1[nt] = {}
+	tl1[t] = d
+	var Rig = load("res://scripts/zoom_rig.gd")
+	var rig = Rig.new(); rig.cam = Camera3D.new(); root.add_child(rig.cam)
+	var city = City2.new(); city.rig = rig; root.add_child(city)
+	for i in 5: await process_frame   # the city's first build lands
+	city.built_anchor = c1; city.osm = tl1; rig.L = 3.6
+	city._stream(3.6)
+	check(city._task >= 0 and city._refresh, "map data for the drawn city starts a refresh")
+	rig.L = 2.0
+	await _settle(city, 2.0)
+	check(city.built_anchor == c1, "a refresh that would move the street under the player is dropped")
+	await _settle(city, 2.0)
+	check(city.built_osm and city.built_anchor == c1 and city._snap_owed, "it is rebuilt in place from the map")
+	rig.L = 3.6
+	await _settle(city, 3.6)
+	check(city.built_anchor != c1 and not city._snap_owed, "after zooming out the street moves onto a real street")
+	city.free(); rig.cam.free(); rig.free()
 	print("osm_tests: ", "PASS" if fails == 0 else "%d FAILED" % fails)
 	quit(1 if fails else 0)
