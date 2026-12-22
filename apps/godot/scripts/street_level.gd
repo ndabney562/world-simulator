@@ -49,6 +49,7 @@ var vrim: ShaderMaterial          # green outline on healthy people once vaccina
 var crowd_base: Array[Vector3] = []
 var crowd_nodes: Array[Node3D] = []
 var _spot_checked := []
+var crowd_home: Array[Vector3] = []   # where each stands on the modelled block
 var cough_of: Array[int] = []      # crowd index of each cough emitter
 var masks: Array[Node3D] = []      # one face mask per person (including her), scaled in with the masks toggle
 var walkers: Array = []            # [node, skeleton, bone ids, x, z, dir, speed, phase]
@@ -92,7 +93,7 @@ func _ready() -> void:
 		p.rotation.y = TURN + deg_to_rad(c[2])
 		p.position = street.position + turn(Vector3(c[0], 0.16, c[1]))
 		crowd.add_child(p)
-		crowd_nodes.append(p); crowd_base.append(p.position)
+		crowd_nodes.append(p); crowd_base.append(p.position); crowd_home.append(p.position)
 		masks.append(_mask(p, models[c[3]]))
 		_set_overlay(p, rim if c[4] else vrim)
 		if c[4]:
@@ -481,10 +482,21 @@ func update(l: float, _view_m: float, _px_m: float, a: float) -> void:
 	if spot != _spot_checked:
 		_spot_checked = spot
 		for i in crowd_nodes.size():
-			var q := crowd_base[i].rotated(Vector3.UP, heading)
-			var in_road: bool = not home and rig.city != null and rig.city.kerb_at(rig.anchor_g + Vector2(-q.z, q.x)) < 0.4
+			var in_road := false
+			crowd_base[i] = crowd_home[i]
+			if not home and rig.city != null:
+				in_road = true
+				for dx in [0.0, 1.3, -1.3, 2.6, -2.6, 4.0, -4.0, 5.5, -5.5]:   # across the road, to the nearest pavement
+					var b: Vector3 = crowd_home[i] + Vector3(dx, 0.0, 0.0)
+					var q := b.rotated(Vector3.UP, heading)
+					var k: float = rig.city.kerb_at(rig.anchor_g + Vector2(-q.z, q.x))
+					if k > 0.5 and k < 4.0 and Vector2(q.x, q.z).length() > 1.6: crowd_base[i] = b; in_road = false; break
 			crowd_nodes[i].visible = not in_road
-			if cough_of.has(i): coughs[cough_of.find(i)].visible = not in_road
+			if cough_of.has(i):
+				var cp: CPUParticles3D = coughs[cough_of.find(i)]
+				if in_road: cp.set_meta("keep_hidden", true)   # the level's fade leaves it hidden
+				else: cp.remove_meta("keep_hidden")
+				cp.visible = not in_road
 	for i in crowd_nodes.size():
 		var b := crowd_base[i]
 		var c := street_base
