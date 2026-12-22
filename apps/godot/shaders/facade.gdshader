@@ -41,10 +41,10 @@ void fragment() {
 	ROUGHNESS = 0.85; SPECULAR = 0.4;
 	if (part_kind == 0) {
 		int kind = wall.r - wall.b > 0.12 ? 1 : (fract(a * 3.91) < 0.4 ? 2 : 3);
-		vec2 uv = vec2(mp.x, -mp.y) / 1.5; vec3 s; vec3 n;
+		vec2 uv = vec2(mp.x, -mp.y); vec3 s; vec3 n;
 		if (kind == 1) { s = texture(t_brick, uv).rgb / vec3(0.251, 0.166, 0.104); n = texture(n_brick, uv).rgb; }
 		else if (kind == 2) { s = texture(t_wbrick, uv).rgb / vec3(0.723, 0.683, 0.656); n = texture(n_wbrick, uv).rgb; }
-		else { s = texture(t_plaster, uv * 0.5).rgb / vec3(0.679, 0.653, 0.630); n = texture(n_plaster, uv * 0.5).rgb; }
+		else { s = texture(t_plaster, uv / 3.0).rgb / vec3(0.679, 0.653, 0.630); n = texture(n_plaster, uv / 3.0).rgb; }
 		// Rain streaks and soot: under the sills, and a slow change along the wall.
 		vec3 grime = tx.rgb / vec3(0.42, 0.18, 0.09);
 		ALBEDO = wall * s * mix(vec3(1.0), clamp(grime, 0.6, 1.3), 0.6);
@@ -65,12 +65,17 @@ void fragment() {
 		vec3 nz = normalize(cross(nx, uy));
 		vec2 slip = -vec2(dot(VIEW, nx), dot(VIEW, uy)) / max(abs(dot(VIEW, nz)), 0.15);
 		vec2 q = mp.xy + slip * 0.18; vec2 far = mp.xy + slip * 2.2;
-		float lit = step(0.88, fract(rnd * 9.1));
-		vec3 room = mix(vec3(0.018, 0.02, 0.024), vec3(0.30, 0.19, 0.09), lit) * (0.6 + 0.6 * step(0.3, fract(far.x * 0.7 + rnd)) * step(far.y, 2.2));
+		float lit = step(0.93, fract(rnd * 9.1));
+		vec3 room = mix(vec3(0.018, 0.02, 0.024), vec3(0.13, 0.085, 0.045), lit) * (0.6 + 0.6 * step(0.3, fract(far.x * 0.7 + rnd)) * step(far.y, 2.2));
 		float side = abs(q.x + 1.5);
-		if (fract(rnd * 5.9) < 0.55 && side > 0.42 + 0.3 * fract(rnd * 17.0)) room = vec3(0.40, 0.37, 0.32) * (0.72 + 0.28 * sin(q.x * 42.0));
-		if (fract(rnd * 3.3) < 0.6 && q.y > mix(0.7, 2.2, fract(rnd * 7.7))) room = vec3(0.50, 0.48, 0.43) * (0.82 + 0.18 * step(0.25, fract(q.y * 18.0)));
-		ALBEDO = room; EMISSION = room * lit * 0.5; ROUGHNESS = 0.06; SPECULAR = 0.75;
+		if (fract(rnd * 5.9) < 0.55 && side > 0.42 + 0.3 * fract(rnd * 17.0)) room = vec3(0.24, 0.225, 0.20) * (0.72 + 0.28 * sin(q.x * 42.0));
+		if (fract(rnd * 3.3) < 0.6 && q.y > mix(0.7, 2.2, fract(rnd * 7.7))) room = vec3(0.30, 0.29, 0.26) * (0.82 + 0.18 * step(0.25, fract(q.y * 18.0)));
+		// The street and sky opposite, mirrored in the pane: a skyline of dark blocks under a pale sky.
+		vec3 rw = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
+		float az = atan(rw.x, rw.z) * 5.0; float roofs = 0.10 + 0.22 * fract(sin(floor(az)) * 437.5);
+		vec3 mir = mix(vec3(0.07, 0.065, 0.06), mix(vec3(0.62, 0.70, 0.78), vec3(0.25, 0.42, 0.66), clamp(rw.y, 0.0, 1.0)), smoothstep(roofs - 0.02, roofs + 0.02, rw.y));
+		float fr = 0.10 + 0.75 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+		ALBEDO = room * (1.0 - fr); EMISSION = room * lit * 0.4 + mir * fr * 0.8; ROUGHNESS = 0.12; SPECULAR = 0.3;
 	} else if (part_kind == 3) {
 		float l = dot(tx.rgb, vec3(0.333));
 		ALBEDO = mix(wall, vec3(0.44, 0.41, 0.36), 0.55) * clamp(0.55 + l * 2.6, 0.55, 1.25);

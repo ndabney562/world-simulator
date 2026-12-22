@@ -6,7 +6,7 @@ class_name Facade
 const R := 130.0            # buildings with a wall this near the anchor are dressed (m)
 const OUT_M := 0.25         # how far the bays stand out from the mapped wall: a window's depth
 const MAX_BAYS := 5200
-const PARTS := ["up_large", "up_small", "up_double", "gr_window", "gr_door", "band", "crown", "base", "escape", "aircon"]
+const PARTS := ["up_large", "up_small", "up_double", "gr_window", "gr_door", "band", "crown", "base", "escape", "stair", "aircon"]
 
 ## plan: CityLevel's buildings [rings, height, min height, tint, cuts]. kerb: Callable(ground point) -> metres from the
 ## nearest kerb. Returns part -> [transforms, tints, customs (building centre from c, its height and radius)].
@@ -49,10 +49,12 @@ static func build(plan: Array, c: Vector2, unit_m: float, kerb: Callable, brick:
 				if ob[0] != b and ob[1].grow(1.0).has_point(mid) and ob[0][1] > h - 2.0 and Geometry2D.is_point_in_polygon(mid + o * 0.8, ob[0][0][0]): party = true; break
 			if party: continue
 			var front: bool = kerb.call(mid + o) < 16.0
-			var full := len + 2.0 * OUT_M; var n := maxi(1, roundi(full / 3.1)); var w := full / n
+			# Where two walls meet, their bays meet too: longer round an outer corner, shorter in an inner one.
+			var x0 := _corner((a - ring[i - 1]).normalized(), d); var x1 := _corner(d, (ring[(i + 2) % ring.size()] - e).normalized())
+			var full := len + x0 + x1; var n := maxi(1, roundi(full / 3.1)); var w := full / n
 			var put := func(part: String, k: float, y: float, ys: float, ws := w / 3.0, push := 0.0) -> void:
 				# The kit's bays run from x = -3 to 0 with +Z facing out; local X runs from the wall's end to its start.
-				var g := a + d * (k * w - OUT_M) + o * (OUT_M + push)
+				var g := a + d * (k * w - x0) + o * (OUT_M + push)
 				var bs := Basis(Vector3(-d.y, 0.0, d.x) * ws, Vector3.UP * ys, Vector3(-d.x, 0.0, -d.y)) * Basis().scaled(Vector3.ONE / unit_m)
 				out[part][0].append(Transform3D(bs, Vector3(g.y, y, -g.x) / unit_m)); out[part][1].append(t); out[part][2].append(cu)
 			var door := rng.randi() % n
@@ -66,13 +68,21 @@ static func build(plan: Array, c: Vector2, unit_m: float, kerb: Callable, brick:
 				bays += floors + 1
 				if not front and rng.randf() < 0.25: put.call("aircon", k + 0.5, g0 + (rng.randi() % floors) * 3.0 * sy + 0.1, 1.0, 1.0, 0.19)
 			if brick and front and floors >= 4 and n >= 3 and rng.randf() < 0.55:
-				put.call("escape", (n - 1) * 0.5 + 0.5, g0 + 0.15, 2.0 * 3.0 * sy / 8.0, 0.75, 0.55)
+				var ek := clampf(0.5 + rng.randi() % n, 0.8, n - 0.8)
+				for f in floors:
+					put.call("escape", ek, g0 + f * 3.0 * sy + 0.1, 1.0, 1.0)
+					if f < floors - 1: put.call("stair", ek, g0 + f * 3.0 * sy + 0.1, sy, 1.0)
 	return out
+
+## How far a wall's bays run on past a corner between directions d0 and d1 (negative: they stop short).
+static func _corner(d0: Vector2, d1: Vector2) -> float:
+	var t := tan(minf(absf(d0.angle_to(d1)), 2.0) * 0.5) * OUT_M
+	return t if Vector2(d0.y, -d0.x).dot(d1) < 0.0 else -t
 
 ## The kit's meshes by part, their surfaces wearing facade.gdshader; mats collects the materials to update each frame.
 static func meshes(unit_m: float, bmat: ShaderMaterial, mats: Array) -> Dictionary:
 	var out := {}; var made := {}
-	for f in ["facade", "escape", "aircon"]:
+	for f in ["facade", "escape", "stair", "aircon"]:
 		var root: Node = load("res://assets/kit/%s.glb" % f).instantiate()
 		for n: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
 			var mesh: Mesh = n.mesh.duplicate()

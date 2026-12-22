@@ -64,7 +64,7 @@ void fragment() {
 	// The wall's surface: red brick on reddish styles, else white brick or stucco by building.
 	float redness = wall.r - wall.b;
 	int kind = roof > 0.5 ? 0 : (redness > 0.12 ? 1 : (fract(COLOR.a * 3.91) < 0.4 ? 2 : 3));
-	float sc = kind == 3 ? 2.5 : 1.5;
+	float sc = kind == 3 ? 3.0 : 1.0;
 	// Derivatives of the continuous inputs, taken once outside the branches, then picked: mip choice
 	// stays sound where a roof meets a wall or one surface meets another.
 	vec2 ruv = lp.xz * unit_m / 4.0; vec2 wuv = vec2(UV.x, -UV.y);
@@ -173,6 +173,11 @@ void fragment() {
 	pane = max(pane, sheen);
 	// Roof faces carry their block's roof colour in COLOR.rgb and its share in UV.x (city_level._box).
 	col = mix(col, wall * mix(1.0, 0.85 + 0.3 * fract(COLOR.a * 13.7), UV.x), roof);
+	// Flat roofs: strips of felt, patches, and water stains.
+	vec2 rp = lp.xz * unit_m; float strip = floor(rp.x / 1.1);
+	float rh = fract(sin(dot(vec2(strip, floor(rp.y / 7.0)) + COLOR.a * 37.0, vec2(12.9898, 78.233))) * 43758.5453);
+	float ph = fract(sin(dot(floor(rp / vec2(4.3, 3.1)) + COLOR.a * 11.0, vec2(39.3, 11.1))) * 9758.5);
+	col *= mix(1.0, (0.88 + 0.2 * rh) * (1.0 - 0.25 * step(0.86, ph)) * (1.0 - 0.35 * step(fract(rp.x / 1.1), 0.04)), roof * (1.0 - smoothstep(0.15, 0.7, px_m)));
 	// Outbreak: the same patchy, growing set of sick buildings as the ground shader paints.
 	float reach = 1.0 - smoothstep(0.0, 1.0, length(centre - ob_g) / (300.0 + 200000.0 * outbreak + 7.0e6 * outbreak * outbreak));
 	float sick = step(fract(COLOR.a * 7.31), 0.4 * reach) * step(0.0005, outbreak);

@@ -81,13 +81,13 @@ void fragment() {
 		road = mix(road, vec3(0.05, 0.046, 0.042) * (0.7 + 0.6 * step(0.5, fract((mp.x + mp.y) * 9.0))), cover);
 		road *= mix(0.62, 1.0, smoothstep(0.0, 0.55, -e_road));
 		// Pavement: slabs or poured squares laid along the street, a stone kerb, gum and grime; then yards or paving to the walls.
-		vec2 su = vec2(along, across);
+		vec2 su = mu.r > 6.0 ? c : vec2(along, across);   // a square is laid one way, not along each street round it
 		vec3 sl = textureGrad(t_slab, su / 2.4, dFdx(pm) / 2.4, dFdy(pm) / 2.4).rgb / M_SLAB;
 		vec3 co = textureGrad(t_walk, su / 2.0, dFdx(pm) / 2.0, dFdy(pm) / 2.0).rgb / M_WALK;
 		vec2 jq = abs(fract(su / 1.5) - 0.5) * 1.5;
 		float joint = smoothstep(0.735 - fw, 0.745, max(jq.x, jq.y)) * (1.0 - smoothstep(0.03, 0.12, fw));
 		vec3 walk = mix(vec3(0.30, 0.29, 0.275) * co * (1.0 - 0.5 * joint), vec3(0.27, 0.255, 0.235) * mix(vec3(1.0), sl, 0.85), slabs);
-		walk *= 0.90 + 0.2 * g_hash(floor(su / 1.5));
+		walk *= 1.0 + (0.2 * g_hash(floor(su / 1.5)) - 0.1) * (1.0 - smoothstep(0.04, 0.2, fw)) * (1.0 - smoothstep(4.0, 6.0, mu.r));
 		vec2 gc = floor(q * 2.3); vec2 gq = fract(q * 2.3) - vec2(0.3) - 0.4 * vec2(g_hash(gc), g_hash(gc + 5.0));
 		walk *= 1.0 - 0.45 * step(0.8, g_hash(gc + 1.0)) * (1.0 - smoothstep(0.03, 0.06, length(gq))) * (1.0 - smoothstep(0.02, 0.08, fw));
 		walk *= 0.72 + 0.5 * big;

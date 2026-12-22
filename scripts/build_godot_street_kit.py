@@ -1,7 +1,7 @@
 """Builds the Godot slice's street kit from Poly Haven models (CC0): facade bays, street furniture and a tree.
 
 Download the glTF files from polyhaven.com into <src>/<asset>/ (facade 2k, the rest 1k), then:
-  blender -b --factory-startup -P scripts/build_godot_street_kit.py -- <src> apps/godot/assets/kit [facade|props|tree]
+  blender -b --factory-startup -P scripts/build_godot_street_kit.py -- <src> apps/godot/assets/kit [facade|props|escape|tree]
 Textures: python3 scripts/shrink_kit_textures.py <src> apps/godot/assets/kit
 Afterwards: godot --headless --path apps/godot --import
 """
@@ -90,12 +90,25 @@ def props():
     for asset, pick, name, want in [
         ("fire_hydrant", lambda n: "aged" not in n, "hydrant", 2600), ("metal_trash_can", None, "bins", 3000),
         ("utility_box_01", None, "cabinet", 1500), ("exterior_aircon_unit", lambda n: "rusted" not in n, "aircon", 900),
-        ("trashbag", None, "bags", 1200),("modular_fire_escape", None, "escape", 9000)]:
+        ("trashbag", None, "bags", 1200)]:
         o = load(asset); ps = [v for k, v in o.items() if pick is None or pick(k)]
         j = joined(ps, name, Vector())
         lo = Vector([min(v.co[i] for v in j.data.vertices) for i in range(3)]); hi = Vector([max(v.co[i] for v in j.data.vertices) for i in range(3)])
         for v in j.data.vertices: v.co -= Vector(((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, lo.z))
         decimate(j, want); export([j], name)
+
+
+def escape():
+    """One storey of fire escape: a landing with its railing, and the 3 m stair up to the next. Wall side at y = 0."""
+    o = load("modular_fire_escape"); part = lambda n: o["modular_fire_escape_" + n]
+    for name, ps, want in (("escape", ("platform_middle", "railing_middle"), 1500), ("stair", ("stairs",), 1800)):
+        cs = []
+        for n in ps:
+            j = joined([part(n)], n, Vector()); z0 = min(v.co.z for v in j.data.vertices)
+            y1 = max(v.co.y for v in j.data.vertices); k = 3.0 / 4.01 if n == "stairs" else 1.0
+            for v in j.data.vertices: v.co = (v.co.x, v.co.y - y1, (v.co.z - z0) * k - (0.7 if n == "platform_middle" else 0.0))
+            cs.append(j)
+        j = joined(cs, name); decimate(j, want); export([j], name)
 
 
 def leaf_sheet(parts, cs):
@@ -149,4 +162,4 @@ def tree():
     export([j], "tree"); print("KIT places", len(places))
 
 
-{"facade": facade, "props": props, "tree": tree}[WHAT]()
+{"facade": facade, "props": props, "escape": escape, "tree": tree}[WHAT]()
