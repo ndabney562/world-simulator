@@ -29,6 +29,12 @@ var tmat: ShaderMaterial
 var cars: MultiMeshInstance3D
 var carmat: ShaderMaterial
 var tree_mesh: ArrayMesh
+var tree_far: ArrayMesh
+var trees_far: MultiMeshInstance3D
+var kit := {}                   # the modelled wall bays close to the person, by part (facade.gd)
+var kit_mesh := {}
+var kit_mats := []
+var props := {}                 # hydrants, bins and the like, by kind
 var cmesh: ArrayMesh
 var cmesh_fine: ArrayMesh
 var streets: Node3D             # the real streets close up (street_net.gd): markings, lamps, parked cars, people
@@ -99,7 +105,7 @@ func _ready() -> void:
 	# The focus is a hand ~1 m above the street: the plate sits just under the street's own ground.
 	gi.position.y = -1.05 / unit_m
 	add_child(gi)
-	tree_mesh = _tree_mesh(); cmesh = car_mesh(); cmesh_fine = car_mesh(true)
+	tree_mesh = _tree_mesh(true); tree_far = _tree_mesh(false); cmesh = car_mesh(); cmesh_fine = car_mesh(true)
 	bmat = ShaderMaterial.new(); bmat.shader = load("res://shaders/building.gdshader")
 	bmat.set_shader_parameter("unit_m", unit_m)
 	for k in [["brick", "bricks097"], ["wbrick", "bricks060"], ["plaster", "plaster001"], ["roof", "concrete034"]]:
@@ -108,9 +114,11 @@ func _ready() -> void:
 	buildings = MeshInstance3D.new(); buildings.material_override = bmat
 	add_child(buildings)
 	tmat = ShaderMaterial.new(); tmat.shader = load("res://shaders/tree.gdshader")
-	tmat.set_shader_parameter("leaf_tex", load("res://assets/textures/leaf001_cluster.png"))
+	tmat.set_shader_parameter("leaf_tex", load("res://assets/kit/leaves.png"))
+	tmat.set_shader_parameter("trunk_tex", load("res://assets/kit/tree_small_02_color.jpg")); tmat.set_shader_parameter("branch_tex", load("res://assets/kit/tree_small_02_branch_color.jpg"))
 	trees = MultiMeshInstance3D.new(); trees.material_override = tmat
 	add_child(trees)
+	trees_far = MultiMeshInstance3D.new(); trees_far.material_override = tmat; add_child(trees_far)
 	carmat = ShaderMaterial.new(); carmat.shader = load("res://shaders/car.gdshader")
 	cars = MultiMeshInstance3D.new(); cars.material_override = carmat
 	cars.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -119,6 +127,7 @@ func _ready() -> void:
 	var start := Vector2(rig.world_e, -rig.world_n) if rig else Vector2.ZERO
 	_apply(generate(anchor_for(start, Vector2.ZERO), unit_m))
 
+const TREE_FINE := 110.0    # trees nearer than this have their branches
 const FINE_R := 45.0        # cars and people nearer than this are drawn finely
 ## How far the road lies below the focus (a hand), and the pavement's height above it.
 static func road_y(home: bool) -> float: return -1.05 if home else -1.0
@@ -135,6 +144,12 @@ func _make_streets() -> void:
 	lamps = MultiMeshInstance3D.new()
 	var lm := StandardMaterial3D.new(); lm.vertex_color_use_as_albedo = true; lm.roughness = 0.55; lm.metallic = 0.3
 	lamps.material_override = lm; streets.add_child(lamps)
+	kit_mesh = Facade.meshes(unit_m, bmat, kit_mats)
+	for p in Facade.PARTS:
+		kit[p] = MultiMeshInstance3D.new(); add_child(kit[p])
+	for p in StreetNet.PROPS:
+		kit_mesh[p] = Facade.prop_mesh(p)
+		props[p] = MultiMeshInstance3D.new(); streets.add_child(props[p])
 	for i in 2:
 		var m := MultiMeshInstance3D.new(); m.material_override = carmat; streets.add_child(m); parked.append(m)
 	var info: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/crowd/crowd.json"))
@@ -168,7 +183,15 @@ func _apply_streets(r: Dictionary) -> void:
 	(get_child(0) as Node3D).position.y = road_y(home) / unit_m
 	ground.set_shader_parameter("kerb", WALK_Y - road_y(home))
 	marks.mesh = null
+	var fc: Dictionary = r.get("facade", {})
+	for p in Facade.PARTS:
+		var f: Array = fc.get(p, [[] as Array[Transform3D], PackedColorArray(), PackedColorArray()])
+		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true; mm.use_colors = true
+		mm.mesh = kit_mesh[p]; mm.instance_count = f[0].size()
+		for i in f[0].size(): mm.set_instance_transform(i, f[0][i]); mm.set_instance_color(i, f[1][i]); mm.set_instance_custom_data(i, f[2][i])
+		kit[p].multimesh = mm
 	if not has: return
+	for p in StreetNet.PROPS: props[p].multimesh = _multimesh(kit_mesh[p], r["props"][p], func(_i): return Color())
 	_near = [r["near_img"], r["near_rect"]]
 	ground.set_shader_parameter("near_map", ImageTexture.create_from_image(r["near_img"]))
 	carmat.set_shader_parameter("cabs", r["cabs"])
@@ -423,7 +446,12 @@ func _apply(r: Dictionary) -> void:
 	var m := ArrayMesh.new()
 	if (r["bv"] as PackedVector3Array).size() > 0: m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, Mesh.ARRAY_CUSTOM_RG_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 	buildings.mesh = m
-	trees.multimesh = _multimesh(tree_mesh, r["txf"], func(i): return Color(r["trnd"][i], 0, 0, 0))
+	var tn := [[] as Array[Transform3D], [] as Array[Transform3D]]; var tr := [[], []]; var ta := Terrain.to_local(r["anchor"]) / unit_m
+	for i in (r["txf"] as Array).size():
+		var k := 0 if r["txf"][i].origin.distance_to(ta) * unit_m < TREE_FINE else 1
+		tn[k].append(r["txf"][i]); tr[k].append(r["trnd"][i])
+	trees.multimesh = _multimesh(tree_mesh, tn[0], func(i): return Color(tr[0][i], 0, 0, 0))
+	trees_far.multimesh = _multimesh(tree_far, tn[1], func(i): return Color(tr[1][i], 0, 0, 0))
 	cars.multimesh = _multimesh(cmesh, r["cxf"], func(i): return r["cd"][i])
 	built_anchor = r["anchor"]; built_req = r.get("req", built_anchor)
 	_mesh_off = Vector3.ZERO; _stale = false
@@ -452,7 +480,7 @@ func kerb_at(g: Vector2) -> float:
 ## Puts the drawn city where it belongs: moved with a re-centred field, and sliding under the focus person's walk.
 func _place() -> void:
 	var o := _mesh_off + slide / unit_m
-	for n in [buildings, trees, cars, streets]: n.position = o
+	for n in [buildings, trees, trees_far, cars, streets] + kit.values(): n.position = o
 	var g: Node3D = get_child(0)
 	g.position.x = slide.x / unit_m; g.position.z = slide.z / unit_m
 
@@ -624,15 +652,38 @@ func _stream(l: float) -> void:
 	var um := unit_m; var tl := osm.duplicate()
 	_task = WorkerThreadPool.add_task(func(): _result = generate(_task_anchor, um, tl), true)
 
-## One tree: a trunk and a crown of photographed leaf clusters, in metres (scaled to units per
-## instance). COLOR.g marks the crown; its cards carry UVs over leaf001_cluster.png.
-func _tree_mesh() -> ArrayMesh:
+## One street tree, 7 m tall: the wood of a modelled tree (fine) or a plain trunk, and cards of its
+## photographed leaves where its leaves grow. COLOR.g marks the crown, COLOR.r the trunk's own bark.
+func _tree_mesh(fine: bool) -> ArrayMesh:
+	const K := 1.55
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_uv(Vector2.ZERO)
-	var trunk := CylinderMesh.new(); trunk.top_radius = 0.12; trunk.bottom_radius = 0.16; trunk.height = 3.0; trunk.radial_segments = 6; trunk.rings = 1
-	add_prim(st, trunk, Transform3D(Basis(), Vector3(0, 1.5, 0)), Color(0, 0, 0))
+	if fine:
+		var root: Node = load("res://assets/kit/tree.glb").instantiate()
+		var wood: Mesh = Street._first_mesh(root).mesh
+		for s in wood.get_surface_count():
+			var a := wood.surface_get_arrays(s); var bark := Color(1.0 if wood.surface_get_material(s).resource_name.ends_with("trunk") else 0.0, 0, 0)
+			for i in a[Mesh.ARRAY_INDEX]:
+				st.set_color(bark); st.set_normal(a[Mesh.ARRAY_NORMAL][i]); st.set_uv(a[Mesh.ARRAY_TEX_UV][i]); st.add_vertex(a[Mesh.ARRAY_VERTEX][i] * K)
+		root.free()
+	else:
+		st.set_uv(Vector2.ZERO)
+		var trunk := CylinderMesh.new(); trunk.top_radius = 0.07; trunk.bottom_radius = 0.13; trunk.height = 3.8; trunk.radial_segments = 5; trunk.rings = 0
+		add_prim(st, trunk, Transform3D(Basis(), Vector3(0, 1.9, 0)), Color(1, 0, 0))
+	var places: Array = JSON.parse_string(FileAccess.get_file_as_string("res://assets/kit/tree_places.json"))
 	var rng := RandomNumberGenerator.new(); rng.seed = 72
-	add_leaf_cards(st, Vector3(4.6, 4.0, 4.6), Vector3(0, 4.9, 0), rng, 64, Color(0, 1, 0), 0.55)
+	var mid := Vector3.ZERO
+	for q in places: mid += Vector3(q[0], q[1], q[2]) * K / places.size()
+	for i in places.size():
+		if not fine and i % 3 > 0: continue
+		var p := Vector3(places[i][0], places[i][1], places[i][2]) * K
+		var n := (p - mid + Vector3(0, 0.6, 0)).normalized(); var size := rng.randf_range(0.7, 0.95) * (1.0 if fine else 1.45)
+		var cell := Vector2(rng.randi() % 2, rng.randi() % 2) * 0.5; var yaw := rng.randf() * TAU
+		for k in 2:
+			var bs := Basis(Vector3.UP, yaw + k * PI * 0.5) * Basis(Vector3.RIGHT, rng.randf_range(-0.6, 0.6))
+			for c in [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]:
+				st.set_color(Color(0, 1, 0)); st.set_normal(n)
+				st.set_uv(cell + Vector2(c[0] * 0.25 + 0.25, 0.25 - c[1] * 0.25))
+				st.add_vertex(p + bs * Vector3(c[0], c[1], 0) * size)
 	st.index()
 	return st.commit()
 
@@ -660,7 +711,13 @@ func update(l: float, _view_m: float, px_m: float, a: float) -> void:
 	buildings.visible = ba > 0.0 and not _stale
 	bmat.set_shader_parameter("alpha", ba)
 	var tg := smoothstep(3.5, 3.0, l) * _grown
-	trees.visible = tg > 0.0 and not _stale
+	trees.visible = tg > 0.0 and not _stale; trees_far.visible = trees.visible
+	var fa := smoothstep(2.65, 2.5, l) * _grown
+	for p in kit: kit[p].visible = fa > 0.0 and buildings.visible
+	var foc := Vector2(rig.world_e, -rig.world_n) - built_anchor if rig else Vector2.ZERO
+	for m in kit_mats:
+		m.set_shader_parameter("alpha", fa); m.set_shader_parameter("focus_r", foc)
+		for k in ["near_cut", "sight", "cam_g"]: m.set_shader_parameter(k, bmat.get_shader_parameter(k))
 	tmat.set_shader_parameter("grow", tg)
 	tmat.set_shader_parameter("near_cut", smoothstep(2.0, 1.6, l))
 	# Buildings between the camera and a walker on the street are left out (not while a re-centred
@@ -683,6 +740,7 @@ func update(l: float, _view_m: float, px_m: float, a: float) -> void:
 	for w in walkers.size(): walkers[w].visible = l < (2.6 if w < Street.RIGS.size() else 2.5)
 	for m in crowd_mats:
 		m.set_shader_parameter("grow", smoothstep(2.5, 2.2, l)); m.set_shader_parameter("outbreak", rig.outbreak_local); m.set_shader_parameter("protect", pr)
+	for p in kit: kit[p].cast_shadow = buildings.cast_shadow
 	trees.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if l < 2.4 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	buildings.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if l < 3.0 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
@@ -981,6 +1039,10 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 	out["txf"] = keep; out["trnd"] = krnd
 	out["slabs"] = 0.0 if ll.y < -50.0 and ll.x > 24.0 else 1.0   # North America pours its pavements
 	out["osm_img"] = extra[0]
+	var kerb := func(g: Vector2) -> float:
+		var q := (g - Vector2(nr.x, nr.y)) / nr.z * ni.get_width()
+		return ni.get_pixel(int(q.x), int(q.y)).r if q.x >= 0.0 and q.y >= 0.0 and q.x < ni.get_width() and q.y < ni.get_width() else 99.0
+	out["facade"] = Facade.build(plan, c, unit_m, kerb, out["style"] == "brick") if not home else {}
 	out["osm_rect"] = Vector4(c.x - RADIUS_M, c.y - RADIUS_M, 2.0 * RADIUS_M, 1.0)
 	return out
 

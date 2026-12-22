@@ -6,6 +6,7 @@ const HALF := 300.0        # metres either side of the anchor
 const N := 512             # pixels of the kerb map
 const PAD := 7.0           # the kerb map is filled this far outside the road
 const DRIVE := ["motorway", "trunk", "primary", "secondary", "tertiary", "minor", "service"]
+const PROPS := ["hydrant", "bins", "bags", "cabinet"]
 const WALKED := ["primary", "secondary", "tertiary", "minor"]   # roads with pavements, parking and lamps
 const PEOPLE_R := 190.0
 const PEOPLE_MAX := 260
@@ -74,6 +75,8 @@ static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vec
 				rds.append([ln, cum, hw, rd[1], []])
 	_junctions(rds)
 	var out := {"near_img": _kerb_map(box.position, rds, paths), "near_rect": Vector4(box.position.x, box.position.y, 2.0 * HALF, 1.0 if not rds.is_empty() else 0.0)}
+	out["props"] = {}
+	for k in PROPS: out["props"][k] = [] as Array[Transform3D]
 	var mv := PackedVector3Array(); var mc := PackedColorArray()
 	var lamps: Array[Transform3D] = []; var pxf: Array[Transform3D] = []; var pcd := PackedColorArray(); var walks := []
 	var up := func(p: Vector2, y: float) -> Vector3: return Vector3(p.y, gy + y, -p.x) / unit_m
@@ -139,6 +142,18 @@ static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vec
 					var arm := Vector3(-sd.y, 0.0, sd.x)   # over the road
 					lamps.append(Transform3D(Basis(arm, Vector3.UP, arm.cross(Vector3.UP)).scaled(Vector3.ONE / unit_m), up.call(p, 0.0)))
 				s += 29.0
+			# On the kerb's edge of the pavement: hydrants, bins with their bags, cabinets.
+			s = rng.randf_range(4.0, 14.0)
+			while s < total:
+				var a := at(ln, cum, s); var sd: Vector2 = Vector2(-a[1].y, a[1].x) * sg
+				var pick := rng.randf(); var p: Vector2 = a[0] + sd * (hw + (0.55 if pick < 0.3 else 0.75))
+				if box.has_point(p) and open.call(s, 5.0) and clear.call(p) and p.distance_to(me) > 3.5 and absf(fposmod(s - (9.0 if sg > 0.0 else 23.0) + 14.5, 29.0) - 14.5) > 1.2:
+					var fwd := Vector3(sd.y, 0.0, -sd.x)
+					var bs := Basis(Vector3.UP, rng.randf_range(-0.12, 0.12)) * Basis(Vector3.UP.cross(fwd), Vector3.UP, fwd).scaled(Vector3.ONE / unit_m)
+					var kind: String = "hydrant" if pick < 0.3 else ("cabinet" if pick < 0.42 else ("bins" if pick < 0.62 else "bags"))
+					out["props"][kind].append(Transform3D(bs, up.call(p, 0.153)))
+					if kind == "bags": out["props"][kind].append(Transform3D(bs * Basis(Vector3.UP, 2.0), up.call(p + a[1] * 0.5, 0.153)))
+				s += rng.randf_range(9.0, 20.0)
 			# People: clear straight stretches of pavement to walk along.
 			s = 0.0
 			while s < total - 6.0:

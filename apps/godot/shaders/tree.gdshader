@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode cull_disabled;
 // Street and yard trees (one MultiMesh). COLOR.g: crown (leaf cards, UV over leaf_tex), INSTANCE_CUSTOM.x: random.
 uniform sampler2D leaf_tex : source_color, filter_linear_mipmap_anisotropic;
+uniform sampler2D trunk_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D branch_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float grow = 1.0;   // 0..1, trees rise in as they become bigger than a pixel
 uniform float near_cut = 0.0;   // 0..1 at street scale: trees between the camera and the focus step aside
 uniform float base_k = 0.0;   // world units in a metre: the trees stand on the pavement, a hand's height below the focus
@@ -24,9 +26,10 @@ void fragment() {
 	vec4 lt = texture(leaf_tex, UV);
 	if (!FRONT_FACING && crown > 0.5) NORMAL = -NORMAL;   // crown normals point out of the crown on both faces
 	// each tree its own shade of green, around the photographed leaf's
-	vec3 leaf = lt.rgb * mix(vec3(0.34, 0.40, 0.36), vec3(0.58, 0.56, 0.44), v_rnd) * v_in;
-	ALBEDO = mix(vec3(0.10, 0.075, 0.05), leaf, crown);
-	ALPHA = mix(1.0, lt.a, crown);
+	vec3 leaf = lt.rgb * mix(vec3(1.0, 1.15, 0.9), vec3(1.7, 1.5, 0.9), v_rnd) * v_in;
+	ALBEDO = mix(COLOR.r > 0.5 ? texture(trunk_tex, UV).rgb : texture(branch_tex, UV).rgb, leaf, crown);
+	vec2 cell = fract(UV * 2.0) - 0.5;
+	ALPHA = mix(1.0, lt.a * step(length(cell), 0.49), crown);   // each card is round: no straight cuts at its edge
 	ALPHA_SCISSOR_THRESHOLD = 0.5;
 	BACKLIGHT = vec3(0.10, 0.13, 0.04) * crown;
 	ROUGHNESS = 0.9;

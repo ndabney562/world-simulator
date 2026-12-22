@@ -1,0 +1,86 @@
+shader_type spatial;
+// The modelled bays of facade.gd (one MultiMesh per part). COLOR: the building's tint, a = random.
+// INSTANCE_CUSTOM: the building's ground centre from the street anchor (m), its height and radius.
+uniform int part_kind = 0;           // 0 wall, 1 window frames and doors, 2 glass, 3 stone trim, 4 cornice, 5 metalwork as it is
+uniform sampler2D t_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D t_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D t_brick : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D n_brick : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D t_wbrick : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D n_wbrick : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D t_plaster : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D n_plaster : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float alpha = 1.0;
+uniform float near_cut = 0.0;
+uniform vec2 focus_r = vec2(0.0);    // the focus, metres from the street anchor
+uniform vec2 sight = vec2(1.0, 30.0);
+uniform vec2 cam_g = vec2(0.0, 1.0);
+uniform float unit_m = 1.0;
+varying vec3 mp;                     // the bay's own metres (x -3..0, y 0..3)
+varying flat vec4 tint;
+varying flat float rnd;
+varying float up_m;
+void vertex() {
+	mp = VERTEX; tint = COLOR;
+	rnd = fract(sin(dot(MODEL_MATRIX[3].xyz * 7.0 + float(INSTANCE_ID) * 0.37, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+	// The same sinking as building.gdshader: a building between the camera and the person goes whole.
+	float drop = 0.86;
+	if (near_cut > 0.0) {
+		vec2 r = INSTANCE_CUSTOM.xy - focus_r;
+		float t = dot(r, cam_g); float side = length(r - cam_g * t);
+		float over = INSTANCE_CUSTOM.z + 4.0 - max(t - max(INSTANCE_CUSTOM.w, 16.0) - sight.y, 0.0) * sight.x;
+		float cut = near_cut * smoothstep(4.0, 9.0, t) * smoothstep(0.0, 6.0, over) * (1.0 - smoothstep(0.8, 1.0, side / (max(18.0, 6.0 + sight.y) + max(INSTANCE_CUSTOM.w, 14.0) + 0.45 * t)));
+		drop += cut * cut * 420.0;
+	}
+	VERTEX.y -= drop * length(MODEL_MATRIX[2].xyz) / length(MODEL_MATRIX[1].xyz);   // a bay is stretched to its storey
+}
+void fragment() {
+	if (alpha < 0.999 && alpha < fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))))) discard;
+	vec3 wall = tint.rgb; float a = tint.a;
+	vec4 tx = texture(t_albedo, UV);
+	ROUGHNESS = 0.85; SPECULAR = 0.4;
+	if (part_kind == 0) {
+		int kind = wall.r - wall.b > 0.12 ? 1 : (fract(a * 3.91) < 0.4 ? 2 : 3);
+		vec2 uv = vec2(mp.x, -mp.y) / 1.5; vec3 s; vec3 n;
+		if (kind == 1) { s = texture(t_brick, uv).rgb / vec3(0.251, 0.166, 0.104); n = texture(n_brick, uv).rgb; }
+		else if (kind == 2) { s = texture(t_wbrick, uv).rgb / vec3(0.723, 0.683, 0.656); n = texture(n_wbrick, uv).rgb; }
+		else { s = texture(t_plaster, uv * 0.5).rgb / vec3(0.679, 0.653, 0.630); n = texture(n_plaster, uv * 0.5).rgb; }
+		// Rain streaks and soot: under the sills, and a slow change along the wall.
+		vec3 grime = tx.rgb / vec3(0.42, 0.18, 0.09);
+		ALBEDO = wall * s * mix(vec3(1.0), clamp(grime, 0.6, 1.3), 0.6);
+		NORMAL_MAP = n;
+		TANGENT = normalize((MODEL_NORMAL_MATRIX * vec3(1.0, 0.0, 0.0))); TANGENT = normalize((VIEW_MATRIX * vec4(TANGENT, 0.0)).xyz);
+		BINORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+	} else if (part_kind == 1) {
+		float l = dot(tx.rgb, vec3(0.333));
+		vec3 pale = vec3(0.60, 0.58, 0.53) * clamp(0.75 + l * 6.0, 0.7, 1.15);
+		vec3 green = vec3(0.035, 0.07, 0.05) * clamp(0.6 + l * 14.0, 0.6, 1.6);
+		float pick = fract(a * 23.0);
+		ALBEDO = pick < 0.5 ? pale : (pick < 0.65 ? green : tx.rgb);
+		NORMAL_MAP = texture(t_normal, UV).rgb; ROUGHNESS = 0.5;
+	} else if (part_kind == 2) {
+		// The room behind the glass: a blind part-way down, curtains to the sides, or dark; seen 20 cm in.
+		vec3 nx = normalize((VIEW_MATRIX * vec4(normalize(MODEL_NORMAL_MATRIX * vec3(1.0, 0.0, 0.0)), 0.0)).xyz);
+		vec3 uy = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+		vec3 nz = normalize(cross(nx, uy));
+		vec2 slip = -vec2(dot(VIEW, nx), dot(VIEW, uy)) / max(abs(dot(VIEW, nz)), 0.15);
+		vec2 q = mp.xy + slip * 0.18; vec2 far = mp.xy + slip * 2.2;
+		float lit = step(0.88, fract(rnd * 9.1));
+		vec3 room = mix(vec3(0.018, 0.02, 0.024), vec3(0.30, 0.19, 0.09), lit) * (0.6 + 0.6 * step(0.3, fract(far.x * 0.7 + rnd)) * step(far.y, 2.2));
+		float side = abs(q.x + 1.5);
+		if (fract(rnd * 5.9) < 0.55 && side > 0.42 + 0.3 * fract(rnd * 17.0)) room = vec3(0.40, 0.37, 0.32) * (0.72 + 0.28 * sin(q.x * 42.0));
+		if (fract(rnd * 3.3) < 0.6 && q.y > mix(0.7, 2.2, fract(rnd * 7.7))) room = vec3(0.50, 0.48, 0.43) * (0.82 + 0.18 * step(0.25, fract(q.y * 18.0)));
+		ALBEDO = room; EMISSION = room * lit * 0.5; ROUGHNESS = 0.06; SPECULAR = 0.75;
+	} else if (part_kind == 3) {
+		float l = dot(tx.rgb, vec3(0.333));
+		ALBEDO = mix(wall, vec3(0.44, 0.41, 0.36), 0.55) * clamp(0.55 + l * 2.6, 0.55, 1.25);
+		NORMAL_MAP = texture(t_normal, UV).rgb;
+	} else if (part_kind == 4) {
+		float l = dot(tx.rgb, vec3(0.333)); float pick = fract(a * 11.0);
+		vec3 stone = mix(wall, vec3(0.46, 0.43, 0.38), 0.6);
+		ALBEDO = pick < 0.4 ? tx.rgb * 1.6 : stone * clamp(0.75 + l * 7.0, 0.7, 1.2);
+		NORMAL_MAP = texture(t_normal, UV).rgb;
+	} else {
+		ALBEDO = tx.rgb; NORMAL_MAP = texture(t_normal, UV).rgb; ROUGHNESS = 0.55;
+	}
+}
