@@ -174,6 +174,7 @@ void fragment() {
 	pane = max(pane, sheen);
 	// Roof faces carry their block's roof colour in COLOR.rgb and its share in UV.x (city_level._box).
 	col = mix(col, wall * mix(1.0, 0.85 + 0.3 * fract(COLOR.a * 13.7), UV.x), roof);
+	col = mix(col, vec3(0.17, 0.165, 0.16) * (0.85 + 0.3 * fract(COLOR.a * 13.7)), roof * step(UV.x, 0.001) * 0.85);   // no roof colour of its own: grey felt
 	// Flat roofs: strips of felt, patches, and water stains.
 	vec2 rp = lp.xz * unit_m; float strip = floor(rp.x / 1.1);
 	float rh = fract(sin(dot(vec2(strip, floor(rp.y / 7.0)) + COLOR.a * 37.0, vec2(12.9898, 78.233))) * 43758.5453);

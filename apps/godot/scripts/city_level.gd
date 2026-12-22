@@ -655,7 +655,7 @@ func _stream(l: float) -> void:
 
 ## One street tree, 7 m tall: the wood of a modelled tree (fine) or a plain trunk, and cards of its
 ## photographed leaves where its leaves grow. COLOR.g marks the crown, COLOR.r the trunk's own bark.
-func _tree_mesh(fine: bool) -> ArrayMesh:
+func _tree_mesh(fine := true) -> ArrayMesh:
 	const K := 1.55
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	if fine:

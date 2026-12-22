@@ -479,7 +479,7 @@ static func band(l: float, a: float, b: float, c: float, d: float) -> float:
 	return smoothstep(a, b, l) * (1.0 - smoothstep(c, d, l))
 
 func update(l: float, view_m: float, px_m: float, _a: float) -> void:
-	var dt := get_process_delta_time()
+	var dt := minf(get_process_delta_time(), 1.0 / 60.0)   # a slow frame must not fling the Moon along its orbit
 	t += dt
 	var mpu: float = view_m / rig.VIEW_UNITS
 	var px_u := px_m / mpu   # render units per pixel

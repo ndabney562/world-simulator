@@ -29,7 +29,8 @@ void fragment() {
 	vec3 leaf = lt.rgb * mix(vec3(1.0, 1.15, 0.9), vec3(1.7, 1.5, 0.9), v_rnd) * v_in;
 	ALBEDO = mix(COLOR.r > 0.5 ? texture(trunk_tex, UV).rgb : texture(branch_tex, UV).rgb, leaf, crown);
 	vec2 cell = fract(UV * 2.0) - 0.5;
-	ALPHA = mix(1.0, lt.a * step(length(cell), 0.49), crown);   // each card is round: no straight cuts at its edge
+	lt.a *= step(length(cell), 0.49);   // each card is round: no straight cuts at its edge
+	ALPHA = mix(1.0, lt.a, crown);
 	ALPHA_SCISSOR_THRESHOLD = 0.5;
 	BACKLIGHT = vec3(0.10, 0.13, 0.04) * crown;
 	ROUGHNESS = 0.9;
