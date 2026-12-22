@@ -733,7 +733,7 @@ func update(l: float, _view_m: float, px_m: float, a: float) -> void:
 	bmat.set_shader_parameter("near_cut", smoothstep(2.95, 2.7, l) if rig and _mesh_off == Vector3.ZERO else 0.0)
 	bmat.set_shader_parameter("near_low", smoothstep(2.05, 1.8, l) if rig and _mesh_off == Vector3.ZERO else 0.0)
 	if rig and l < 3.0 and _mesh_off == Vector3.ZERO:
-		var yw: float = rig.yaw * smoothstep(-0.5, 1.5, l)
+		var yw: float = rig.view_yaw()
 		bmat.set_shader_parameter("sight", Vector2(tan(deg_to_rad(rig.pitch_for(l))), minf(0.3 * pow(10.0, l), 14.0)))
 		bmat.set_shader_parameter("focus_g", Vector2(rig.world_e, -rig.world_n))
 		bmat.set_shader_parameter("cam_g", Vector2(-sin(yw), cos(yw)))

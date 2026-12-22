@@ -8,6 +8,7 @@ const L_MAX := Scales.BUILT_MAX
 const L_MIN := Scales.BUILT_MIN
 const CAM_DIST := 10.0
 const FOV := 40.0
+const STREET_OFF := 0.17     # how far off the line of the street the camera stands (radians)
 const VIEW_UNITS := 2.0 * CAM_DIST * 0.36397  # tan(20 deg): view height at the focus, in units
 const SUN := Vector3(0.52, 0.62, 0.59)
 
@@ -27,6 +28,7 @@ var mask_k := 0.0
 var day := 0.0
 const R0 := 2.6          # reproduction number with no interventions
 var yaw := 0.0
+var street_yaw := 0.0         # the turn that looks down the focus person's street (set once their street is known)
 var touches := {}   # touch index -> position, for two-finger pinch on iPhone
 var pinch_d := 0.0
 var pinch_a := 0.0   # angle between two fingers: twisting turns the view
@@ -304,7 +306,7 @@ static func walk_ends(a: Vector2, u := Vector2(1, 0)) -> Vector2:
 ## A drag at street scale walks along the road: sideways drags move with the finger, and up
 ## drags walk forward when the view looks along the street. A two-finger twist turns the view.
 func walk(rel: Vector2) -> void:
-	var a := yaw * smoothstep(-0.5, 1.5, L)
+	var a := view_yaw()
 	var vp := get_viewport()
 	var h := vp.get_visible_rect().size.y if vp else float(ProjectSettings.get_setting("display/window/size/viewport_height"))
 	var px_m := pow(10.0, L) / h
@@ -598,10 +600,48 @@ func _pinch_dist() -> float:
 	var k := touches.keys()
 	return (touches[k[0]] as Vector2).distance_to(touches[k[1]])
 
+## How far the view has come down into the street (1) from the plan above it or the close-up below it (0).
+static func street_k(l: float) -> float: return smoothstep(2.4, 1.5, l) * smoothstep(-0.1, 0.7, l)
+
+## The camera's whole turn: the user's own, plus the street's.
+func view_yaw() -> float: return yaw * smoothstep(-0.5, 1.5, L) + street_yaw * street_k(L)
+
+## The turn that puts the camera behind a person who faces along u (east, south), a little out over the road (to_road),
+## so the street runs away ahead.
+static func street_turn(u: Vector2, to_road: Vector2) -> float:
+	var g := -u * cos(STREET_OFF) + to_road * sin(STREET_OFF)
+	return atan2(-g.x, g.y)   # local +X is south, +Z is west
+
+## How far (m) the road beside the person runs clear along u: the view is worth more the longer it is.
+func _sight_along(u: Vector2, n: Vector2) -> float:
+	var d := 0.0
+	while d < 160.0:
+		var open := false
+		for w in [3.0, 6.0, 9.0]: open = open or city.kerb_at(anchor_g + u * (d + 8.0) + n * w) < 0.0
+		if not open: break
+		d += 8.0
+	return d
+
+var _look_for := []   # the place street_yaw was worked out for
+var _look_to := 0.0
+
+func _look_down_street(dt: float) -> void:
+	if city == null or not city.has_method("kerb_at") or not city_streets(): return
+	var at := [anchor_g, road_dir, city.builds]
+	if at != _look_for:
+		_look_for = at
+		var n := Vector2(-road_dir.y, road_dir.x)
+		if n.y < 0.0: n = -n
+		if not Terrain.at_home(anchor_g) and city.kerb_at(anchor_g - n * 3.0) < city.kerb_at(anchor_g + n * 3.0): n = -n
+		var u := road_dir if road_dir.y <= 0.0 else -road_dir   # looking away from the south, as the plan view does
+		if _sight_along(-u, n) > _sight_along(u, n) + 40.0: u = -u
+		_look_to = street_turn(u, n)
+	street_yaw = _look_to if street_k(L) < 0.01 else lerp_angle(street_yaw, _look_to, 1.0 - exp(-dt * 2.0))
+
 ## Camera pitch above the horizon for a given L (degrees).
 func pitch_for(l: float) -> float:
 	# Down to eye level along the street: buildings on the camera's side sink away (building.gdshader near_cut).
-	var keys := [[-3.2, 50.0], [-1.9, 40.0], [-0.8, 0.0], [0.2, 5.0], [0.6, 13.0], [1.1, 20.0], [1.6, 34.0], [2.2, 56.0], [3.6, 56.0], [5.0, 64.0], [6.6, 78.0], [9.4, 78.0], [11.0, 58.0], [19.6, 58.0], [21.0, 48.0]]
+	var keys := [[-3.2, 50.0], [-1.9, 40.0], [-0.8, 0.0], [0.2, 5.0], [0.6, 6.0], [1.1, 9.0], [1.6, 24.0], [2.2, 56.0], [3.6, 56.0], [5.0, 64.0], [6.6, 78.0], [9.4, 78.0], [11.0, 58.0], [19.6, 58.0], [21.0, 48.0]]
 	if l <= keys[0][0]: return keys[0][1]
 	for i in range(1, keys.size()):
 		if l <= keys[i][0]:
@@ -646,7 +686,8 @@ func _process(dt: float) -> void:
 	var free := smoothstep(-0.5, 1.5, L)
 	# Wrap only while the orbit is fully free (same view), so zooming in turns the short way home without a jump.
 	if free >= 1.0: yaw = wrapf(yaw, -PI, PI)
-	var a := yaw * free
+	_look_down_street(dt)
+	var a := view_yaw()
 	if free < 0.001: yaw = 0.0
 	if L < SPACE_L - 0.2: tilt = lerpf(tilt, 0.0, 1.0 - exp(-dt * 3.0))
 	var p := clampf(deg_to_rad(pitch_for(L)) + tilt * smoothstep(SPACE_L - 0.2, SPACE_L, L), -1.45, 1.45)
@@ -654,6 +695,7 @@ func _process(dt: float) -> void:
 	cam.position = dir * CAM_DIST
 	var up := Vector3.UP if p < 1.5 else Vector3(-cos(a), 0, -sin(a))
 	cam.look_at(Vector3.ZERO, up)
+	cam.v_offset = 0.17 * VIEW_UNITS * street_k(L)   # the person in the lower third, the street and sky above
 	env.ambient_light_energy = lerpf(0.75, 1.25, smoothstep(3.2, 2.4, L) * smoothstep(-0.6, 0.4, L))   # down in a street, walls and paving light the shade
 	sky_mat.set_shader_parameter("day", smoothstep(5.3, 4.3, L))
 	sky_mat.set_shader_parameter("micro", smoothstep(-3.6, -3.9, L))
