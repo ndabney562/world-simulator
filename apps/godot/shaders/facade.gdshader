@@ -75,8 +75,8 @@ void fragment() {
 		vec3 rw = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
 		float az = atan(rw.x, rw.z) * 5.0; float roofs = 0.10 + 0.22 * fract(sin(floor(az)) * 437.5);
 		vec3 mir = mix(vec3(0.07, 0.065, 0.06), mix(vec3(0.62, 0.70, 0.78), vec3(0.25, 0.42, 0.66), clamp(rw.y, 0.0, 1.0)), smoothstep(roofs - 0.02, roofs + 0.02, rw.y));
-		float fr = 0.10 + 0.75 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-		ALBEDO = room * (1.0 - fr); EMISSION = room * lit * 0.4 + mir * fr * 0.8; ROUGHNESS = 0.12; SPECULAR = 0.3;
+		float fr = 0.20 + 0.72 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+		ALBEDO = room * (1.0 - fr); EMISSION = room * lit * 0.4 + mir * fr * 1.05; ROUGHNESS = 0.12; SPECULAR = 0.02;   // its reflection is the one drawn above
 	} else if (part_kind == 3) {
 		float l = dot(tx.rgb, vec3(0.333));
 		ALBEDO = mix(wall, vec3(0.44, 0.41, 0.36), 0.55) * clamp(0.55 + l * 2.6, 0.55, 1.25);

@@ -925,23 +925,29 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 	if not street and snap:
 		var sn := _osm_snap(c, grounds)
 		street = street_found(sn); c = sn[0]; walk_lim = sn[1]; u = sn[2]
+	# A wide street keeps its width: the person stands further from its middle.
+	var mid := c + road_c(u); var own_hw := StreetNet.OWN_HW
+	if street and not Terrain.at_home(c):
+		var room := StreetNet.own_width(mid, u, grounds); own_hw = room.x
+		# 1.4 m in from the kerb, or up to 2.2 m where the pavement is wide enough to keep clear of the wall.
+		c -= Vector2(-u.y, u.x) * (own_hw - StreetNet.OWN_HW + clampf(room.y - 3.2, 0.0, 0.8))
 	# With the map in, a street is visited only on a mapped street (or at home); an in-place build
 	# (street in view, snap owed) keeps the land check until the move.
-	var out := {"anchor": c, "req": req, "osm": true, "street": street or (not snap and street_ok(c)), "snap_owed": not snap and not Terrain.at_home(c), "walk_lim": walk_lim, "road_dir": u}
+	var out := {"anchor": c, "req": req, "osm": true, "street": street or (not snap and street_ok(c)), "snap_owed": not snap and not Terrain.at_home(c), "walk_lim": walk_lim, "road_dir": u, "road_mid": mid}
 	var ll := Terrain.lat_lon(c)
 	out["style"] = BuildingStyle.name_for(ll.x, ll.y)
 	var st: Dictionary = BuildingStyle.STYLES[out["style"]]
 	var home := Terrain.at_home(c)
 	var hole := street_hole(c)
 	# The road the person stands beside is kept clear of buildings.
-	var strip := PackedVector2Array(); var rc := c + road_c(u); var acr := Vector2(-u.y, u.x)
+	var strip := PackedVector2Array(); var rc := mid; var acr := Vector2(-u.y, u.x)
 	for k in [[-22.3, -3.5], [22.3, -3.5], [22.3, 3.5], [-22.3, 3.5]]: strip.append(rc + u * k[0] + acr * k[1])
 	var strip_bb := Rect2(strip[0], Vector2.ZERO)
 	for q in strip: strip_bb = strip_bb.expand(q)
 	# The map image and the close-up streets do not need the buildings: they are made alongside.
 	var extra := [null, {}]
 	var side_ids := [WorkerThreadPool.add_task(func(): extra[0] = OsmTiles.raster(c, RADIUS_M, 1024, grounds), true),
-		WorkerThreadPool.add_task(func(): extra[1] = StreetNet.build(c, grounds, unit_m, road_y(home) + 0.012, rc if street and not home else Vector2.INF, hole if home else Rect2(), hash(Vector2i(roundi(ll.x * 1e4), roundi(ll.y * 1e4))), ll.y < -30.0), true)]
+		WorkerThreadPool.add_task(func(): extra[1] = StreetNet.build(c, grounds, unit_m, road_y(home) + 0.012, rc if street and not home else Vector2.INF, hole if home else Rect2(), hash(Vector2i(roundi(ll.x * 1e4), roundi(ll.y * 1e4))), ll.y < -30.0, own_hw), true)]
 	var tints: Array = st["walls"]; var hr: Vector2 = st["h"]
 	var plan := []   # each building's arguments; the walls and roofs are then made in shares side by side
 	# Spots taken by buildings (4 m cells round c), so trees keep off them.

@@ -193,4 +193,13 @@ void fragment() {
 	NORMAL_MAP_DEPTH = (1.0 - smoothstep(0.05, 0.6, px_m)) * (1.0 - pane) * (1.0 - flat_part);
 	ROUGHNESS = mix(0.9, 0.08, pane);
 	METALLIC = pane * mix(0.5, 0.0, clamp(sheen, 0.0, 1.0)); SPECULAR = 0.5 + 0.3 * sheen;
+	if (sheen > 0.0) {
+		// A pane mirrors the houses opposite, and the sky only above their roofs: the sky's own reflection knows no houses.
+		vec3 rw = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
+		float az = atan(rw.x, rw.z) * 5.0; float tops = 0.14 + 0.22 * fract(sin(floor(az)) * 437.5);
+		vec3 mir = mix(vec3(0.09, 0.08, 0.072) * (0.7 + 0.6 * fract(sin(floor(az * 3.0)) * 91.7)), mix(vec3(0.62, 0.70, 0.78), vec3(0.25, 0.42, 0.66), clamp(rw.y, 0.0, 1.0)), smoothstep(tops - 0.02, tops + 0.02, rw.y));
+		float fr = (0.10 + 0.6 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0)) * sheen;
+		ALBEDO *= 1.0 - fr; EMISSION = EMISSION * (1.0 - fr) + mir * fr;
+		SPECULAR = mix(SPECULAR, 0.02, sheen); METALLIC *= 1.0 - sheen;
+	}
 }

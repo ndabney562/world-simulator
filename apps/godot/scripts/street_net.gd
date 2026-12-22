@@ -11,7 +11,33 @@ const PROPS_R := 80.0      # hydrants, bins and the like stand this near the per
 const WALKED := ["primary", "secondary", "tertiary", "minor"]   # roads with pavements, parking and lamps
 const PEOPLE_R := 190.0
 const PEOPLE_MAX := 260
-const OWN_HW := 4.6        # half width of the street the focus person stands beside
+const OWN_HW := 4.6        # half width of the street the focus person stands beside, where the houses leave no more
+
+## Half the width of the road at q running along u, kerb to kerb, from the gap between the houses: they keep a pavement
+## of about 30% of it (at most 4.5 m), the road has the rest. y: that pavement's width.
+static func own_width(q: Vector2, u: Vector2, grounds: Array) -> Vector2:
+	var walls := []
+	for g in grounds:
+		for bl in g["buildings"]:
+			var ring: PackedVector2Array = bl[0][0]
+			if ring[0].distance_to(q) > 150.0: continue
+			for i in ring.size():
+				var a := ring[i]; var b := ring[(i + 1) % ring.size()]
+				if Geometry2D.get_closest_point_to_segment(q, a, b).distance_to(q) < 40.0: walls.append([a, b])
+	var gaps := []
+	for sd in [Vector2(-u.y, u.x), Vector2(u.y, -u.x)]:
+		var side := []
+		for k in range(-6, 7):
+			var o := q + u * 5.0 * k; var near := INF
+			for w in walls:
+				var x = Geometry2D.segment_intersects_segment(o, o + sd * 24.0, w[0], w[1])
+				if x != null: near = minf(near, o.distance_to(x))
+			if near < INF: side.append(near)
+		if side.size() >= 4: side.sort(); gaps.append(side[side.size() / 4])   # the ones that stand out into the street
+	if gaps.is_empty(): return Vector2(OWN_HW, 3.0)
+	var gap: float = gaps.min()
+	var hw := clampf(gap - clampf(gap * 0.3, 1.5, 4.5), OWN_HW, 10.5)
+	return Vector2(hw, gap - hw)
 
 ## Half the roadway in metres, kerb to kerb, with a parking lane each side where there is room for one.
 static func half_w(cls: String) -> float:
@@ -45,7 +71,7 @@ static func _beside(ln: PackedVector2Array, hw: float, c: Vector2, u: Vector2) -
 	return out
 
 ## Everything near anchor c. own: a point on the road the focus person stands beside (INF: none). gy is the height (m) of the ground there.
-static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vector2, hole: Rect2, seed_: int, americas := true) -> Dictionary:
+static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vector2, hole: Rect2, seed_: int, americas := true, own_hw := OWN_HW) -> Dictionary:
 	var rng := RandomNumberGenerator.new(); rng.seed = seed_
 	var box := Rect2(c - Vector2(HALF, HALF), Vector2(HALF, HALF) * 2.0)
 	# Buildings at 1 m: nothing is put inside one, and a lane between houses is as narrow as it is.
@@ -83,7 +109,7 @@ static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vec
 				for i in ln.size() - 1: cum.append(cum[i] + ln[i].distance_to(ln[i + 1]))
 				if cum[-1] < 1.0: continue
 				var hw := half_w(rd[1])
-				if own != Vector2.INF and _near(ln, own) < 2.5: hw = OWN_HW
+				if own != Vector2.INF and _near(ln, own) < 2.5: hw = own_hw
 				elif WALKED.has(rd[1]):   # an old narrow lane: as wide as the houses leave it
 					var tight := 0; var tried := 0; var s := 6.0
 					while s < cum[-1]:
@@ -97,6 +123,7 @@ static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vec
 				if hw < 2.0 and rd[1] == "service": continue   # a lane mapped along the pavement itself: they walk there
 				hw = maxf(hw, 2.5)
 				rds.append([ln, cum, hw, rd[1], []])
+	rds.sort_custom(func(a, b): return _near(a[0], c) < _near(b[0], c))   # the counts below run out far off, not here
 	_junctions(rds)
 	var out := {"near_img": _kerb_map(box.position, rds, paths), "near_rect": Vector4(box.position.x, box.position.y, 2.0 * HALF, 1.0 if not rds.is_empty() else 0.0)}
 	out["props"] = {}
@@ -150,7 +177,7 @@ static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vec
 		for sg in [-1.0, 1.0]:
 			if hw >= 4.5:
 				s = rng.randf_range(2.0, 7.0)
-				var fill := 0.8 if hw < 7.0 else 0.5
+				var fill := 0.8 if hw < 7.0 else 0.72
 				while s < total - 3.0:
 					var a := at(ln, cum, s); var d: Vector2 = a[1] * -sg   # facing the way that side drives
 					var p: Vector2 = a[0] + Vector2(-a[1].y, a[1].x) * sg * (hw - 1.05)
@@ -170,7 +197,7 @@ static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vec
 			# Street trees between the lamps, each in a square of soil, where the houses leave their crowns room.
 			s = (9.0 if sg > 0.0 else 23.0) + 9.7 - 29.0
 			while s < total:
-				if s > 0.0 and cls != "primary" and rng.randf() < leafy:
+				if s > 0.0 and rng.randf() < leafy:
 					var a := at(ln, cum, s); var sd: Vector2 = Vector2(-a[1].y, a[1].x) * sg
 					var p: Vector2 = a[0] + sd * (hw + 1.0)
 					if box.has_point(p) and open.call(s, 5.0) and clear.call(p + sd * 1.6) and clear.call(p) and p.distance_to(me) > 7.0:

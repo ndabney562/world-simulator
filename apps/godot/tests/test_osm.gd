@@ -102,19 +102,19 @@ func _initialize() -> void:
 	var a0: Vector2 = out["anchor"]
 	check(a0 != c0 and a0.distance_to(c0) < City.SNAP_R + 10.0 and not Terrain.at_home(a0), "away from home the street moves onto a real street (%s from %s)" % [a0, c0])
 	var road_ok := false
-	var on_road: Vector2 = a0 + City.road_c(out["road_dir"])   # a street may run any way
+	var on_road: Vector2 = out["road_mid"]; var road_u: Vector2 = out["road_dir"]   # a street may run any way and be any width
+	check(a0.distance_to(on_road) < 16.0 and absf((a0 - on_road).dot(road_u)) < 3.0, "the person stands beside that road (%s, %s)" % [a0, on_road])
 	for rd in OsmTiles.to_ground(t, d)["roads"]:
 			var ln: PackedVector2Array = rd[0]
 			for i in ln.size() - 1:
 				if Geometry2D.get_closest_point_to_segment(on_road, ln[i], ln[i + 1]).distance_to(on_road) < 0.5: road_ok = true
 	check(road_ok, "the hand-built road lies on a street of the map")
 	# No building is drawn in the hand-built road.
-	var hole: Rect2 = City.street_hole(a0)
 	var inside := 0
 	var bv: PackedVector3Array = out["bv"]
 	for i in range(0, bv.size(), 3):
 		var gp := Vector2(-bv[i].z, bv[i].x) * 10.0
-		if hole.has_point(gp): inside += 1
+		if absf((gp - on_road).dot(road_u)) < 22.2 and absf((gp - on_road).cross(road_u)) < 3.45: inside += 1
 	check(inside == 0, "no building stands in the hand-built road (%d vertices)" % inside)
 	check(out.get("street", false), "a street found on the map can be visited")
 	# Map data that comes in while the street is in view: the city is rebuilt round the same anchor.
