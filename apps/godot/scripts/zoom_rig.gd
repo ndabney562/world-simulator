@@ -423,10 +423,7 @@ func _clamp_targets() -> void:
 	elif resumed: _resume_L = INF
 	var ae := anchor_g.x if L_target <= 3.0 else 0.0
 	var an := -anchor_g.y if L_target <= 3.0 else 0.0
-	# While the zoom is going in, it lines up over the street early, above the rooftops: closing in
-	# later would carry the camera sideways through buildings.
-	var in_by := 0.6 * smoothstep(0.02, 0.2, L - L_target) if L < 3.3 else 0.0
-	var k := _clamp_k(world_e_t - ae, world_n_t - an, world_reach(L_target - in_by))
+	var k := _clamp_k(world_e_t - ae, world_n_t - an, world_reach(L_target))
 	world_e_t = ae + (world_e_t - ae) * k; world_n_t = an + (world_n_t - an) * k
 	if walking(L_target):
 		var ends := walk_ends(anchor_g, road_dir).min(walk_lim)   # a mapped street also ends where it ends or turns
@@ -566,6 +563,12 @@ func _update_focus(dt: float) -> void:
 	# Zooming in past the street returns to the person the body scales are built around; zooming
 	# out of the skin returns to the spot on her hand the person view shows.
 	if L_target < 1.8: world_e_t = anchor_g.x + walk_e; world_n_t = -anchor_g.y
+	# Going on down to the street, the view lines up over it early, above the rooftops: closing in
+	# later would carry the camera sideways through buildings.
+	elif L_target < 2.3 and L > L_target + 0.02:
+		var r := world_reach(L_target - 0.5); var dv := Vector2(world_e_t - anchor_g.x, world_n_t + anchor_g.y)
+		var kk := _clamp_k(dv.x, dv.y, r)
+		world_e_t = anchor_g.x + dv.x * kk; world_n_t = -anchor_g.y + dv.y * kk
 	# Zooming in from a walk: hold at the street until the view is back on the person, so the body
 	# scales open on her hand and not on an empty stretch of road.
 	# Held until she is centred on both axes (a re-centred walk can leave a north offset too).
@@ -621,7 +624,7 @@ func _process(dt: float) -> void:
 		L_target = demo_l(demo_t); L = L_target
 		if _city_hold(was): L = maxf(L, minf(was, CITY_HOLD_L)); demo_t -= dt   # the plan waits with the view
 		if demo_acts.is_empty():   # a dive comes down onto the person, and holds for the street, as a player's zoom does
-			if L > HOLD_L or L < was: L_target = minf(L, demo_l(demo_t + 0.5))   # a player's target runs ahead of the view
+			if L > HOLD_L or L < was: L_target = minf(L, demo_l(demo_t + 1.0))   # a player's target runs ahead of the view
 			_update_focus(dt)
 			if _resume_L < INF and L < HOLD_L: L = maxf(L, minf(was, HOLD_L)); demo_t -= dt
 		if demo_t > demo_keys[-1][0]: get_tree().quit()

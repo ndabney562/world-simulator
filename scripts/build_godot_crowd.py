@@ -5,7 +5,7 @@ positions and normals per frame (a vertex animation texture), so one draw call m
 Run: blender -b -P scripts/build_godot_crowd.py -- <folder with the clip .fbx files; man.fbx, the T-pose, one up> [share of faces kept]
 Writes apps/godot/assets/crowd/<name>.glb, <name>-far.glb (thinner still) and a .bin for each (half floats, RGBA: FRAMES rows of positions in
 metres for the walk, FRAMES for standing, then the same rows of normals). crowd.json holds walk speed and time.
-Then: godot --headless --path apps/godot -s res://../../scripts/pack_godot_crowd.gd turns each .bin into a texture.
+Then: godot --headless --path apps/godot -s "$PWD/scripts/pack_godot_crowd.gd" turns each .bin into a texture.
 """
 import json, math, os, struct, sys
 import bpy

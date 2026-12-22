@@ -19,3 +19,8 @@ Streamed while playing and kept in a capped cache on the device (`scripts/earth_
 | Ground heights, whole world | [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/) | Open data; [attribution list](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) |
 
 Original code and the procedural city, skin and cell art are Noah's (MIT, see `LICENSE`).
+
+## Streets and crowd (2026-12-21)
+
+- `assets/textures/road_asphalt_*`, `pavement_slabs_*`: Poly Haven [asphalt_02](https://polyhaven.com/a/asphalt_02) and [concrete_pavement](https://polyhaven.com/a/concrete_pavement), CC0, resized to 1024 px.
+- `assets/crowd/`: five Microsoft Rocketbox avatars and two of the library's motion clips (walk, stand), MIT licence, reduced and baked to vertex animation by `scripts/build_godot_crowd.py`.

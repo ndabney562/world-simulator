@@ -19,6 +19,8 @@ The only quality gate is Noah's rating on his iPhone (8/10 before anything is ad
   own street anchor, titles follow the focus)
 - Map data test: `godot --headless --path apps/godot -s tests/test_osm.gd` (a real OpenStreetMap tile of Bay Ridge
   as a fixture, no network: decoding, the ground image, a city build from it, the street on a real street, titles)
+- Street test: `godot --headless --path apps/godot -s tests/test_street_net.gd` (kerbs, parked cars, lamps, markings,
+  people on the pavement and never through the person in view)
 - Frames: `godot --path apps/godot -- --shots=7.0,5.2,3.4,1.0 --out=<dir>` (one PNG per zoom value; run windowed)
 - Demo and frame times: `godot --path apps/godot -- --demo` (about 103 s: outbreak at 1.5 s, a pause at every power of ten
   (`DEMO_KEYS`), masks switched on at the street, the vaccine at the virus, then back out to the Earth; `DEMO_ACTS`;
