@@ -41,6 +41,17 @@ func _initialize() -> void:
 		if Geometry2D.get_closest_point_to_segment(me, p, p + f * way).distance_to(me) < 0.95: through += 1
 	check(bad == 0, "nobody starts in the roadway (%d do)" % bad)
 	check(through == 0, "nobody walks through the person in view (%d do)" % through)
+	# The person walks on along their pavement, and nobody's way crosses theirs; passers-by go a whole block, not round in circles in view.
+	var leg: float = out["leg"]; check(leg > 15.0, "the pavement is clear for a real walk (%.0f m)" % leg)
+	var u := Vector2.LEFT; var on_way := 0; var long_ := 0; var near_ := 0   # the road's direction for a person on this side of it (CityLevel.road_c)
+	for i in out["people_xf"].size():
+		var x: Transform3D = out["people_xf"][i]; var p: Vector2 = ground.call(x); var f := Vector2(-x.basis.z.z, x.basis.z.x).normalized(); var way: float = out["people_cd"][i].a * 100.0
+		for k in 13:
+			var q := me - u * leg * k / 12.0
+			if Geometry2D.get_closest_point_to_segment(q, p, p + f * way).distance_to(q) < 0.85: on_way += 1; break
+		if way > 0.0 and absf(p.y) < 12.0 and p.x < 90.0: near_ += 1; long_ += int(way > 60.0)
+	check(on_way == 0, "nobody is in the way as they walk (%d are)" % on_way)
+	check(near_ > 5 and long_ >= near_ * 0.8, "passers-by on their street go the length of the block (%d of %d)" % [long_, near_])
 	# Everyone going about: those on one stretch keep their distance the whole way round, out and back.
 	var close := INF
 	for t in [0.0, 7.3, 19.1, 42.7]:

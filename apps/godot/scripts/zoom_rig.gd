@@ -288,6 +288,7 @@ func city_streets() -> bool: return city != null and city.get("streets") != null
 var walk_lim := Vector2(INF, INF)   # west/east walk limits from the city's mapped street (INF: none)
 const WALK_PACE := 2.0   # metres walked per metre of view a drag crosses
 var walk_e := 0.0   # metres walked east of the person along the road; back to 0 off the street scales
+var leg := 0.0                     # metres the person can walk along the pavement before stopping (street_net)
 var road_dir := Vector2(1, 0)       # the way the person's road runs (east, south)
 var _walk_dir := Vector2(1, 0)      # the way of the walk last added to the target
 var walk_applied := 0.0   # the walk added to world_e_t last time, taken out before the anchor is checked

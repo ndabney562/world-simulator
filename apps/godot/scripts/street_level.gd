@@ -10,9 +10,10 @@ var street: Node3D
 var person: Node3D
 ## The person whose hand is the focus differs from place to place: one of the textured rigged people, who
 ## walks up and down the sidewalk while the street is in view and stands still as the camera dives to the hand.
-const CAST := ["r0", "r1", "r2", "r3", "r4"]
+const CAST := ["r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10"]
 ## Rigged people (Microsoft Rocketbox, MIT), all on the same Bip01 skeleton: rN is RIGS[N].
-const RIGS := ["female-adult-01", "male-adult-01", "female-adult-03", "male-adult-03", "female-adult-05"]
+const RIGS := ["female-adult-01", "male-adult-01", "female-adult-03", "male-adult-03", "female-adult-05",
+	"male-adult-04", "female-adult-08", "male-adult-12", "female-adult-17", "male-adult-17", "female-adult-15"]
 var cast := ""                    # who stands at the focus now
 var hand_m := Vector3.ZERO        # the hand's point in the person's own model space, standing
 var focus_sk: Skeleton3D = null
@@ -121,9 +122,17 @@ func set_focus(k: String) -> void:
 	_set_overlay(person, vrim)
 	mo = Motion.new(focus_sk, _to_person(focus_sk))
 	_pose(focus_sk, focus_ids); stood = mo.now(); _turn_wrist(); mo.pose(stood); hand_m = _live_hand()
-	if not _strolls.has(k): _strolls[k] = Stroll.new(mo, Motion.set_of(RIGS[int(k.substr(1))]), 4, int(k.substr(1)))
-	walk = _strolls[k]; walk.mo = mo
+	_leg = -1.0; _walk_for(rig.leg if rig != null else 0.0)
 	_place(0.0)
+
+var _leg := -1.0
+## The round for a pavement clear for leg metres: strides enough to use it, four at the least.
+func _walk_for(leg: float) -> void:
+	if leg == _leg: return
+	var ri := int(cast.substr(1)); var set_ := Motion.set_of(RIGS[ri]); var step: float = mo.stride(set_["walk"][ri % 4])
+	var n := maxi(4, int((leg - 2.0) / step)); var id := "%s/%d" % [cast, n]
+	if not _strolls.has(id): _strolls[id] = Stroll.new(mo, set_, n, ri)
+	walk = _strolls[id]; walk.mo = mo; _leg = leg
 
 var hand_skin: ShaderMaterial = null
 static var _tones := {}   # cast key -> the colour of their hand
@@ -157,7 +166,7 @@ func _dress_hand(k: String) -> void:
 	var body := mi.get_active_material(best).duplicate(); body.next_pass = hand_skin; mi.set_surface_override_material(best, body)
 	if rig != null: rig.skin_tone = _tones[k]
 
-static var _strolls := {}   # cast key -> their round, worked out once
+static var _strolls := {}   # cast key and strides -> their round, worked out once
 
 ## The rigged figure's right hand in its own model space, as posed now.
 ## Standing for the camera the wrist is turned as far as a wrist goes, so the back of the hand faces the view, knuckles
@@ -228,18 +237,32 @@ func _place(still: float) -> void:
 func animate_focus(l: float, dt: float) -> void:
 	_still = move_toward(_still, 0.0 if l > 0.3 else 1.0, dt * (1.6 if l > 0.3 else 3.2))
 	var s := smoothstep(0.0, 1.0, _still)
+	if rig != null and rig.leg != _leg and stroll_t < float(walk.parts[1][2]): _walk_for(rig.leg)   # the street came in: while they stand, every round is the same
 	stroll_t += dt * (1.0 - s)
 	var a := walk.at(stroll_t); _amp = a[3] * (1.0 - s)
 	stroll = a[2].z; aside = -a[2].x
 	yaw = lerp_angle(heading - PI / 2.0 + a[1], heading * smoothstep(0.3, 1.0, l), s)
-	var p: Array = Motion.mix(a[0], stood, s)
+	var p: Array = Motion.mix(walk.glance(a[0], stroll_t, a[3]), stood, s)
 	mo.pose(p)
 	var lift := mo.feet() * (1.0 - s)
 	if absf(lift) > 1e-5: mo.pose(p, lift)
+	_blink(Time.get_ticks_msec() / 1000.0 if dt > 0.0 else 0.0)
 	_place(maxf(s, smoothstep(0.3, -0.3, l)))   # however fast the dive, the hand is there for the camera
 	var off := turn(Vector3(stroll, 0.0, aside))
 	street.position = street_base - off
 	crowd.position = -off.rotated(Vector3.UP, heading)
+
+## The eyelids: shut for a moment every few seconds. Their bones sit at the lids' edges, so the upper one goes down to the
+## lower one, over the front of the eye.
+func _blink(t: float) -> void:
+	var i := floorf(t / 3.1); var at_ := t - i * 3.1 - fposmod(sin(i * 78.233) * 43758.5453, 1.0) * 2.6
+	var k := smoothstep(0.0, 0.07, at_) * smoothstep(0.24, 0.12, at_)
+	for sd in ["L", "R"]:
+		var top := focus_sk.find_bone("Bip01 %sEyeBlinkTop" % sd); var low := focus_sk.find_bone("Bip01 %sEyeBlinkBottom" % sd)
+		if top < 0 or low < 0: continue
+		var a := focus_sk.get_bone_rest(top).origin; var b := focus_sk.get_bone_rest(low).origin
+		focus_sk.set_bone_pose_position(top, a + ((b - a) * 0.8 + Vector3(0.0, 0.25 * a.distance_to(b), 0.0) * sin(k * PI * 0.75)) * k)
+		focus_sk.set_bone_pose_position(low, b + (a - b) * 0.1 * k)
 
 var _amp := 0.0       # how much she is walking, 0..1
 var _still := 0.0     # 1: she stands for the camera at her hand

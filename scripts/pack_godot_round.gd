@@ -98,7 +98,7 @@ func _round(rig: String) -> void:
 				var o := (pv[i] - c).normalized(); nv[i] = (o + nv[i] * (0.25 if nv[i].dot(o) > 0.0 else -0.25)).normalized()
 			a[Mesh.ARRAY_NORMAL] = nv; a[Mesh.ARRAY_TANGENT] = null
 			var hm := ShaderMaterial.new(); hm.shader = load("res://shaders/hair.gdshader"); hm.resource_name = mat.resource_name
-			hm.set_shader_parameter("albedo", mat.albedo_texture); hm.set_shader_parameter("tint", TINT[rig]); mat = hm
+			hm.set_shader_parameter("albedo", mat.albedo_texture); hm.set_shader_parameter("tint", TINT.get(rig, Vector3.ONE)); mat = hm
 		for k in [Mesh.ARRAY_COLOR, Mesh.ARRAY_TEX_UV2, Mesh.ARRAY_CUSTOM0, Mesh.ARRAY_CUSTOM1, Mesh.ARRAY_CUSTOM2, Mesh.ARRAY_CUSTOM3]: a[k] = null   # nothing the materials use
 		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if per == 8 else 0)
 		out.surface_set_material(s, mat); out.surface_set_name(s, mat.resource_name); line += " %d->%d" % [mi.mesh.surface_get_array_index_len(s) / 3, out.surface_get_array_index_len(s) / 3]

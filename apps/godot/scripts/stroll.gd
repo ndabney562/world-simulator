@@ -113,6 +113,19 @@ func at(t: float) -> Array:
 	if second: face += PI; e = leg - e
 	return [pose, face, e, amp]
 
+## Looks about as they walk (k_ 1; a stander's clip has looks of its own): every few seconds the head goes to something else along the street, the neck part of the way with it.
+func glance(p: Array, t: float, k_: float) -> Array:
+	var i := floorf(t / 3.4); var s := smoothstep(0.0, 0.55, t - i * 3.4)
+	var a := lerpf(_look(i - 1.0), _look(i), s) * k_; var out := p.duplicate(); var names: Array = Motion.info()["bones"]
+	for b in [["Bip01 Neck", 0.4], ["Bip01 Head", 1.0]]:
+		var k: int = names.find(b[0]) + 1
+		if k > 0: out[k] = Quaternion(Vector3.UP, a * b[1]) * (p[k] as Quaternion)
+	return out
+
+static func _look(i: float) -> float:
+	var r := fposmod(sin(i * 12.9898 + 4.1) * 43758.5453, 1.0)
+	return 0.0 if r < 0.4 else (r - 0.7) * 1.8   # ahead as often as not, else up to 30 degrees to a side
+
 static func _spin(p: Array, a: float) -> Array:
 	var q := Quaternion(Vector3.UP, a); var out := [q * (p[0] as Vector3)]
 	for i in range(1, p.size()): out.append(q * (p[i] as Quaternion))

@@ -20,7 +20,9 @@ The only quality gate is Noah's rating on his iPhone (8/10 before anything is ad
 - Map data test: `godot --headless --path apps/godot -s tests/test_osm.gd` (a real OpenStreetMap tile of Bay Ridge
   as a fixture, no network: decoding, the ground image, a city build from it, the street on a real street, titles)
 - Street test: `godot --headless --path apps/godot -s tests/test_street_net.gd` (kerbs, parked cars, lamps, markings,
-  people on the pavement and never through the person in view)
+  people on the pavement, walking whole blocks and never through the person in view)
+- Shops and crowd test: `godot --headless --path apps/godot -s tests/test_shops_and_crowd.gd` (no shop repeats a near neighbour's
+  sign, no double of the person in view near them)
 - Frames: `godot --path apps/godot -- --shots=7.0,5.2,3.4,1.0 --out=<dir>` (one PNG per zoom value; run windowed)
 - Demo and frame times: `godot --path apps/godot -- --demo` (about 103 s: outbreak at 1.5 s, a pause at every power of ten
   (`DEMO_KEYS`), masks switched on at the street, the vaccine at the virus, then back out to the Earth; `DEMO_ACTS`;
@@ -31,7 +33,7 @@ The only quality gate is Noah's rating on his iPhone (8/10 before anything is ad
 - `--no-earth` shows the painted ground instead of the satellite photos; tiles are cached in `user://earth`.
 - Recording: `godot --path apps/godot --write-movie zoom.avi --fixed-fps 60 -- --demo`, then
   `ffmpeg -i zoom.avi -c:v libx264 -pix_fmt yuv420p -crf 20 zoom.mp4`
-- Other flags: `--focus=<b|r0|r1|r2|r3|r4>` (always this person at the focus; otherwise each place picks one), `--outbreak=<0..1>` (start already spread), `--masks`, `--vax` (interventions already on), `--L=<value>` (start zoom),
+- Other flags: `--focus=<r0..r10>` (always this person at the focus; otherwise each place picks one), `--outbreak=<0..1>` (start already spread), `--masks`, `--vax` (interventions already on), `--L=<value>` (start zoom),
   `--world=<east>,<north>` (metres from the start point), `--micro=<y>,<z>` (metres along the skin), `--yaw=<radians>`, `--nohud`,
   `--bench` (hold L for 300 frames and print frame times), `--hide=<node class or name>` (drop parts, to find costs)
 
@@ -87,7 +89,7 @@ Planck length, -34.8) and readable units for all of it; every scale is now built
 
 Levels: `space_level` (everything above Earth: places each part in metres round a centre that moves
 from Earth to the Sun to the Milky Way's middle as you zoom out), `planet_level` (1000 km units), `city_level` (10 m), `street_level` (1 m; the hand-built
-72nd St block and person-b, whose right hand is the focus), `skin_level` (1 mm), `cell_level` (10 µm), `molecule_level` and `subatomic_level` (the nucleus to the Planck length: parts placed in metres round the focus).
+street people and the one person at the focus, whose right hand it goes into), `skin_level` (1 mm), `cell_level` (10 µm), `molecule_level` and `subatomic_level` (the nucleus to the Planck length: parts placed in metres round the focus).
 
 ## The outbreak
 
@@ -160,7 +162,7 @@ frames, mostly the whole Earth and the end of the cell level).
 Fixed since the first pass: blurry mid-zoom Earth (crisp coast and towns), patch edges and lakes,
 rowhouses as fences (face winding), wall then blank frame (person on the far sidewalk, steep pitch,
 near-side buildings hidden below L 1.75, city plate moved under the street), focus on a pocket
-(now the back of person-b's hand).
+(now the back of the focus person's hand).
 
 Open:
 

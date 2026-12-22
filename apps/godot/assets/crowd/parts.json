@@ -18,5 +18,29 @@
  "male-adult-03": {
   "low": 0.0096,
   "top": 0.0617
+ },
+ "female-adult-08": {
+  "low": 0.0554,
+  "top": 0.21
+ },
+ "female-adult-15": {
+  "low": 0.0211,
+  "top": 0.071
+ },
+ "female-adult-17": {
+  "low": 0.2887,
+  "top": 0.2531
+ },
+ "male-adult-04": {
+  "low": 0.0368,
+  "top": 0.034
+ },
+ "male-adult-12": {
+  "low": 0.1653,
+  "top": 0.0685
+ },
+ "male-adult-17": {
+  "low": 0.0323,
+  "top": 0.1536
  }
 }

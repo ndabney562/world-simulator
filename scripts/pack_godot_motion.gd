@@ -1,12 +1,13 @@
 extends SceneTree
 ## Turns motion.bin (build_godot_motion.py) into motion.res, and gives every crowd mesh the bone weights of the full
 ## model it was thinned from, plus a texture of its bones' matrices in every row of the clips: <rig>_bones.res,
-## <rig>.res and <rig>-far.res. Run: godot --headless --path apps/godot -s "$PWD/scripts/pack_godot_motion.gd" -- <motion.bin>
+## <rig>.res and <rig>-far.res. Run: godot --headless --path apps/godot -s "$PWD/scripts/pack_godot_motion.gd" -- [motion.bin]
 const DIR := "res://assets/crowd/"
 func _initialize() -> void:   # not _init: a skeleton only takes a pose inside the running tree
 	var info: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DIR + "motion.json"))
-	var img := Image.create_from_data(info["bones"].size() + 1, int(info["rows"]), false, Image.FORMAT_RGBAH, FileAccess.get_file_as_bytes(OS.get_cmdline_user_args()[0]))
-	img.convert(Image.FORMAT_RGBAF); print("motion ", img.get_size(), " ", error_string(ResourceSaver.save(img, DIR + "motion.res", ResourceSaver.FLAG_COMPRESS)))
+	if OS.get_cmdline_user_args().size() > 0:   # new clips; without them only the people are packed again
+		var img := Image.create_from_data(info["bones"].size() + 1, int(info["rows"]), false, Image.FORMAT_RGBAH, FileAccess.get_file_as_bytes(OS.get_cmdline_user_args()[0]))
+		img.convert(Image.FORMAT_RGBAF); print("motion ", img.get_size(), " ", error_string(ResourceSaver.save(img, DIR + "motion.res", ResourceSaver.FLAG_COMPRESS)))
 	var Street = load("res://scripts/street_level.gd"); var Mo = load("res://scripts/motion.gd")
 	for rig in Street.RIGS: await _pack(rig, Mo, info)
 	quit()

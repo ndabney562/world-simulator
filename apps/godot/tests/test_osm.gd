@@ -261,6 +261,16 @@ func _initialize() -> void:
 		st.animate_focus(1.5, round_s / 200.0)
 		span = maxf(span, absf(st.stroll)); wide = maxf(wide, absf(st.aside))
 	check(span < 7.0 * 1.1 + 0.6 and wide < 0.6 and absf(st.stroll) < 0.3 and absf(st.aside) < 0.1, "after 10 rounds she is back where she started (%.2f m, widest %.2f along, %.2f across)" % [st.stroll, span, wide])
+	# Where the pavement is clear for 24 m she uses it: one long walk, never past its end, and exactly back.
+	st.set_focus("r2"); rig0.leg = 24.0; st.set_focus("r0")
+	var far_ := 0.0; var on := 0.0; var longest := 0.0; var over_ := 0.0; round_s = st.walk.half * 2.0
+	for i in int(round_s / 0.05):
+		st.animate_focus(1.5, 0.05); far_ = minf(far_, st.stroll); over_ = maxf(over_, st.stroll)
+		on = on + 0.05 if st._amp > 0.9 else 0.0; longest = maxf(longest, on)
+	st.stroll_t = round_s; st.animate_focus(1.5, 0.0)
+	check(far_ < -17.0 and far_ > -24.5 and over_ < 0.6 and longest > 9.0, "a long clear pavement is walked in one go (%.1f m, %.1f s without a stop)" % [-far_, longest])
+	check(absf(st.stroll) < 0.3 and absf(st.aside) < 0.1, "and she comes back to where she was (%.2f, %.2f)" % [st.stroll, st.aside])
+	rig0.leg = 0.0; st.set_focus("r2"); st.set_focus("r0")
 	# Real steps, for everyone: a foot that bears weight stays where it was put, and both arms swing. In a walk one foot
 	# always bears weight, so whichever moves less in a moment must hardly move (the swinging one may skim lower).
 	for k in Street.CAST:
@@ -340,8 +350,8 @@ func _initialize() -> void:
 		var ped: Node3D = Street.rig_model(ri)
 		var pmi: MeshInstance3D = Street._first_mesh(ped)
 		var psk: Skeleton3D = ped.find_children("*", "Skeleton3D", true, false)[0]
-		var ok := pmi.mesh.get_surface_count() == 3 and psk.find_bone("Bip01 R Hand") >= 0
-		var hair_ok := false
+		var hair_ok: bool = pmi.mesh.get_surface_count() == 2 and Street.RIGS[ri] in ["male-adult-12", "male-adult-17"]   # shaved or under a cap: hair on the head itself
+		var ok := pmi.mesh.get_surface_count() == (2 if hair_ok else 3) and psk.find_bone("Bip01 R Hand") >= 0
 		for si in pmi.mesh.get_surface_count():
 			var acm: Material = pmi.get_active_material(si); var m := acm as BaseMaterial3D
 			if acm.resource_name.ends_with("opacity"):

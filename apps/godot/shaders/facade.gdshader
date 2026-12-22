@@ -37,6 +37,29 @@ void vertex() {
 	}
 	VERTEX.y -= drop * length(MODEL_MATRIX[2].xyz) / length(MODEL_MATRIX[1].xyz);   // a bay is stretched to its storey
 }
+// Stocked shelves, p in metres along and up the wall: runs of the same packet side by side, each run its own width, height,
+// colour and label, with the dark gap above them. px is a pixel's size in metres: past it the packets melt into their mean.
+vec3 shelves(vec2 p, float seed, vec3 wallc, float px) {
+	float pitch = 0.36; float row = floor(p.y / pitch); float y = p.y - row * pitch;
+	vec3 mean_c = mix(wallc, vec3(0.19, 0.16, 0.13), 0.6);
+	if (y < 0.03) return mix(vec3(0.24, 0.19, 0.14), mean_c, smoothstep(0.02, 0.08, px));
+	float sx = p.x + fract(row * 0.37 + seed * 7.0) * 0.6; float run = floor(sx / 0.62); vec2 k = vec2(run + seed * 91.0, row);
+	float a = fract(sin(dot(k, vec2(12.99, 78.23))) * 43758.5); float b = fract(a * 57.3); float c = fract(a * 131.7);
+	float n = floor(4.0 + 5.0 * b); float w = 0.62 / n; float cell = fract(sx / w); float one = fract(sin((floor(sx / w) + row * 17.0) * 12.9 + seed * 311.0) * 43758.5);
+	float tall = (0.15 + 0.15 * c) * (0.96 + 0.06 * one); float top = y - 0.03;
+	vec3 back = wallc * 0.32;
+	if (one < 0.07 || top > tall) return mix(back, mean_c, smoothstep(0.02, 0.08, px));   // sold out, or the gap above
+	vec3 g = a < 0.18 ? vec3(0.50, 0.47, 0.40) : a < 0.32 ? vec3(0.055, 0.075, 0.14) : a < 0.46 ? vec3(0.30, 0.055, 0.04) : a < 0.58 ? vec3(0.05, 0.12, 0.07) : a < 0.72 ? vec3(0.34, 0.24, 0.14) : a < 0.84 ? vec3(0.42, 0.29, 0.07) : vec3(0.09, 0.085, 0.08);
+	float side = abs(cell - 0.5) * 2.0; float v = top / tall;
+	if (b > 0.45) g *= 0.45 + 0.65 * sqrt(max(1.0 - side * side, 0.0));   // tins and jars are round, boxes flat
+	else g *= 0.92 + 0.12 * one;
+	if (v > 0.22 && v < 0.68 && side < (b > 0.45 ? 2.0 : 0.76)) g = mix(g, dot(g, vec3(0.33)) > 0.25 ? vec3(0.16, 0.05, 0.04) : vec3(0.48, 0.45, 0.38), 0.72);
+	if (v > 0.40 && v < 0.50 && side < 0.55) g *= 0.45;                   // a line of print
+	if (b > 0.45 && v > 0.90) g = vec3(0.30, 0.29, 0.27);                 // the lid
+	g *= mix(1.0, 0.25, smoothstep(0.86, 1.0, side)) * (0.72 + 0.28 * smoothstep(0.0, 0.12, v));
+	return mix(g, mean_c, smoothstep(0.02, 0.08, px));
+}
+
 void fragment() {
 	if (alpha < 0.999 && alpha < fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))))) discard;
 	vec3 wall = tint.rgb; float a = tint.a;
@@ -136,19 +159,17 @@ void fragment() {
 			vec3 nx = normalize((VIEW_MATRIX * vec4(bay_x, 0.0)).xyz);
 			vec3 uy = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz); vec3 nz = normalize(cross(nx, uy));
 			vec2 slip = -vec2(dot(VIEW, nx), dot(VIEW, uy)) / max(abs(dot(VIEW, nz)), 0.06);
+			float px = length(fwidth(mp.xy));
 			vec2 p0 = vec2(mp.x + (tint.g > 0.25 && tint.g < 0.9 ? 6.0 : 3.0), mp.y); float wide = tint.g > 0.9 ? 3.0 : 6.0;
 			vec2 tm = vec2((slip.x > 0.0 ? wide : 0.0) - p0.x, (slip.y > 0.0 ? 3.0 : 0.05) - p0.y) / (slip + 1e-4 * sign(slip + 1e-6));
 			float dep = min(5.0, min(tm.x, tm.y)); vec2 hit = p0 + slip * dep;
 			vec3 wallc = mix(vec3(0.44, 0.41, 0.35), vec3(0.34, 0.24, 0.15), q3.y); vec3 room;
 			if (dep >= 4.99) {
-				vec2 g2 = vec2(hit.x * 4.2, hit.y * 2.6); float r = fract(sin(dot(floor(g2) + id * 91.0, vec2(12.99, 78.23))) * 43758.5);
-				room = mix(wallc, vec3(0.08) + 0.42 * fract(vec3(r * 13.0, r * 29.0, r * 47.0)) * vec3(1.0, 0.85, 0.7), step(0.2, fract(g2.y)) * step(0.12, fract(g2.x)) * step(hit.y, 2.1) * 0.85);
+				room = hit.y < 2.16 ? shelves(hit, id, wallc, px) : wallc;
 			} else if (dep == tm.y && slip.y > 0.0) room = vec3(0.45, 0.43, 0.39) + 1.6 * step(abs(fract(hit.x * 0.5) - 0.5), 0.06) * step(0.3, fract(dep));
 			else if (dep == tm.y) room = mix(vec3(0.16, 0.10, 0.06), vec3(0.22, 0.21, 0.20), step(0.5, q3.z)) * (0.85 + 0.3 * step(0.5, fract(hit.x)));
 			else {   // the side walls are stocked too
-				vec2 g2 = vec2(dep * 4.2, hit.y * 2.6); float r = fract(sin(dot(floor(g2) + id * 53.0, vec2(12.99, 78.23))) * 43758.5);
-				room = mix(wallc * 0.8, vec3(0.08) + 0.40 * fract(vec3(r * 13.0, r * 29.0, r * 47.0)) * vec3(1.0, 0.85, 0.7), step(0.2, fract(g2.y)) * step(0.12, fract(g2.x)) * step(hit.y, 2.1) * step(0.3, dep) * 0.85);
-				if (hit.y < 2.1 && dep > 0.3 && fract(g2.y) < 0.2) room = vec3(0.20, 0.13, 0.08);
+				room = hit.y < 2.16 && dep > 0.3 ? shelves(vec2(dep, hit.y), id + 0.31, wallc, px * 2.0) : wallc * 0.8;
 			}
 			room *= mix(0.9, 0.4, dep / 5.0);
 			// What stands in the window is round: bottles, dressed figures, jars and tins, or fruit and flowers, by the sign's trade.
@@ -175,7 +196,7 @@ void fragment() {
 					float across = off / rad; float lit = 0.35 + 0.65 * sqrt(1.0 - across * across); vec3 g;
 					if (trade == 0) { g = r < 0.45 ? vec3(0.022, 0.05, 0.022) : r < 0.7 ? vec3(0.10, 0.045, 0.012) : vec3(0.32, 0.30, 0.20); if (y > tall * 0.18 && y < tall * 0.46) g = mix(vec3(0.62, 0.58, 0.48), vec3(0.30, 0.05, 0.05), step(0.75, fract(r * 9.0))); if (y > tall * 0.88) g = vec3(0.25, 0.04, 0.05); g += 0.35 * smoothstep(0.12, 0.0, abs(across + 0.45)); }
 					else if (trade == 1) { g = y < 0.10 ? vec3(0.2) : y > 1.38 ? vec3(0.52, 0.48, 0.42) : y < 0.62 ? 0.06 + 0.3 * vec3(fract(r * 13.0), fract(r * 13.0), fract(r * 17.0)) : mix(vec3(fract(r * 23.0)) * 0.45 + 0.04, 0.05 + 0.4 * fract(vec3(r * 23.0, r * 37.0, r * 51.0)), 0.35); g *= 0.9 + 0.1 * sin(across * 9.0 + y * 6.0); }
-					else if (trade == 2) { g = 0.10 + 0.5 * fract(vec3(r * 17.0, r * 31.0, r * 53.0)) * vec3(1.0, 0.88, 0.74); if (abs(y / tall - 0.5) < 0.22) g = mix(g, vec3(0.62, 0.60, 0.54), 0.75); if (y > tall - 0.02) g = vec3(0.45, 0.43, 0.40); }
+					else if (trade == 2) { g = r < 0.35 ? vec3(0.05, 0.08, 0.13) : r < 0.55 ? vec3(0.32, 0.06, 0.045) : r < 0.75 ? vec3(0.06, 0.13, 0.08) : vec3(0.36, 0.26, 0.15); if (abs(y / tall - 0.5) < 0.22) g = mix(g, vec3(0.62, 0.60, 0.54), 0.75); if (y > tall - 0.02) g = vec3(0.45, 0.43, 0.40); }
 					else { g = r < 0.4 ? vec3(0.55, 0.10, 0.05) : r < 0.6 ? vec3(0.60, 0.30, 0.03) : r < 0.8 ? vec3(0.28, 0.40, 0.06) : vec3(0.62, 0.48, 0.10); g += 0.12 * smoothstep(0.4, 0.0, length(vec2(across + 0.35, (y - 0.1) / 0.075))); }
 					room = g * lit * mix(1.25, 0.75, d); got = true;
 				}

@@ -20,6 +20,9 @@ uniform float protect = 0.0;
 uniform sampler2D parts : filter_linear_mipmap;   // r skin, g trousers, b top (scripts/build_godot_crowd_masks.py)
 uniform float mean_top = 0.3;    // each garment's mean brightness in its photograph
 uniform float mean_low = 0.1;
+uniform vec3 eye = vec3(0.0);     // the camera, and how far it is from the person in view: anyone much nearer it than they are fades
+uniform float eye_d = 0.0;
+varying float near_fade;
 const float WALK_R = 0.35;
 varying float sick; varying float shade; varying vec3 dye; varying vec3 rest;
 varying float phone;   // 0 the figure, 1 the phone's case, 2 its screen (UV.x 10, 11)
@@ -60,6 +63,7 @@ void vertex() {
 	mat3 spin = mat3(vec3(cos(face), 0.0, -sin(face)), vec3(0.0, 1.0, 0.0), vec3(sin(face), 0.0, cos(face)));
 	VERTEX = spin * (m * vec4(VERTEX, 1.0)).xyz * tall * grow + vec3(at.x, 0.0, at.y);
 	if (phone > 0.5 && (walk || clip.z < 0.5)) VERTEX = vec3(at.x, 0.0, at.y);   // no phone in this hand: folded to a point
+	near_fade = eye_d > 0.0 ? smoothstep(0.30, 0.50, distance((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, eye) / eye_d) : 1.0;
 	NORMAL = normalize(spin * mat3(m) * NORMAL);
 	dye = vec3(fract(rnd * 17.3), fract(rnd * 47.9), fract(rnd * 83.3));
 	shade = fract(rnd * 31.1);
@@ -79,6 +83,7 @@ vec3 low_dye(float r) {
 void fragment() {
 	vec4 t = texture(body, UV);
 	if (cut > 0.5 && t.a < 0.5) discard;
+	if (near_fade < 0.99 && fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711056, 0.00583715)))) > near_fade) discard;
 	if (!FRONT_FACING) NORMAL = -NORMAL;
 	vec3 tone = skin_tone(dye.x);
 	if (dress > 0.5) {

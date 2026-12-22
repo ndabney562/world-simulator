@@ -194,12 +194,12 @@ func _apply_streets(r: Dictionary) -> void:
 	ground.set_shader_parameter("kerb", WALK_Y - road_y(home))
 	marks.mesh = null
 	var fc: Dictionary = r.get("facade", {})
-	var by := Terrain.to_local(r["anchor"]) / unit_m
+	var by := Terrain.to_local(_way_mid(r)) / unit_m; var more := float(r.get("leg", 0.0)) * 0.25   # the middle of the person's walk
 	for q in kit:
 		var p := String(q).trim_suffix("-far"); var all: Array = fc.get(p, [[] as Array[Transform3D], PackedColorArray(), PackedColorArray()])
 		var f := [[] as Array[Transform3D], PackedColorArray(), PackedColorArray()]
 		for i in all[0].size():
-			var o: Vector3 = all[0][i].origin; var fine: bool = not kit.has(p + "-far") or Vector2(o.x - by.x, o.z - by.z).length() * unit_m < Facade.FINE_R
+			var o: Vector3 = all[0][i].origin; var fine: bool = not kit.has(p + "-far") or Vector2(o.x - by.x, o.z - by.z).length() * unit_m < Facade.FINE_R + more
 			if fine == (q == p): for k in 3: f[k].append(all[k][i])
 		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true; mm.use_colors = true
 		mm.mesh = kit_mesh[q]; mm.instance_count = f[0].size()
@@ -216,12 +216,15 @@ func _apply_streets(r: Dictionary) -> void:
 		var up := PackedVector3Array(); up.resize(r["mark_v"].size()); up.fill(Vector3.UP); arr[Mesh.ARRAY_NORMAL] = up
 		var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr); marks.mesh = m
 	lamps.multimesh = _multimesh(StreetNet.lamp_mesh(), r["lamps"], func(_i): return Color())
-	var at := Terrain.to_local(r["anchor"]) / unit_m
+	var at := Terrain.to_local(_way_mid(r)) / unit_m
 	_split([cmesh_fine, cmesh], parked, r["pxf"], r["pcd"], at, 1)
 	var meshes := walkers.map(func(w): return w.get_meta("mesh"))
 	_split(meshes, walkers, r["people_xf"], r["people_cd"], at, Street.RIGS.size(), int(Street.focus_pick(r["anchor"]).substr(1)))
 
 ## Deals instances out to kinds x (near, far) batches: the finer model where it can be seen to be finer.
+## The middle of the stretch the person in view walks from r's anchor (stroll.gd: against the road's direction first).
+static func _way_mid(r: Dictionary) -> Vector2: return r["anchor"] - (r.get("road_dir", Vector2.ZERO) as Vector2) * float(r.get("leg", 0.0)) * 0.5
+
 func _split(meshes: Array, nodes: Array[MultiMeshInstance3D], xf: Array[Transform3D], cd: PackedColorArray, at: Vector3, kinds: int, not_near := -1) -> void:
 	var tx := []; var tc := []
 	for i in nodes.size(): tx.append([] as Array[Transform3D]); tc.append(PackedColorArray())
@@ -482,7 +485,7 @@ func _apply(r: Dictionary) -> void:
 	if st: ground.set_shader_parameter("g_osm", st)
 	ground.set_shader_parameter("g_osm_rect", _osm_rect)
 	if rig and rig.earth: rig.earth.set_streets(st, _osm_rect)
-	if rig: rig.anchor_g = built_anchor; rig.anchor_ok = built_street; rig.walk_lim = r.get("walk_lim", Vector2(INF, INF)); rig.road_dir = r.get("road_dir", Vector2(1, 0))
+	if rig: rig.anchor_g = built_anchor; rig.anchor_ok = built_street; rig.walk_lim = r.get("walk_lim", Vector2(INF, INF)); rig.road_dir = r.get("road_dir", Vector2(1, 0)); rig.leg = float(r.get("leg", 0.0))
 	roofs = r.get("tops", PackedFloat32Array()); roofs_at = r["anchor"]
 	builds += 1
 
@@ -758,6 +761,8 @@ func update(l: float, _view_m: float, px_m: float, a: float) -> void:
 	streets.visible = sg > 0.0 and not _stale and streets.get_meta("on", false)
 	markmat.set_shader_parameter("alpha", sg)
 	for w in walkers.size(): walkers[w].visible = l < (2.6 if w < Street.RIGS.size() else 2.5)
+	if rig and rig.cam and rig.cam.is_inside_tree():   # whoever passes right in front of the camera fades out of the way
+		for m in crowd_mats: m.set_shader_parameter("eye", rig.cam.global_position); m.set_shader_parameter("eye_d", rig.cam.global_position.length())
 	for m in crowd_mats:
 		m.set_shader_parameter("grow", smoothstep(2.5, 2.2, l)); m.set_shader_parameter("outbreak", rig.outbreak_local); m.set_shader_parameter("protect", pr)
 		m.set_shader_parameter("masks", rig.mask_k); m.set_shader_parameter("vaxed", rig.vax_k * 0.3)
