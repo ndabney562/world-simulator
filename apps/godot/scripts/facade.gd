@@ -85,7 +85,7 @@ static func build(plan: Array, c: Vector2, unit_m: float, kerb: Callable, brick:
 				for f in floors: put.call(pat[k % 2] if front else "up_small", k, g0 + f * 3.0 * sy, sy)
 				put.call("crown", k, h - (0.45 if low else 0.7), 0.65 if low else 1.0)
 				bays += floors + 1
-				if floors > 0 and not front and rng.randf() < 0.25: put.call("aircon", k + 0.5, g0 + (rng.randi() % floors) * 3.0 * sy + 0.1, 1.0, 1.0, 0.19)
+				if floors > 0 and (not front and rng.randf() < 0.25 or front and not brick and h < 24.0 and rng.randf() < 0.3): put.call("aircon", k + 0.5, g0 + (rng.randi() % floors) * 3.0 * sy + 0.1, 1.0, 1.0, 0.19)
 			if brick and front and floors >= 4 and n >= 3 and rng.randf() < 0.55:
 				var ek := clampf(0.5 + rng.randi() % n, 0.8, n - 0.8)
 				for f in floors:

@@ -91,6 +91,33 @@ void fragment() {
 		walk *= 1.0 + (0.2 * g_hash(floor(su / 1.5)) - 0.1) * (1.0 - smoothstep(0.04, 0.2, fw)) * (1.0 - smoothstep(4.0, 6.0, mu.r));
 		vec2 gc = floor(q * 2.3); vec2 gq = fract(q * 2.3) - vec2(0.3) - 0.4 * vec2(g_hash(gc), g_hash(gc + 5.0));
 		walk *= 1.0 - 0.45 * step(0.8, g_hash(gc + 1.0)) * (1.0 - smoothstep(0.03, 0.06, length(gq))) * (1.0 - smoothstep(0.02, 0.08, fw));
+		// Wear: squares relaid in fresher or older concrete, cracks across some, spills, grime along the joints and the kerb,
+		// a steel cellar hatch or a small cover now and then, leaves and scraps gathered at the kerb. All averages out from above.
+		float close = (1.0 - smoothstep(0.03, 0.14, fw)) * (1.0 - smoothstep(6.0, 7.0, mu.r));
+		vec2 sc = floor(su / 1.5); vec2 sq = fract(su / 1.5); float sr = g_hash(sc + 41.0); float iron = 0.0;
+		walk *= mix(vec3(1.0), sr > 0.90 ? vec3(1.22, 1.21, 1.18) : sr < 0.12 ? vec3(0.74, 0.735, 0.74) : vec3(1.0), close);
+		walk *= 1.0 - 0.28 * close * (1.0 - smoothstep(0.0, 0.10, min(min(sq.x, 1.0 - sq.x), min(sq.y, 1.0 - sq.y)))) * g_noise(q * 5.0);
+		float ck = g_hash(sc + 77.0);
+		if (ck > 0.80 && fw < 0.05) {
+			float line = sq.y - mix(0.25, 0.75, fract(ck * 57.0)) - (sq.x - 0.5) * (fract(ck * 91.0) - 0.5) - 0.16 * (g_noise(su * 4.0 + 9.0) - 0.5) - 0.05 * (g_noise(su * 19.0) - 0.5);
+			walk *= 1.0 - 0.62 * (1.0 - smoothstep(0.003, 0.006 + fw * 0.8, abs(line))) * (1.0 - smoothstep(0.02, 0.05, fw));
+		}
+		float spill = smoothstep(0.62, 0.74, g_fbm(q * 0.9 + 31.0)); walk *= 1.0 - 0.30 * spill * close;
+		walk *= 1.0 - 0.25 * close * (1.0 - smoothstep(0.2, 0.9, mu.r)) * (0.5 + 0.5 * mid);
+		vec2 hc = floor(dq / vec2(13.5, 60.0)); float hr = g_hash(hc + 21.0);
+		vec2 hq = vec2(dq.x - (hc.x + 0.25 + 0.5 * hr) * 13.5, mu.r - 2.75); vec2 he = vec2(0.75, 0.55) - abs(hq);
+		float hatch = step(0.45, hr) * step(0.0, min(he.x, he.y)) * close;
+		vec2 cq = vec2(dq.x - (hc.x + 0.8) * 13.5, mu.r - 0.75); float plate = step(max(abs(cq.x), abs(cq.y)), 0.17) * close;
+		iron = max(hatch, plate);
+		float tread = step(0.72, max(sin((hq.x + hq.y) * 90.0) * step(0.0, sin(hq.x * 45.0)), sin((hq.x - hq.y) * 90.0) * step(sin(hq.x * 45.0), 0.0)));
+		vec3 steel = vec3(0.155, 0.15, 0.145) * (0.75 + 0.5 * mid) * (1.0 + 0.35 * tread * (1.0 - smoothstep(0.004, 0.02, fw)));
+		steel *= 1.0 - 0.6 * step(abs(hq.x), 0.008 + fw * 0.5) * hatch - 0.5 * hatch * step(min(he.x, he.y), 0.03);
+		walk = mix(walk, steel, iron);
+		vec2 lc = floor(q * 7.0); vec2 lq = fract(q * 7.0) - 0.3 - 0.4 * vec2(g_hash(lc + 2.0), g_hash(lc + 8.0)); float la = g_hash(lc + 13.0) * 6.283;
+		lq = mat2(vec2(cos(la), sin(la)), vec2(-sin(la), cos(la))) * lq; float lr = g_hash(lc + 4.0);
+		float leafy = 0.30 * (1.0 - smoothstep(0.1, 1.1, mu.r)) * smoothstep(0.35, 0.6, g_noise(q * 0.6 + 3.0)) + 0.012;
+		float leaf = step(1.0 - leafy, lr) * (1.0 - smoothstep(0.8, 1.0, length(lq * vec2(5.0, 9.0)))) * (1.0 - smoothstep(0.015, 0.05, fw)) * close;
+		walk = mix(walk, g_hash(lc + 6.0) < 0.85 ? mix(vec3(0.17, 0.10, 0.035), vec3(0.12, 0.13, 0.035), g_hash(lc + 7.0)) : vec3(0.42, 0.42, 0.40), leaf);
 		walk *= 0.72 + 0.5 * big;
 		vec3 stone = vec3(0.36, 0.35, 0.33) * (0.75 + 0.4 * mid) * (1.0 - 0.6 * step(fract(along / 1.8), 0.012));
 		vec3 bl = textureGrad(t_detail, q / 2.3, dFdx(pm) / 2.3, dFdy(pm) / 2.3).rgb;
@@ -106,7 +133,7 @@ void fragment() {
 		top = mix(top, walk, (1.0 - smoothstep(-fw, fw, mu.a)) * step(3.5, mu.r));
 		top = mix(stone, top, smoothstep(0.17, 0.19 + fw, mu.r));
 		if (on_top) {
-			c2 = top; r2 = 0.88;
+			c2 = top; r2 = mix(0.88, 0.5, iron * step(mu.r, 3.5));
 			// Lit where the pavement really is, so a shadow starts at the foot that casts it.
 			LIGHT_VERTEX = VERTEX + VIEW * (k * per_m * length(toward) / up);
 		} else if (e_road > 0.0 && k > 0.0) {
