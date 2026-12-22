@@ -69,6 +69,7 @@ var tilt := 0.0                # extra camera pitch (radians) set by dragging at
 var _ter_task := -1
 var _ter_out := {}
 const CELL_REACH := 0.1        # metres you can travel through the cells from where you entered (the lattice streams)
+var skin_tone := Vector3(0.51, 0.315, 0.235)   # the focus person's skin, linear (street_level.set_focus)
 const MICRO_REACH := 0.1       # metres of skin you can travel over the back of the hand
 var cam: Camera3D
 var env: Environment
@@ -143,8 +144,9 @@ static func make_env(sky_m: ShaderMaterial) -> Environment:
 	e.fog_aerial_perspective = 0.6   # fog itself is switched on per frame for the street and city views (_process)
 	return e
 
+var lens := CameraAttributesPractical.new()
 func _ready() -> void:
-	cam = Camera3D.new(); cam.fov = FOV; cam.near = 0.05; cam.far = 20000.0
+	cam = Camera3D.new(); cam.attributes = lens; cam.fov = FOV; cam.near = 0.05; cam.far = 20000.0
 	add_child(cam)
 	sun = make_sun(); add_child(sun)
 	var we := WorldEnvironment.new()
@@ -206,6 +208,8 @@ func _ready() -> void:
 				# Stop rendering it but keep it in the tree, so level scripts that touch it stay valid.
 				if c.get_class() == h or c.name == h: _no_render(c)
 	if shots.size() > 0: _run_shots()
+	# Still frames, recordings and timings are always at full resolution.
+	elif not bench and not OS.has_feature("movie") and DisplayServer.get_name() != "headless": add_child(load("res://scripts/frame_keeper.gd").new())
 
 func _run_shots() -> void:
 	for s in shots:
@@ -634,9 +638,22 @@ static func street_sun(u: Vector2, to_road: Vector2) -> Vector3:
 	var g := (to_road * 0.8 + u * 0.6).normalized()
 	return Vector3(g.y * cos(0.75), sin(0.75), -g.x * cos(0.75))
 
+## Of the places the sun could stand, over the road and ahead and higher if need be, the nearest to street_sun from which
+## it reaches most of the pavement ahead: a street in the houses' shade looks flat. lit(ground point offset, bearing, rise) -> bool.
+static func street_sun_past(u: Vector2, to_road: Vector2, lit: Callable) -> Vector3:
+	var best := street_sun(u, to_road); var top := -1.0
+	for up in [0.75, 0.88, 1.02]:
+		for a in [0.93, 0.7, 1.16, 0.45, 1.4, 0.22, 1.7, 1.95]:   # radians from straight ahead toward the road
+			var g := u * cos(a) + to_road * sin(a); var n := 0
+			for s in 9: n += int(lit.call(u * (s * 7.0 - 4.0), g, tan(up)))
+			var score: float = n / 9.0 - 0.10 * absf(a - 0.93) - 0.5 * (up - 0.75)
+			if score > top: top = score; best = Vector3(g.y * cos(up), sin(up), -g.x * cos(up))
+	return best
+
 ## The sun at view height l: the globe's own (SUN) from space, the street's by the time shadows show (L 3).
 static func sun_at(l: float, street: Vector3) -> Vector3:
-	var k := smoothstep(5.2, 3.3, l) if street != Vector3.ZERO else 0.0
+	# Close up on the skin it is a studio lamp from the upper left again: a street's sun can lie flat along the hand.
+	var k := smoothstep(5.2, 3.3, l) * smoothstep(-1.4, -0.8, l) if street != Vector3.ZERO else 0.0
 	return SUN.normalized().slerp(street.normalized(), k) if k > 0.0 else SUN.normalized()
 
 var _sun_to := Vector3.ZERO   # street_sun of the place below, once its streets are known
@@ -652,7 +669,7 @@ func _look_down_street(dt: float) -> void:
 		var u := road_dir if road_dir.y <= 0.0 else -road_dir   # looking away from the south, as the plan view does
 		if _sight_along(-u, n) > _sight_along(u, n) + 40.0: u = -u
 		_look_to = street_turn(u, n)
-		if L > 3.0 or _sun_to == Vector3.ZERO: _sun_to = street_sun(u, n)   # chosen from above: no shadow swings round in the street
+		if L > 3.0 or _sun_to == Vector3.ZERO: _sun_to = street_sun_past(u, n, func(o: Vector2, g: Vector2, rise: float) -> bool: return city.sunlit(city.roofs, city.roofs_at, anchor_g + o, g, rise))   # chosen from above: no shadow swings round in the street
 	street_yaw = _look_to if street_k(L) < 0.01 else lerp_angle(street_yaw, _look_to, 1.0 - exp(-dt * 2.0))
 
 ## Camera pitch above the horizon for a given L (degrees).
@@ -714,11 +731,16 @@ func _process(dt: float) -> void:
 	cam.look_at(Vector3.ZERO, up)
 	cam.v_offset = 0.17 * VIEW_UNITS * street_k(L)   # the person in the lower third, the street and sky above
 	env.ambient_light_energy = lerpf(0.75, 1.25, smoothstep(3.2, 2.4, L) * smoothstep(-0.6, 0.4, L))   # down in a street, walls and paving light the shade
+	# At a hand the camera is a close-up lens: the street behind goes soft.
+	var soft := smoothstep(0.05, -0.55, L)
+	lens.dof_blur_far_enabled = soft > 0.0 and L > -1.45   # below, the skin sheet leaves no depth to go by
+	if lens.dof_blur_far_enabled:
+		lens.dof_blur_far_distance = CAM_DIST + 0.25 / m_per_unit; lens.dof_blur_far_transition = 1.4 / m_per_unit; lens.dof_blur_amount = 0.11 * soft
 	sky_mat.set_shader_parameter("day", smoothstep(5.3, 4.3, L))
 	sky_mat.set_shader_parameter("micro", smoothstep(-3.6, -3.9, L))
-	sky_mat.set_shader_parameter("atom", smoothstep(-8.2, -9.2, L))
+	var mh := micro_haze(L).srgb_to_linear(); sky_mat.set_shader_parameter("haze", Vector3(mh.r, mh.g, mh.b))
 	sky_mat.set_shader_parameter("deep", smoothstep(18.8, 20.2, L))
-	var sd := sun_at(L, _sun_to); var low := smoothstep(4.6, 3.3, L) * smoothstep(-3.0, -1.6, L)
+	var sd := sun_at(L, _sun_to); var low := smoothstep(4.6, 3.3, L) * smoothstep(-1.45, -0.85, L)
 	sun.look_at_from_position(sd * 10.0, Vector3.ZERO); sky_mat.set_shader_parameter("sun_dir", sd)
 	# A clear day in the street: strong sun against cooler shade, exposed for the sunlit side.
 	sun.light_energy = lerpf(1.55, 3.1, low); sun.light_color = Color(1.0, 0.88, 0.72).lerp(Color(1.0, 0.92, 0.80), low)
@@ -738,11 +760,10 @@ func _process(dt: float) -> void:
 		day += dt * 2.0
 	outbreak_local = outbreak_at(anchor_g)
 	if L < -3.3:
-		env.fog_enabled = true; env.fog_density = 0.03 * smoothstep(-3.3, -3.8, L)
-		# Inside the body the fog is dark red; among atoms it goes dark blue, so the electron clouds read.
-		env.fog_light_color = Color(0.32, 0.07, 0.09).lerp(Color(0.03, 0.04, 0.09), smoothstep(-8.2, -9.2, L))
+		env.fog_enabled = true; env.fog_density = lerpf(0.03, 0.045, smoothstep(-6.0, -7.0, L)) * smoothstep(-3.3, -3.8, L)
+		env.fog_light_color = micro_haze(L); env.fog_sun_scatter = 0.0; env.fog_aerial_perspective = 0.0
 	else:
-		env.fog_light_color = Color(0.62, 0.72, 0.84)
+		env.fog_light_color = Color(0.62, 0.72, 0.84); env.fog_sun_scatter = 0.3; env.fog_aerial_perspective = 0.6
 	for lv in levels:
 		if lv.has_method("poll"): lv.poll()
 	for lv in levels:
@@ -752,6 +773,10 @@ func _process(dt: float) -> void:
 		if lv.frame == "world": lv.position = (Vector3(world_n, 0.0, world_e) + lv.anchor_m) / m_per_unit
 		elif lv.frame == "cell": lv.position = -Vector3(0.0, micro_y - cell_oy, micro_z - cell_oz) / m_per_unit
 	if hud: hud.update(L, view_m)
+
+## What distance fades into inside the body: deep red among cells, lit mauve fluid among molecules, near black among atoms.
+static func micro_haze(l: float) -> Color:
+	return Color(0.24, 0.09, 0.11).lerp(Color(0.33, 0.25, 0.33), smoothstep(-5.6, -7.0, l)).lerp(Color(0.05, 0.06, 0.12), smoothstep(-8.2, -9.2, l))
 
 func demo_l(t: float) -> float:
 	for i in range(1, demo_keys.size()):

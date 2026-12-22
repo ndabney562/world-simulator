@@ -4,6 +4,18 @@ var fails := 0
 func check(ok: bool, what: String) -> void:
 	if not ok: fails += 1; print("FAIL: ", what)
 
+## Where someone is at time t, as crowd.gdshader moves them: up their lane, round, and back beside it.
+func _where(p: Vector2, x: Transform3D, cd: Color, t: float) -> Vector2:
+	var len := cd.a * 100.0
+	if len <= 0.0: return p
+	var f := Vector2(-x.basis.z.z, x.basis.z.x).normalized(); var right := Vector2(-x.basis.x.z, x.basis.x.x).normalized()
+	var r := StreetNet.WALK_BACK * 0.5; var all := 2.0 * (len + PI * r); var s := fposmod(cd.r + t * cd.g * 2.0 / all, 1.0) * all
+	if s < len: return p + f * s
+	if s < len + PI * r: return p + f * (len + r * sin((s - len) / r)) + right * r * (1.0 - cos((s - len) / r))
+	if s < 2.0 * len + PI * r: return p + f * (2.0 * len + PI * r - s) + right * 2.0 * r
+	var a := (s - 2.0 * len - PI * r) / r
+	return p - f * r * sin(a) + right * r * (1.0 + cos(a))
+
 func _initialize() -> void:
 	Terrain.load_images(); Terrain.use(Terrain.build(48.857, 2.352, 0.0, 0.0))
 	var me := Vector2(0.0, 5.99)   # as far from the middle of their own road as in the game (CityLevel.ROAD_C)
@@ -29,6 +41,15 @@ func _initialize() -> void:
 		if Geometry2D.get_closest_point_to_segment(me, p, p + f * way).distance_to(me) < 0.95: through += 1
 	check(bad == 0, "nobody starts in the roadway (%d do)" % bad)
 	check(through == 0, "nobody walks through the person in view (%d do)" % through)
+	# Everyone going about: those on one stretch keep their distance the whole way round, out and back.
+	var close := INF
+	for t in [0.0, 7.3, 19.1, 42.7]:
+		var at := []
+		for i in out["people_xf"].size(): at.append(_where(ground.call(out["people_xf"][i]), out["people_xf"][i], out["people_cd"][i], t))
+		for i in at.size():
+			for j in i:
+				if out["people_xf"][i].origin.is_equal_approx(out["people_xf"][j].origin) and out["people_cd"][i].a > 0.0: close = minf(close, at[i].distance_to(at[j]))
+	check(close > 0.6, "walkers on one lane never touch (%.2f m)" % close)
 	check(out["pxf"].size() > 5, "cars are parked (%d)" % out["pxf"].size())
 	var off_road := 0; var overlap := 0
 	for i in out["pxf"].size():
@@ -48,7 +69,9 @@ func _initialize() -> void:
 	check(kerb.call(me) > 0.5, "a lane mapped along the pavement leaves the person their pavement (%.2f)" % kerb.call(me))
 	check(kerb.call(Vector2.ZERO) < -3.0, "and their own road stays (%.2f)" % kerb.call(Vector2.ZERO))
 	var here := 0
-	for x in out["people_xf"]: if absf(ground.call(x).x) < 14.0 and absf(ground.call(x).y) < 9.0: here += 1
+	for i in out["people_xf"].size():
+		var x: Transform3D = out["people_xf"][i]; var q := _where(ground.call(x), x, out["people_cd"][i], 0.0)
+		if absf(q.x) < 14.0 and absf(q.y) < 9.0: here += 1
 	check(here > 2, "a short block between crossings has people on it (%d)" % here)
 	print("street_net_tests: ", "PASS" if fails == 0 else "%d FAILED" % fails)
 	quit(1 if fails else 0)

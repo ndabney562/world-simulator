@@ -1,0 +1,58 @@
+{
+ "f_cell_phone_talk_01": {
+  "frames": 274.0,
+  "row": 812,
+  "stride": 0.0128924538387421
+ },
+ "f_cell_phone_textmessage": {
+  "frames": 150.0,
+  "row": 1087,
+  "stride": 0.00505384190478689
+ },
+ "f_gestic_listen_neutral_01": {
+  "frames": 155.0,
+  "row": 389,
+  "stride": 0.00381616633626765
+ },
+ "f_gestic_talk_neutral_01": {
+  "frames": 233.0,
+  "row": 155,
+  "stride": 0.00216593224490867
+ },
+ "f_idle_cough_01": {
+  "frames": 107.0,
+  "row": 1359,
+  "stride": 0.00134081519922917
+ },
+ "f_idle_look_around_03": {
+  "frames": 120.0,
+  "row": 1238,
+  "stride": 0.00299104929058816
+ },
+ "f_idle_neutral_04": {
+  "frames": 266.0,
+  "row": 545,
+  "stride": 0.000825117045679492
+ },
+ "f_walk_neutral_01": {
+  "frames": 36.0,
+  "row": 0,
+  "stride": 1.50222872129023
+ },
+ "f_walk_neutral_02": {
+  "frames": 37.0,
+  "row": 37,
+  "stride": 1.68169167872552
+ },
+ "f_walk_self-assured": {
+  "frames": 36.0,
+  "row": 75,
+  "stride": 1.42796818717907
+ },
+ "f_walk_stroll_01": {
+  "frames": 42.0,
+  "row": 112,
+  "stride": 1.33741159141575
+ },
+ "head_y": 1.52237892150879
+}

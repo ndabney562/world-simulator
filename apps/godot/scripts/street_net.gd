@@ -11,6 +11,7 @@ const PROPS_R := 80.0      # hydrants, bins and the like stand this near the per
 const WALKED := ["primary", "secondary", "tertiary", "minor"]   # roads with pavements, parking and lamps
 const PEOPLE_R := 190.0
 const PEOPLE_MAX := 260
+const WALK_BACK := 0.7      # metres beside the way up that walkers come back (crowd.gdshader WALK_R * 2)
 const OWN_HW := 4.6        # half width of the street the focus person stands beside, where the houses leave no more
 
 ## Half the width of the road at q running along u, kerb to kerb, from the gap between the houses: they keep a pavement
@@ -229,34 +230,55 @@ static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vec
 	out["kerb_trees"] = kerb_trees; out["mark_v"] = mv; out["mark_c"] = mc; out["lamps"] = lamps; out["pxf"] = pxf; out["pcd"] = pcd
 	# A busy place has more people out: about one for every two houses near, up to PEOPLE_MAX.
 	var want := mini(PEOPLE_MAX, 10 + houses * 3 / 2) if not walks.is_empty() else 0
-	# The stretches in view of the focus person are filled first, so their street is never the empty one.
-	var close := walks.filter(func(w): return Geometry2D.get_closest_point_to_segment(c, w[0], w[0] + w[1] * w[4]).distance_to(c) < 32.0)
-	var first := mini(want, 14) if not close.is_empty() else 0
-	var people := []; var tries := 0
-	while people.size() < want and tries < want * 6:
+	# Each stretch of pavement has up to two lanes a walker goes up and, turning, comes back beside (crowd.gdshader):
+	# all on one lane keep one pace, spaced out, so nobody walks through anybody. Others stand at the kerb.
+	var lanes := []; var kerbs := []; var closest := []; var beside := []   # closest: within 32 m of the focus, beside: the pavements in front of the camera
+	for w in walks:
+		var d: Vector2 = w[1]; var side: Vector2 = Vector2(-d.y, d.x) * w[2]; var p0: Vector2 = w[0] + d; var len: float = w[4] - 2.0
+		if p0.distance_to(c) > 90.0 and rng.randf() < 0.3: continue   # a little denser round the focus
+		var gap := Geometry2D.get_closest_point_to_segment(c, p0, p0 + d * len).distance_to(c); var here := gap < 32.0
+		# Where the person in view stands or walks on this pavement, the lanes stop short of them on either side.
+		var cuts := [[0.0, len]]
+		if me != Vector2.INF:
+			var m := (me - p0).dot(d); var over := absf((me - p0).dot(side) - w[3])
+			if over < 5.0 and m > -9.0 and m < len + 9.0: cuts = [[0.0, m - 9.0], [m + 9.0, len]]
+		for off in [1.3, 2.75]:   # clear of what stands along the kerb
+			for whole in ([[0.0, len]] if off > 2.0 else cuts) + (cuts if off > 2.0 and cuts.size() > 1 else []):
+				var run: float = minf(whole[1], len) - maxf(whole[0], 0.0); if run < 5.0: continue
+				var a: Vector2 = p0 + d * maxf(whole[0], 0.0) + side * (w[3] + off); var dir := d
+				# The way back lies further from the road: +X of a figure walking along dir is (dir.y, -dir.x).
+				if Vector2(d.y, -d.x).dot(side) < 0.0: a += d * run; dir = -d
+				var b: Vector2 = a + side * WALK_BACK; var ok := true; var k := 0.0
+				while k <= run and ok: ok = clear.call(a + dir * k) and clear.call(b + dir * k); k += 2.0
+				for q in [a, b]:
+					if me != Vector2.INF and Geometry2D.get_closest_point_to_segment(me, q, q + dir * run).distance_to(me) < 0.95: ok = false
+				if not ok: continue
+				lanes.append([a, dir, run, rng.randf_range(1.05, 1.4), 2.0 * (run + PI * WALK_BACK * 0.5), [], here])
+				if here: closest.append(lanes[-1])
+				if gap < 9.0: beside.append(lanes[-1])
+				if run == len: break   # the whole way is clear: no need of its two halves
+		kerbs.append([p0, d, side * w[3], len, here])
+	var people := []; var tries := 0; var walkers := 0
+	while people.size() < want and tries < want * 6 and not kerbs.is_empty():
 		tries += 1
-		var here := people.size() < first and tries < 200
-		var w: Array = close[rng.randi() % close.size()] if here else walks[rng.randi() % walks.size()]
-		if not here and rng.randf() * 60.0 > w[4]: continue
-		var p0: Vector2 = w[0]; var d: Vector2 = w[1]
-		if rng.randf() < 0.35 and p0.distance_to(c) > 90.0: continue   # a little denser round the focus
-		var off: Vector2 = Vector2(-d.y, d.x) * w[2] * (w[3] + rng.randf_range(1.2, 2.2 if here else 3.1))
-		var len: float = w[4]
-		# The person in view walks this pavement too: others pass a step to the side, never through them.
-		var near: Vector2 = Geometry2D.get_closest_point_to_segment(me, p0 + off, p0 + off + d * len) if me != Vector2.INF else Vector2.INF
-		if near.distance_to(me) < 1.0: off += (near - me).normalized() * (1.1 - near.distance_to(me)) if near.distance_to(me) > 0.05 else off.normalized() * 1.1
-		var ok := true; var k := 0.0
-		while k <= len: ok = ok and clear.call(p0 + d * k + off); k += 2.0
-		if not ok: continue
-		var stand := rng.randf() < 0.16
-		if rng.randf() < 0.5: p0 += d * len; d = -d
-		if stand:
-			p0 += d * rng.randf() * len
-			var td := d.rotated(rng.randf_range(-PI, PI))
-			if p0.distance_to(c - off) < 2.0 or (p0 + off).distance_to(me) < 2.0: continue
-			people.append([p0 + off, td, 0.0, 0.0, rng.randf(), rng.randf()])
-			if rng.randf() < 0.6: people.append([p0 + off + td * 1.05, -td, 0.0, 0.0, rng.randf(), rng.randf()])   # talking to someone
-		else: people.append([p0 + off, d, len, rng.randf_range(0.85, 1.25), rng.randf(), rng.randf()])
+		if tries % 6 == 0:   # someone standing at the kerb, looking along the street, often with someone
+			var w: Array = kerbs[rng.randi() % kerbs.size()]
+			var p: Vector2 = w[0] + w[1] * rng.randf() * w[3] + (w[2] as Vector2) + (w[2] as Vector2).normalized() * 0.4
+			var td: Vector2 = (w[1] as Vector2).rotated(rng.randf_range(-0.3, 0.3) + (PI if rng.randf() < 0.5 else 0.0)); var q := p + td * 1.1
+			var free: bool = clear.call(p) and clear.call(q) and people.all(func(o): return o[2] > 0.0 or (o[0].distance_to(p) > 1.0 and o[0].distance_to(q) > 1.0))
+			for tr in kerb_trees: free = free and tr.distance_to(p) > 1.0 and tr.distance_to(q) > 1.0
+			if not free or p.distance_to(me) < 3.0 or q.distance_to(me) < 3.0: continue
+			people.append([p, td, 0.0, 0.0, rng.randf(), rng.randf()])
+			if rng.randf() < 0.6: people.append([q, -td, 0.0, 0.0, rng.randf(), rng.randf()])
+			continue
+		if lanes.is_empty(): continue
+		var l: Array = beside[rng.randi() % beside.size()] if walkers < 7 and not beside.is_empty() else closest[rng.randi() % closest.size()] if walkers < 14 and not closest.is_empty() else lanes[rng.randi() % lanes.size()]
+		if not l[6] and rng.randf() * 60.0 > l[2]: continue
+		var ph := rng.randf(); var apart := true
+		for o in l[5]: apart = apart and absf(wrapf(ph - o, -0.5, 0.5)) * l[4] > 2.4
+		if not apart: continue
+		l[5].append(ph); walkers += 1
+		people.append([l[0], l[1], l[2], l[3], ph, rng.randf()])
 	var xf: Array[Transform3D] = []; var cd := PackedColorArray()
 	for p in people:
 		var f := Vector3(p[1].y, 0.0, -p[1].x)   # the models face +Z

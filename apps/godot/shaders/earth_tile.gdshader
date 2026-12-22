@@ -82,18 +82,25 @@ void fragment() {
 		vec4 om = texture(g_osm, ou);
 		col = mix(col, vec3(0.045, 0.045, 0.05), om.r * ow * 0.85);
 	}
-	// The outbreak: a red cast over places where people live, so the ground still reads through it.
+	// The outbreak: red hot spots, patchy at every zoom, over places where people live; between them the ground keeps its own colours.
 	if (earth_sick.x > 0.0005) {
 		float o = earth_sick.x;
 		float reach = 1.0 - smoothstep(0.0, 1.0, length(p - earth_sick.zw) / (300.0 + 200000.0 * o + 7.0e6 * o * o));
 		float people = smoothstep(0.05, 0.4, dot(texture(night_tex, eq).rgb, vec3(0.33)));
-		float inf = reach * people * (0.55 + 0.45 * g_fbm(p / (earth_focus.w * 90.0))) * smoothstep(2.6, 3.4, earth_focus.z);
+		float hot = 0.6 * g_fbm(p / (earth_focus.w * 110.0)) + 0.4 * g_fbm(p / (earth_focus.w * 34.0) + 7.0);
+		float inf = reach * people * smoothstep(0.60 - 0.22 * o, 0.80 - 0.20 * o, hot) * (1.0 - smoothstep(0.012, 0.03, col.b - col.r)) * smoothstep(2.6, 3.4, earth_focus.z);
 		vec3 tone = mix(vec3(1.9, 0.42, 0.34), vec3(0.45, 0.85, 1.9), earth_sick.y);
-		col = mix(col, col * tone + mix(vec3(0.05, 0.0, 0.0), vec3(0.0, 0.01, 0.06), earth_sick.y), inf * 0.75);
+		col = mix(col, col * tone + mix(vec3(0.05, 0.0, 0.0), vec3(0.0, 0.01, 0.06), earth_sick.y), inf * 0.7);
 	}
 	// The satellite mosaic is vivid and dark: a little less colour, lifted shadows.
-	col = mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 0.72) * vec3(0.93, 1.0, 1.08);
-	col = col * 1.12 + 0.012;
+	float wide = smoothstep(4.0, 4.9, earth_focus.z);
+	col = mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, mix(0.72, 0.88, wide)) * mix(vec3(0.93, 1.0, 1.08), vec3(1.06, 1.0, 0.98), wide);
+	col = col * mix(1.12, 1.55, wide) + mix(0.012, 0.006, wide);
+	// Open sea: the photos were taken on different days, so their blues meet in hard steps. From high up the sea
+	// takes one colour of its own; only shallows and silt keep the photo's.
+	float sea = smoothstep(0.004, 0.022, col.b - col.r) * smoothstep(0.16, 0.07, max(col.r, col.g)) * smoothstep(0.985, 0.998, s.z) * (1.0 - smoothstep(0.5, 4.0, hm)) * smoothstep(3.9, 4.6, earth_focus.z);
+	vec3 deep = vec3(0.016, 0.060, 0.115) * (0.88 + 0.24 * g_fbm(p / 42000.0));
+	col = mix(col, deep + 0.30 * max(col - vec3(0.03, 0.08, 0.13), vec3(0.0)), sea * 0.94);
 	col /= 1.0 + 0.75 * col * col;   // bright snow and sand keep their shape under the sun
 	// High up the scene has no sky to fill the shade, only the warm sun: the photo gets its daylight back here.
 	float far = smoothstep(4.3, 5.2, earth_focus.z);

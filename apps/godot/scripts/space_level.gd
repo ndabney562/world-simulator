@@ -91,6 +91,7 @@ var oort: MeshInstance3D; var oort_mat: ShaderMaterial
 var stars: MeshInstance3D; var star_mat: ShaderMaterial
 var field: MeshInstance3D; var field_mat: ShaderMaterial
 var galaxy: MeshInstance3D; var gal_mat: ShaderMaterial
+var disc: MeshInstance3D; var disc_mat: ShaderMaterial   # the glow between the stars
 var local_grp: MeshInstance3D; var lg_mat: ShaderMaterial
 var web: MeshInstance3D; var web_mat: ShaderMaterial
 var web_out: MeshInstance3D; var web_out_mat: ShaderMaterial
@@ -254,12 +255,12 @@ func _build_stars() -> void:
 	var gal_in_ecl := ecl_basis.inverse() * gal_basis   # galaxy local to ecliptic
 	pos = PackedVector3Array(); col = PackedColorArray(); uv = PackedVector2Array()
 	for k in 14000:
-		var r := 1500.0 * pow(rng.randf(), 1.0 / 3.0)
+		var r := 1500.0 * pow(rng.randf(), 0.6)
 		var d := Vector3(rng.randfn(), rng.randfn() * 0.35, rng.randfn()).normalized()
 		if r < 12.0: continue   # the named stars fill the nearest space
 		var u := rng.randf()
 		var c := Color(1.0, 0.55, 0.4) if u < 0.6 else (Color(1.0, 0.78, 0.56) if u < 0.82 else (Color(1.0, 0.95, 0.85) if u < 0.94 else Color(0.78, 0.85, 1.0)))
-		c.a = rng.randf_range(0.35, 0.9)
+		c.a = rng.randf_range(0.35, 0.9) * pow(1.0 - r / 1500.0, 1.3)   # no edge: it thins into the disc
 		pos.append(gal_in_ecl * (d * r)); col.append(c); uv.append(Vector2(rng.randf_range(1.2, 2.4), rng.randf()))
 	field_mat = _mat("res://shaders/space_points.gdshader")
 	field = _mi(_points(pos, col, uv), field_mat)
@@ -280,18 +281,21 @@ func _build_galaxy() -> void:
 		var r := -10.0 * log(1.0 - rng.randf() * 0.99) + 2.0
 		if r > 55.0: continue
 		var a := rng.randf() * TAU
-		pos.append(Vector3(cos(a) * r, rng.randfn() * 0.35, sin(a) * r)); col.append(Color(1.0, 0.88, 0.72, 0.35)); uv.append(Vector2(1.8, rng.randf()))
+		pos.append(Vector3(cos(a) * r, rng.randfn() * 0.35, sin(a) * r)); col.append(Color(1.0, 0.88, 0.72, 0.20)); uv.append(Vector2(1.8, rng.randf()))
 	for k in 34000:  # arms
-		var arm := rng.randi() % 4
+		var arm := rng.randi() % 4 if rng.randf() < 0.45 else 2 * (rng.randi() % 2)   # two arms carry most of it (galaxy_disc.gdshader)
 		var r := rng.randf_range(4.0, 50.0)
 		var a := phase - spin_sign * log(r / 4.0) / k_pitch + arm * PI / 2.0
 		a += rng.randfn() * 0.06
 		var off := Vector3(rng.randfn(), rng.randfn() * 0.12, rng.randfn()) * (0.6 + r * 0.02)
 		var knot := rng.randf() < 0.05
-		var c := Color(1.0, 0.45, 0.6, 0.9) if knot else Color(0.7, 0.8, 1.0, 0.55)
+		var c := Color(1.0, 0.45, 0.6, 0.9) if knot else Color(0.7, 0.8, 1.0, 0.30)
 		pos.append(Vector3(cos(a) * r, 0.0, sin(a) * r * spin_sign) + off); col.append(c); uv.append(Vector2(2.6 if knot else 2.0, rng.randf()))
 	gal_mat = _mat("res://shaders/space_points.gdshader")
 	galaxy = _mi(_points(pos, col, uv), gal_mat)
+	var plane := PlaneMesh.new(); plane.size = Vector2(124, 124)
+	disc_mat = _mat("res://shaders/galaxy_disc.gdshader"); disc = _mi(plane, disc_mat)
+	disc_mat.set_shader_parameter("phase", phase); disc_mat.set_shader_parameter("pitch", k_pitch); disc_mat.set_shader_parameter("way", spin_sign)
 	_label("Milky Way", "galaxy", 0, Color(0.9, 0.92, 1.0))
 	_label("Sun", "sun_far", 0, Color(1.0, 0.85, 0.4))
 	# The Local Group, in kly round the Milky Way's centre: Andromeda (2.5 Mly), the Triangulum
@@ -594,6 +598,7 @@ func update(l: float, view_m: float, px_m: float, _a: float) -> void:
 	var spin := Basis(Vector3.UP, -spin_sign * t * 0.01)
 	galaxy.basis = gal_basis * spin * Basis.from_scale(Vector3.ONE * KLY / mpu)
 	gal_mat.set_shader_parameter("fade", gk)
+	var dk := gk * smoothstep(19.6, 20.6, l); disc.visible = dk > 0.0; disc.transform = galaxy.transform; disc_mat.set_shader_parameter("fade", dk)
 	gal_mat.set_shader_parameter("gain", clampf(pow(10.0, -0.75 * (l - 20.6)), 0.08, 1.0))
 	var lk := band(l, 20.8, 21.8, 24.6, 25.3)
 	local_grp.visible = lk > 0.0

@@ -89,7 +89,7 @@ static func osm_enabled() -> bool:
 	return DisplayServer.get_name() != "headless" and not OS.get_cmdline_user_args().has("--no-osm")
 
 func _ready() -> void:
-	unit_m = 10.0; lo = -0.3; hi = 4.75; fade = 0.3; frame = "world"
+	unit_m = 10.0; lo = -1.6; hi = 4.75; fade = 0.3; frame = "world"
 	var pm := PlaneMesh.new(); pm.size = Vector2(9000, 9000); pm.subdivide_width = 8; pm.subdivide_depth = 8
 	ground = ShaderMaterial.new(); ground.shader = load("res://shaders/city_ground.gdshader")
 	ground.set_shader_parameter("g_mask", Terrain.mask()); ground.set_shader_parameter("g_tint", Terrain.tint()); ground.set_shader_parameter("g_origin", Terrain.ORIGIN)
@@ -154,28 +154,32 @@ func _make_streets() -> void:
 		props[p] = MultiMeshInstance3D.new(); streets.add_child(props[p])
 	for i in 2:
 		var m := MultiMeshInstance3D.new(); m.material_override = carmat; streets.add_child(m); parked.append(m)
-	var info: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/crowd/crowd.json"))
 	for far in ["", "-far"]:
 		for r in Street.RIGS:
 			var m := MultiMeshInstance3D.new()
-			m.set_meta("mesh", _person_mesh(r, far, info["walk"]["metres"])); streets.add_child(m); walkers.append(m)
+			m.set_meta("mesh", person_mesh(r, far, crowd_mats)); streets.add_child(m); walkers.append(m)
 
-## A walking person's mesh with their own photographed skin and clothes (the pose comes from the baked walk).
-func _person_mesh(r: String, far: String, stride: float) -> Mesh:
-	var n: Node = load("res://assets/crowd/%s%s.glb" % [r, far]).instantiate()
-	var mesh: Mesh = Street._first_mesh(n).mesh.duplicate(); n.free()
-	var anim: Texture2D = load("res://assets/crowd/%s%s_anim.res" % [r, far])
+## A person's mesh with their own photographed skin and clothes, moved by recorded clips on the GPU
+## (crowd.gdshader). mats collects the materials.
+static func person_mesh(r: String, far: String, mats: Array[ShaderMaterial]) -> Mesh:
+	var mesh: ArrayMesh = load("res://assets/crowd/%s%s.res" % [r, far]).duplicate()
+	var anim: Texture2D = load("res://assets/crowd/%s_bones.res" % r)
+	var table: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/crowd/%s_clips.json" % r))
+	var sets: Dictionary = Motion.set_of(r); var rows := func(ks: Array) -> PackedVector3Array:
+		return PackedVector3Array(ks.map(func(k): return Vector3(table[k]["row"], table[k]["frames"], 1.0 if (k as String).contains("cell_phone") else table[k]["stride"])))
 	var means: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/crowd/parts.json"))
 	for i in mesh.get_surface_count():
-		var part := mesh.surface_get_material(i).resource_name.get_slice("_", 1)   # body, head or opacity
+		var part := mesh.surface_get_name(i).get_slice("_", 1)   # body, head or opacity
 		var m := ShaderMaterial.new(); m.shader = load("res://shaders/crowd.gdshader")
-		m.set_shader_parameter("anim", anim); m.set_shader_parameter("stride", stride)
+		m.set_shader_parameter("anim", anim); m.set_shader_parameter("fine", far == "")
+		m.set_shader_parameter("walks", rows.call(sets["walk"])); m.set_shader_parameter("stands", rows.call(sets["stand"] + [sets["cough"]]))
+		m.set_shader_parameter("head_y", table["head_y"])
 		m.set_shader_parameter("body", load("res://assets/people/%s_%s_color.%s" % [r, part, "png" if part == "opacity" else "jpg"]))
 		m.set_shader_parameter("dress", 1.0 if part == "body" else 0.0)
 		m.set_shader_parameter("parts", load("res://assets/crowd/%s_parts.png" % r))
 		m.set_shader_parameter("mean_top", means[r]["top"]); m.set_shader_parameter("mean_low", means[r]["low"])
 		m.set_shader_parameter("cut", 1.0 if part == "opacity" else 0.0)
-		mesh.surface_set_material(i, m); crowd_mats.append(m)
+		mesh.surface_set_material(i, m); mats.append(m)
 	return mesh
 
 ## The close-up streets of a finished build.
@@ -307,7 +311,7 @@ static func _box(v: PackedVector3Array, nrm: PackedVector3Array, uv: PackedVecto
 	]
 	for q in quads:
 		var w: float = q[5]; var r: float = q[6]
-		var uvs := [Vector2(0, 0), Vector2(w, 0), Vector2(w, h), Vector2(0, h)] if r == 0.0 else [Vector2(rk, h), Vector2(rk, h), Vector2(rk, h), Vector2(rk, h)]
+		var uvs := [Vector2(0, 0), Vector2(w, 0), Vector2(w, h), Vector2(0, h)] if r == 0.0 else [Vector2(rk, 10), Vector2(rk, 10), Vector2(rk, 10), Vector2(rk, 10)]
 		var fc := c if r == 0.0 else roof_c
 		for k in [0, 1, 2, 0, 2, 3]:
 			v.append(q[k]); nrm.append(q[4]); uv.append(uvs[k]); uv2.append(_uv2(r, (g0 + g1) * 0.5)); col.append(fc)
@@ -476,6 +480,7 @@ func _apply(r: Dictionary) -> void:
 	ground.set_shader_parameter("g_osm_rect", _osm_rect)
 	if rig and rig.earth: rig.earth.set_streets(st, _osm_rect)
 	if rig: rig.anchor_g = built_anchor; rig.anchor_ok = built_street; rig.walk_lim = r.get("walk_lim", Vector2(INF, INF)); rig.road_dir = r.get("road_dir", Vector2(1, 0))
+	roofs = r.get("tops", PackedFloat32Array()); roofs_at = r["anchor"]
 	builds += 1
 
 var _near := []   # the kerb map and its place, for asking what is at a spot
@@ -752,6 +757,7 @@ func update(l: float, _view_m: float, px_m: float, a: float) -> void:
 	for w in walkers.size(): walkers[w].visible = l < (2.6 if w < Street.RIGS.size() else 2.5)
 	for m in crowd_mats:
 		m.set_shader_parameter("grow", smoothstep(2.5, 2.2, l)); m.set_shader_parameter("outbreak", rig.outbreak_local); m.set_shader_parameter("protect", pr)
+		m.set_shader_parameter("masks", rig.mask_k); m.set_shader_parameter("vaxed", rig.vax_k * 0.3)
 	for p in kit: kit[p].cast_shadow = buildings.cast_shadow if not p.ends_with("-far") else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # further off the walls' own shadow is enough
 	trees.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if l < 2.4 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	buildings.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if l < 3.0 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -983,6 +989,7 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 			for cj in range(maxi(0, floori((bb.position.y - o0.y) / 4.0)), mini(cells, ceili((bb.end.y - o0.y) / 4.0))):
 				for ci in range(maxi(0, floori((bb.position.x - o0.x) / 4.0)), mini(cells, ceili((bb.end.x - o0.x) / 4.0))):
 					occ[cj * cells + ci] = 1
+	out["tops"] = _tops(plan, c)
 	const SHARES := 6
 	var made := []; made.resize(SHARES); jobs.clear()
 	for k in SHARES: jobs.append(func(): made[k] = _osm_share(plan, k * plan.size() / SHARES, (k + 1) * plan.size() / SHARES, st, unit_m))
@@ -1076,6 +1083,34 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 	out["osm_rect"] = Vector4(c.x - RADIUS_M, c.y - RADIUS_M, 2.0 * RADIUS_M, 1.0)
 	return out
 
+const TOPS := 100; const TOPS_M := 4.0   # the roof map round the focus: cells a side, metres a cell
+## Roof heights round c, a cell every TOPS_M metres (for asking where the sun reaches, see sunlit).
+static func _tops(plan: Array, c: Vector2) -> PackedFloat32Array:
+	var out := PackedFloat32Array(); out.resize(TOPS * TOPS); var o := c - Vector2.ONE * TOPS * TOPS_M / 2.0
+	var all := Rect2(o, Vector2.ONE * TOPS * TOPS_M)
+	for b in plan:
+		var ring: PackedVector2Array = b[0][0]; var bb := Rect2(ring[0], Vector2.ZERO)
+		for q in ring: bb = bb.expand(q)
+		if b[2] > 6.0 or not all.intersects(bb): continue
+		bb = bb.intersection(all)
+		for j in range(int((bb.position.y - o.y) / TOPS_M), mini(TOPS, ceili((bb.end.y - o.y) / TOPS_M))):
+			for i in range(int((bb.position.x - o.x) / TOPS_M), mini(TOPS, ceili((bb.end.x - o.x) / TOPS_M))):
+				if b[1] > out[j * TOPS + i] and Geometry2D.is_point_in_polygon(o + Vector2(i + 0.5, j + 0.5) * TOPS_M, ring): out[j * TOPS + i] = b[1]
+	return out
+
+## Whether the sun, standing toward `to` (a ground direction) at `rise` metres up per metre along, reaches g past the roofs.
+static func sunlit(roofs: PackedFloat32Array, c: Vector2, g: Vector2, to: Vector2, rise: float) -> bool:
+	if roofs.is_empty(): return true
+	var o := c - Vector2.ONE * TOPS * TOPS_M / 2.0; var d := TOPS_M
+	while true:
+		var q := (g + to * d - o) / TOPS_M
+		if q.x < 0.0 or q.y < 0.0 or q.x >= TOPS or q.y >= TOPS: return true
+		if roofs[int(q.y) * TOPS + int(q.x)] > 1.0 + d * rise: return false
+		d += TOPS_M * 0.75
+	return true
+
+var roofs := PackedFloat32Array(); var roofs_at := Vector2.ZERO
+
 ## The walls and roofs of plan[from..to], as one set of mesh arrays.
 static func _osm_share(plan: Array, from: int, to: int, st: Dictionary, unit_m: float) -> Array:
 	var v := PackedVector3Array(); var nrm := PackedVector3Array(); var uv := PackedVector2Array()
@@ -1118,7 +1153,12 @@ static func _osm_building(v: PackedVector3Array, nrm: PackedVector3Array, uv: Pa
 				_tri(v, nrm, uv, uv2, col, [q[k[0]], q[k[1]], q[k[2]]], n3, [u[k[0]], u[k[1]], u[k[2]]], wall2, t)
 			run += len
 	# Roof: the outline triangulated, holes cut out.
-	var ru := Vector2(rk, h)
+	# UV.y: 10 + which way the longest wall runs, so what stands on the roof lines up with it (building shader).
+	var way := 0.0; var most := 0.0
+	for i in outer.size():
+		var e: Vector2 = outer[(i + 1) % outer.size()] - outer[i]
+		if e.length() > most: most = e.length(); way = fposmod(e.angle(), PI)
+	var ru := Vector2(rk, 10.0 + way)
 	for piece in roof_pieces(rings):
 		var idx := Geometry2D.triangulate_polygon(piece)
 		for k in range(0, idx.size(), 3):

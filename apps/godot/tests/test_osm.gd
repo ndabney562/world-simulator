@@ -244,28 +244,48 @@ func _initialize() -> void:
 		for i in 30: st.animate_focus(-0.5, 0.1)
 		var hand_now: Vector3 = st.person.transform * (st._live_hand() if st.focus_sk != null else st.hand_m)
 		check(st.cast == k and hand_now.length() < 0.01, "%s: the hand sits on the focus (%s)" % [k, hand_now])
-	# The rigged figure strolls along the sidewalk while the street is in view: the street slides
+	# The figure goes about on the sidewalk while the street is in view: the street slides
 	# past her, the crowd with it, and she comes back round.
 	st.set_focus("r0")
 	var base: Vector3 = st.street_base
-	for i in 50: st.animate_focus(1.5, 0.1)
+	var go: float = st.walk.parts[3][2]      # when the walk runs into its last steps
+	for i in int(go / 0.05): st.animate_focus(1.5, 0.05)
 	var moved: Vector3 = st.street.position - base
 	check(moved.length() > 3.0 and moved.is_equal_approx(st.crowd.position) and absf(moved.y) < 1e-4, "she walks: the street slides by %s" % moved)
 	check(st._amp > 0.5, "her legs swing while she walks")
-	var far_s: float = absf(st.stroll)
-	for i in 170: st.animate_focus(1.5, 0.1)
-	check(absf(st.stroll) < far_s and absf(st.stroll) <= 7.0 * 1.1 + 0.01, "she turns back within her stretch (%.2f)" % st.stroll)
-	# Many loops later she is still on her stretch: no drift along the street.
-	st.set_focus("b"); st.set_focus("r0")
-	var span := 0.0
-	for i in 2200:
-		st.animate_focus(1.5, 0.1)
-		span = maxf(span, absf(st.stroll))
-	check(span < 7.0 * 1.1 + 0.6 and absf(fposmod(st.stroll_t, 22.0)) < 0.01 and absf(st.stroll) < 0.3, "after 10 loops she is back where she started (%.2f m, widest %.2f)" % [st.stroll, span])
+	# Many rounds later she is still on her stretch: no drift along the street or across it.
+	st.set_focus("r2"); st.set_focus("r0")
+	var round_s: float = st.walk.half * 2.0
+	var span := 0.0; var wide := 0.0
+	for i in 2000:
+		st.animate_focus(1.5, round_s / 200.0)
+		span = maxf(span, absf(st.stroll)); wide = maxf(wide, absf(st.aside))
+	check(span < 7.0 * 1.1 + 0.6 and wide < 0.6 and absf(st.stroll) < 0.3 and absf(st.aside) < 0.1, "after 10 rounds she is back where she started (%.2f m, widest %.2f along, %.2f across)" % [st.stroll, span, wide])
+	# Real steps, for everyone: a foot that bears weight stays where it was put, and both arms swing. In a walk one foot
+	# always bears weight, so whichever moves less in a moment must hardly move (the swinging one may skim lower).
+	for k in Street.CAST:
+		st.set_focus(k)
+		var feet := [st.focus_sk.find_bone("Bip01 L Toe0"), st.focus_sk.find_bone("Bip01 R Toe0")]; var hands := [st.focus_sk.find_bone("Bip01 L Hand"), st.focus_sk.find_bone("Bip01 R Hand")]
+		var last := [Vector3.ZERO, Vector3.ZERO]; var slid := 0.0; var gone := 0.0; var lo_h := [INF, INF]; var hi_h := [-INF, -INF]; var low := INF; var frames := 0
+		st.stroll_t = float(st.walk.parts[2][2]) + 0.5; st.animate_focus(1.5, 0.0); var was: Vector3 = st.person.position - st.street.position
+		for i in 91:
+			st.animate_focus(1.5, 1.0 / 30.0)
+			var is_at: Vector3 = st.person.position - st.street.position; gone += Vector2(is_at.x - was.x, is_at.z - was.z).length(); was = is_at
+			var to_street: Vector3 = st.street.position; var at := []
+			for f in 2: at.append(st.person.transform * (st._to_person(st.focus_sk) * st.focus_sk.get_bone_global_pose(feet[f]).origin) - to_street)
+			if i > 0:
+				slid += minf(Vector2(at[0].x - last[0].x, at[0].z - last[0].z).length(), Vector2(at[1].x - last[1].x, at[1].z - last[1].z).length()); frames += 1
+			last = at; low = minf(low, minf(at[0].y, at[1].y))
+			for h in 2:
+				var x: float = (st._to_person(st.focus_sk) * st.focus_sk.get_bone_global_pose(hands[h]).origin).z
+				lo_h[h] = minf(lo_h[h], x); hi_h[h] = maxf(hi_h[h], x)
+		check(slid / gone < 0.12, "%s: planted feet stay put (they slide %.0f%% of the way walked)" % [k, slid / gone * 100.0])
+		check(hi_h[0] - lo_h[0] > 0.18 and hi_h[1] - lo_h[1] > 0.18, "%s: both arms swing (%.2f and %.2f m)" % [k, hi_h[0] - lo_h[0], hi_h[1] - lo_h[1]])
 	# Diving mid-walk, she stops where she is: the stroll freezes and the hand stays on the focus
 	# while her legs settle.
-	st.set_focus("b"); st.set_focus("r0")
-	for i in 30: st.animate_focus(1.5, 0.1)   # 3 s into the first walk
+	st.set_focus("r2"); st.set_focus("r0")
+	var mid: float = float(st.walk.parts[2][2]) + 2.0
+	for i in int(mid / 0.1): st.animate_focus(1.5, 0.1)   # 2 s into the first walk
 	check(st._amp > 0.5 and absf(st.stroll) > 2.0, "mid-walk before the dive (%.2f)" % st.stroll)
 	var at_s: float = st.stroll
 	var worst := 0.0
@@ -277,8 +297,10 @@ func _initialize() -> void:
 	var settled: float = st.stroll
 	for i in 10: st.animate_focus(-0.5, 0.1)
 	check(st._amp < 0.01 and st.stroll == settled, "and stands still")
+	# The close-up skin is in each person's own tone.
+	check(Street._tones.size() == Street.CAST.size(), "every person's hand has its own skin tone (%d)" % Street._tones.size())
 	# A new person at the same street puts the street back: no shift left from her stroll.
-	st.set_focus("b")
+	st.set_focus("r2")
 	check(st.street.position.is_equal_approx(st.street_base) and st.crowd.position == Vector3.ZERO, "a new person brings the street back to the focus")
 	# No swap mid-view: walking the road (L 1.5) keeps the person whatever the anchor's place.
 	st.set_focus("r1")
@@ -321,9 +343,10 @@ func _initialize() -> void:
 		var ok := pmi.mesh.get_surface_count() == 3 and psk.find_bone("Bip01 R Hand") >= 0
 		var hair_ok := false
 		for si in pmi.mesh.get_surface_count():
-			var m: BaseMaterial3D = pmi.get_active_material(si)
-			if m.resource_name.ends_with("opacity"):
-				hair_ok = m.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR and m.cull_mode == BaseMaterial3D.CULL_DISABLED and m.albedo_texture != null
+			var acm: Material = pmi.get_active_material(si); var m := acm as BaseMaterial3D
+			if acm.resource_name.ends_with("opacity"):
+				var hm := acm as ShaderMaterial   # hair.gdshader cuts by alpha and draws both sides
+				hair_ok = hm != null and hm.get_shader_parameter("albedo") != null and hm.shader.code.contains("cull_disabled") and hm.shader.code.contains("ALPHA_SCISSOR_THRESHOLD")
 			else:
 				ok = ok and m.albedo_texture != null and m.normal_enabled and m.normal_texture != null and m.albedo_texture.get_image().is_compressed() and m.albedo_texture.get_image().has_mipmaps()
 		var ph := pmi.mesh.get_aabb().size.y

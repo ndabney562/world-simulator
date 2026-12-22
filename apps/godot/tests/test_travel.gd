@@ -252,6 +252,18 @@ func _run() -> void:
 	var n_inf := 0
 	for c in far_c["cd"]: if c.g > 0.3: n_inf += 1
 	check(n_inf > 0, "infected patches far from the target cell (%d)" % n_inf)
+	# The docking virus is one particle at both scales: at the handoff it is drawn as large, turned the same way
+	# and in the same place on screen as the molecular scale's.
+	var Mo = load("res://scripts/molecule_level.gd")
+	rig2.L = -6.42; rig2.vax_k = 0.0; rig2.outbreak_local = 1.0; cl.cam_far = 1.374 * pow(10.0, -6.42) / cl.unit_m
+	var hv: Transform3D = cl._virus_now(0); var eye: Vector3 = cl.dir * cl.cam_far; var pose: Basis = Mo.scene_basis(Cell.PITCH) * Basis(Vector3(0, 0, 1), PI)
+	var there: Vector3 = -(pose * Vector3.UP) * (Mo.TIP + Mo.ENV_R) / Cell.NM * Cell.VIRUS_R
+	check((hv.origin - eye).normalized().angle_to((there - eye).normalized()) < 0.01, "the virus stays put on screen between the cell and molecular scales")
+	var big: float = (hv.basis.get_scale().x / hv.origin.distance_to(eye)) / (Cell.VIRUS_R / there.distance_to(eye))
+	check(absf(big - 1.0) < 0.04, "and is drawn as large (%.3f)" % big)
+	check(Quaternion(hv.basis.orthonormalized()).angle_to(Quaternion(pose)) < 0.02, "and is turned the same way")
+	check((hv.origin.dot(cl.dir) - hv.basis.get_scale().x * (Mo.ENV_R + Mo.TIP) / Cell.NM) > 0.0, "and floats clear in front of the cell")
+	check(cl.hero.get_child(1).multimesh.instance_count == Mo.spike_poses().size() + 1, "with the same spikes")
 	cl.queue_free()
 	# Molecules: the outbreak brings a virus spike down onto the receptor and hydrogen bonds hold
 	# it; the vaccine's antibody holds the tip off (no bonds across the seam, its own bonds instead).
@@ -295,7 +307,7 @@ func _run() -> void:
 	check(ml.arrive == 0.0 and not ml.bug.visible, "back down on healthy tissue: no virus from the last visit")
 	check(Mol.handoff(-6.3) == 0.0 and Mol.handoff(-6.7) == 1.0, "one docking virus: the cell's hands over to the molecule's")
 	ml.arrive = 1.0; ml.update(-6.3, 5e-7, 4e-10, 1.0)
-	check(float(ml.focus_mat.get_shader_parameter("fade")) == 0.0 and ml.abm.albedo_color.a == 0.0 and float(ml.rec_mat.get_shader_parameter("fade")) > 0.5,
+	check(float(ml.focus_mat.get_shader_parameter("fade")) == 0.0 and float(ml.abm.get_shader_parameter("fade")) == 0.0 and float(ml.rec_mat.get_shader_parameter("fade")) > 0.5,
 		"above the handoff the virion's focus spike and antibodies are hidden; the receptor is not")
 	# A pinch among molecules keeps the membrane under the fingers: the change membrane_delta
 	# gives brings that lipid to the centre of the view.

@@ -70,12 +70,13 @@ void fragment() {
 		// Roadway: scanned asphalt at two sizes, polished wheel tracks, patches, oil down each lane, a dirty gutter.
 		vec3 ra = textureGrad(t_road, q / 3.1, dFdx(pm) / 3.1, dFdy(pm) / 3.1).rgb / M_ROAD;
 		vec3 rb = textureGrad(t_road, q.yx / 11.7 + 0.37, dFdx(pm.yx) / 11.7, dFdy(pm.yx) / 11.7).rgb / M_ROAD;
-		vec3 road = vec3(0.088, 0.088, 0.092) * mix(vec3(1.0), mix(ra, rb, 0.45), 0.75) * (0.78 + 0.44 * big);
+		float calm = 1.0 - 0.85 * smoothstep(0.08, 0.40, fw);   // grain and stains average out from above
+		vec3 road = vec3(0.088, 0.088, 0.092) * mix(vec3(1.0), mix(ra, rb, 0.45), 0.75 * calm) * (0.78 + 0.44 * big);
 		float inlane = abs(e_road + 3.4);
-		road *= 1.0 + 0.16 * smoothstep(0.5, 0.0, abs(inlane - 0.75)) - 0.22 * smoothstep(0.45, 0.0, inlane) * mid;
+		road *= 1.0 + 0.16 * smoothstep(0.5, 0.0, abs(inlane - 0.75)) - 0.22 * smoothstep(0.45, 0.0, inlane) * mix(0.5, mid, calm);
 		vec2 pc = floor(dq / vec2(7.0, 2.6)); vec2 pq = fract(dq / vec2(7.0, 2.6));
 		float pt = step(0.86, g_hash(pc)) * step(0.1, pq.x) * step(pq.x, 0.35 + 0.6 * g_hash(pc + 3.0)) * step(0.08, pq.y) * step(pq.y, 0.9);
-		road *= mix(1.0, 0.66, pt);
+		road *= mix(1.0, 0.66, pt * mix(0.4, 1.0, calm));
 		vec2 mc = floor(dq / vec2(31.0, 4.0)); vec2 mp = (fract(dq / vec2(31.0, 4.0)) - 0.5) * vec2(31.0, 4.0);
 		float cover = step(0.55, g_hash(mc + 9.0)) * (1.0 - smoothstep(0.33, 0.33 + fw, length(mp)));
 		road = mix(road, vec3(0.05, 0.046, 0.042) * (0.7 + 0.6 * step(0.5, fract((mp.x + mp.y) * 9.0))), cover);
@@ -96,7 +97,11 @@ void fragment() {
 		vec3 grass = mix(vec3(0.050, 0.070, 0.022), vec3(0.085, 0.088, 0.040), smoothstep(0.35, 0.75, g_fbm(q / 9.0 + 5.0))) * (0.45 + 0.6 * bl.g / 0.385) * (0.8 + 0.4 * mid);
 		vec3 lot = mix(grass, walk * 0.82, paved);
 		vec2 oq = (q - g_osm_rect.xy) / g_osm_rect.z;
-		lot = mix(lot, grass, g_osm_rect.w * texture(g_osm, oq).g);
+		vec4 om = texture(g_osm, oq);
+		// Well back from the street, open ground is lawn and paths, not bare paving, unless the map says it is a paved place.
+		float lawn =   /* street_net.PAD = 7 m is as far as the map reckons */  smoothstep(5.4, 6.6, mu.r) * (1.0 - smoothstep(0.1, 0.4, om.r * g_osm_rect.w));
+		lot = mix(lot, grass, lawn * 0.92);
+		lot = mix(lot, grass, g_osm_rect.w * om.g);
 		vec3 top = mix(walk, lot, smoothstep(3.5 - fw, 3.6 + fw, mu.r));
 		top = mix(top, walk, (1.0 - smoothstep(-fw, fw, mu.a)) * step(3.5, mu.r));
 		top = mix(stone, top, smoothstep(0.17, 0.19 + fw, mu.r));

@@ -67,16 +67,31 @@ void fragment() {
 		vec3 uy = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 		vec3 nz = normalize(cross(nx, uy));
 		vec2 slip = -vec2(dot(VIEW, nx), dot(VIEW, uy)) / max(abs(dot(VIEW, nz)), 0.15);
-		vec2 q = mp.xy + slip * 0.18; vec2 far = mp.xy + slip * 2.2;
+		vec2 q = mp.xy + slip * 0.18;
 		float lit = step(0.93, fract(rnd * 9.1));
-		vec3 room = mix(vec3(0.018, 0.02, 0.024), vec3(0.13, 0.085, 0.045), lit) * (0.6 + 0.6 * step(0.3, fract(far.x * 0.7 + rnd)) * step(far.y, 2.2));
+		// A room 3 m wide and 3.4 deep, by ray: daylight falls off into it; a picture, a door or a bookcase on the far wall.
+		vec2 rm = vec2((slip.x > 0.0 ? 0.0 : -3.0) - mp.x, (slip.y > 0.0 ? 2.9 : 0.05) - mp.y) / (slip + 1e-4 * sign(slip + 1e-6));
+		float dp = min(3.4, min(rm.x, rm.y)); vec2 hp = mp.xy + slip * dp; float kind_r = fract(rnd * 23.7);
+		vec3 paper = kind_r < 0.35 ? vec3(0.62, 0.58, 0.50) : kind_r < 0.6 ? vec3(0.42, 0.47, 0.46) : kind_r < 0.8 ? vec3(0.55, 0.40, 0.29) : vec3(0.60, 0.60, 0.58);
+		vec3 room;
+		if (dp >= 3.39) {
+			room = paper; vec2 w2 = vec2(hp.x + 1.5, hp.y); float side_r = fract(rnd * 41.0) - 0.5;
+			if (kind_r < 0.4) { vec2 e = abs(w2 - vec2(side_r, 1.65)) - vec2(0.42, 0.30); if (max(e.x, e.y) < 0.0) room = max(e.x, e.y) > -0.04 ? vec3(0.06, 0.04, 0.03) : mix(vec3(0.20, 0.30, 0.38), vec3(0.45, 0.34, 0.20), smoothstep(1.45, 1.75, w2.y + 0.05 * sin(w2.x * 19.0))); }
+			else if (kind_r < 0.7) { if (abs(w2.x - side_r) < 0.62 && w2.y < 2.0) { float bk = fract(sin(dot(floor(vec2(w2.x * 26.0, w2.y / 0.33)) + rnd * 57.0, vec2(12.99, 78.23))) * 43758.5); room = fract(w2.y / 0.33) < 0.68 + 0.2 * bk ? 0.06 + 0.32 * fract(vec3(bk * 7.0, bk * 13.0, bk * 29.0)) * vec3(1.0, 0.75, 0.6) : vec3(0.05, 0.035, 0.025); if (fract(w2.y / 0.33) < 0.08) room = vec3(0.16, 0.09, 0.05); } }
+			else if (abs(w2.x - side_r) < 0.42 && w2.y < 2.05) room = vec3(0.50, 0.48, 0.44) * (max(abs(abs(w2.x - side_r) - 0.2) - 0.13, abs(fract(w2.y) - 0.5) - 0.36) < 0.0 ? 0.85 : 1.0);
+			if (w2.y < 0.75 && abs(w2.x + side_r) < 0.9) room = mix(vec3(0.20, 0.10, 0.08), vec3(0.12, 0.16, 0.18), step(0.5, fract(rnd * 61.0)));   // a sofa's back
+		} else if (dp == rm.y) room = slip.y > 0.0 ? vec3(0.62) : vec3(0.24, 0.15, 0.09) * (0.8 + 0.4 * step(0.5, fract(hp.x * 4.0)));
+		else room = paper * 0.7;
+		room *= mix(0.42, 0.13, dp / 3.4) + lit * vec3(0.45, 0.32, 0.17);
 		float side = abs(q.x + 1.5);
 		if (fract(rnd * 5.9) < 0.55 && side > 0.42 + 0.3 * fract(rnd * 17.0)) room = vec3(0.24, 0.225, 0.20) * (0.72 + 0.28 * sin(q.x * 42.0));
 		if (fract(rnd * 3.3) < 0.6 && q.y > mix(0.7, 2.2, fract(rnd * 7.7))) room = vec3(0.30, 0.29, 0.26) * (0.82 + 0.18 * step(0.25, fract(q.y * 18.0)));
 		// The street and sky opposite, mirrored in the pane: a skyline of dark blocks under a pale sky.
 		vec3 rw = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
 		float az = atan(rw.x, rw.z) * 5.0; float roofs = 0.10 + 0.22 * fract(sin(floor(az)) * 437.5);
-		vec3 mir = mix(vec3(0.07, 0.065, 0.06), mix(vec3(0.62, 0.70, 0.78), vec3(0.25, 0.42, 0.66), clamp(rw.y, 0.0, 1.0)), smoothstep(roofs - 0.02, roofs + 0.02, rw.y));
+		float hs = fract(sin(floor(az)) * 91.7); vec2 pn = fract(vec2(az * 5.0, rw.y * 14.0));   // the houses opposite: brick and stone with rows of windows
+		vec3 opp = mix(vec3(0.22, 0.12, 0.085), vec3(0.30, 0.28, 0.25), step(0.45, hs)) * (0.75 + 0.5 * hs) * (pn.x > 0.3 && pn.x < 0.7 && pn.y > 0.25 && pn.y < 0.8 ? 0.35 : 1.0);
+		vec3 mir = mix(mix(vec3(0.20, 0.19, 0.18), opp, smoothstep(-0.03, 0.0, rw.y)), mix(vec3(0.62, 0.70, 0.78), vec3(0.25, 0.42, 0.66), clamp(rw.y, 0.0, 1.0)), smoothstep(roofs - 0.02, roofs + 0.02, rw.y));
 		float fr = 0.30 + 0.62 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
 		ALBEDO = room * (1.0 - fr); EMISSION = room * lit * 0.4 + mir * fr * 1.05; ROUGHNESS = 0.12; SPECULAR = 0.02;   // its reflection is the one drawn above
 	} else if (part_kind == 3) {
@@ -130,13 +145,40 @@ void fragment() {
 				room = mix(wallc, vec3(0.08) + 0.42 * fract(vec3(r * 13.0, r * 29.0, r * 47.0)) * vec3(1.0, 0.85, 0.7), step(0.2, fract(g2.y)) * step(0.12, fract(g2.x)) * step(hit.y, 2.1) * 0.85);
 			} else if (dep == tm.y && slip.y > 0.0) room = vec3(0.45, 0.43, 0.39) + 1.6 * step(abs(fract(hit.x * 0.5) - 0.5), 0.06) * step(0.3, fract(dep));
 			else if (dep == tm.y) room = mix(vec3(0.16, 0.10, 0.06), vec3(0.22, 0.21, 0.20), step(0.5, q3.z)) * (0.85 + 0.3 * step(0.5, fract(hit.x)));
-			else room = wallc * 0.75;
+			else {   // the side walls are stocked too
+				vec2 g2 = vec2(dep * 4.2, hit.y * 2.6); float r = fract(sin(dot(floor(g2) + id * 53.0, vec2(12.99, 78.23))) * 43758.5);
+				room = mix(wallc * 0.8, vec3(0.08) + 0.40 * fract(vec3(r * 13.0, r * 29.0, r * 47.0)) * vec3(1.0, 0.85, 0.7), step(0.2, fract(g2.y)) * step(0.12, fract(g2.x)) * step(hit.y, 2.1) * step(0.3, dep) * 0.85);
+				if (hit.y < 2.1 && dep > 0.3 && fract(g2.y) < 0.2) room = vec3(0.20, 0.13, 0.08);
+			}
 			room *= mix(0.9, 0.4, dep / 5.0);
-			for (int i = 0; i < 2; i++) {   // things standing in the window
-				float dz = i == 0 ? 0.35 : 0.85; vec2 s = p0 + slip * dz; if (s.x < 0.1 || s.x > wide - 0.1) continue;
-				float cell = floor(s.x / 0.24); float r = fract(sin(cell * 12.9 + id * 311.0 + float(i) * 7.0) * 43758.5);
-				float tall = 0.62 + r * (i == 0 ? 0.28 : 0.75); float in_x = abs(fract(s.x / 0.24) - 0.5);
-				if (r > 0.25 && s.y < tall && in_x < 0.28 + 0.16 * step(s.y, tall - 0.1)) { room = (vec3(0.10) + 0.5 * fract(vec3(r * 17.0, r * 31.0, r * 53.0))) * vec3(1.0, 0.88, 0.74) * (0.55 + 0.5 * (s.y / tall)) * (1.0 - in_x * 0.8); break; }
+			// What stands in the window is round: bottles, dressed figures, jars and tins, or fruit and flowers, by the sign's trade.
+			int shop = int(q3.y * 16.0); int trade = shop == 7 ? 0 : (shop == 9 || shop == 1 || shop == 5 || shop == 14) ? 1 : (shop == 0 || shop == 3 || shop == 2) ? 3 : 2;
+			float bench_y = trade == 1 ? 0.12 : 0.50; float dn = length(vec2(slip.x, 1.0));   // plan length of the ray per metre in
+			float t_top = (bench_y - p0.y) / min(slip.y, -1e-4);          // where the ray meets the window bench
+			if (slip.y < 0.0 && t_top > 0.0 && t_top < 1.05) { room = vec3(0.30, 0.26, 0.21) * (0.75 + 0.25 * step(0.08, fract((p0.x + slip.x * t_top) * 1.4))) * (0.55 + 0.45 * smoothstep(1.05, 0.2, t_top)); dep = t_top; }
+			else if (p0.y + slip.y * 0.04 < bench_y) { room = paint * 1.5 + 0.02; dep = 0.04; }
+			float gap = trade == 0 ? 0.13 : trade == 1 ? 0.95 : trade == 2 ? 0.21 : 0.17;
+			int rows = trade == 1 ? 1 : 3; bool got = false;
+			for (int i = 0; i < rows && !got; i++) {
+				float dz = trade == 1 ? 0.45 : 0.18 + 0.27 * float(i); if (dz > dep + 0.1) break;
+				float base = bench_y + (trade == 1 ? 0.0 : 0.13 * float(i)); float hx = p0.x + slip.x * dz; float c0 = floor(hx / gap);
+				for (int j = -2; j <= 2 && !got; j++) {
+					float cell = c0 - float(j) * sign(slip.x); float r = fract(sin(cell * 12.9 + id * 311.0 + float(i) * 7.0) * 43758.5);
+					float cx = (cell + 0.5 + (fract(r * 7.7) - 0.5) * 0.25) * gap; if (r < 0.14 || cx < 0.12 || cx > wide - 0.12) continue;
+					float off = (cx - hx) / dn; float d = dz + (cx - hx) * slip.x / (dn * dn); float y = p0.y + slip.y * d - base; if (d < 0.03) continue;
+					float rad; float tall;
+					if (trade == 0) { tall = 0.27 + 0.06 * r; rad = mix(0.041, 0.013, smoothstep(tall * 0.58, tall * 0.74, y)); }
+					else if (trade == 1) { tall = 1.62; rad = y < 0.10 ? 0.16 : y < 0.62 ? 0.02 + 0.13 * step(0.4, fract(r * 3.7)) * smoothstep(0.1, 0.6, y) : y < 1.38 ? 0.13 + 0.055 * abs(sin((y - 0.98) * 3.6)) : y < 1.44 ? 0.05 : 0.085 * sqrt(max(1.0 - pow((y - 1.53) / 0.10, 2.0), 0.0)); }
+					else if (trade == 2) { tall = 0.12 + 0.16 * fract(r * 5.3); rad = 0.055 + 0.035 * fract(r * 11.0); if (y > tall - 0.02) rad *= 0.9; }
+					else { tall = 0.14; rad = 0.082 * sqrt(max(1.0 - pow((y - 0.07) / 0.075, 2.0), 0.0)); }
+					if (y < 0.0 || y > tall || abs(off) > rad) continue;
+					float across = off / rad; float lit = 0.35 + 0.65 * sqrt(1.0 - across * across); vec3 g;
+					if (trade == 0) { g = r < 0.45 ? vec3(0.022, 0.05, 0.022) : r < 0.7 ? vec3(0.10, 0.045, 0.012) : vec3(0.32, 0.30, 0.20); if (y > tall * 0.18 && y < tall * 0.46) g = mix(vec3(0.62, 0.58, 0.48), vec3(0.30, 0.05, 0.05), step(0.75, fract(r * 9.0))); if (y > tall * 0.88) g = vec3(0.25, 0.04, 0.05); g += 0.35 * smoothstep(0.12, 0.0, abs(across + 0.45)); }
+					else if (trade == 1) { g = y < 0.10 ? vec3(0.2) : y > 1.38 ? vec3(0.52, 0.48, 0.42) : y < 0.62 ? 0.06 + 0.3 * vec3(fract(r * 13.0), fract(r * 13.0), fract(r * 17.0)) : mix(vec3(fract(r * 23.0)) * 0.45 + 0.04, 0.05 + 0.4 * fract(vec3(r * 23.0, r * 37.0, r * 51.0)), 0.35); g *= 0.9 + 0.1 * sin(across * 9.0 + y * 6.0); }
+					else if (trade == 2) { g = 0.10 + 0.5 * fract(vec3(r * 17.0, r * 31.0, r * 53.0)) * vec3(1.0, 0.88, 0.74); if (abs(y / tall - 0.5) < 0.22) g = mix(g, vec3(0.62, 0.60, 0.54), 0.75); if (y > tall - 0.02) g = vec3(0.45, 0.43, 0.40); }
+					else { g = r < 0.4 ? vec3(0.55, 0.10, 0.05) : r < 0.6 ? vec3(0.60, 0.30, 0.03) : r < 0.8 ? vec3(0.28, 0.40, 0.06) : vec3(0.62, 0.48, 0.10); g += 0.12 * smoothstep(0.4, 0.0, length(vec2(across + 0.35, (y - 0.1) / 0.075))); }
+					room = g * lit * mix(1.25, 0.75, d); got = true;
+				}
 			}
 			vec3 rw = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
 			float az = atan(rw.x, rw.z) * 5.0; float roofs = 0.16 + 0.22 * fract(sin(floor(az)) * 437.5);

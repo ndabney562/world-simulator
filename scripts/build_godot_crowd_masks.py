@@ -8,13 +8,13 @@ from PIL import Image, ImageFilter
 
 SRC, OUT = sys.argv[1:]
 both = lambda *rs: [r for x0, y0, x1, y1 in rs for r in ((x0, y0, x1, y1), (400 - x1, y0, 400 - x0, y1))]
-# Boxes on a 400 x 400 picture of the texture: where skin may be (then told by its colour), trousers, shoes.
+# Boxes on a 400 x 400 picture of the texture: where skin may be (then told by its colour), trousers, and what keeps its own colour (shoes, the shirt under a jacket).
 M = {
     "female-adult-01": dict(skin=both((0, 0, 85, 108), (8, 108, 92, 196)) + [(188, 178, 214, 218)], low=both((0, 220, 125, 400)), shoe=both((45, 0, 131, 112))),
     "female-adult-03": dict(skin=both((0, 0, 118, 120)) + [(0, 104, 400, 212)], low=both((0, 226, 121, 400)), shoe=both((65, 0, 118, 80))),
-    "female-adult-05": dict(skin=both((0, 0, 122, 120)), low=both((0, 218, 122, 400)), shoe=both((65, 0, 118, 80))),
-    "male-adult-01": dict(skin=both((0, 100, 124, 184), (0, 240, 122, 400), (90, 340, 155, 400)), low=both((0, 0, 125, 101)), shoe=both((92, 275, 155, 400))),
-    "male-adult-03": dict(skin=both((0, 340, 102, 400)), low=both((0, 0, 125, 178)), shoe=both((88, 275, 170, 400))),
+    "female-adult-05": dict(skin=both((0, 0, 122, 120)), low=both((0, 218, 122, 400)), shoe=both((65, 0, 118, 80)) + [(115, 308, 285, 380)], under=lambda r, g, b: b > r * 0.96),
+    "male-adult-01": dict(skin=both((0, 100, 124, 184), (0, 240, 122, 400), (90, 340, 155, 400)), low=both((0, 0, 125, 101)), shoe=both((92, 275, 129, 400), (92, 345, 155, 400))),
+    "male-adult-03": dict(skin=both((0, 340, 102, 400)), low=both((0, 0, 125, 178)), shoe=both((88, 285, 129, 400), (88, 362, 170, 400), (100, 155, 128, 300)), under=lambda r, g, b: r > g * 1.7),
 }
 lin = lambda v: ((v / 255 + 0.055) / 1.055) ** 2.4 if v > 10 else v / 3294.6
 inside = lambda rs, x, y: any(a <= x < c and b <= y < d for a, b, c, d in rs)
@@ -26,6 +26,7 @@ for name, m in M.items():
         for i in range(256):
             r, g, b = px[i, j]; x, y = i * 400 / 256, j * 400 / 256
             if inside(m["skin"], x, y) and r > 80 and r > g * 1.12 and g > b * 0.98: q[i, j] = (255, 0, 0); continue
+            if "under" in m and 125 < x < 275 and 150 < y < 300 and r + g + b > 40 and m["under"](r, g, b): continue   # the shirt under a jacket
             k = "low" if inside(m["low"], x, y) else None if inside(m["shoe"], x, y) else "top"
             if k is None: continue
             q[i, j] = (0, 255, 0) if k == "low" else (0, 0, 255)

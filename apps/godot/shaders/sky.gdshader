@@ -3,7 +3,7 @@ uniform sampler2D stars : source_color, filter_linear;
 uniform float day = 0.0;    // 0 space, 1 daylight sky
 uniform float micro = 0.0;  // 1 inside the body
 uniform float deep = 0.0;   // 1 outside the Milky Way: no sky of its stars
-uniform float atom = 0.0;   // 1 among atoms: dark blue, so electron clouds read
+uniform vec3 haze = vec3(0.05, 0.02, 0.03);   // linear, as the fog
 uniform vec3 sun_dir = vec3(0.4, 0.6, 0.5);
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vn(vec2 p) {
@@ -15,8 +15,18 @@ float puff(vec2 p) {
 	for (int i = 0; i < 5; i++) { v += a * vn(p); p = mat2(vec2(1.6, 1.2), vec2(-1.2, 1.6)) * p + 3.1; a *= 0.5; }
 	return v;
 }
+// Points of light on a cube round the eye: many faint, few bright, each its own warmth.
+vec3 star_layer(vec3 d, float n, float few) {
+	vec3 a = abs(d); vec2 uv = a.x > a.y && a.x > a.z ? d.yz / a.x + vec2(3.0 * sign(d.x), 0.0) : a.y > a.z ? d.xz / a.y + vec2(0.0, 3.0 * sign(d.y)) : d.xy / a.z + vec2(9.0, 3.0 * sign(d.z));
+	uv = uv * n; vec2 i = floor(uv), f = fract(uv); vec3 sum = vec3(0.0); float px = max(length(fwidth(d)) * n, 0.02);
+	float r = h21(i + 1.7); if (r > few) return sum;
+	vec2 c = 0.25 + 0.5 * vec2(h21(i + 7.1), h21(i + 13.9)); float m = pow(h21(i + 23.3), 7.0); float q = length(f - c) / (px * (0.55 + 0.9 * m));
+	return mix(vec3(1.0, 0.76, 0.56), vec3(0.68, 0.80, 1.0), h21(i + 31.1)) * exp(-q * q) * (0.06 + 1.6 * m);
+}
 void sky() {
-	vec3 space = texture(stars, SKY_COORDS).rgb * 0.55 * (1.0 - deep);
+	vec3 space = texture(stars, SKY_COORDS).rgb * 0.55;
+	if (day < 1.0 && micro < 1.0) space += star_layer(normalize(EYEDIR), 46.0, 0.35) + 0.6 * star_layer(normalize(EYEDIR.zxy + 0.01), 110.0, 0.30);
+	space *= 1.0 - deep;
 	float h = clamp(EYEDIR.y, -1.0, 1.0);
 	vec3 zen = vec3(0.16, 0.36, 0.78); vec3 hor = vec3(0.66, 0.78, 0.92);
 	vec3 sky_c = mix(hor, zen, pow(max(h, 0.0), 0.45));
@@ -31,7 +41,7 @@ void sky() {
 	}
 	float s = max(dot(normalize(EYEDIR), normalize(sun_dir)), 0.0);
 	sky_c += vec3(1.0, 0.9, 0.7) * (pow(s, 600.0) * 6.0 + pow(s, 12.0) * 0.25);
-	vec3 body = mix(vec3(0.20, 0.03, 0.05), vec3(0.55, 0.16, 0.18), 0.5 + 0.5 * h);
-	body = mix(body, vec3(0.02, 0.03, 0.07) + vec3(0.02, 0.03, 0.06) * (0.5 + 0.5 * h), atom);
+	// Inside the body: the haze's own colour (zoom_rig.micro_haze), a little lighter where the light comes from.
+	vec3 body = haze * (1.0 + 0.7 * pow(s, 3.0));
 	COLOR = mix(mix(space, sky_c, day), body, micro);
 }
