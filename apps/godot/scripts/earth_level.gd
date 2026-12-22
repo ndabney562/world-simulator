@@ -4,7 +4,7 @@ extends ZoomLevel
 ## screen pixel and no more. The coarser tile stays until the finer ones are in, then they
 ## cross-fade, so the ground sharpens and never jumps. Offline, or until the first tiles are in,
 ## the painted ground of planet_level and city_level shows instead.
-const LO := 2.25          # where a town's own streets take over from the photo
+const LO := 2.95          # where a town's own streets take over from the photo
 const LO_WILD := 0.9      # ... and where the photo ends while there is no town
 const HI := 6.75
 const MAX_FETCH := 6

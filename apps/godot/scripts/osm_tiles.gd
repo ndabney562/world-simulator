@@ -301,19 +301,40 @@ static func to_ground(t: Vector2i, d: Dictionary) -> Dictionary:
 static func raster(c: Vector2, half: float, n: int, grounds: Array) -> Image:
 	var s := 2.0 * half / n
 	var o := c - Vector2(half, half)
-	var px := PackedByteArray(); px.resize(n * n * 4)
+	# Drawn in bands side by side, then joined.
+	var bands := 4 if n % 4 == 0 else 1
+	var h := n / bands
+	var part := []; part.resize(bands)
+	var jobs: Array[Callable] = []
+	for b in bands: jobs.append(func(): part[b] = _band(o + Vector2(0.0, b * h * s), s, n, h, grounds))
+	run_all(jobs)
+	var px := PackedByteArray()
+	for p in part: px.append_array(p)
+	var img := Image.create_from_data(n, n, false, Image.FORMAT_RGBA8, px)
+	img.generate_mipmaps()
+	return img
+
+## Runs independent jobs at the same time, the last one on the calling thread, and waits for all.
+static func run_all(jobs: Array[Callable]) -> void:
+	var ids := []
+	for i in jobs.size() - 1: ids.append(WorkerThreadPool.add_task(jobs[i], true))
+	if not jobs.is_empty(): jobs[-1].call()
+	for id in ids: WorkerThreadPool.wait_for_task_completion(id)
+
+## One band of the map image: n pixels wide, h tall, its corner at o.
+static func _band(o: Vector2, s: float, n: int, h: int, grounds: Array) -> PackedByteArray:
+	var px := PackedByteArray(); px.resize(n * h * 4)
 	for g in grounds:
 		if g.get("has_data", true): _fill(px, n, 3, o, s, [g["square"]])   # a: where map data covers (an empty tile leaves the coast as it was)
 		for rr in g["water"]: _fill(px, n, 2, o, s, rr)
 		for rr in g["park"]: _fill(px, n, 1, o, s, rr)
 	for g in grounds:
 		for rd in g["roads"]: _stroke(px, n, 0, o, s, rd[0], road_half_w(rd[1]))
-	var img := Image.create_from_data(n, n, false, Image.FORMAT_RGBA8, px)
-	img.generate_mipmaps()
-	return img
+	return px
 
-## Fills a polygon (outline + holes, even-odd) into channel ch, by scanline.
+## Fills a polygon (outline + holes, even-odd) into channel ch, by scanline; px is n pixels wide.
 static func _fill(px: PackedByteArray, n: int, ch: int, o: Vector2, s: float, rings: Array) -> void:
+	var nj := px.size() / (n * 4)
 	var y0 := INF; var y1 := -INF
 	var pr := []
 	for r in rings:
@@ -321,7 +342,7 @@ static func _fill(px: PackedByteArray, n: int, ch: int, o: Vector2, s: float, ri
 		for i in r.size():
 			var v: Vector2 = (r[i] - o) / s; q[i] = v; y0 = minf(y0, v.y); y1 = maxf(y1, v.y)
 		pr.append(q)
-	var j0 := maxi(0, ceili(y0 - 0.5)); var j1 := mini(n - 1, ceili(y1 - 0.5) - 1)
+	var j0 := maxi(0, ceili(y0 - 0.5)); var j1 := mini(nj - 1, ceili(y1 - 0.5) - 1)
 	if j1 < j0: return
 	var rows := []; rows.resize(j1 - j0 + 1)
 	for k in rows.size(): rows[k] = []
@@ -343,12 +364,12 @@ static func _fill(px: PackedByteArray, n: int, ch: int, o: Vector2, s: float, ri
 
 ## Draws a line hw metres either side of its centre into channel ch, softened over one pixel.
 static func _stroke(px: PackedByteArray, n: int, ch: int, o: Vector2, s: float, line: PackedVector2Array, hw: float) -> void:
-	var w := hw / s
+	var w := hw / s; var nj := px.size() / (n * 4)
 	for i in line.size() - 1:
 		var a: Vector2 = (line[i] - o) / s; var b: Vector2 = (line[i + 1] - o) / s
 		var ab := b - a; var l2 := maxf(ab.length_squared(), 1e-6)
 		var i0 := maxi(0, floori(minf(a.x, b.x) - w - 1.0)); var i1 := mini(n - 1, ceili(maxf(a.x, b.x) + w + 1.0))
-		var j0 := maxi(0, floori(minf(a.y, b.y) - w - 1.0)); var j1 := mini(n - 1, ceili(maxf(a.y, b.y) + w + 1.0))
+		var j0 := maxi(0, floori(minf(a.y, b.y) - w - 1.0)); var j1 := mini(nj - 1, ceili(maxf(a.y, b.y) + w + 1.0))
 		for j in range(j0, j1 + 1):
 			for k in range(i0, i1 + 1):
 				var p := Vector2(k + 0.5, j + 0.5)

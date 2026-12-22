@@ -60,6 +60,7 @@ var focus_lat := Terrain.LAT
 var focus_lon := Terrain.LON
 const RECENTRE_M := 20000.0
 const GLOBE_L := 4.6           # above this one-finger drags turn the globe
+const CITY_HOLD_L := 3.75      # a dive waits here, a few km up, until the real buildings below are ready
 const GLOBE_HOLD_L := 4.8      # the view waits above the city here while a new field builds
 const SPACE_L := 9.6           # above this one-finger drags orbit the view (the globe is a dot)
 var tilt := 0.0                # extra camera pitch (radians) set by dragging at space scales
@@ -442,6 +443,10 @@ func _clamp_targets() -> void:
 ## there before the city has rebuilt round the focus, the city builds at once (city_level), so the
 ## focus is never pulled back to an anchor it has left.
 ## Returns false when there is no street near the focus (open water).
+## A dive has come down to CITY_HOLD_L from above and the town under it is not there yet.
+func _city_hold(was: float) -> bool:
+	return L < CITY_HOLD_L and was >= CITY_HOLD_L - 1.0e-3 and shots.is_empty() and earth != null and city != null and terrain_ready() and city.arriving()
+
 func _build_pending() -> bool:
 	for lv in levels:
 		if lv.has_method("pending") and lv.pending(): return true
@@ -609,11 +614,15 @@ func _process(dt: float) -> void:
 			elif act == "vaccine": set_vaccine(true)
 			if hud: hud.flash(act)
 			demo_act += 1
+		var was := L
 		L_target = demo_l(demo_t); L = L_target
+		if _city_hold(was): L = maxf(L, minf(was, CITY_HOLD_L)); demo_t -= dt   # the plan waits with the view
 		if demo_t > demo_keys[-1][0]: get_tree().quit()
 	else:
+		var l0 := L
 		L = lerpf(L, L_target, 1.0 - exp(-dt * 7.0))
 		_pump_terrain()
+		if _city_hold(l0): L = maxf(L, minf(l0, CITY_HOLD_L))
 		if not terrain_ready(): L = maxf(L, GLOBE_HOLD_L)   # wait above the city for the new field
 		# The focus (and the hold at the street) settles before the camera and the render scale are
 		# worked out from L, so no frame is drawn below the hold.

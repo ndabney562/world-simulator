@@ -48,6 +48,7 @@ var near: Array[GeometryInstance3D] = []
 var vrim: ShaderMaterial          # green outline on healthy people once vaccinated
 var crowd_base: Array[Vector3] = []
 var crowd_nodes: Array[Node3D] = []
+var _spot_checked := []
 var cough_of: Array[int] = []      # crowd index of each cough emitter
 var masks: Array[Node3D] = []      # one face mask per person (including her), scaled in with the masks toggle
 var walkers: Array = []            # [node, skeleton, bone ids, x, z, dir, speed, phase]
@@ -475,6 +476,15 @@ func update(l: float, _view_m: float, _px_m: float, a: float) -> void:
 		for w in walkers: _walk(w, dt)
 	# Distancing: people step apart from each other; masks go on.
 	var mk: float = rig.mask_k
+	# Nobody stands in a roadway: round a corner the real street may run where a bystander would be.
+	var spot := [rig.anchor_g, heading, rig.city.builds if rig.city else 0]
+	if spot != _spot_checked:
+		_spot_checked = spot
+		for i in crowd_nodes.size():
+			var q := crowd_base[i].rotated(Vector3.UP, heading)
+			var in_road: bool = not home and rig.city != null and rig.city.kerb_at(rig.anchor_g + Vector2(-q.z, q.x)) < 0.4
+			crowd_nodes[i].visible = not in_road
+			if cough_of.has(i): coughs[cough_of.find(i)].visible = not in_road
 	for i in crowd_nodes.size():
 		var b := crowd_base[i]
 		var c := street_base

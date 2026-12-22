@@ -8,10 +8,11 @@ func check(ok: bool, what: String) -> void:
 func _settle(city, l: float) -> void:
 	city._stream(l)
 	var t0 := Time.get_ticks_msec()   # by the clock, not by frames: a busy computer builds slowly
-	while city._task >= 0 and Time.get_ticks_msec() - t0 < 60000: await process_frame
+	while city.busy() and not WorkerThreadPool.is_task_completed(city._task) and Time.get_ticks_msec() - t0 < 60000: await process_frame
 	city._stream(l)
 	t0 = Time.get_ticks_msec()
-	while city._task >= 0 and Time.get_ticks_msec() - t0 < 60000: await process_frame
+	while city.busy() and not WorkerThreadPool.is_task_completed(city._task) and Time.get_ticks_msec() - t0 < 60000: await process_frame
+	city.poll()
 
 func _initialize() -> void:
 	var t := OsmTiles.tile_of(40.627, -74.03)
