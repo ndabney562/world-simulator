@@ -358,7 +358,12 @@ func _initialize() -> void:
 				var hm := acm as ShaderMaterial   # hair.gdshader cuts by alpha and draws both sides
 				hair_ok = hm != null and hm.get_shader_parameter("albedo") != null and hm.shader.code.contains("cull_disabled") and hm.shader.code.contains("ALPHA_SCISSOR_THRESHOLD")
 			else:
-				ok = ok and m.albedo_texture != null and m.normal_enabled and m.normal_texture != null and m.albedo_texture.get_image().is_compressed() and m.albedo_texture.get_image().has_mipmaps()
+				# The head has its own shader (head.gdshader): the same two maps, under its names.
+				var sm := acm as ShaderMaterial; var is_head := acm.resource_name.ends_with("head")
+				var col: Texture2D = null; var nor: Texture2D = null
+				if is_head and sm != null and sm.shader.code.contains("NORMAL_MAP = texture(bumps"): col = sm.get_shader_parameter("albedo"); nor = sm.get_shader_parameter("bumps")
+				elif not is_head and m != null and m.normal_enabled: col = m.albedo_texture; nor = m.normal_texture
+				ok = ok and col != null and nor != null and col.get_image().is_compressed() and col.get_image().has_mipmaps()
 		var ph := pmi.mesh.get_aabb().size.y
 		check(ok and hair_ok and ph > 1.6 and ph < 1.95, "%s: textured (mipmapped, compressed), hair cut and two-sided, %.2f m tall" % [Street.RIGS[ri], ph])
 		ped.free()

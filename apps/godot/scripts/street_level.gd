@@ -14,6 +14,8 @@ const CAST := ["r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10"
 ## Rigged people (Microsoft Rocketbox, MIT), all on the same Bip01 skeleton: rN is RIGS[N].
 const RIGS := ["female-adult-01", "male-adult-01", "female-adult-03", "male-adult-03", "female-adult-05",
 	"male-adult-04", "female-adult-08", "male-adult-12", "female-adult-17", "male-adult-17", "female-adult-15"]
+## How much light runs along the hair of those whose hair is not long and smooth: curls, a crop, a cap.
+const HAIR_SHINE := {"male-adult-01": 0.25, "male-adult-03": 0.15, "male-adult-04": 0.06, "male-adult-12": 0.05, "male-adult-17": 0.0}
 var cast := ""                    # who stands at the focus now
 var hand_m := Vector3.ZERO        # the hand's point in the person's own model space, standing
 var focus_sk: Skeleton3D = null
@@ -203,9 +205,16 @@ static func rig_model(i: int) -> Node3D:
 	var n: Node3D = load("res://assets/people/%s.glb" % RIGS[posmod(i, RIGS.size())]).instantiate()
 	var mi := _first_mesh(n)
 	mi.mesh = load("res://assets/people/%s_round.res" % RIGS[posmod(i, RIGS.size())])   # the same body with its corners rounded (scripts/pack_godot_round.gd)
+	var shine: float = HAIR_SHINE.get(RIGS[posmod(i, RIGS.size())], 0.4)
 	for si in mi.mesh.get_surface_count():
+		var locks := mi.mesh.surface_get_material(si) as ShaderMaterial
+		if locks != null: locks = locks.duplicate(); locks.set_shader_parameter("shine", shine); mi.set_surface_override_material(si, locks)
 		var m := mi.mesh.surface_get_material(si) as BaseMaterial3D
 		if m == null: continue
+		if m.resource_name.ends_with("head"):
+			var h := ShaderMaterial.new(); h.shader = load("res://shaders/head.gdshader"); h.resource_name = m.resource_name
+			h.set_shader_parameter("albedo", m.albedo_texture); h.set_shader_parameter("bumps", m.normal_texture); h.set_shader_parameter("shine", shine)
+			mi.set_surface_override_material(si, h); continue
 		var c := m.duplicate() as BaseMaterial3D
 		light_person(c)
 		mi.set_surface_override_material(si, c)

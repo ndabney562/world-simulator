@@ -85,7 +85,7 @@ void fragment() {
 	if (cut > 0.5 && t.a < 0.5) discard;
 	if (near_fade < 0.99 && fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711056, 0.00583715)))) > near_fade) discard;
 	if (!FRONT_FACING) NORMAL = -NORMAL;
-	vec3 tone = skin_tone(dye.x);
+	vec3 tone = skin_tone(dye.x); float hair = 0.0;
 	if (dress > 0.5) {
 		// Skin takes the person's tone; top and trousers each take a colour cloth really comes in, folds and weave kept.
 		vec3 pt = texture(parts, UV).rgb; float l = dot(t.rgb, vec3(0.3, 0.59, 0.11));
@@ -93,11 +93,20 @@ void fragment() {
 		if (dye.y > 0.2) c = mix(c, top_dye(fract(dye.y * 7.7)) * min(l / mean_top, 2.2), pt.b);
 		if (dye.z > 0.3) c = mix(c, low_dye(fract(dye.z * 5.3)) * min(l / mean_low, 2.2), pt.g);
 		t.rgb = mix(c, t.rgb * tone, pt.r);
-	} else t.rgb *= tone;
+	} else {
+		// Near: hair, told from skin as in head.gdshader, shows its strands and does not shine as a surface.
+		if (fine) {
+			float l = dot(t.rgb, vec3(0.3, 0.59, 0.11)); float wide = dot(textureLod(body, UV, cut > 0.5 ? 4.0 : 5.5).rgb, vec3(0.3, 0.59, 0.11));
+			float cheek = dot(textureLod(body, vec2(0.33, 0.42), 4.0).rgb, vec3(0.3, 0.59, 0.11));
+			hair = cut > 0.5 ? 1.0 : (1.0 - smoothstep(0.20, 0.42, wide / cheek)) * (1.0 - smoothstep(0.30, 0.62, l / cheek));
+			t.rgb *= mix(1.0, mix(0.75, 1.25, clamp(l / max(wide, 0.002) * 0.5, 0.0, 1.0)), hair);
+		}
+		t.rgb *= tone;
+	}
 	float mouth = smoothstep(0.075, 0.06, abs(rest.y - head_y - 0.05)) * step(0.02, rest.z) * (1.0 - dress) * (1.0 - cut);
 	t.rgb = mix(t.rgb, vec3(0.55, 0.74, 0.88), mouth * masks);
 	ALBEDO = t.rgb * mix(0.88, 1.06, shade);
-	ROUGHNESS = 0.82; SPECULAR = 0.25;
+	ROUGHNESS = mix(0.82, 0.95, hair); SPECULAR = mix(0.25, 0.06, hair);
 	if (phone > 0.5) { ALBEDO = vec3(0.018, 0.019, 0.022); ROUGHNESS = 0.16; SPECULAR = 0.5; }
 	// Who is ill (red), protected (blue) or vaccinated (green) shows as a thin edge of light, not a glow: they stay people.
 	float rim = smoothstep(0.55, 1.0, 1.0 - clamp(dot(normalize(NORMAL), VIEW), 0.0, 1.0)) * (1.0 - cut);
