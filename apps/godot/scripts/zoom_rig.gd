@@ -565,8 +565,22 @@ func _use_terrain(d: Dictionary) -> void:
 	for lv in levels:
 		if lv.has_method("terrain_moved"): lv.terrain_moved()
 
+## What is left of the way between the view and the person's street after coming down from view height a to b: none of it
+## from ALIGN_LO down. Spread over the whole descent, the view never slides sideways all at once above the roofs.
+static func align_left(a: float, b: float) -> float:
+	if b >= a or b >= ALIGN_HI: return 1.0
+	if b <= ALIGN_LO: return 0.0
+	return (b - ALIGN_LO) / (minf(a, ALIGN_HI) - ALIGN_LO)
+const ALIGN_HI := 3.3
+const ALIGN_LO := 1.95
+var _align_was := INF
+
 func _update_focus(dt: float) -> void:
 	_clamp_targets()
+	if anchor_ok and L_target < 3.0:
+		var left := align_left(_align_was, L)
+		world_e_t = anchor_g.x + (world_e_t - anchor_g.x) * left; world_n_t = -anchor_g.y + (world_n_t + anchor_g.y) * left
+	_align_was = L
 	# Zooming in past the street returns to the person the body scales are built around; zooming
 	# out of the skin returns to the spot on her hand the person view shows.
 	if L_target < 1.8: world_e_t = anchor_g.x + walk_e; world_n_t = -anchor_g.y

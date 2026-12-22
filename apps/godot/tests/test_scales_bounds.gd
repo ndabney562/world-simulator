@@ -38,5 +38,17 @@ func _run() -> void:
 		check(r >= prev_reach, "world_reach(%.1f)=%.2f >= prev %.2f" % [lv, r, prev_reach])
 		prev_reach = r
 
+	# 4. Coming down to a street nothing jumps: the turn and the sideways approach are spread over the way.
+	var yaw_was: float = Rig.turn_k(4.8); var left := 1.0; var most := 0.0; var l_was := 3.3
+	for step in range(1, 300):
+		var lv := 4.8 - float(step) * 0.01
+		var y: float = Rig.turn_k(lv)
+		check(absf(y - yaw_was) < 0.01, "the turn is even at L %.2f (%.4f)" % [lv, y - yaw_was]); yaw_was = y
+		if lv < 3.3:
+			var n: float = left * Rig.align_left(l_was, lv)
+			most = maxf(most, left - n); left = n; l_was = lv
+	check(most < 0.01, "the approach is even (%.4f at once)" % most)
+	check(left < 1e-6 and Rig.align_left(1.0, 2.0) == 1.0, "over the person at street height, and never pulled on the way up (%f)" % left)
+
 	print("scales_tests: %s" % ("PASS" if fails == 0 else "%d FAILED" % fails))
 	quit(1 if fails > 0 else 0)

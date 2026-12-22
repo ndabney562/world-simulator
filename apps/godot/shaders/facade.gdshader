@@ -108,7 +108,7 @@ void fragment() {
 		room *= mix(0.42, 0.13, dp / 3.4) + lit * vec3(0.45, 0.32, 0.17);
 		float side = abs(q.x + 1.5);
 		if (fract(rnd * 5.9) < 0.55 && side > 0.42 + 0.3 * fract(rnd * 17.0)) { float cr = fract(rnd * 71.0); room = (cr < 0.5 ? vec3(0.40, 0.385, 0.35) : cr < 0.65 ? vec3(0.30, 0.10, 0.08) : cr < 0.8 ? vec3(0.10, 0.16, 0.24) : vec3(0.30, 0.25, 0.12)) * (0.72 + 0.28 * sin(q.x * 42.0)); }
-		if (fract(rnd * 3.3) < 0.6 && q.y > mix(0.7, 2.2, fract(rnd * 7.7))) { float br = fract(rnd * 83.0); room = (br < 0.6 ? vec3(0.50, 0.49, 0.45) : br < 0.8 ? vec3(0.36, 0.29, 0.18) : vec3(0.17, 0.10, 0.06)) * (0.80 + 0.20 * step(0.25, fract(q.y * 18.0))); }
+		if (fract(rnd * 3.3) < 0.42 && q.y > mix(0.7, 2.3, fract(rnd * 7.7))) { float br = fract(rnd * 83.0); room = (br < 0.45 ? vec3(0.34, 0.33, 0.30) : br < 0.8 ? vec3(0.36, 0.29, 0.18) : vec3(0.17, 0.10, 0.06)) * (0.80 + 0.20 * step(0.25, fract(q.y * 18.0))); }
 		float pot = fract(rnd * 97.0);   // a plant on some sills
 		if (pot < 0.28) { vec2 pq = mp.xy + slip * 0.08 - vec2(-1.75 + 0.5 * pot / 0.28, 0.98); float lf = 0.15 + 0.07 * sin(atan(pq.y, pq.x) * 9.0 + rnd * 40.0);
 			if (length(pq - vec2(0.0, 0.12)) < lf) room = vec3(0.05, 0.11, 0.03) * (0.7 + 2.0 * max(pq.y, 0.0)); else if (abs(pq.x) < 0.08 && pq.y < 0.0 && pq.y > -0.16) room = vec3(0.32, 0.13, 0.07); }
@@ -118,7 +118,7 @@ void fragment() {
 		float hs = fract(sin(floor(az)) * 91.7); vec2 pn = fract(vec2(az * 5.0, rw.y * 14.0));   // the houses opposite: brick and stone with rows of windows
 		vec3 opp = mix(vec3(0.22, 0.12, 0.085), vec3(0.30, 0.28, 0.25), step(0.45, hs)) * (0.75 + 0.5 * hs) * (pn.x > 0.3 && pn.x < 0.7 && pn.y > 0.25 && pn.y < 0.8 ? 0.35 : 1.0);
 		vec3 mir = mix(mix(vec3(0.20, 0.19, 0.18), opp, smoothstep(-0.03, 0.0, rw.y)), mix(vec3(0.62, 0.70, 0.78), vec3(0.25, 0.42, 0.66), clamp(rw.y, 0.0, 1.0)), smoothstep(roofs - 0.02, roofs + 0.02, rw.y));
-		float fr = 0.20 + 0.70 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+		float fr = 0.16 + 0.70 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
 		ALBEDO = room * (1.0 - fr); EMISSION = room * lit * 0.4 + mir * fr * 1.05; ROUGHNESS = 0.12; SPECULAR = 0.02;   // its reflection is the one drawn above
 	} else if (part_kind == 3) {
 		float l = dot(tx.rgb, vec3(0.333));

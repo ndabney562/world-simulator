@@ -9,6 +9,7 @@ uniform float near_cut = 0.0;   // 0..1 at street scale: trees between the camer
 uniform float base_k = 0.0;   // world units in a metre: the trees stand on the pavement, a hand's height below the focus
 uniform vec2 cam_xz = vec2(0.0, 1.0);   // the camera (CAMERA_POSITION_WORLD is the sun's in the shadow passes, which cut the shadows off in a line)
 varying float v_rnd;
+varying float v_gone;   // 0 whole .. 1 dissolved, for a tree in the camera's way
 varying float v_in;   // darker inside and under the crown, where the leaves shade each other
 void vertex() {
 	v_in = COLOR.g > 0.5 ? mix(0.45, 1.15, smoothstep(0.35, 1.0, length((VERTEX - vec3(0.0, 4.9, 0.0)) / vec3(2.3, 2.0, 2.3)) * 0.6 + 0.4 * smoothstep(3.0, 6.6, VERTEX.y))) : 1.0;
@@ -17,12 +18,14 @@ void vertex() {
 	vec2 c = cam_xz; vec2 q = MODEL_MATRIX[3].xz;
 	float t = dot(q, c) / max(dot(c, c), 1e-6);
 	float side = length(q - c * t) / max(length(c), 1e-6);
-	float block = step(0.12, t) * (1.0 - smoothstep(0.10, 0.22, side));
-	VERTEX *= grow * smoothstep(0.55, 0.45, near_cut * block);   // gone or whole: half-shrunk it looks like a shrub
+	float block = smoothstep(0.05, 0.32, t) * (1.0 - smoothstep(0.10, 0.26, side));
+	v_gone = IN_SHADOW_PASS ? 0.0 : near_cut * block;   // it dissolves, and its shade stays on the pavement
+	VERTEX *= grow * step(v_gone, 0.99);
 	VERTEX.y -= 0.84 / length(MODEL_MATRIX[1].xyz) * base_k;
 	v_rnd = INSTANCE_CUSTOM.x;
 }
 void fragment() {
+	if (v_gone > 0.01 && fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711056, 0.00583715)))) < v_gone) discard;
 	float crown = step(0.5, COLOR.g);
 	vec4 lt = texture(leaf_tex, UV);
 	if (!FRONT_FACING && crown > 0.5) NORMAL = -NORMAL;   // crown normals point out of the crown on both faces

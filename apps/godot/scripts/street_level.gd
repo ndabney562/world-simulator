@@ -205,12 +205,28 @@ static func rig_model(i: int) -> Node3D:
 	mi.mesh = load("res://assets/people/%s_round.res" % RIGS[posmod(i, RIGS.size())])   # the same body with its corners rounded (scripts/pack_godot_round.gd)
 	for si in mi.mesh.get_surface_count():
 		var m := mi.mesh.surface_get_material(si) as BaseMaterial3D
-		if m == null or not m.resource_name.ends_with("opacity"): continue
+		if m == null: continue
 		var c := m.duplicate() as BaseMaterial3D
+		light_person(c)
+		mi.set_surface_override_material(si, c)
+		if not m.resource_name.ends_with("opacity"): continue
 		c.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR; c.alpha_scissor_threshold = 0.5
 		c.cull_mode = BaseMaterial3D.CULL_DISABLED
-		mi.set_surface_override_material(si, c)
 	return n
+
+## How light sits on a person: skin has a soft sheen and lets the sun glow red through ears and nose, hair shines in
+## a band across the strands, and cloth is dull.
+static func light_person(m: BaseMaterial3D) -> void:
+	var part := m.resource_name
+	if part.ends_with("head"):
+		m.roughness = 0.52; m.metallic_specular = 0.38
+		m.backlight_enabled = true; m.backlight = Color(0.09, 0.028, 0.016)
+	elif part.ends_with("opacity"):
+		m.roughness = 0.42; m.metallic_specular = 0.45
+		m.anisotropy_enabled = true; m.anisotropy = 0.6
+		m.backlight_enabled = true; m.backlight = Color(0.05, 0.04, 0.03)
+	else:
+		m.roughness = 0.88; m.metallic_specular = 0.22
 
 ## The rigged figure's mask follows its head bone.
 func _rig_mask(p: Node3D) -> Node3D:

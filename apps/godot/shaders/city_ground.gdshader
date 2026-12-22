@@ -98,9 +98,9 @@ void fragment() {
 		walk *= mix(vec3(1.0), sr > 0.90 ? vec3(1.22, 1.21, 1.18) : sr < 0.12 ? vec3(0.74, 0.735, 0.74) : vec3(1.0), close);
 		walk *= 1.0 - 0.28 * close * (1.0 - smoothstep(0.0, 0.10, min(min(sq.x, 1.0 - sq.x), min(sq.y, 1.0 - sq.y)))) * g_noise(q * 5.0);
 		float ck = g_hash(sc + 77.0);
-		if (ck > 0.80 && fw < 0.05) {
-			float line = sq.y - mix(0.25, 0.75, fract(ck * 57.0)) - (sq.x - 0.5) * (fract(ck * 91.0) - 0.5) - 0.16 * (g_noise(su * 4.0 + 9.0) - 0.5) - 0.05 * (g_noise(su * 19.0) - 0.5);
-			walk *= 1.0 - 0.62 * (1.0 - smoothstep(0.003, 0.006 + fw * 0.8, abs(line))) * (1.0 - smoothstep(0.02, 0.05, fw));
+		if (ck > 0.91 && fw < 0.05) {
+			float line = sq.y - mix(0.25, 0.75, fract(ck * 57.0)) - (sq.x - 0.5) * (fract(ck * 91.0) - 0.5) - 0.07 * (g_noise(su * 4.0 + 9.0) - 0.5) - 0.035 * (g_noise(su * 23.0) - 0.5);
+			walk *= 1.0 - 0.42 * (1.0 - smoothstep(0.001, 0.003 + fw * 0.5, abs(line))) * (1.0 - smoothstep(0.02, 0.05, fw));
 		}
 		float spill = smoothstep(0.62, 0.74, g_fbm(q * 0.9 + 31.0)); walk *= 1.0 - 0.30 * spill * close;
 		walk *= 1.0 - 0.25 * close * (1.0 - smoothstep(0.2, 0.9, mu.r)) * (0.5 + 0.5 * mid);
