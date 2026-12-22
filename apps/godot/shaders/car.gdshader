@@ -1,6 +1,6 @@
 shader_type spatial;
-// Moving cars (one MultiMesh). Mesh in metres, forward +X. COLOR.g = 1 on the cabin, COLOR.b = 1 on wheels.
-// Windows, lights, grille, door seams, wheel arches and rims are painted by position on the car.
+// Moving cars (one MultiMesh). Mesh in metres, forward +X. UV.x is what a face is made of (scripts/build_godot_car.py).
+// Shut lines, lamp bulbs, plate letters and tyre ribs are drawn by position on the car.
 // INSTANCE_CUSTOM (all 0..1, custom data is stored normalised): x phase, y speed / 20 m/s,
 // z paint, w length of the drive / 400 m.
 // Each car drives its segment and shrinks away at the ends, so a short segment never pops.
@@ -9,10 +9,11 @@ uniform float cabs = 1.0;   // 1: some are yellow cabs (New York)
 varying float v_paint;
 varying vec3 v_p;   // position and normal on the car, in metres
 varying vec3 v_n;
+varying float v_id;
 const float WHEEL_X = 1.38;   // zoom_level.gd CAR_WHEEL_X, CAR_WHEEL_R
 const float WHEEL_R = 0.33;
 void vertex() {
-	v_p = VERTEX; v_n = NORMAL;
+	v_p = VERTEX; v_n = NORMAL; v_id = UV.x;
 	float len = INSTANCE_CUSTOM.w * 400.0;
 	float u = fract(INSTANCE_CUSTOM.x + TIME * INSTANCE_CUSTOM.y * 20.0 / len);
 	float s = smoothstep(0.0, 0.05, u) * smoothstep(1.0, 0.95, u) * grow;
@@ -23,35 +24,44 @@ void fragment() {
 	// Mostly white, grey, black and silver, with the odd colour and yellow cabs.
 	vec3 paint = v_paint < 0.25 ? vec3(0.75) : v_paint < 0.45 ? vec3(0.03) : v_paint < 0.6 ? vec3(0.32) :
 		v_paint < 0.72 ? mix(vec3(0.13, 0.14, 0.15), vec3(0.72, 0.42, 0.02), cabs) : v_paint < 0.80 ? vec3(0.22, 0.02, 0.02) : v_paint < 0.9 ? vec3(0.03, 0.06, 0.14) : vec3(0.42, 0.40, 0.36);
-	vec3 n = normalize(v_n);
-	float az = abs(v_p.z);
-	float side = smoothstep(0.55, 0.75, abs(n.z));
-	float body = (1.0 - COLOR.g) * (1.0 - COLOR.b);
-	// Cabin: glass between the belt and the roof, with painted pillars at the corners and mid-door.
-	float pillar = max(step(0.80, min(abs(UV.x), abs(UV.y))), side * step(abs(v_p.x + 0.38), 0.045));
-	float glass = COLOR.g * step(v_p.y, 1.34) * (1.0 - pillar);
-	// Body: wheel arches and sills dark, door seams, grille, plates' bumper line, lights at the corners.
-	float wd = length(vec2(abs(v_p.x) - WHEEL_X, v_p.y - WHEEL_R));
-	float dark = body * max(side * step(wd, WHEEL_R + 0.07), step(v_p.y, 0.29));
-	float seam = side * step(0.34, v_p.y) * max(max(step(abs(v_p.x - 0.72), 0.008), step(abs(v_p.x + 0.38), 0.008)), step(abs(v_p.x + 0.98), 0.008));
-	float front = step(2.0, v_p.x); float rear = step(v_p.x, -2.08);
-	float grille = body * front * step(az, 0.42) * step(0.40, v_p.y) * step(v_p.y, 0.56);
-	float head = body * front * step(0.48, az) * step(0.54, v_p.y) * step(v_p.y, 0.68);
-	float tail = body * rear * step(0.46, az) * step(0.62, v_p.y) * step(v_p.y, 0.80);
-	// Wheels: a five-spoke alloy rim inside the tyre.
-	vec2 w = vec2(abs(v_p.x) - WHEEL_X, v_p.y - WHEEL_R);
-	float wr = length(w);
-	float spoke = step(0.1, cos(atan(w.y, w.x) * 5.0));
-	float rim = COLOR.b * step(0.9, abs(n.z)) * step(wr, 0.22) * max(spoke, max(step(0.19, wr), step(wr, 0.06)));
-	vec3 col = mix(paint, vec3(0.02, 0.03, 0.04), glass);
-	col = mix(col, vec3(0.012), max(max(dark, grille), body * seam * 0.8));
-	col = mix(col, vec3(0.55, 0.57, 0.6), head);
-	col = mix(col, vec3(0.45, 0.01, 0.01), tail);
-	col = mix(col, vec3(0.015), COLOR.b * (1.0 - rim));
-	col = mix(col, vec3(0.5), rim);
-	float rough = max(max(dark, grille), COLOR.b * (1.0 - rim));
-	ALBEDO = col;
-	EMISSION = vec3(0.35, 0.01, 0.01) * tail;
-	ROUGHNESS = mix(mix(0.28, 0.05, glass), 0.9, rough);
-	METALLIC = mix(mix(0.35, 0.0, max(glass, max(head, tail))), 0.0, rough);
+	int id = int(v_id * 10.0);   // 0 paint, 1 glass, 2 tyre, 3 rim, 4 black trim, 5 headlamp, 6 tail lamp, 7 plate, 8 chrome
+	float side = smoothstep(0.55, 0.75, abs(normalize(v_n).z));
+	float rough = 0.3; float metal = 0.25; vec3 col = paint; vec3 glow = vec3(0.0); float coat = 0.0;
+	if (id == 0) {
+		// Shut lines: two doors a side, the bonnet, the boot and the filler flap; road dirt low down.
+		float w = max(fwidth(v_p.x), 0.004); float wy = max(fwidth(v_p.y), 0.004); float wz = max(fwidth(v_p.z), 0.004);
+		float low_ = step(0.30, v_p.y);
+		vec3 dx = abs(vec3(v_p.x) - vec3(0.80, -0.41, -1.30 + 0.35 * smoothstep(0.75, 0.35, v_p.y)));
+		float seam = side * low_ * step(v_p.y, 1.0) * (1.0 - smoothstep(0.0, w, min(dx.x, min(dx.y, dx.z)) - 0.003));
+		float up_ = 1.0 - side;
+		float edge = min(abs(abs(v_p.z) - 0.74), 1.0);
+		seam = max(seam, up_ * step(1.0, v_p.x) * step(v_p.x, 2.1) * (1.0 - smoothstep(0.0, wz, edge - 0.003)));
+		seam = max(seam, up_ * step(v_p.x, -1.80) * (1.0 - smoothstep(0.0, wz, abs(abs(v_p.z) - 0.70) - 0.003)));
+		seam = max(seam, up_ * step(v_p.y, 1.12) * step(abs(v_p.z), 0.72) * (1.0 - smoothstep(0.0, w, abs(v_p.x + 1.80) - 0.003)));
+		vec2 cap = abs(v_p.xy - vec2(-1.62, 0.80)) - 0.055; float cd = abs(max(cap.x, cap.y));
+		seam = max(seam, side * step(0.0, v_p.z) * (1.0 - smoothstep(0.0, wy, cd - 0.002)));
+		float dirt = smoothstep(0.55, 0.22, v_p.y) * (0.35 + 0.4 * fract(v_paint * 37.0));
+		col = mix(paint, vec3(0.10, 0.09, 0.08), dirt * 0.6);
+		col = mix(col, vec3(0.008), seam * 0.85);
+		rough = mix(0.38, 0.8, dirt); coat = (1.0 - dirt) * (1.0 - seam);
+	} else if (id == 1) {
+		// Dark tinted glass: the seats and wheel show faintly as darker shapes, brighter towards the sky.
+		float seat = smoothstep(0.02, 0.0, abs(v_p.x + 0.15) - 0.12) + smoothstep(0.02, 0.0, abs(v_p.x + 1.05) - 0.10);
+		col = mix(vec3(0.030, 0.036, 0.038), vec3(0.010), side * clamp(seat, 0.0, 1.0) * step(v_p.y, 1.24)); rough = 0.04; metal = 0.0;
+	} else if (id == 2) {
+		float wr = length(vec2(abs(v_p.x) - WHEEL_X, v_p.y - WHEEL_R));
+		col = vec3(0.018) * (1.0 + 0.8 * step(0.5, fract(wr * 45.0)) * step(0.25, wr)); rough = 0.92; metal = 0.0;
+	} else if (id == 3) { col = vec3(0.46, 0.47, 0.49); rough = 0.35; metal = 0.6; }
+	else if (id == 4) { col = vec3(0.012); rough = 0.75; metal = 0.0; }
+	else if (id == 5) {
+		float bulb = smoothstep(0.045, 0.03, min(length(vec2(abs(v_p.z) - 0.53, v_p.y - 0.665)), length(vec2(abs(v_p.z) - 0.65, v_p.y - 0.665))));
+		col = mix(vec3(0.20, 0.21, 0.22), vec3(0.85), bulb); rough = 0.08; metal = 0.2; glow = vec3(0.25, 0.24, 0.21) * bulb;
+	} else if (id == 6) { col = mix(vec3(0.30, 0.008, 0.008), vec3(0.6, 0.55, 0.5), step(abs(v_p.y - 0.815), 0.012)); rough = 0.12; metal = 0.0; glow = vec3(0.12, 0.003, 0.003); }
+	else if (id == 7) {
+		vec2 q = vec2(v_p.z, v_p.y - (v_p.x > 0.0 ? 0.44 : 0.70));
+		float ink = step(abs(q.y), 0.026) * step(abs(q.x), 0.15) * step(0.35, fract(q.x * 21.0)) * step(0.25, fract(sin(floor(q.x * 63.0) * 12.9 + floor(q.y * 60.0) * 4.1 + v_paint * 91.0) * 437.5));
+		col = mix(vec3(0.62, 0.62, 0.58), vec3(0.03, 0.04, 0.10), ink); rough = 0.5; metal = 0.0;
+	} else { col = vec3(0.55, 0.56, 0.58); rough = 0.18; metal = 0.9; }
+	ALBEDO = col; EMISSION = glow; ROUGHNESS = rough; METALLIC = metal; SPECULAR = 0.5;
+	CLEARCOAT = coat; CLEARCOAT_ROUGHNESS = 0.06;
 }

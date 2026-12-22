@@ -31,6 +31,18 @@ static func at(ln: PackedVector2Array, cum: PackedFloat32Array, s: float) -> Arr
 	var d := (ln[i + 1] - ln[i]).normalized()
 	return [ln[i] + d * (s - cum[i]), d]
 
+## Half width for a road running along the focus person's walk (60 m either way from c): it leaves them their
+## pavement, also where the map draws the same street in several pieces or as two carriageways. 0: no room for it.
+static func _beside(ln: PackedVector2Array, hw: float, c: Vector2, u: Vector2) -> float:
+	var out := hw
+	for k in range(-15, 16):
+		var p := c + u * (4.0 * k)
+		for i in ln.size() - 1:
+			if absf(u.cross((ln[i + 1] - ln[i]).normalized())) > 0.35: continue
+			var d := Geometry2D.get_closest_point_to_segment(p, ln[i], ln[i + 1]).distance_to(p)
+			if d < hw + 1.3: out = minf(out, d - 1.3)
+	return 0.0 if out < 2.0 else out
+
 ## Everything near anchor c. own: a point on the road the focus person stands beside (INF: none). gy is the height (m) of the ground there.
 static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vector2, hole: Rect2, seed_: int, americas := true) -> Dictionary:
 	var rng := RandomNumberGenerator.new(); rng.seed = seed_
@@ -46,6 +58,14 @@ static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vec
 		var q := p - box.position
 		if q.x < 0.0 or q.y < 0.0 or q.x >= bn or q.y >= bn: return false
 		return solid[(int(q.y) * bn + int(q.x)) * 4] == 0 and not hole.has_point(p)
+	var own_u := Vector2.RIGHT; var own_d := INF   # which way the focus person's street runs
+	if own != Vector2.INF:
+		for g in grounds:
+			for rd in g["roads"]:
+				if not DRIVE.has(rd[1]): continue
+				for i in rd[0].size() - 1:
+					var d: float = Geometry2D.get_closest_point_to_segment(own, rd[0][i], rd[0][i + 1]).distance_to(own)
+					if d < own_d and rd[0][i] != rd[0][i + 1]: own_d = d; own_u = (rd[0][i + 1] - rd[0][i]).normalized()
 	# Roads near the anchor: [line, metres at each point, half width, class, junctions along it].
 	var rds := []; var paths := []
 	for g in grounds:
@@ -72,6 +92,8 @@ static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vec
 							if not clear.call(a[0] + sd * (hw + 1.2)) or not clear.call(a[0] - sd * (hw + 1.2)): tight += 1
 						s += 9.0
 					if tight * 3 > tried: hw = minf(hw, 3.0)
+				if own != Vector2.INF: hw = _beside(ln, hw, c, own_u)
+				if hw < 2.0: continue   # a lane mapped along the pavement itself: they walk there
 				rds.append([ln, cum, hw, rd[1], []])
 	_junctions(rds)
 	var out := {"near_img": _kerb_map(box.position, rds, paths), "near_rect": Vector4(box.position.x, box.position.y, 2.0 * HALF, 1.0 if not rds.is_empty() else 0.0)}
