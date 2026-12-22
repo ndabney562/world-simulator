@@ -21,8 +21,10 @@ varying vec3 mp;                     // the bay's own metres (x -3..0, y 0..3)
 varying flat vec4 tint;
 varying flat float rnd;
 varying float up_m;
+varying flat vec3 bay_x;              // the bay's own axes in the world (a MultiMesh's fragments do not know their instance)
+varying flat vec3 bay_z;
 void vertex() {
-	mp = VERTEX; tint = COLOR;
+	mp = VERTEX; tint = COLOR; bay_x = normalize(MODEL_MATRIX[0].xyz); bay_z = normalize(MODEL_MATRIX[2].xyz);
 	rnd = fract(sin(dot(MODEL_MATRIX[3].xyz * 7.0 + float(INSTANCE_ID) * 0.37, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
 	// The same sinking as building.gdshader: a building between the camera and the person goes whole.
 	float drop = 0.86;
@@ -50,7 +52,7 @@ void fragment() {
 		vec3 grime = tx.rgb / vec3(0.42, 0.18, 0.09);
 		ALBEDO = wall * s * mix(vec3(1.0), clamp(grime, 0.6, 1.3), 0.6);
 		NORMAL_MAP = n;
-		TANGENT = normalize((MODEL_NORMAL_MATRIX * vec3(1.0, 0.0, 0.0))); TANGENT = normalize((VIEW_MATRIX * vec4(TANGENT, 0.0)).xyz);
+		TANGENT = normalize(bay_x); TANGENT = normalize((VIEW_MATRIX * vec4(TANGENT, 0.0)).xyz);
 		BINORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 	} else if (part_kind == 1) {
 		float l = dot(tx.rgb, vec3(0.333));
@@ -61,7 +63,7 @@ void fragment() {
 		NORMAL_MAP = texture(t_normal, UV).rgb; ROUGHNESS = 0.5;
 	} else if (part_kind == 2) {
 		// The room behind the glass: a blind part-way down, curtains to the sides, or dark; seen 20 cm in.
-		vec3 nx = normalize((VIEW_MATRIX * vec4(normalize(MODEL_NORMAL_MATRIX * vec3(1.0, 0.0, 0.0)), 0.0)).xyz);
+		vec3 nx = normalize((VIEW_MATRIX * vec4(bay_x, 0.0)).xyz);
 		vec3 uy = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 		vec3 nz = normalize(cross(nx, uy));
 		vec2 slip = -vec2(dot(VIEW, nx), dot(VIEW, uy)) / max(abs(dot(VIEW, nz)), 0.15);
@@ -93,6 +95,55 @@ void fragment() {
 		ALBEDO = k == 0 ? vec3(0.17, 0.115, 0.075) * (0.7 + 0.6 * grain) : k == 1 ? vec3(0.045, 0.045, 0.048) : k == 2 ? vec3(0.09, 0.08, 0.075)
 			: k == 3 ? vec3(0.36, 0.37, 0.37) * (0.93 + 0.14 * wear * 0.5) * (1.0 - 0.45 * step(0.55, fract(mp.y * 9.0)) * step(abs(mp.x), 0.6) * step(mp.y, 1.1)) : mix(wall, vec3(0.30, 0.29, 0.27), 0.5);
 		ROUGHNESS = k == 3 ? 0.5 : 0.85;
+	} else if (part_kind == 7) {   // shop fronts (facade.gd _shop_mesh). COLOR: r the shop, g which half of its sign
+		int k = int(UV.x); float id = tint.r; vec3 q3 = fract(vec3(id * 47.3, id * 91.7, id * 13.1));
+		vec3 paint = q3.x < 0.22 ? vec3(0.018, 0.045, 0.035) : q3.x < 0.42 ? vec3(0.10, 0.018, 0.016) : q3.x < 0.6 ? vec3(0.018, 0.032, 0.075) : q3.x < 0.8 ? vec3(0.022) : vec3(0.42, 0.39, 0.32);
+		float worn = 0.85 + 0.3 * texture(t_plaster, mp.xy / 1.7).g;
+		ROUGHNESS = 0.45; SPECULAR = 0.4;
+		if (k == 0) ALBEDO = paint * worn;
+		else if (k == 2) {
+			// One sign over the shop's two bays, or a smaller one over a single bay.
+			float half_ = tint.g; vec2 su = half_ > 0.9 ? vec2((mp.x + 3.0) / 3.0, (mp.y - 2.95) / 0.27) : vec2((mp.x + (half_ > 0.25 ? 6.0 : 3.0)) / 6.0, (mp.y - 2.95) / 0.44);
+			float ink = 0.0;
+			if (abs(su.y) < 0.5 && dot(NORMAL, (VIEW_MATRIX * vec4(bay_z, 0.0)).xyz) > 0.7) ink = texture(t_albedo, vec2(su.x, (floor(q3.y * 16.0) + 0.5 - su.y) / 16.0)).r;
+			vec3 face = q3.z < 0.35 ? paint * 1.2 : q3.z < 0.7 ? vec3(0.55, 0.52, 0.45) : paint.brg * 1.4 + 0.02;
+			vec3 letters = dot(face, vec3(0.33)) > 0.25 ? vec3(0.05, 0.03, 0.03) : (q3.z < 0.2 ? vec3(0.75, 0.55, 0.22) : vec3(0.85, 0.83, 0.76));
+			ALBEDO = mix(face * worn, letters, ink);
+		} else if (k == 3) {
+			vec3 cloth = q3.y < 0.3 ? vec3(0.03, 0.10, 0.06) : q3.y < 0.55 ? vec3(0.22, 0.03, 0.03) : q3.y < 0.75 ? vec3(0.03, 0.05, 0.14) : vec3(0.05);
+			ALBEDO = q3.z < 0.5 ? mix(cloth, vec3(0.62, 0.59, 0.52), step(0.5, fract(mp.x / 0.375))) : cloth; ALBEDO *= worn * 1.1; ROUGHNESS = 0.95;
+			BACKLIGHT = ALBEDO * 0.35;
+		} else if (k == 4) { ALBEDO = vec3(0.08); ROUGHNESS = 0.35; }
+		else if (k == 5) { ALBEDO = mix(vec3(0.20, 0.19, 0.18), paint * 1.6, step(0.5, q3.y)) * worn * (1.0 - 0.45 * step(0.94, max(fract(mp.x / 0.3), fract(mp.y / 0.15 + 0.5 * step(0.5, fract(mp.x / 0.6)) * 0.0)))); ROUGHNESS = 0.4; }
+		else if (k == 6) { ALBEDO = paint; }
+		else {
+			// Behind the glass: goods on a low shelf in the window, then a lit room with stocked shelves, by ray.
+			vec3 nx = normalize((VIEW_MATRIX * vec4(bay_x, 0.0)).xyz);
+			vec3 uy = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz); vec3 nz = normalize(cross(nx, uy));
+			vec2 slip = -vec2(dot(VIEW, nx), dot(VIEW, uy)) / max(abs(dot(VIEW, nz)), 0.06);
+			vec2 p0 = vec2(mp.x + (tint.g > 0.25 && tint.g < 0.9 ? 6.0 : 3.0), mp.y); float wide = tint.g > 0.9 ? 3.0 : 6.0;
+			vec2 tm = vec2((slip.x > 0.0 ? wide : 0.0) - p0.x, (slip.y > 0.0 ? 3.0 : 0.05) - p0.y) / (slip + 1e-4 * sign(slip + 1e-6));
+			float dep = min(5.0, min(tm.x, tm.y)); vec2 hit = p0 + slip * dep;
+			vec3 wallc = mix(vec3(0.44, 0.41, 0.35), vec3(0.34, 0.24, 0.15), q3.y); vec3 room;
+			if (dep >= 4.99) {
+				vec2 g2 = vec2(hit.x * 4.2, hit.y * 2.6); float r = fract(sin(dot(floor(g2) + id * 91.0, vec2(12.99, 78.23))) * 43758.5);
+				room = mix(wallc, vec3(0.08) + 0.42 * fract(vec3(r * 13.0, r * 29.0, r * 47.0)) * vec3(1.0, 0.85, 0.7), step(0.2, fract(g2.y)) * step(0.12, fract(g2.x)) * step(hit.y, 2.1) * 0.85);
+			} else if (dep == tm.y && slip.y > 0.0) room = vec3(0.45, 0.43, 0.39) + 1.6 * step(abs(fract(hit.x * 0.5) - 0.5), 0.06) * step(0.3, fract(dep));
+			else if (dep == tm.y) room = mix(vec3(0.16, 0.10, 0.06), vec3(0.22, 0.21, 0.20), step(0.5, q3.z)) * (0.85 + 0.3 * step(0.5, fract(hit.x)));
+			else room = wallc * 0.75;
+			room *= mix(0.9, 0.4, dep / 5.0);
+			for (int i = 0; i < 2; i++) {   // things standing in the window
+				float dz = i == 0 ? 0.35 : 0.85; vec2 s = p0 + slip * dz; if (s.x < 0.1 || s.x > wide - 0.1) continue;
+				float cell = floor(s.x / 0.24); float r = fract(sin(cell * 12.9 + id * 311.0 + float(i) * 7.0) * 43758.5);
+				float tall = 0.62 + r * (i == 0 ? 0.28 : 0.75); float in_x = abs(fract(s.x / 0.24) - 0.5);
+				if (r > 0.25 && s.y < tall && in_x < 0.28 + 0.16 * step(s.y, tall - 0.1)) { room = (vec3(0.10) + 0.5 * fract(vec3(r * 17.0, r * 31.0, r * 53.0))) * vec3(1.0, 0.88, 0.74) * (0.55 + 0.5 * (s.y / tall)) * (1.0 - in_x * 0.8); break; }
+			}
+			vec3 rw = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
+			float az = atan(rw.x, rw.z) * 5.0; float roofs = 0.16 + 0.22 * fract(sin(floor(az)) * 437.5);
+			vec3 mir = mix(vec3(0.10, 0.09, 0.08) * (0.6 + 0.8 * fract(sin(floor(az * 3.0)) * 91.7)), mix(vec3(0.62, 0.70, 0.78), vec3(0.25, 0.42, 0.66), clamp(rw.y, 0.0, 1.0)), smoothstep(roofs - 0.02, roofs + 0.02, rw.y));
+			float fr = 0.07 + 0.6 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+			ALBEDO = room * 0.25 * (1.0 - fr); EMISSION = room * (0.35 + 0.25 * q3.x) * (1.0 - fr) + mir * fr; ROUGHNESS = 0.1; SPECULAR = 0.02;
+		}
 	} else {
 		ALBEDO = tx.rgb; NORMAL_MAP = texture(t_normal, UV).rgb; ROUGHNESS = 0.55;
 	}

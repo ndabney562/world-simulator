@@ -7,7 +7,7 @@ const R := 130.0            # buildings with a wall this near the anchor are dre
 const OUT_M := 0.25         # how far the bays stand out from the mapped wall: a window's depth
 const MAX_BAYS := 5200
 const FINE_R := 26.0        # bays nearer the person than this are drawn finely (m), the rest from the light kit
-const PARTS := ["up_large", "up_small", "up_double", "gr_window", "gr_door", "band", "crown", "base", "escape", "stair", "aircon", "tank", "plant", "shed"]
+const PARTS := ["up_large", "up_small", "up_double", "gr_window", "gr_door", "band", "crown", "base", "escape", "stair", "aircon", "tank", "plant", "shed", "shop", "shop_door", "awning"]
 
 ## plan: CityLevel's buildings [rings, height, min height, tint, cuts]. kerb: Callable(ground point) -> metres from the
 ## nearest kerb. Returns part -> [transforms, tints, customs (building centre from c, its height and radius)].
@@ -31,13 +31,13 @@ static func build(plan: Array, c: Vector2, unit_m: float, kerb: Callable, brick:
 		for q in ring: rad = maxf(rad, q.distance_to(cen))
 		var cu := Color(cen.x - c.x, cen.y - c.y, h, rad)
 		var rng := RandomNumberGenerator.new(); rng.seed = hash(t.a)
-		var shop := fposmod(t.a * 5.13, 1.0) <= 0.45   # the building shader paints these a shop front: kept
+		var shop := fposmod(t.a * 5.13, 1.0) <= 0.45   # the building shader paints these a shop front further off
 		var g0 := 3.3 if shop else 3.75
 		var low := h < 6.3   # one storey, stretched or squeezed to its height
 		if low: shop = false; g0 = h - 0.45
 		var up_h := h - g0 - 0.7
 		var floors := 0 if low else maxi(1, roundi(up_h / 3.25)); var sy := up_h / (maxi(floors, 1) * 3.0)
-		var gy := 0.3 if low else 0.75; var gs := (g0 - gy) / 3.0 if low else 1.0
+		var gy := 0.3 if low else 0.75; var gs := (g0 - gy) / 3.0 if low or shop else 1.0
 		var since := 3   # bays since the last door
 		var kinds := [["up_large", "up_large"], ["up_double", "up_double"], ["up_large", "up_double"], ["up_small", "up_large"]]
 		var pat: Array = kinds[rng.randi() % kinds.size()]
@@ -61,16 +61,24 @@ static func build(plan: Array, c: Vector2, unit_m: float, kerb: Callable, brick:
 				if Geometry2D.is_point_in_polygon(a - d * 0.5 - o * 0.4, ob[0][0][0]): x0 = 0.0
 				if Geometry2D.is_point_in_polygon(e + inn, ob[0][0][0]): x1 = 0.0
 			var full := len + x0 + x1; var n := maxi(1, roundi(full / 3.1)); var w := full / n
-			var put := func(part: String, k: float, y: float, ys: float, ws := w / 3.0, push := 0.0) -> void:
+			var put := func(part: String, k: float, y: float, ys: float, ws := w / 3.0, push := 0.0, tone = null) -> void:
 				# The kit's bays run from x = -3 to 0 with +Z facing out; local X runs from the wall's end to its start.
-				var g := a + d * (k * w - x0) + o * (OUT_M + push)
+				var g := a + d * (k * w - x0) + o * (OUT_M + push); var col: Color = t if tone == null else tone
 				var bs := Basis(Vector3(-d.y, 0.0, d.x) * ws, Vector3.UP * ys, Vector3(-d.x, 0.0, -d.y)) * Basis().scaled(Vector3.ONE / unit_m)
-				out[part][0].append(Transform3D(bs, Vector3(g.y, y, -g.x) / unit_m)); out[part][1].append(t); out[part][2].append(cu)
+				out[part][0].append(Transform3D(bs, Vector3(g.y, y, -g.x) / unit_m)); out[part][1].append(col); out[part][2].append(cu)
 			since += n
 			var door := rng.randi() % n if since > 4 else -1   # a door every few bays, however the wall is broken up
 			if door >= 0: since = 0
+			# Shops take two bays each (the last may have one): a display window and the door, one sign over both.
+			var trade := 0.0; var cover := false; var way := 0
 			for k in n:
-				if not shop:
+				if shop and front:
+					if k % 2 == 0: trade = rng.randf(); cover = rng.randf() < 0.45; way = rng.randi() % 2
+					var alone := k % 2 == 0 and k == n - 1
+					var tone := Color(trade, 1.0 if alone else (0.5 if k % 2 == 0 else 0.0), 0.0, t.a)   # g: which half of the sign
+					put.call("shop_door" if alone or k % 2 == way else "shop", k, 0.0, 1.0, w / 3.0, 0.0, tone)
+					if cover: put.call("awning", k, 0.0, 1.0, w / 3.0, 0.0, tone)
+				else:
 					put.call("base", k, 0.0, gy / 0.75)
 					put.call("gr_door" if front and k == door else ("gr_window" if front else "up_small"), k, gy, gs)
 				if not low: put.call("band", k, g0 - (0.0 if shop else 0.25), 0.7)
@@ -158,6 +166,45 @@ static func _roof_mesh(part: String) -> ArrayMesh:
 	st.index()
 	return st.commit()
 
+## A shop front bay (x -3..0, y 0..3.3, z out from the wall), UV.x: 0 joinery, 1 glass, 2 sign, 3 cloth, 4 metal, 5 stone, 6 lamp.
+static func _shop_mesh(part: String) -> ArrayMesh:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var box := func(x0: float, y0: float, z0: float, x1: float, y1: float, z1: float, kind: float) -> void:
+		var m := BoxMesh.new(); m.size = Vector3(x1 - x0, y1 - y0, z1 - z0); var at := Vector3(x0 + x1, y0 + y1, z0 + z1) * 0.5
+		var a := m.surface_get_arrays(0)
+		for i in a[Mesh.ARRAY_INDEX]:
+			st.set_normal(a[Mesh.ARRAY_NORMAL][i]); st.set_uv(Vector2(kind + 0.5, 0.0)); st.add_vertex(a[Mesh.ARRAY_VERTEX][i] + at)
+	if part == "awning":
+		var quad := func(a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:   # both faces: cloth is seen from below too
+			for f in [[a, b, c, a, c, d], [a, c, b, a, d, c]]:
+				var nn: Vector3 = -(f[1] - f[0]).cross(f[2] - f[0]).normalized()
+				for v in f: st.set_normal(nn); st.set_uv(Vector2(3.5, 0.0)); st.add_vertex(v)
+		quad.call(Vector3(-3, 2.72, 0.1), Vector3(0, 2.72, 0.1), Vector3(0, 2.3, 1.2), Vector3(-3, 2.3, 1.2))
+		quad.call(Vector3(-3, 2.3, 1.2), Vector3(0, 2.3, 1.2), Vector3(0, 2.08, 1.2), Vector3(-3, 2.08, 1.2))
+		box.call(-3.0, 2.28, 1.17, 0.0, 2.31, 1.2, 4)
+		for x in [-2.9, -0.12]: box.call(x, 2.26, 0.0, x + 0.03, 2.29, 1.18, 4)
+		st.index(); return st.commit()
+	for x in [-3.0, -0.13]: box.call(x, 0.0, -0.25, x + 0.13, 2.66, 0.06, 0); box.call(x - 0.015, 0.0, -0.25, x + 0.145, 0.28, 0.08, 0); box.call(x - 0.01, 2.5, -0.25, x + 0.14, 2.66, 0.12, 0)
+	var glaze := func(x0: float, x1: float) -> void:
+		box.call(x0, 0.0, -0.25, x1, 0.5, -0.02, 5); box.call(x0, 0.5, -0.25, x1, 0.56, 0.04, 0)
+		box.call(x0, 0.56, -0.25, x1, 2.62, -0.12, 1)
+		box.call(x0, 2.06, -0.13, x1, 2.11, -0.05, 0)
+	if part == "shop":
+		glaze.call(-2.87, -0.13)
+		box.call(-1.525, 0.56, -0.13, -1.475, 2.62, -0.05, 0)
+	else:
+		glaze.call(-2.87, -2.05); glaze.call(-0.95, -0.13)
+		box.call(-2.05, 0.0, -0.25, -0.95, 0.06, 0.05, 5)
+		for x in [-2.05, -1.01]: box.call(x, 0.0, -0.25, x + 0.06, 2.62, -0.04, 0)
+		box.call(-1.99, 2.14, -0.25, -1.01, 2.2, -0.08, 0); box.call(-1.99, 0.06, -0.25, -1.01, 2.62, -0.2, 1)
+		for x in [-1.99, -1.1]: box.call(x, 0.06, -0.21, x + 0.09, 2.14, -0.15, 0)
+		box.call(-1.9, 0.06, -0.21, -1.1, 0.3, -0.15, 0); box.call(-1.9, 2.04, -0.21, -1.1, 2.14, -0.15, 0)
+		box.call(-1.16, 0.85, -0.15, -1.13, 1.35, -0.09, 4)
+	box.call(-3.0, 2.62, -0.25, 0.0, 2.7, 0.1, 0); box.call(-3.0, 2.7, -0.25, 0.0, 3.2, 0.06, 2)
+	box.call(-3.0, 3.2, -0.25, 0.0, 3.26, 0.14, 0); box.call(-3.0, 3.26, -0.25, 0.0, 3.32, 0.22, 0)
+	for x in [-2.25, -0.75]: box.call(x - 0.012, 3.32, 0.02, x + 0.012, 3.42, 0.05, 4); box.call(x - 0.012, 3.4, 0.03, x + 0.012, 3.425, 0.42, 4); box.call(x - 0.07, 3.3, 0.36, x + 0.07, 3.4, 0.5, 6)
+	st.index(); return st.commit()
+
 ## How far a wall's bays run on past a corner between directions d0 and d1 (negative: they stop short).
 static func _corner(d0: Vector2, d1: Vector2) -> float:
 	var t := tan(minf(absf(d0.angle_to(d1)), 2.0) * 0.5) * OUT_M
@@ -186,11 +233,13 @@ static func meshes(unit_m: float, bmat: ShaderMaterial, mats: Array) -> Dictiona
 		root.free()
 	return out
 
-## A rooftop piece's mesh with its material.
+## A rooftop or shop front piece's mesh with its material.
 static func roof_part(part: String, unit_m: float, mats: Array) -> Mesh:
 	var m := ShaderMaterial.new(); m.shader = load("res://shaders/facade.gdshader"); mats.append(m)
-	m.set_shader_parameter("part_kind", 6); m.set_shader_parameter("unit_m", unit_m)
-	var mesh := _roof_mesh(part); mesh.surface_set_material(0, m)
+	var shop := part.begins_with("shop") or part == "awning"
+	m.set_shader_parameter("part_kind", 7 if shop else 6); m.set_shader_parameter("unit_m", unit_m)
+	if shop: m.set_shader_parameter("t_albedo", load("res://assets/kit/shop_signs.png"))
+	var mesh := _shop_mesh(part) if shop else _roof_mesh(part); mesh.surface_set_material(0, m)
 	return mesh
 
 ## A kit material's texture name: the models carry no images of their own.
