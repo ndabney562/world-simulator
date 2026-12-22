@@ -727,6 +727,7 @@ func update(l: float, _view_m: float, px_m: float, a: float) -> void:
 		for k in ["near_cut", "near_low", "sight", "cam_g"]: m.set_shader_parameter(k, bmat.get_shader_parameter(k))
 	tmat.set_shader_parameter("grow", tg)
 	tmat.set_shader_parameter("near_cut", smoothstep(2.0, 1.6, l))
+	if rig and rig.cam and rig.cam.is_inside_tree(): tmat.set_shader_parameter("cam_xz", Vector2(rig.cam.global_position.x, rig.cam.global_position.z))
 	# Buildings between the camera and a walker on the street are left out (not while a re-centred
 	# field is being rebuilt round a moved mesh: the focus would be in the wrong frame).
 	bmat.set_shader_parameter("near_cut", smoothstep(2.95, 2.7, l) if rig and _mesh_off == Vector3.ZERO else 0.0)

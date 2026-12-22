@@ -7,13 +7,14 @@ uniform sampler2D branch_tex : source_color, filter_linear_mipmap_anisotropic, r
 uniform float grow = 1.0;   // 0..1, trees rise in as they become bigger than a pixel
 uniform float near_cut = 0.0;   // 0..1 at street scale: trees between the camera and the focus step aside
 uniform float base_k = 0.0;   // world units in a metre: the trees stand on the pavement, a hand's height below the focus
+uniform vec2 cam_xz = vec2(0.0, 1.0);   // the camera (CAMERA_POSITION_WORLD is the sun's in the shadow passes, which cut the shadows off in a line)
 varying float v_rnd;
 varying float v_in;   // darker inside and under the crown, where the leaves shade each other
 void vertex() {
 	v_in = COLOR.g > 0.5 ? mix(0.45, 1.15, smoothstep(0.35, 1.0, length((VERTEX - vec3(0.0, 4.9, 0.0)) / vec3(2.3, 2.0, 2.3)) * 0.6 + 0.4 * smoothstep(3.0, 6.6, VERTEX.y))) : 1.0;
 	// A tree standing in the line of sight from the camera to the focus (the world origin) would fill
 	// the frame when you walk the street, so at street scale it shrinks away.
-	vec2 c = CAMERA_POSITION_WORLD.xz; vec2 q = MODEL_MATRIX[3].xz;
+	vec2 c = cam_xz; vec2 q = MODEL_MATRIX[3].xz;
 	float t = dot(q, c) / max(dot(c, c), 1e-6);
 	float side = length(q - c * t) / max(length(c), 1e-6);
 	float block = step(0.12, t) * (1.0 - smoothstep(0.10, 0.22, side));
