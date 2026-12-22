@@ -33,9 +33,9 @@ void vertex() {
 		vec2 r = vec2(UV2.x, UV2.y - step(5.0e6, UV2.y) * 1.0e7) - focus_g;
 		float t = dot(r, cam_g);
 		float side = length(r - cam_g * t);
-		// Only a building tall enough to stand in the line of sight goes (CUSTOM0.x: its height).
-		float over = CUSTOM0.x + 4.0 - max(t - 16.0 - sight.y, 0.0) * sight.x;
-		float cut = near_cut * smoothstep(4.0, 9.0, t) * smoothstep(0.0, 6.0, over) * (1.0 - smoothstep(0.8, 1.0, side / (max(34.0, 22.0 + sight.y) + 0.45 * t)));
+		// Only a building tall enough to stand in the line of sight goes (CUSTOM0: its height and radius).
+		float over = CUSTOM0.x + 4.0 - max(t - max(CUSTOM0.y, 16.0) - sight.y, 0.0) * sight.x;
+		float cut = near_cut * smoothstep(4.0, 9.0, t) * smoothstep(0.0, 6.0, over) * (1.0 - smoothstep(0.8, 1.0, side / (max(18.0, 6.0 + sight.y) + max(CUSTOM0.y, 14.0) + 0.45 * t)));
 		VERTEX.y -= cut * cut * 420.0 / unit_m;   // it sinks through the pavement whole, never squashed to a slab
 	}
 }

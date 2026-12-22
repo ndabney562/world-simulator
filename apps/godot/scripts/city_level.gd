@@ -417,11 +417,11 @@ func _apply(r: Dictionary) -> void:
 	var arr := []; arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = r["bv"]; arr[Mesh.ARRAY_NORMAL] = r["bn"]; arr[Mesh.ARRAY_TEX_UV] = r["buv"]
 	arr[Mesh.ARRAY_TEX_UV2] = r["buv2"]; arr[Mesh.ARRAY_COLOR] = r["bc"]
-	var bh: PackedFloat32Array = r.get("bh", PackedFloat32Array())
-	if bh.is_empty(): bh.resize(r["bv"].size()); bh.fill(20.0)   # the generated town: about the height of its rows
-	arr[Mesh.ARRAY_CUSTOM0] = bh
+	var bh: PackedVector2Array = r.get("bh", PackedVector2Array())
+	if bh.is_empty(): bh.resize(r["bv"].size()); bh.fill(Vector2(20.0, 12.0))   # the generated town: about the height of its rows
+	arr[Mesh.ARRAY_CUSTOM0] = bh.to_byte_array().to_float32_array()
 	var m := ArrayMesh.new()
-	if (r["bv"] as PackedVector3Array).size() > 0: m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, Mesh.ARRAY_CUSTOM_R_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+	if (r["bv"] as PackedVector3Array).size() > 0: m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, Mesh.ARRAY_CUSTOM_RG_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 	buildings.mesh = m
 	trees.multimesh = _multimesh(tree_mesh, r["txf"], func(i): return Color(r["trnd"][i], 0, 0, 0))
 	cars.multimesh = _multimesh(cmesh, r["cxf"], func(i): return r["cd"][i])
@@ -529,7 +529,10 @@ func settle_anchor(f: Vector2, reach: float) -> bool:
 	# A street the player is already on is never moved.
 	var can_wait: bool = wants_map and not _osm_off and not Terrain.at_home(f) and not (rig != null and rig.L < 3.05)
 	var map_due: bool = can_wait and not built_osm   # the street in reach was drawn without map data
-	if f.distance_to(built_anchor) <= reach and built_street and not map_due: return true
+	# A mapped street may lie SNAP_R from where it was asked for: the view slides over to it, however
+	# fast the zoom, rather than starting another build round the spot it is passing.
+	var near_r := maxf(reach, SNAP_R + 50.0) if built_osm else reach
+	if f.distance_to(built_anchor) <= near_r and built_street and not map_due: return true
 	if can_wait and not _tiles_in(focus_q(f)):   # before any refusal: the map may hold a road the town lacks
 		if _dive_since < 0 or focus_q(f) != focus_q(_dive_f): _dive_since = Time.get_ticks_msec(); _dive_f = f   # a new spot: wait for its map
 		if _dive_waiting(): settle_waiting = true; return false
@@ -899,7 +902,7 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 	for k in SHARES: jobs.append(func(): made[k] = _osm_share(plan, k * plan.size() / SHARES, (k + 1) * plan.size() / SHARES, st, unit_m))
 	OsmTiles.run_all(jobs)
 	var v := PackedVector3Array(); var nrm := PackedVector3Array(); var uv := PackedVector2Array()
-	var uv2 := PackedVector2Array(); var col := PackedColorArray(); var bh := PackedFloat32Array()
+	var uv2 := PackedVector2Array(); var col := PackedColorArray(); var bh := PackedVector2Array()
 	for m in made: bh.append_array(m[5]); v.append_array(m[0]); nrm.append_array(m[1]); uv.append_array(m[2]); uv2.append_array(m[3]); col.append_array(m[4])
 	out["bh"] = bh
 	out["bv"] = v; out["bn"] = nrm; out["buv"] = uv; out["buv2"] = uv2; out["bc"] = col
@@ -984,11 +987,15 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 ## The walls and roofs of plan[from..to], as one set of mesh arrays.
 static func _osm_share(plan: Array, from: int, to: int, st: Dictionary, unit_m: float) -> Array:
 	var v := PackedVector3Array(); var nrm := PackedVector3Array(); var uv := PackedVector2Array()
-	var uv2 := PackedVector2Array(); var col := PackedColorArray(); var bh := PackedFloat32Array()   # bh: the building's height
+	var uv2 := PackedVector2Array(); var col := PackedColorArray(); var bh := PackedVector2Array()   # bh: the building's height and radius
 	for i in range(from, to):
 		var b: Array = plan[i]
 		_osm_building(v, nrm, uv, uv2, col, b[0], b[1], b[2], b[3], st, unit_m, b[4])
-		var one := PackedFloat32Array(); one.resize(v.size() - bh.size()); one.fill(b[1]); bh.append_array(one)
+		var outer: PackedVector2Array = b[0][0]; var cen := Vector2.ZERO; var rad := 0.0
+		for q in outer: cen += q
+		cen /= outer.size()
+		for q in outer: rad = maxf(rad, q.distance_to(cen))
+		var one := PackedVector2Array(); one.resize(v.size() - bh.size()); one.fill(Vector2(b[1], rad)); bh.append_array(one)
 	return [v, nrm, uv, uv2, col, bh]
 
 ## One building from its outline and holes: walls from min_h to h, a flat roof.

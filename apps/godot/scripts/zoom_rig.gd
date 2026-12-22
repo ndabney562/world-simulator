@@ -423,7 +423,10 @@ func _clamp_targets() -> void:
 	elif resumed: _resume_L = INF
 	var ae := anchor_g.x if L_target <= 3.0 else 0.0
 	var an := -anchor_g.y if L_target <= 3.0 else 0.0
-	var k := _clamp_k(world_e_t - ae, world_n_t - an, world_reach(L_target))
+	# While the zoom is going in, it lines up over the street early, above the rooftops: closing in
+	# later would carry the camera sideways through buildings.
+	var in_by := 0.6 * smoothstep(0.02, 0.2, L - L_target) if L < 3.3 else 0.0
+	var k := _clamp_k(world_e_t - ae, world_n_t - an, world_reach(L_target - in_by))
 	world_e_t = ae + (world_e_t - ae) * k; world_n_t = an + (world_n_t - an) * k
 	if walking(L_target):
 		var ends := walk_ends(anchor_g, road_dir).min(walk_lim)   # a mapped street also ends where it ends or turns
@@ -617,6 +620,10 @@ func _process(dt: float) -> void:
 		var was := L
 		L_target = demo_l(demo_t); L = L_target
 		if _city_hold(was): L = maxf(L, minf(was, CITY_HOLD_L)); demo_t -= dt   # the plan waits with the view
+		if demo_acts.is_empty():   # a dive comes down onto the person, and holds for the street, as a player's zoom does
+			if L > HOLD_L or L < was: L_target = minf(L, demo_l(demo_t + 0.5))   # a player's target runs ahead of the view
+			_update_focus(dt)
+			if _resume_L < INF and L < HOLD_L: L = maxf(L, minf(was, HOLD_L)); demo_t -= dt
 		if demo_t > demo_keys[-1][0]: get_tree().quit()
 	else:
 		var l0 := L
