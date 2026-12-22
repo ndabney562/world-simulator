@@ -5,6 +5,7 @@ shader_type spatial;
 // z paint, w length of the drive / 400 m.
 // Each car drives its segment and shrinks away at the ends, so a short segment never pops.
 uniform float grow = 1.0;
+uniform float cabs = 1.0;   // 1: some are yellow cabs (New York)
 varying float v_paint;
 varying vec3 v_p;   // position and normal on the car, in metres
 varying vec3 v_n;
@@ -21,7 +22,7 @@ void vertex() {
 void fragment() {
 	// Mostly white, grey, black and silver, with the odd colour and yellow cabs.
 	vec3 paint = v_paint < 0.25 ? vec3(0.75) : v_paint < 0.45 ? vec3(0.03) : v_paint < 0.6 ? vec3(0.32) :
-		v_paint < 0.72 ? vec3(0.75, 0.55, 0.05) : v_paint < 0.82 ? vec3(0.35, 0.03, 0.03) : vec3(0.05, 0.12, 0.3);
+		v_paint < 0.72 ? mix(vec3(0.13, 0.14, 0.15), vec3(0.72, 0.42, 0.02), cabs) : v_paint < 0.80 ? vec3(0.22, 0.02, 0.02) : v_paint < 0.9 ? vec3(0.03, 0.06, 0.14) : vec3(0.42, 0.40, 0.36);
 	vec3 n = normalize(v_n);
 	float az = abs(v_p.z);
 	float side = smoothstep(0.55, 0.75, abs(n.z));

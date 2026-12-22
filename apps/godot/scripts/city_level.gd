@@ -13,6 +13,7 @@ const TOWN := 40   # fewer mapped buildings than this is open country: the real 
 const TOWER := 42.0
 const TOWER_TINTS := [Color(0.20, 0.27, 0.34), Color(0.27, 0.33, 0.38), Color(0.13, 0.18, 0.23), Color(0.24, 0.31, 0.33),
 	Color(0.55, 0.54, 0.52), Color(0.63, 0.59, 0.53), Color(0.46, 0.45, 0.44), Color(0.55, 0.47, 0.40)]
+const Street := preload("res://scripts/street_level.gd")
 const BuildingStyle := preload("res://scripts/building_style.gd")
 const B := Terrain.BLOCK   # block pitch in ground metres (east, south)
 const STREET_RECT := Rect2(-24.6, -7.4, 44.6, 26.8)  # ground-space hole for the hand-built street, at anchor (0, 0)
@@ -29,6 +30,15 @@ var cars: MultiMeshInstance3D
 var carmat: ShaderMaterial
 var tree_mesh: ArrayMesh
 var cmesh: ArrayMesh
+var cmesh_fine: ArrayMesh
+var streets: Node3D             # the real streets close up (street_net.gd): markings, lamps, parked cars, people
+var marks: MeshInstance3D
+var lamps: MultiMeshInstance3D
+var parked: Array[MultiMeshInstance3D] = []   # near ones finely modelled, then the rest
+var walkers: Array[MultiMeshInstance3D] = []  # one per person model, near then far
+var markmat: ShaderMaterial
+var crowd_mats: Array[ShaderMaterial] = []
+var slide := Vector3.ZERO       # how far the focus person has walked (metres): the city passes under her
 var built_anchor := Vector2.ZERO
 var _searched_f := Vector2.INF   # the last focus a rebuild search ran for
 var _task := -1
@@ -91,7 +101,7 @@ func _ready() -> void:
 	# The focus is a hand ~1 m above the street: the plate sits just under the street's own ground.
 	gi.position.y = -1.05 / unit_m
 	add_child(gi)
-	tree_mesh = _tree_mesh(); cmesh = car_mesh()
+	tree_mesh = _tree_mesh(); cmesh = car_mesh(); cmesh_fine = car_mesh(true)
 	bmat = ShaderMaterial.new(); bmat.shader = load("res://shaders/building.gdshader")
 	bmat.set_shader_parameter("unit_m", unit_m)
 	for k in [["brick", "bricks097"], ["wbrick", "bricks060"], ["plaster", "plaster001"], ["roof", "concrete034"]]:
@@ -107,8 +117,86 @@ func _ready() -> void:
 	cars = MultiMeshInstance3D.new(); cars.material_override = carmat
 	cars.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(cars)
+	_make_streets()
 	var start := Vector2(rig.world_e, -rig.world_n) if rig else Vector2.ZERO
 	_apply(generate(anchor_for(start, Vector2.ZERO), unit_m))
+
+const FINE_R := 45.0        # cars and people nearer than this are drawn finely
+## How far the road lies below the focus (a hand), and the pavement's height above it.
+static func road_y(home: bool) -> float: return -1.05 if home else -1.0
+const WALK_Y := -0.835
+
+func _make_streets() -> void:
+	for k in [["t_road", "road_asphalt_color"], ["n_road", "road_asphalt_normalgl"], ["t_slab", "pavement_slabs_color"], ["t_detail", "ground_detail"]]:
+		ground.set_shader_parameter(k[0], load("res://assets/textures/%s.%s" % [k[1], "png" if k[0] == "t_detail" else "jpg"]))
+	streets = Node3D.new(); add_child(streets)
+	markmat = ShaderMaterial.new(); markmat.shader = load("res://shaders/marking.gdshader"); markmat.set_shader_parameter("unit_m", unit_m)
+	marks = MeshInstance3D.new(); marks.material_override = markmat
+	marks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	streets.add_child(marks)
+	lamps = MultiMeshInstance3D.new()
+	var lm := StandardMaterial3D.new(); lm.vertex_color_use_as_albedo = true; lm.roughness = 0.55; lm.metallic = 0.3
+	lamps.material_override = lm; streets.add_child(lamps)
+	for i in 2:
+		var m := MultiMeshInstance3D.new(); m.material_override = carmat; streets.add_child(m); parked.append(m)
+	var info: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/crowd/crowd.json"))
+	for far in ["", "-far"]:
+		for r in Street.RIGS:
+			var m := MultiMeshInstance3D.new()
+			m.set_meta("mesh", _person_mesh(r, far, info["walk"]["metres"])); streets.add_child(m); walkers.append(m)
+
+## A walking person's mesh with their own photographed skin and clothes (the pose comes from the baked walk).
+func _person_mesh(r: String, far: String, stride: float) -> Mesh:
+	var n: Node = load("res://assets/crowd/%s%s.glb" % [r, far]).instantiate()
+	var mesh: Mesh = Street._first_mesh(n).mesh.duplicate(); n.free()
+	var anim: Texture2D = load("res://assets/crowd/%s%s_anim.res" % [r, far])
+	for i in mesh.get_surface_count():
+		var part := mesh.surface_get_material(i).resource_name.get_slice("_", 1)   # body, head or opacity
+		var m := ShaderMaterial.new(); m.shader = load("res://shaders/crowd.gdshader")
+		m.set_shader_parameter("anim", anim); m.set_shader_parameter("stride", stride)
+		m.set_shader_parameter("body", load("res://assets/people/%s_%s_color.%s" % [r, part, "png" if part == "opacity" else "jpg"]))
+		m.set_shader_parameter("dress", 1.0 if part == "body" else 0.0)
+		m.set_shader_parameter("cut", 1.0 if part == "opacity" else 0.0)
+		mesh.surface_set_material(i, m); crowd_mats.append(m)
+	return mesh
+
+## The close-up streets of a finished build.
+func _apply_streets(r: Dictionary) -> void:
+	var has := r.has("near_img")
+	streets.set_meta("on", has)
+	var nr: Vector4 = r["near_rect"] if has else Vector4(0.0, 0.0, 1.0, 0.0)
+	ground.set_shader_parameter("near_rect", nr)
+	var home := Terrain.at_home(r["anchor"])
+	(get_child(0) as Node3D).position.y = road_y(home) / unit_m
+	ground.set_shader_parameter("kerb", WALK_Y - road_y(home))
+	marks.mesh = null
+	if not has: return
+	ground.set_shader_parameter("near_map", ImageTexture.create_from_image(r["near_img"]))
+	carmat.set_shader_parameter("cabs", r["cabs"])
+	ground.set_shader_parameter("paved", r["paved"]); ground.set_shader_parameter("slabs", r["slabs"])
+	if (r["mark_v"] as PackedVector3Array).size() > 0:
+		var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = r["mark_v"]; arr[Mesh.ARRAY_COLOR] = r["mark_c"]
+		var up := PackedVector3Array(); up.resize(r["mark_v"].size()); up.fill(Vector3.UP); arr[Mesh.ARRAY_NORMAL] = up
+		var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr); marks.mesh = m
+	lamps.multimesh = _multimesh(StreetNet.lamp_mesh(), r["lamps"], func(_i): return Color())
+	var at := Terrain.to_local(r["anchor"]) / unit_m
+	_split([cmesh_fine, cmesh], parked, r["pxf"], r["pcd"], at, 1)
+	var meshes := walkers.map(func(w): return w.get_meta("mesh"))
+	_split(meshes, walkers, r["people_xf"], r["people_cd"], at, Street.RIGS.size())
+
+## Deals instances out to kinds x (near, far) batches: the finer model where it can be seen to be finer.
+func _split(meshes: Array, nodes: Array[MultiMeshInstance3D], xf: Array[Transform3D], cd: PackedColorArray, at: Vector3, kinds: int) -> void:
+	var tx := []; var tc := []
+	for i in nodes.size(): tx.append([] as Array[Transform3D]); tc.append(PackedColorArray())
+	for i in xf.size():
+		var o := xf[i].origin; var run := xf[i].basis.z.normalized() * cd[i].a * 100.0 / unit_m if kinds > 1 else Vector3.ZERO
+		var d := Geometry3D.get_closest_point_to_segment(at, o, o + run).distance_to(at) * unit_m
+		var b := i % kinds + (0 if d < FINE_R else kinds)
+		tx[b].append(xf[i]); tc[b].append(cd[i])
+	for i in nodes.size():
+		var c: PackedColorArray = tc[i]
+		nodes[i].multimesh = _multimesh(meshes[i], tx[i], func(k): return c[k])
+		nodes[i].custom_aabb = AABB(at - Vector3(400, 20, 400) / unit_m, Vector3(800, 60, 800) / unit_m)   # the shader moves them
 
 const TOWN_MIN := 0.45     # town density above which a block is built up (ground.gdshaderinc TOWN_MIN)
 ## Whether the block at grid index (ci, cj) is town (buildings) or countryside (fields), by the same
@@ -337,7 +425,7 @@ func _apply(r: Dictionary) -> void:
 	cars.multimesh = _multimesh(cmesh, r["cxf"], func(i): return r["cd"][i])
 	built_anchor = r["anchor"]; built_req = r.get("req", built_anchor)
 	_mesh_off = Vector3.ZERO; _stale = false
-	for n in [buildings, trees, cars]: n.position = Vector3.ZERO
+	_apply_streets(r); _place()
 	built_osm = r.get("osm", false)
 	built_houses = _count_houses(r["buv2"]) if built_osm else 0
 	built_street = r.get("street", street_ok(built_anchor))
@@ -347,8 +435,15 @@ func _apply(r: Dictionary) -> void:
 	if st: ground.set_shader_parameter("g_osm", st)
 	ground.set_shader_parameter("g_osm_rect", _osm_rect)
 	if rig and rig.earth: rig.earth.set_streets(st, _osm_rect)
-	if rig: rig.anchor_g = built_anchor; rig.anchor_ok = built_street; rig.walk_lim = r.get("walk_lim", Vector2(INF, INF))
+	if rig: rig.anchor_g = built_anchor; rig.anchor_ok = built_street; rig.walk_lim = r.get("walk_lim", Vector2(INF, INF)); rig.road_dir = r.get("road_dir", Vector2(1, 0))
 	builds += 1
+
+## Puts the drawn city where it belongs: moved with a re-centred field, and sliding under the focus person's walk.
+func _place() -> void:
+	var o := _mesh_off + slide / unit_m
+	for n in [buildings, trees, cars, streets]: n.position = o
+	var g: Node3D = get_child(0)
+	g.position.x = slide.x / unit_m; g.position.z = slide.z / unit_m
 
 static func _multimesh(mesh: Mesh, xf: Array[Transform3D], custom: Callable) -> MultiMesh:
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true
@@ -390,11 +485,13 @@ func terrain_moved() -> void:
 	rig.anchor_ok = built_street
 	# Until the rebuild lands the drawn city still sits at old-field coordinates (old = new + shift).
 	_mesh_off += Vector3(-s.y, 0.0, s.x) / unit_m
-	for n in [buildings, trees, cars]: n.position = _mesh_off
+	_place()
 	# After a globe jump the drawn city belongs to another place: hide it until the new one lands.
 	_stale = s == Vector2.ZERO
 	_osm_rect.x -= s.x; _osm_rect.y -= s.y
 	if _stale: _osm_rect.w = 0.0
+	var nr: Vector4 = ground.get_shader_parameter("near_rect")
+	ground.set_shader_parameter("near_rect", Vector4(nr.x - s.x, nr.y - s.y, nr.z, 0.0 if _stale else nr.w))
 	ground.set_shader_parameter("g_osm_rect", _osm_rect)
 	if rig.earth: rig.earth.set_streets(null, _osm_rect)
 	# The street search and the build run on a worker, off the frame that swapped the field.
@@ -520,7 +617,7 @@ func _tree_mesh() -> ArrayMesh:
 	var trunk := CylinderMesh.new(); trunk.top_radius = 0.12; trunk.bottom_radius = 0.16; trunk.height = 3.0; trunk.radial_segments = 6; trunk.rings = 1
 	add_prim(st, trunk, Transform3D(Basis(), Vector3(0, 1.5, 0)), Color(0, 0, 0))
 	var rng := RandomNumberGenerator.new(); rng.seed = 72
-	add_leaf_cards(st, Vector3(4.6, 4.0, 4.6), Vector3(0, 4.9, 0), rng, 30, Color(0, 1, 0))
+	add_leaf_cards(st, Vector3(4.6, 4.0, 4.6), Vector3(0, 4.9, 0), rng, 64, Color(0, 1, 0), 0.55)
 	st.index()
 	return st.commit()
 
@@ -561,6 +658,15 @@ func update(l: float, _view_m: float, px_m: float, a: float) -> void:
 	var cg := smoothstep(3.3, 2.8, l) * _grown
 	cars.visible = cg > 0.0 and not _stale
 	carmat.set_shader_parameter("grow", cg)
+	slide = (rig.stroll_off if rig else Vector3.ZERO) * smoothstep(3.0, 2.4, l)
+	_place()
+	tmat.set_shader_parameter("base_k", trees.global_transform.basis.get_scale().y / unit_m if trees.is_inside_tree() else 0.0)
+	var sg := smoothstep(2.9, 2.5, l) * _grown
+	streets.visible = sg > 0.0 and not _stale and streets.get_meta("on", false)
+	markmat.set_shader_parameter("alpha", sg)
+	for w in walkers.size(): walkers[w].visible = l < (2.6 if w < Street.RIGS.size() else 2.5)
+	for m in crowd_mats:
+		m.set_shader_parameter("grow", smoothstep(2.5, 2.2, l)); m.set_shader_parameter("outbreak", rig.outbreak_local); m.set_shader_parameter("protect", pr)
 	trees.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if l < 2.4 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	buildings.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if l < 3.0 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
@@ -644,7 +750,22 @@ static func _own_lines(rd: Array) -> Array:
 
 static func _osm_snap(c: Vector2, grounds: Array) -> Array:
 	var want := c + ROAD_C
-	var best := Vector2.INF; var best_d := SNAP_R; var best_ln := PackedVector2Array(); var best_hw := 0.0
+	# First choice: a spot clear of the side streets, so nobody stands in the middle of a junction.
+	var sides := []
+	for g in grounds:
+		for rd in g["roads"]:
+			if not StreetNet.DRIVE.has(rd[1]): continue
+			var ln: PackedVector2Array = rd[0]
+			for i in ln.size() - 1:
+				if Geometry2D.get_closest_point_to_segment(want, ln[i], ln[i + 1]).distance_to(want) < SNAP_R + 25.0:
+					sides.append([ln[i], ln[i + 1], (ln[i + 1] - ln[i]).normalized(), StreetNet.half_w(rd[1])])
+	var clear := func(q: Vector2, u: Vector2) -> bool:
+		var her := q - road_c(u)
+		for sd in sides:
+			if absf(u.cross(sd[2])) < 0.35: continue
+			if Geometry2D.get_closest_point_to_segment(her, sd[0], sd[1]).distance_to(her) < sd[3] + 9.0: return false
+		return true
+	var best := Vector2.INF; var best_u := Vector2(1, 0); var best_ok := false; var best_d := SNAP_R; var best_ln := PackedVector2Array(); var best_hw := 0.0
 	for g in grounds:
 		for rd in g["roads"]:
 			if not ["minor", "tertiary", "secondary", "primary"].has(rd[1]): continue
@@ -652,39 +773,47 @@ static func _osm_snap(c: Vector2, grounds: Array) -> Array:
 			for i in ln.size() - 1:
 				var a := ln[i]; var b := ln[i + 1]; var ab := b - a
 				var len := ab.length()
-				if len < 0.5 or absf(ab.y) > len * 0.34: continue   # short pieces count: _fits checks the whole stretch
+				if len < 0.5: continue   # short pieces count: _fits checks the whole stretch
 				# The nearest point on this piece first, then every 4 m out from it: the street fits
 				# wherever the whole stretch round it lies along the road.
 				var t0 := clampf((want - a).dot(ab) / (len * len), 0.0, 1.0)
 				var u := ab / len
+				if u.x < 0.0: u = -u
+				# The view opens from the south, so a street running east-west is worth 10 m of detour.
+				var tilt := 10.0 * absf(u.y)
 				for k in 2 * ceili(len / 4.0) + 1:
 					var off := 4.0 * ((k + 1) / 2) * (1.0 if k % 2 == 1 else -1.0)   # 0, +4, -4, +8, -8 ...
 					var along := t0 * len + off
 					if along < 0.0 or along > len: continue
-					var q := a + u * along
-					var d := q.distance_to(want)
-					if d >= best_d: continue
-					if _fits(ln, q, OsmTiles.road_half_w(rd[1])):
-						best_d = d; best = q; best_ln = ln; best_hw = OsmTiles.road_half_w(rd[1])
-	if best == Vector2.INF: return [c, Vector2(INF, INF)]
+					var q := a + ab / len * along
+					var d := q.distance_to(want) + tilt
+					if d >= (SNAP_R if not best_ok else best_d): continue
+					var ok: bool = clear.call(q, u)
+					if not ok and (best_ok or d >= best_d): continue
+					if _fits(ln, q, OsmTiles.road_half_w(rd[1]), u):
+						best_ok = ok; best_d = d; best = q; best_u = u; best_ln = ln; best_hw = OsmTiles.road_half_w(rd[1])
+	if best == Vector2.INF: return [c, Vector2(INF, INF), Vector2(1, 0)]
 	var lim := Vector2.ZERO
 	for side in 2:
 		var sg := -1.0 if side == 0 else 1.0
 		var dd := 0.0
 		while dd < 250.0:
-			var e := best + Vector2(sg * (dd + 5.0), 0.0)
+			var e := best + best_u * sg * (dd + 5.0)
 			var near := INF
 			for i in best_ln.size() - 1: near = minf(near, Geometry2D.get_closest_point_to_segment(e, best_ln[i], best_ln[i + 1]).distance_to(e))
 			if near > best_hw + 2.5: break
 			dd += 5.0
 		lim[side] = dd
-	return [best - ROAD_C, lim]
+	return [best - road_c(best_u), lim, best_u]
 
-## True when the hand-built road (east-west, centred on q) lies on the mapped street ln from end to
+## The middle of the road from where the person stands (on its north pavement, or west of it), for a road running along u.
+static func road_c(u: Vector2) -> Vector2: return u * ROAD_C.x + Vector2(-u.y, u.x) * ROAD_C.y
+
+## True when 44 m of road (along u, centred on q) lies on the mapped street ln from end to
 ## end: both ends and the middle within the street's half width (plus 2.5 m) of its centre line.
-static func _fits(ln: PackedVector2Array, q: Vector2, hw: float) -> bool:
+static func _fits(ln: PackedVector2Array, q: Vector2, hw: float, u := Vector2(1, 0)) -> bool:
 	for dx in [ROAD_RECT.position.x - ROAD_C.x + 1.0, 0.0, ROAD_RECT.end.x - ROAD_C.x - 1.0]:
-		var e := q + Vector2(dx, 0.0)
+		var e: Vector2 = q + u * dx
 		var near := INF
 		for i in ln.size() - 1: near = minf(near, Geometry2D.get_closest_point_to_segment(e, ln[i], ln[i + 1]).distance_to(e))
 		if near > hw + 2.5: return false   # the model's sidewalks may run over the mapped kerb
@@ -699,17 +828,23 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 	# none near (open water, a field), the usual land check decides whether the street can be visited.
 	var street := Terrain.at_home(c)
 	var req := c
-	var walk_lim := Vector2(INF, INF)
+	var walk_lim := Vector2(INF, INF); var u := Vector2(1, 0)
 	if not street and snap:
 		var sn := _osm_snap(c, grounds)
-		street = street_found(sn); c = sn[0]; walk_lim = sn[1]
+		street = street_found(sn); c = sn[0]; walk_lim = sn[1]; u = sn[2]
 	# With the map in, a street is visited only on a mapped street (or at home); an in-place build
 	# (street in view, snap owed) keeps the land check until the move.
-	var out := {"anchor": c, "req": req, "osm": true, "street": street or (not snap and street_ok(c)), "snap_owed": not snap and not Terrain.at_home(c), "walk_lim": walk_lim}
+	var out := {"anchor": c, "req": req, "osm": true, "street": street or (not snap and street_ok(c)), "snap_owed": not snap and not Terrain.at_home(c), "walk_lim": walk_lim, "road_dir": u}
 	var ll := Terrain.lat_lon(c)
 	out["style"] = BuildingStyle.name_for(ll.x, ll.y)
 	var st: Dictionary = BuildingStyle.STYLES[out["style"]]
+	var home := Terrain.at_home(c)
 	var hole := street_hole(c)
+	# The road the person stands beside is kept clear of buildings.
+	var strip := PackedVector2Array(); var rc := c + road_c(u); var acr := Vector2(-u.y, u.x)
+	for k in [[-22.3, -3.5], [22.3, -3.5], [22.3, 3.5], [-22.3, 3.5]]: strip.append(rc + u * k[0] + acr * k[1])
+	var strip_bb := Rect2(strip[0], Vector2.ZERO)
+	for q in strip: strip_bb = strip_bb.expand(q)
 	var tints: Array = st["walls"]; var hr: Vector2 = st["h"]
 	var v := PackedVector3Array(); var nrm := PackedVector3Array(); var uv := PackedVector2Array()
 	var uv2 := PackedVector2Array(); var col := PackedColorArray()
@@ -723,7 +858,9 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 			if outer[0].distance_to(c) > RADIUS_M: continue
 			var bb := Rect2(outer[0], Vector2.ZERO)
 			for q in outer: bb = bb.expand(q)
-			if hole.grow(2.0).intersects(bb): continue
+			if home and hole.grow(2.0).intersects(bb): continue
+			if not home and bb.grow(1.0).has_point(c) and Geometry2D.is_point_in_polygon(c, outer): continue   # never inside a house
+			if not home and bb.intersects(strip_bb) and not Geometry2D.intersect_polygons(outer, strip).is_empty(): continue
 			var cuts: Array = bl[3] if bl.size() > 3 else []
 			var key: Vector2 = bl[4] if bl.size() > 4 else Vector2.INF
 			var cut := key != Vector2.INF
@@ -732,7 +869,8 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 			# No height in the data (the tiles' 5 m stand-in): the local style's, except for sheds.
 			if _stand_in_h(h, cut, absf(OsmTiles.ring_area(outer))): h = rng.randf_range(hr.x, hr.y)
 			var t: Color = tints[rng.randi() % tints.size()]
-			if h > TOWER: t = TOWER_TINTS[rng.randi() % TOWER_TINTS.size()]
+			# In old Europe a tall roof is as likely a cathedral: stone, unless it is a skyscraper.
+			if h > TOWER: t = TOWER_TINTS[rng.randi_range(4 if h < 110.0 and out["style"] in ["european", "mediterranean", "nordic"] else 0, TOWER_TINTS.size() - 1)]
 			t = t.lightened(rng.randf_range(0.0, 0.12)); t.a = rng.randf()
 			_osm_building(v, nrm, uv, uv2, col, rings, h, mn, t, st, unit_m, cuts)
 			for cj in range(maxi(0, floori((bb.position.y - o0.y) / 4.0)), mini(cells, ceili((bb.end.y - o0.y) / 4.0))):
@@ -742,7 +880,7 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 	var free := func(p: Vector2) -> bool:
 		var q := (p - o0) / 4.0
 		if q.x < 0.0 or q.y < 0.0 or q.x >= cells or q.y >= cells: return false
-		return occ[int(q.y) * cells + int(q.x)] == 0 and not hole.grow(2.0).has_point(p)
+		return occ[int(q.y) * cells + int(q.x)] == 0 and not (home and hole.grow(2.0).has_point(p))
 	# Trees: along both kerbs of the streets, and scattered in parks.
 	var txf: Array[Transform3D] = []; var trnd := PackedFloat32Array()
 	var trng := RandomNumberGenerator.new(); trng.seed = hash(Vector2i(roundi(ll.x * 1e3), roundi(ll.y * 1e3)))
@@ -753,7 +891,7 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 	for g in grounds:
 		for rd in g["roads"]:
 			if not ["minor", "tertiary", "secondary"].has(rd[1]): continue
-			var off := OsmTiles.road_half_w(rd[1]) + 1.8
+			var off := StreetNet.half_w(rd[1]) + 0.9
 			for ln: PackedVector2Array in _own_lines(rd):
 				for i in ln.size() - 1:
 					var a := ln[i]; var ab := ln[i + 1] - a; var len := ab.length()
@@ -779,7 +917,7 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 	for g in grounds:
 		for rd in g["roads"]:
 			if not ["motorway", "trunk", "primary", "secondary", "tertiary", "minor"].has(rd[1]): continue
-			var lane := maxf(1.9, OsmTiles.road_half_w(rd[1]) * 0.45)
+			var lane := StreetNet.lane(StreetNet.half_w(rd[1]))
 			# Whole segments decide where traffic runs; a car belongs to the tile its start lies in,
 			# so a segment split by a seam still gets cars, once.
 			var ln: PackedVector2Array = rd[0]
@@ -788,7 +926,7 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 				var a := ln[i]; var ab := ln[i + 1] - a; var len := minf(ab.length(), 400.0)
 				if len < 25.0 or a.distance_to(c) > CAR_R or cxf.size() > 5000: continue
 				var d := ab.normalized()
-				if hole.grow(8.0).intersects(Rect2(a, Vector2.ZERO).expand(a + d * len)): continue
+				if home and hole.grow(8.0).intersects(Rect2(a, Vector2.ZERO).expand(a + d * len)): continue
 				for dirn in [1.0, -1.0]:
 					if trng.randf() > 0.45: continue
 					var gd: Vector2 = d * dirn
@@ -796,9 +934,22 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 					if not _on_lines(a + (d * len if dirn < 0.0 else Vector2.ZERO) + gd * 1.0, mine): continue   # 1 m in: off the seam itself
 					var fwd := Vector3(gd.y, 0.0, -gd.x)
 					var bs := Basis(fwd, Vector3.UP, fwd.cross(Vector3.UP)).scaled(Vector3.ONE / unit_m)
-					cxf.append(Transform3D(bs, Terrain.to_local(start) / unit_m + Vector3(0, -1.05 / unit_m, 0)))
+					cxf.append(Transform3D(bs, Terrain.to_local(start) / unit_m + Vector3(0, road_y(home) / unit_m, 0)))
 					cd.append(Color(trng.randf(), trng.randf_range(7.0, 12.0) / 20.0, trng.randf(), len / 400.0))
 	out["cxf"] = cxf; out["cd"] = cd
+	out.merge(StreetNet.build(c, grounds, unit_m, road_y(home) + 0.012, rc if street and not home else Vector2.INF, hole if home else Rect2(), hash(Vector2i(roundi(ll.x * 1e4), roundi(ll.y * 1e4))), ll.y < -30.0))
+	out["cabs"] = 1.0 if absf(ll.x - 40.75) < 0.2 and absf(ll.y + 73.95) < 0.25 else 0.0   # New York's yellow ones
+	# No tree in a roadway, nor right on top of the person at the focus.
+	var nr: Vector4 = out["near_rect"]; var ni: Image = out["near_img"]
+	var keep: Array[Transform3D] = []; var krnd := PackedFloat32Array()
+	for i in txf.size():
+		var o := txf[i].origin * unit_m; var g := Vector2(-o.z, o.x)
+		var q := (g - Vector2(nr.x, nr.y)) / nr.z * ni.get_width()
+		if not home and g.distance_to(c) < 6.0: continue
+		if q.x >= 0.0 and q.y >= 0.0 and q.x < ni.get_width() and q.y < ni.get_width() and ni.get_pixel(int(q.x), int(q.y)).r < 0.45: continue
+		keep.append(txf[i]); krnd.append(trnd[i])
+	out["txf"] = keep; out["trnd"] = krnd
+	out["slabs"] = 0.0 if ll.y < -50.0 and ll.x > 24.0 else 1.0   # North America pours its pavements
 	out["osm_img"] = OsmTiles.raster(c, RADIUS_M, 1024, grounds)
 	out["osm_rect"] = Vector4(c.x - RADIUS_M, c.y - RADIUS_M, 2.0 * RADIUS_M, 1.0)
 	return out

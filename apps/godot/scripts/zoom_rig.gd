@@ -275,21 +275,26 @@ const WALK_REACH := 250.0
 const WALK_STEP := 5.0   # metres between the road-end checks
 const HOLD_L := 3.0 + 1.0e-3   # the zoom holds here, just above the street, when it cannot go in
 var _resume_L := INF            # the zoom asked for while a street was being built
+var stroll_off := Vector3.ZERO   # metres the city slides under the focus person as she walks (street_level)
+## Whether the city draws the real streets here itself (street_net.gd).
+func city_streets() -> bool: return city != null and city.get("streets") != null and city.streets.get_meta("on", false)
 var walk_lim := Vector2(INF, INF)   # west/east walk limits from the city's mapped street (INF: none)
 const WALK_PACE := 2.0   # metres walked per metre of view a drag crosses
 var walk_e := 0.0   # metres walked east of the person along the road; back to 0 off the street scales
+var road_dir := Vector2(1, 0)       # the way the person's road runs (east, south)
+var _walk_dir := Vector2(1, 0)      # the way of the walk last added to the target
 var walk_applied := 0.0   # the walk added to world_e_t last time, taken out before the anchor is checked
 static func walking(l: float) -> bool: return l >= WALK_LO and l < 1.8
 
-## How far (m) the road runs west (x) and east (y) of anchor a, up to WALK_REACH: it ends where the
+## How far (m) the road runs back (x, west) and on (y, east) along u from anchor a, up to WALK_REACH: it ends where the
 ## land does (water) or a park starts, the same test that keeps buildings off the ground there.
-static func walk_ends(a: Vector2) -> Vector2:
+static func walk_ends(a: Vector2, u := Vector2(1, 0)) -> Vector2:
 	var out := Vector2.ZERO
 	for side in 2:
 		var s := -1.0 if side == 0 else 1.0
 		var d := 0.0
 		while d < WALK_REACH:
-			var p := a + Vector2(s * (d + WALK_STEP), 0.0)
+			var p := a + u * s * (d + WALK_STEP)
 			if Terrain.land(p) < 45.0 or Terrain.park(p) > -0.03: break
 			d += WALK_STEP
 		out[side] = minf(d, WALK_REACH)
@@ -302,7 +307,8 @@ func walk(rel: Vector2) -> void:
 	var vp := get_viewport()
 	var h := vp.get_visible_rect().size.y if vp else float(ProjectSettings.get_setting("display/window/size/viewport_height"))
 	var px_m := pow(10.0, L) / h
-	walk_e += (-cos(a) * rel.x - sin(a) * rel.y) * px_m * WALK_PACE
+	var step := Vector2(-cos(a) * rel.x - sin(a) * rel.y, -sin(a) * rel.x + cos(a) * rel.y)   # east, south
+	walk_e += step.dot(road_dir) * px_m * WALK_PACE
 	_clamp_targets()
 
 ## Which frame one-finger drags travel in at this L: "world" over the region, city and street,
@@ -403,7 +409,7 @@ static func _clamp_k(a: float, b: float, r: float) -> float:
 func _clamp_targets() -> void:
 	# The anchor is chosen from where the person stands, never from where the walk has got to;
 	# otherwise a long walk would pick the next block's anchor and walk on from there.
-	world_e_t -= walk_applied; walk_applied = 0.0
+	world_e_t -= walk_applied * _walk_dir.x; world_n_t += walk_applied * _walk_dir.y; walk_applied = 0.0
 	# No street here: stay above the streets. (While a new field builds, the check waits for it.)
 	# A street still being built holds the zoom just above it and carries on to the zoom asked for
 	# once it lands (unless the player has zoomed elsewhere meanwhile).
@@ -419,10 +425,11 @@ func _clamp_targets() -> void:
 	var k := _clamp_k(world_e_t - ae, world_n_t - an, world_reach(L_target))
 	world_e_t = ae + (world_e_t - ae) * k; world_n_t = an + (world_n_t - an) * k
 	if walking(L_target):
-		var ends := walk_ends(anchor_g).min(walk_lim)   # a mapped street also ends where it ends or turns
+		var ends := walk_ends(anchor_g, road_dir).min(walk_lim)   # a mapped street also ends where it ends or turns
 		walk_e = clampf(walk_e, -ends.x, ends.y)
 	else: walk_e = 0.0
-	world_e_t += walk_e; walk_applied = walk_e   # below L 1.8 the reach is 0: the person plus the walk
+	_walk_dir = road_dir
+	world_e_t += walk_e * _walk_dir.x; world_n_t -= walk_e * _walk_dir.y; walk_applied = walk_e   # below L 1.8 the reach is 0: the person plus the walk
 	var cells := L_target <= -2.9
 	var oy := cell_oy if cells else 0.0
 	var oz := cell_oz if cells else 0.0
@@ -582,8 +589,8 @@ func _pinch_dist() -> float:
 
 ## Camera pitch above the horizon for a given L (degrees).
 func pitch_for(l: float) -> float:
-	# Steep (>= 40 deg) until the camera is inside the street canyon, so the near row never blocks the view.
-	var keys := [[-3.2, 50.0], [-1.9, 40.0], [-0.8, 0.0], [0.2, 5.0], [0.6, 16.0], [1.05, 40.0], [2.2, 42.0], [3.6, 48.0], [5.0, 62.0], [6.6, 78.0], [9.4, 78.0], [11.0, 58.0], [19.6, 58.0], [21.0, 48.0]]
+	# Down to eye level along the street: buildings on the camera's side sink away (building.gdshader near_cut).
+	var keys := [[-3.2, 50.0], [-1.9, 40.0], [-0.8, 0.0], [0.2, 5.0], [0.6, 13.0], [1.1, 20.0], [1.6, 31.0], [2.2, 42.0], [3.6, 48.0], [5.0, 62.0], [6.6, 78.0], [9.4, 78.0], [11.0, 58.0], [19.6, 58.0], [21.0, 48.0]]
 	if l <= keys[0][0]: return keys[0][1]
 	for i in range(1, keys.size()):
 		if l <= keys[i][0]:
@@ -628,6 +635,7 @@ func _process(dt: float) -> void:
 	cam.position = dir * CAM_DIST
 	var up := Vector3.UP if p < 1.5 else Vector3(-cos(a), 0, -sin(a))
 	cam.look_at(Vector3.ZERO, up)
+	env.ambient_light_energy = lerpf(0.75, 1.25, smoothstep(3.2, 2.4, L) * smoothstep(-0.6, 0.4, L))   # down in a street, walls and paving light the shade
 	sky_mat.set_shader_parameter("day", smoothstep(5.3, 4.3, L))
 	sky_mat.set_shader_parameter("micro", smoothstep(-3.6, -3.9, L))
 	sky_mat.set_shader_parameter("atom", smoothstep(-8.2, -9.2, L))

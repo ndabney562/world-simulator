@@ -1,0 +1,268 @@
+class_name StreetNet
+## The real streets round the focus, close up, from the map's roads: how far every spot is from the
+## nearest kerb (the ground shader draws asphalt, kerbs and paving from it), painted markings, parked
+## cars, street lamps and the people on the pavements. Built on a worker with the rest of the city.
+const HALF := 300.0        # metres either side of the anchor
+const N := 512             # pixels of the kerb map
+const PAD := 7.0           # the kerb map is filled this far outside the road
+const DRIVE := ["motorway", "trunk", "primary", "secondary", "tertiary", "minor", "service"]
+const WALKED := ["primary", "secondary", "tertiary", "minor"]   # roads with pavements, parking and lamps
+const PEOPLE_R := 190.0
+const PEOPLE_MAX := 260
+const OWN_HW := 4.6        # half width of the street the focus person stands beside
+
+## Half the roadway in metres, kerb to kerb, with a parking lane each side where there is room for one.
+static func half_w(cls: String) -> float:
+	match cls:
+		"motorway", "trunk": return 9.0
+		"primary": return 8.5
+		"secondary": return 7.5
+		"tertiary": return 6.5
+		"minor": return 5.5
+	return 2.5
+
+## The middle of the driving lane, from the middle of the road.
+static func lane(hw: float) -> float: return maxf(1.3, (hw - 2.1) * 0.5)
+
+## The point and direction at s metres along line ln (cum: metres at each of its points).
+static func at(ln: PackedVector2Array, cum: PackedFloat32Array, s: float) -> Array:
+	var i := clampi(cum.bsearch(s) - 1, 0, ln.size() - 2)
+	var d := (ln[i + 1] - ln[i]).normalized()
+	return [ln[i] + d * (s - cum[i]), d]
+
+## Everything near anchor c. own: a point on the road the focus person stands beside (INF: none). gy is the height (m) of the ground there.
+static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vector2, hole: Rect2, seed_: int, americas := true) -> Dictionary:
+	var rng := RandomNumberGenerator.new(); rng.seed = seed_
+	var box := Rect2(c - Vector2(HALF, HALF), Vector2(HALF, HALF) * 2.0)
+	# Buildings at 1 m: nothing is put inside one, and a lane between houses is as narrow as it is.
+	var bn := int(2.0 * HALF); var solid := PackedByteArray(); solid.resize(bn * bn * 4)
+	var houses := 0
+	for g in grounds:
+		for bl in g["buildings"]:
+			if box.has_point(bl[0][0][0]): OsmTiles._fill(solid, bn, 0, box.position, 1.0, bl[0]); houses += 1
+		for rr in g["water"]: OsmTiles._fill(solid, bn, 0, box.position, 1.0, rr)
+	var clear := func(p: Vector2) -> bool:
+		var q := p - box.position
+		if q.x < 0.0 or q.y < 0.0 or q.x >= bn or q.y >= bn: return false
+		return solid[(int(q.y) * bn + int(q.x)) * 4] == 0 and not hole.has_point(p)
+	# Roads near the anchor: [line, metres at each point, half width, class, junctions along it].
+	var rds := []; var paths := []
+	for g in grounds:
+		for rd in g["roads"]:
+			var drive: bool = DRIVE.has(rd[1])
+			if not drive and rd[1] != "path": continue
+			for ln: PackedVector2Array in (rd[2] if rd.size() > 2 else [rd[0]]):
+				if ln.size() < 2: continue
+				var bb := Rect2(ln[0], Vector2.ZERO)
+				for q in ln: bb = bb.expand(q)
+				if not box.intersects(bb.grow(10.0)): continue
+				if not drive: paths.append(ln); continue
+				var cum := PackedFloat32Array([0.0])
+				for i in ln.size() - 1: cum.append(cum[i] + ln[i].distance_to(ln[i + 1]))
+				if cum[-1] < 1.0: continue
+				var hw := half_w(rd[1])
+				if own != Vector2.INF and _near(ln, own) < 2.5: hw = OWN_HW
+				elif WALKED.has(rd[1]):   # an old narrow lane: as wide as the houses leave it
+					var tight := 0; var tried := 0; var s := 6.0
+					while s < cum[-1]:
+						var a := at(ln, cum, s); var sd := Vector2(-a[1].y, a[1].x)
+						if box.has_point(a[0]):
+							tried += 1
+							if not clear.call(a[0] + sd * (hw + 1.2)) or not clear.call(a[0] - sd * (hw + 1.2)): tight += 1
+						s += 9.0
+					if tight * 3 > tried: hw = minf(hw, 3.0)
+				rds.append([ln, cum, hw, rd[1], []])
+	_junctions(rds)
+	var out := {"near_img": _kerb_map(box.position, rds, paths), "near_rect": Vector4(box.position.x, box.position.y, 2.0 * HALF, 1.0 if not rds.is_empty() else 0.0)}
+	var mv := PackedVector3Array(); var mc := PackedColorArray()
+	var lamps: Array[Transform3D] = []; var pxf: Array[Transform3D] = []; var pcd := PackedColorArray(); var walks := []
+	var up := func(p: Vector2, y: float) -> Vector3: return Vector3(p.y, gy + y, -p.x) / unit_m
+	var white := Color(0.62, 0.62, 0.60); var yellow := Color(0.60, 0.42, 0.05) if americas else white   # the line between two directions
+	var quad := func(p: Vector2, d: Vector2, len: float, w: float, col: Color) -> void:
+		var a := d * len * 0.5; var b := Vector2(-d.y, d.x) * w * 0.5
+		for q in [p - a - b, p + a - b, p + a + b, p - a - b, p + a + b, p - a + b]:
+			mv.append(up.call(q, 0.0)); mc.append(col)
+	var me := c   # the focus person stands at the anchor
+	for r in rds:
+		var ln: PackedVector2Array = r[0]; var cum: PackedFloat32Array = r[1]; var hw: float = r[2]; var cls: String = r[3]
+		if cls == "service": continue
+		var total: float = cum[-1]; var jn: Array = r[4]
+		var open := func(s: float, m: float) -> bool:   # not inside a junction, or within m of one
+			for j in jn: if absf(s - j[0]) < j[1] + m: return false
+			return true
+		# Lane lines: a double yellow or white line down two-way main roads, dashes on small ones.
+		var s := 1.5
+		while s < total:
+			if open.call(s, 5.5):
+				var a := at(ln, cum, s)
+				if box.has_point(a[0]) and not hole.has_point(a[0]):
+					var sd := Vector2(-a[1].y, a[1].x)
+					if cls == "minor":
+						if fmod(s, 9.0) < 3.0: quad.call(a[0], a[1], 3.0, 0.12, white)
+					elif cls == "motorway" or cls == "trunk" or cls == "primary":
+						for k in [-hw * 0.38, hw * 0.38]:
+							if fmod(s, 12.0) < 3.0: quad.call(a[0] + sd * k, a[1], 3.0, 0.13, white)
+						for k in [-0.12, 0.12]: quad.call(a[0] + sd * k, a[1], 3.05, 0.1, yellow)
+					else:
+						for k in [-0.12, 0.12]: quad.call(a[0] + sd * k, a[1], 3.05, 0.1, yellow)
+			s += 3.0
+		if not WALKED.has(cls): continue
+		# Crossings: white bars across each arm of a junction, a stop line before them.
+		for j in jn:
+			if j[2] < 3.6: continue   # an alley joining: no crossing
+			for sg in [-1.0, 1.0]:
+				var sc: float = j[0] + sg * (j[1] + 2.4)
+				if sc < 1.6 or sc > total - 1.6 or not open.call(sc, 1.0): continue
+				var a := at(ln, cum, sc); var sd := Vector2(-a[1].y, a[1].x)
+				if not box.has_point(a[0]) or hole.grow(2.0).has_point(a[0]): continue
+				var x := -hw + 0.7
+				while x < hw - 0.3: quad.call(a[0] + sd * x, a[1], 3.0, 0.5, white); x += 1.05
+				quad.call(at(ln, cum, clampf(sc + sg * 2.7, 0.0, total))[0] + sd * hw * 0.5 * -sg, sd, hw - 0.5, 0.35, white)
+		# Kerbside: parked cars nose to tail with gaps, and lamps.
+		for sg in [-1.0, 1.0]:
+			if hw >= 4.5:
+				s = rng.randf_range(2.0, 7.0)
+				var fill := 0.8 if hw < 7.0 else 0.5
+				while s < total - 3.0:
+					var a := at(ln, cum, s); var d: Vector2 = a[1] * -sg   # facing the way that side drives
+					var p: Vector2 = a[0] + Vector2(-a[1].y, a[1].x) * sg * (hw - 1.05)
+					if pxf.size() < 900 and rng.randf() < fill and open.call(s, 7.5) and p.distance_to(me) > 11.0 and clear.call(p) and box.has_point(p):
+						var fwd := Vector3(d.y, 0.0, -d.x)
+						var bs := Basis(fwd, Vector3.UP, fwd.cross(Vector3.UP)).scaled(Vector3.ONE / unit_m)
+						pxf.append(Transform3D(bs, up.call(p - d * 2.0, 0.0))); pcd.append(Color(0.5, 0.0, rng.randf(), 4.0 / 400.0))
+					s += rng.randf_range(5.5, 6.6)
+			s = 9.0 if sg > 0.0 else 23.0
+			while s < total:
+				var a := at(ln, cum, s); var sd: Vector2 = Vector2(-a[1].y, a[1].x) * sg
+				var p: Vector2 = a[0] + sd * (hw + 0.55)
+				if lamps.size() < 500 and open.call(s, 2.0) and clear.call(p) and p.distance_to(me) > 5.0:
+					var arm := Vector3(-sd.y, 0.0, sd.x)   # over the road
+					lamps.append(Transform3D(Basis(arm, Vector3.UP, arm.cross(Vector3.UP)).scaled(Vector3.ONE / unit_m), up.call(p, 0.0)))
+				s += 29.0
+			# People: clear straight stretches of pavement to walk along.
+			s = 0.0
+			while s < total - 6.0:
+				var a := at(ln, cum, s + 0.01)
+				var run := 4.0
+				while run < 60.0 and s + run + 4.0 < total and at(ln, cum, s + run + 4.0)[1].dot(a[1]) > 0.996 and open.call(s + run + 4.0, 1.0): run += 4.0
+				if run >= 8.0 and open.call(s, 1.0) and (a[0] as Vector2).distance_to(c) < PEOPLE_R + 30.0: walks.append([a[0], a[1], sg, hw, run])
+				s += run
+	out["mark_v"] = mv; out["mark_c"] = mc; out["lamps"] = lamps; out["pxf"] = pxf; out["pcd"] = pcd
+	# A busy place has more people out: about one for every two houses near, up to PEOPLE_MAX.
+	var want := mini(PEOPLE_MAX, 10 + houses / 2) if not walks.is_empty() else 0
+	var people := []; var tries := 0
+	while people.size() < want and tries < want * 6:
+		tries += 1
+		var w: Array = walks[rng.randi() % walks.size()]
+		if rng.randf() * 60.0 > w[4]: continue
+		var p0: Vector2 = w[0]; var d: Vector2 = w[1]
+		if rng.randf() < 0.35 and p0.distance_to(c) > 90.0: continue   # a little denser round the focus
+		var off: Vector2 = Vector2(-d.y, d.x) * w[2] * (w[3] + rng.randf_range(1.5, 3.1))
+		var len: float = w[4]
+		var ok := true; var k := 0.0
+		while k <= len: ok = ok and clear.call(p0 + d * k + off); k += 2.0
+		if not ok: continue
+		var stand := rng.randf() < 0.16
+		if rng.randf() < 0.5: p0 += d * len; d = -d
+		if stand:
+			p0 += d * rng.randf() * len
+			var td := d.rotated(rng.randf_range(-PI, PI))
+			if p0.distance_to(c - off) < 2.0 or (p0 + off).distance_to(me) < 2.0: continue
+			people.append([p0 + off, td, 0.0, 0.0, rng.randf(), rng.randf()])
+			if rng.randf() < 0.6: people.append([p0 + off + td * 1.05, -td, 0.0, 0.0, rng.randf(), rng.randf()])   # talking to someone
+		else: people.append([p0 + off, d, len, rng.randf_range(0.85, 1.25), rng.randf(), rng.randf()])
+	var xf: Array[Transform3D] = []; var cd := PackedColorArray()
+	for p in people:
+		var f := Vector3(p[1].y, 0.0, -p[1].x)   # the models face +Z
+		xf.append(Transform3D(Basis(Vector3.UP.cross(f), Vector3.UP, f).scaled(Vector3.ONE / unit_m), up.call(p[0], 0.0)))
+		cd.append(Color(p[4], p[3] / 2.0, p[5], p[2] / 100.0))
+	out["people_xf"] = xf; out["people_cd"] = cd
+	out["paved"] = smoothstep(150.0, 420.0, houses)   # houses in 600 m: a village has verges, a city paving
+	return out
+
+static func _near(ln: PackedVector2Array, p: Vector2) -> float:
+	var b := INF
+	for i in ln.size() - 1: b = minf(b, Geometry2D.get_closest_point_to_segment(p, ln[i], ln[i + 1]).distance_to(p))
+	return b
+
+## Where roads meet: each road gets [metres along it, half the crossing road's width along it, that road's half width].
+static func _junctions(rds: Array) -> void:
+	var boxes := []
+	for r in rds:
+		var bb := Rect2(r[0][0], Vector2.ZERO)
+		for q in r[0]: bb = bb.expand(q)
+		boxes.append(bb.grow(1.5))
+	for i in rds.size():
+		for j in range(i + 1, rds.size()):
+			if not boxes[i].intersects(boxes[j]): continue
+			var a: PackedVector2Array = rds[i][0]; var b: PackedVector2Array = rds[j][0]
+			for ai in a.size() - 1:
+				var abox := Rect2(a[ai], Vector2.ZERO).expand(a[ai + 1]).grow(1.0)
+				if not abox.intersects(boxes[j]): continue
+				for bi in b.size() - 1:
+					if not abox.intersects(Rect2(b[bi], Vector2.ZERO).expand(b[bi + 1]).grow(1.0)): continue
+					var pr := Geometry2D.get_closest_points_between_segments(a[ai], a[ai + 1], b[bi], b[bi + 1])
+					if pr[0].distance_to(pr[1]) > 1.0: continue
+					var da := (a[ai + 1] - a[ai]).normalized(); var db := (b[bi + 1] - b[bi]).normalized()
+					var sn := absf(da.cross(db))
+					if sn < 0.25: continue   # one road carrying on as another
+					_add_junction(rds[i], rds[i][1][ai] + a[ai].distance_to(pr[0]), rds[j][2], sn)
+					_add_junction(rds[j], rds[j][1][bi] + b[bi].distance_to(pr[1]), rds[i][2], sn)
+
+static func _add_junction(r: Array, s: float, hw: float, sn: float) -> void:
+	for j in r[4]:
+		if absf(j[0] - s) < 4.0: j[1] = maxf(j[1], hw / sn); j[2] = maxf(j[2], hw); return
+	r[4].append([s, hw / sn, hw])
+
+## Half-float RGBA: r metres outside the nearest kerb (negative on the road, PAD where none is near), gb the
+## nearest road's direction, a the same for footpaths.
+static func _kerb_map(o: Vector2, rds: Array, paths: Array) -> Image:
+	var f := PackedFloat32Array(); f.resize(N * N * 4)
+	for i in range(0, f.size(), 4): f[i] = PAD; f[i + 1] = 1.0; f[i + 3] = PAD
+	var s := 2.0 * HALF / N
+	for r in rds: _stroke(f, o, s, r[0], r[2], 0)
+	for p in paths: _stroke(f, o, s, p, 1.3, 3)
+	var img := Image.create_from_data(N, N, false, Image.FORMAT_RGBAF, f.to_byte_array())
+	img.convert(Image.FORMAT_RGBAH)
+	return img
+
+static func _stroke(f: PackedFloat32Array, o: Vector2, s: float, ln: PackedVector2Array, hw: float, ch: int) -> void:
+	var w := hw + PAD
+	for i in ln.size() - 1:
+		var a := ln[i] - o; var b := ln[i + 1] - o; var ab := b - a
+		var len := ab.length()
+		if len < 0.01: continue
+		var d := ab / len
+		var j0 := maxi(0, floori((minf(a.y, b.y) - w) / s)); var j1 := mini(N - 1, ceili((maxf(a.y, b.y) + w) / s))
+		for j in range(j0, j1 + 1):
+			var y := (j + 0.5) * s
+			# Only the pixels of this row within w of the segment's line.
+			var x0 := minf(a.x, b.x) - w; var x1 := maxf(a.x, b.x) + w
+			if absf(d.y) > 0.05:
+				var xm := a.x + (y - a.y) * d.x / d.y; var xw := w / absf(d.y)
+				x0 = maxf(x0, xm - xw); x1 = minf(x1, xm + xw)
+			var at_ := (j * N + maxi(0, floori(x0 / s))) * 4
+			for k in range(maxi(0, floori(x0 / s)), mini(N - 1, ceili(x1 / s)) + 1):
+				var rx := (k + 0.5) * s - a.x; var ry := y - a.y
+				var t := clampf(rx * d.x + ry * d.y, 0.0, len)
+				var ex := rx - d.x * t; var ey := ry - d.y * t
+				var e := sqrt(ex * ex + ey * ey) - hw
+				if e < f[at_ + ch]:
+					f[at_ + ch] = e
+					if ch == 0: f[at_ + 1] = d.x; f[at_ + 2] = d.y
+				at_ += 4
+
+## A street lamp: a tapered pole, an arm over the road (+X) and its head, in metres.
+static func lamp_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var pole := CylinderMesh.new(); pole.bottom_radius = 0.09; pole.top_radius = 0.05; pole.height = 7.6; pole.radial_segments = 8; pole.rings = 0
+	var foot := CylinderMesh.new(); foot.bottom_radius = 0.19; foot.top_radius = 0.14; foot.height = 0.6; foot.radial_segments = 8; foot.rings = 0
+	var arm := CylinderMesh.new(); arm.bottom_radius = 0.045; arm.top_radius = 0.035; arm.height = 2.1; arm.radial_segments = 6; arm.rings = 0
+	var head := BoxMesh.new(); head.size = Vector3(0.62, 0.1, 0.24)
+	var grey := Color(0.10, 0.11, 0.11)
+	ZoomLevel.add_prim(st, pole, Transform3D(Basis(), Vector3(0, 3.8, 0)), grey)
+	ZoomLevel.add_prim(st, foot, Transform3D(Basis(), Vector3(0, 0.3, 0)), grey)
+	ZoomLevel.add_prim(st, arm, Transform3D(Basis(Vector3.BACK, -PI / 2.0 + 0.12), Vector3(1.0, 7.65, 0)), grey)
+	ZoomLevel.add_prim(st, head, Transform3D(Basis(), Vector3(2.1, 7.76, 0)), Color(0.22, 0.23, 0.23))
+	st.index()
+	return st.commit()

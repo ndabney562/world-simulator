@@ -24,6 +24,7 @@ var focus_mask: Node3D
 var stroll := 0.0                 # how far along the sidewalk she has walked (street-model x)
 var stroll_t := 0.0               # time into the stroll's walk-stand-walk-stand loop
 var stroll_ph := 0.0              # gait phase
+var heading := 0.0                # the way her road runs: turns her and the people round her about the focus
 var yaw := 0.0                    # extra turn of the body about the hand
 const STROLL_T := [7.0, 4.0, 7.0, 4.0]   # walk on, stand, walk back, stand (seconds)
 const STROLL_V := 1.1                    # m/s
@@ -190,7 +191,7 @@ func _place(pin: float) -> void:
 func animate_focus(l: float, dt: float) -> void:
 	if focus_sk == null:
 		# A scan shifts her weight: a slow sway about the hand, and breathing.
-		yaw = 0.06 * sin(clock * 0.45)
+		yaw = 0.06 * sin(clock * 0.45) + heading * smoothstep(0.3, 1.0, l)
 		var sy := 1.0 + 0.006 * sin(clock * 1.6)
 		_place(0.0)
 		person.transform.basis = person.transform.basis.scaled(Vector3(1.0, sy, 1.0))
@@ -211,13 +212,13 @@ func animate_focus(l: float, dt: float) -> void:
 	stroll = clampf(stroll + _dir * STROLL_V * dt * ea, -0.5, STROLL_T[0] * STROLL_V + 0.5)
 	stroll_ph += dt * STROLL_V * 4.6 * ea
 	# Facing: along the walk, or (standing, or diving) back to the road like the scans.
-	var want := -dir * PI / 2.0 if walking and wk > 0.5 else 0.0   # model +Z along the walk
+	var want := heading - dir * PI / 2.0 if walking and wk > 0.5 else heading * wk   # model +Z along the walk
 	yaw = lerp_angle(yaw, want, clampf(dt * 3.0, 0.0, 1.0))
 	_pose(focus_sk, focus_ids, stroll_ph, ea)
 	_place(1.0 - wk)
 	var off := turn(Vector3(stroll, 0.0, 0.0))
 	street.position = street_base - off
-	crowd.position = -off
+	crowd.position = -off.rotated(Vector3.UP, heading)
 
 var _amp := 0.0
 var _above := true    # the view was above the street (L >= hi) last frame; true at start, so the
@@ -459,6 +460,9 @@ func _cough(at: Vector3, facing: float) -> CPUParticles3D:
 func update(l: float, _view_m: float, _px_m: float, a: float) -> void:
 	anchor_m = Terrain.to_local(rig.anchor_g)
 	var home := Terrain.at_home(rig.anchor_g)
+	var rd: Vector2 = rig.road_dir
+	heading = atan2(-rd.y, rd.x); crowd.rotation.y = heading
+	rig.stroll_off = -turn(Vector3(stroll, 0.0, 0.0)).rotated(Vector3.UP, heading)
 	if home != home_shown:
 		home_shown = home
 		for n in local_parts:
@@ -491,7 +495,9 @@ func update(l: float, _view_m: float, _px_m: float, a: float) -> void:
 	_above = l >= hi
 	if cast == "" or _force != "" or arriving: set_focus(_force if _force != "" else focus_pick(rig.anchor_g))
 	animate_focus(l, dt)
-	set_tree_alpha(street, sa)
+	# Away from the modelled block the street is the place's own, drawn by city_level from the map.
+	street.visible = home or not rig.city_streets()
+	if street.visible: set_tree_alpha(street, sa)
 	set_tree_alpha(crowd, sa)
 	if asphalt != null and street.is_inside_tree():
 		asphalt.set_shader_parameter("to_model", Projection(street.global_transform.affine_inverse()))

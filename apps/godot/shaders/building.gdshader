@@ -28,11 +28,13 @@ varying vec3 lp;
 global uniform vec4 earth_flat;      // xy: the mapped town's centre, w: 0..1 it stands on the real ground
 void vertex() {
 	lp = VERTEX;
+	VERTEX.y -= 0.86 / unit_m;   // the focus is a hand's height above the pavement they stand on
 	if (near_cut > 0.0) {
 		vec2 r = vec2(UV2.x, UV2.y - step(5.0e6, UV2.y) * 1.0e7) - focus_g;
 		float t = dot(r, cam_g);
 		float side = length(r - cam_g * t);
-		VERTEX.y *= 1.0 - near_cut * smoothstep(4.0, 9.0, t) * (1.0 - smoothstep(0.8, 1.0, side / (34.0 + 0.45 * t)));
+		float cut = near_cut * smoothstep(4.0, 9.0, t) * (1.0 - smoothstep(0.8, 1.0, side / (34.0 + 0.45 * t)));
+		VERTEX.y -= cut * cut * 420.0 / unit_m;   // it sinks through the pavement whole, never squashed to a slab
 	}
 }
 // UV: metres along the wall, metres up. UV2: the building's ground centre, y + 1e7 on roofs. COLOR: wall tint, a = random.
@@ -54,7 +56,7 @@ void fragment() {
 	float curtain = step(0.03, wall.b - wall.r) * (1.0 - roof);
 	float cw = step(0.05, fract(UV.x / 1.5)) * step(0.16, w.y);
 	pane = mix(pane, cw * detail, curtain);
-	vec3 glass = mix(vec3(0.03, 0.05, 0.08), vec3(0.20, 0.30, 0.42), rnd * rnd);
+	vec3 glass = mix(vec3(0.025, 0.035, 0.045), vec3(0.14, 0.18, 0.22), rnd * rnd);
 	// The wall's surface: red brick on reddish styles, else white brick or stucco by building.
 	float redness = wall.r - wall.b;
 	int kind = roof > 0.5 ? 0 : (redness > 0.12 ? 1 : (fract(COLOR.a * 3.91) < 0.4 ? 2 : 3));
@@ -89,24 +91,79 @@ void fragment() {
 	float close = (1.0 - smoothstep(0.03, 0.15, px_m)) * (1.0 - roof);
 	float upper = 1.0 - ground_floor;
 	float trim = step(0.18, w.x) * step(w.x, 0.82) * (step(0.23, w.y) * step(w.y, 0.28) + step(0.80, w.y) * step(w.y, 0.85));
-	col = mix(col, vec3(0.62, 0.60, 0.55), trim * upper * close);
+	col = mix(col, vec3(0.62, 0.60, 0.55), trim * close * (1.0 - curtain));
 	float shop = step(fract(COLOR.a * 5.13), 0.45) * ground_floor * close;
-	float bay = fract(UV.x / 4.0);
-	float shop_glass = step(0.45, UV.y) * step(UV.y, 2.55) * step(0.05, bay) * step(bay, 0.95);
-	vec3 awning = vec3(0.35, 0.05, 0.04) + 0.25 * vec3(fract(COLOR.a * 17.0), fract(COLOR.a * 29.0), fract(COLOR.a * 41.0));
-	float awn = step(2.6, UV.y) * step(UV.y, 3.15);
-	float lit = fract(sin(floor(UV.x / 4.0) * 7.13 + COLOR.a * 53.0) * 4375.5);
-	vec3 window_display = mix(vec3(0.10, 0.11, 0.12), vec3(0.55, 0.48, 0.36), lit * 0.6);
-	col = mix(col, mix(vec3(0.08, 0.08, 0.09), window_display, shop_glass), shop * (shop_glass + step(UV.y, 2.6) * (1.0 - shop_glass) * 0.85));
-	col = mix(col, awning, shop * awn);
 	float house = ground_floor * close * (1.0 - shop / max(close, 1e-4));
 	float dx = fract(UV.x / 6.5);
 	float door = step(0.43, dx) * step(dx, 0.57) * step(UV.y, 2.25);
-	col = mix(col, vec3(0.16, 0.09, 0.05), door * house);
-	col = mix(col, wall * 0.55, step(UV.y, 0.35) * house * (1.0 - door));
-	pane *= 1.0 - (shop + door * house) * close;
-	// Painted-on parts (stone trim, shop fronts and awnings, doors) are smooth: no brick relief on them.
-	float flat_part = clamp(trim * upper * close + shop * (step(UV.y, 2.6) + awn) + door * house, 0.0, 1.0);
+	float flat_part = 0.0; float sheen = 0.0;
+	if (close > 0.0) {
+		// Which way the wall runs (h, along +UV.x) and up, and how the eye looks into it: metres sideways and
+		// down for each metre in.
+		vec3 up_v = (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
+		vec3 h_v = normalize(cross(up_v, NORMAL)); h_v *= sign(dot(h_v, dp1) * wgx.x + dot(h_v, dp2) * wgy.x);
+		float inw = max(dot(VIEW, NORMAL), 0.08);
+		vec2 slip = -vec2(dot(VIEW, h_v), dot(VIEW, up_v)) / inw;
+		// A window sits 16 cm back in the wall: near its edge the eye meets the reveal instead of the glass.
+		vec2 wm = w * vec2(2.6, 3.3) + slip * 0.16 * (1.0 - curtain);
+		vec2 lo = vec2(0.22 * 2.6, 0.28 * 3.3); vec2 hi = vec2(0.78 * 2.6, 0.80 * 3.3);
+		float seen = step(lo.x, wm.x) * step(wm.x, hi.x) * step(lo.y, wm.y) * step(wm.y, hi.y);
+		vec2 in_e = min(wm - lo, hi - wm);
+		float frame = max(step(min(in_e.x, in_e.y), 0.07), max(step(abs(wm.x - 0.5 * (lo.x + hi.x)), 0.03), step(abs(wm.y - mix(lo.y, hi.y, 0.62)), 0.025)));
+		vec3 frame_c = fract(COLOR.a * 23.0) < 0.6 ? vec3(0.55, 0.54, 0.50) : vec3(0.05, 0.055, 0.05);
+		// Behind the glass: a blind part-way down, curtains, or a dark room.
+		float blind = step(mix(hi.y, lo.y, fract(rnd * 7.7) * 0.8), wm.y) * step(0.45, fract(rnd * 3.3));
+		float drape = step(min(in_e.x, 1.0), 0.32) * step(0.5, fract(rnd * 5.9));
+		vec3 room = mix(mix(vec3(0.02, 0.022, 0.025), vec3(0.20, 0.13, 0.06), step(0.9, rnd)), vec3(0.42, 0.40, 0.36) * (0.85 + 0.15 * step(0.5, fract(wm.y * 14.0))), blind);
+		room = mix(room, vec3(0.34, 0.31, 0.27) * (0.8 + 0.2 * sin(wm.x * 60.0)), drape * (1.0 - blind));
+		vec3 win = mix(room * 0.75, frame_c, frame);
+		win = mix(wall * surf * (wm.y > hi.y ? 0.28 : wm.y < lo.y ? 0.9 : 0.5), win, seen);   // the reveal: dark at the head, light on the sill
+		float win_k = pane * close * (1.0 - curtain) * (1.0 - clamp((shop + door * house), 0.0, 1.0));
+		col = mix(col, win, win_k);
+		sheen = win_k * seen * (1.0 - frame);
+		// The shop front: a glazed bay every 4 m with a lit room behind it, a sign board and a low stall riser.
+		if (shop > 0.0) {
+			vec2 sm = vec2(fract(UV.x / 4.0) * 4.0, UV.y); float bid = floor(UV.x / 4.0) + COLOR.a * 57.0;
+			vec3 q = fract(sin(vec3(bid * 7.13, bid * 3.77, bid * 11.9)) * 4375.5);
+			bool entry = q.x < 0.3 && abs(sm.x - 2.0) < 0.55;
+			float base = entry ? 0.05 : 0.5;
+			vec2 se = min(sm - vec2(0.18, base), vec2(3.82, 2.55) - sm);
+			float gl = step(0.0, min(se.x, se.y));
+			float bars = max(1.0 - step(0.06, min(se.x, se.y)), step(abs(abs(sm.x - 2.0) - 0.6), 0.03));
+			// Interior mapping: the ray goes on into a box 4 m wide, 3.2 m deep.
+			vec2 tw2 = vec2((slip.x > 0.0 ? 4.0 : 0.0) - sm.x, (slip.y > 0.0 ? 3.0 : 0.0) - sm.y) / (slip + vec2(1e-4) * sign(slip + 1e-6));
+			float dep = min(3.2, min(tw2.x, tw2.y)); vec2 hit = sm + slip * dep;
+			vec3 paint = mix(vec3(0.42, 0.38, 0.32), vec3(0.5, 0.36, 0.22), q.y);
+			vec3 inside;
+			if (dep >= 3.19) {   // shelves full of goods along the back wall
+				vec2 g2 = vec2(hit.x * 3.1, hit.y * 2.4); float r = fract(sin(dot(floor(g2) + bid, vec2(12.99, 78.23))) * 43758.5);
+				inside = mix(paint, 0.12 + 0.5 * fract(vec3(r * 13.0, r * 29.0, r * 47.0)), step(0.22, fract(g2.y)) * step(0.15, fract(g2.x)) * step(hit.y, 2.0) * 0.8);
+			} else if (dep == tw2.y && slip.y <= 0.0) inside = mix(vec3(0.20, 0.14, 0.09), vec3(0.30, 0.29, 0.27), step(0.5, q.z));
+			else if (dep == tw2.y) inside = vec3(0.75, 0.72, 0.64) + 1.2 * step(abs(fract(hit.x) - 0.5), 0.12);
+			else inside = paint * 0.8;
+			inside *= mix(1.0, 0.45, dep / 3.2) * mix(0.35, 0.95, q.x);
+			vec3 trim_c = q.z < 0.25 ? vec3(0.03, 0.05, 0.045) : q.z < 0.5 ? vec3(0.10, 0.025, 0.02) : q.z < 0.7 ? vec3(0.025, 0.04, 0.09) : q.z < 0.85 ? vec3(0.045) : vec3(0.30, 0.27, 0.21);
+			vec3 front = mix(trim_c, inside, gl * (1.0 - bars));
+			// The sign: letters as blocks of strokes on the shop's colour.
+			float word = step(0.7, sm.x) * step(sm.x, 1.6 + 1.7 * q.y) * step(2.73, UV.y) * step(UV.y, 3.02);
+			vec2 lt = vec2(sm.x / 0.2, (UV.y - 2.73) / 0.29); vec2 li = floor(vec2(lt.x, lt.y * 3.0)); vec2 lf = fract(lt);
+			float lr = fract(sin(dot(vec2(floor(lt.x), li.y) + bid, vec2(41.3, 17.7))) * 9173.3);
+			float stroke = step(0.15, lf.x) * step(lf.x, 0.85) * max(step(lf.x, 0.35), step(0.45, lr) * step(0.35, fract(lt.y * 3.0)));
+			if (UV.y > 2.6) front = mix(trim_c * 1.3, vec3(0.72, 0.68, 0.56), word * stroke);
+			front *= 1.0 - 0.6 * step(abs(UV.y - 2.6), 0.025);
+			col = mix(col, front, shop);
+			sheen = max(sheen, shop * gl * (1.0 - bars) * step(UV.y, 2.6));
+			EMISSION = inside * 0.35 * shop * gl * (1.0 - bars) * step(UV.y, 2.6);
+		}
+		vec3 door_c = fract(COLOR.a * 31.0) < 0.5 ? vec3(0.10, 0.045, 0.025) : vec3(0.03, 0.06, 0.05);
+		vec2 dm = vec2((dx - 0.43) / 0.14, UV.y / 2.25);
+		float panel = step(0.14, abs(fract(dm.x * 2.0) - 0.5) * 2.0 * 0.5 + 0.0) * step(0.1, fract(dm.y * 3.0));
+		col = mix(col, door_c * (0.7 + 0.5 * panel), door * house);
+		col = mix(col, wall * 0.55, step(UV.y, 0.35) * house * (1.0 - door));
+		flat_part = clamp((trim * (1.0 - curtain) + win_k) * close + shop + door * house, 0.0, 1.0);
+	}
+	pane *= mix(1.0, curtain * upper, close);
+	pane = max(pane, sheen);
 	// Roof faces carry their block's roof colour in COLOR.rgb and its share in UV.x (city_level._box).
 	col = mix(col, wall * mix(1.0, 0.85 + 0.3 * fract(COLOR.a * 13.7), UV.x), roof);
 	// Outbreak: the same patchy, growing set of sick buildings as the ground shader paints.
@@ -114,13 +171,13 @@ void fragment() {
 	float sick = step(fract(COLOR.a * 7.31), 0.4 * reach) * step(0.0005, outbreak);
 	float prot = step(fract(COLOR.a * 3.17), protect * 0.8);
 	col = mix(col, mix(vec3(0.50, 0.08, 0.05), vec3(0.12, 0.24, 0.45), prot), sick * roof * 0.5);
-	EMISSION = mix(vec3(0.8, 0.12, 0.04), vec3(0.15, 0.35, 0.8), prot) * sick * (roof * 0.12 + pane * 0.6);
+	EMISSION += mix(vec3(0.8, 0.12, 0.04), vec3(0.15, 0.35, 0.8), prot) * sick * (roof * 0.12 + pane * 0.6);
 	// Ground contact: walls darken toward the pavement (no SSAO on the mobile renderer).
 	float contact = mix(0.62, 1.0, smoothstep(0.0, 2.2, UV.y)) * (1.0 - roof) + roof;
 	ALBEDO = col * contact;
 	NORMAL_MAP = nm;
 	NORMAL_MAP_DEPTH = (1.0 - smoothstep(0.05, 0.6, px_m)) * (1.0 - pane) * (1.0 - flat_part);
 	ROUGHNESS = mix(0.9, 0.08, pane);
-	METALLIC = pane * 0.5;
+	METALLIC = pane * mix(0.5, 0.0, clamp(sheen, 0.0, 1.0)); SPECULAR = 0.5 + 0.3 * sheen;
 	ALPHA = alpha;
 }

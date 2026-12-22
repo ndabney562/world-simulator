@@ -93,12 +93,12 @@ static func add_prim(st: SurfaceTool, m: PrimitiveMesh, xf: Transform3D, col: Co
 ## through an ellipsoid of the given size, biased outward so the silhouette is full. Normals point out
 ## from the crown's centre, so the canopy shades as one soft mass. Call st.set_uv before the first
 ## vertex of the surface if other parts are added without UVs.
-static func add_leaf_cards(st: SurfaceTool, size: Vector3, centre: Vector3, rng: RandomNumberGenerator, n: int, col: Color) -> void:
+static func add_leaf_cards(st: SurfaceTool, size: Vector3, centre: Vector3, rng: RandomNumberGenerator, n: int, col: Color, k_size := 1.0) -> void:
 	var half := size * 0.5
 	for k in n:
 		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
 		var p := centre + d * half * pow(rng.randf(), 0.4) * 0.82
-		var s := rng.randf_range(0.36, 0.5) * size.length() * 0.55
+		var s := rng.randf_range(0.36, 0.5) * size.length() * 0.55 * k_size
 		var b := Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(-0.6, 0.6))
 		for cross in 2:
 			var bb := b * Basis(Vector3.UP, cross * PI * 0.5)

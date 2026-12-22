@@ -101,10 +101,11 @@ func _initialize() -> void:
 	var a0: Vector2 = out["anchor"]
 	check(a0 != c0 and a0.distance_to(c0) < City.SNAP_R + 10.0 and not Terrain.at_home(a0), "away from home the street moves onto a real street (%s from %s)" % [a0, c0])
 	var road_ok := false
+	var on_road: Vector2 = a0 + City.road_c(out["road_dir"])   # a street may run any way
 	for rd in OsmTiles.to_ground(t, d)["roads"]:
 			var ln: PackedVector2Array = rd[0]
 			for i in ln.size() - 1:
-				if Geometry2D.get_closest_point_to_segment(a0 + City.ROAD_C, ln[i], ln[i + 1]).distance_to(a0 + City.ROAD_C) < 0.5: road_ok = true
+				if Geometry2D.get_closest_point_to_segment(on_road, ln[i], ln[i + 1]).distance_to(on_road) < 0.5: road_ok = true
 	check(road_ok, "the hand-built road lies on a street of the map")
 	# No building is drawn in the hand-built road.
 	var hole: Rect2 = City.street_hole(a0)
