@@ -608,11 +608,14 @@ func _pinch_dist() -> float:
 ## How far the view has come down into the street (1) from the plan above it or the close-up below it (0).
 static func street_k(l: float) -> float: return smoothstep(2.4, 1.5, l) * smoothstep(-0.1, 0.7, l)
 
+## How far the camera has turned to look down the street: slowly, from high up, and done before it comes down among the houses.
+static func turn_k(l: float) -> float: return smoothstep(4.8, 2.5, l) * smoothstep(-0.1, 0.7, l)
+
 ## 1 while the camera keeps to the line of the street, where no house stands in the way and none has to be hidden.
 func open_view() -> float: return smoothstep(0.6, 0.3, absf(wrapf(yaw, -PI, PI))) if not _look_for.is_empty() else 0.0
 
 ## The camera's whole turn: the user's own, plus the street's.
-func view_yaw() -> float: return yaw * smoothstep(-0.5, 1.5, L) + street_yaw * street_k(L)
+func view_yaw() -> float: return yaw * smoothstep(-0.5, 1.5, L) + street_yaw * turn_k(L)
 
 ## The turn that puts the camera behind a person who faces along u (east, south), a little out over the road (to_road),
 ## so the street runs away ahead.
@@ -632,6 +635,7 @@ func _sight_along(u: Vector2, n: Vector2) -> float:
 
 var _look_for := []   # the place street_yaw was worked out for
 var _look_to := 0.0
+const SHADOW_L := 3.75   # shadows show below this view height
 
 ## Where the sun stands for a street seen along u with its road toward to_road: over the road and ahead, so the pavement,
 ## the shop fronts and the people on them are sunlit and throw their shadows toward the viewer.
@@ -671,12 +675,12 @@ func _look_down_street(dt: float) -> void:
 		if _sight_along(-u, n) > _sight_along(u, n) + 40.0: u = -u
 		_look_to = street_turn(u, n)
 		if L > 3.0 or _sun_to == Vector3.ZERO: _sun_to = street_sun_past(u, n, func(o: Vector2, g: Vector2, rise: float) -> bool: return city.sunlit(city.roofs, city.roofs_at, anchor_g + o, g, rise))   # chosen from above: no shadow swings round in the street
-	street_yaw = _look_to if street_k(L) < 0.01 else lerp_angle(street_yaw, _look_to, 1.0 - exp(-dt * 2.0))
+	street_yaw = _look_to if turn_k(L) < 0.01 else lerp_angle(street_yaw, _look_to, 1.0 - exp(-dt * 2.0))
 
 ## Camera pitch above the horizon for a given L (degrees).
 func pitch_for(l: float) -> float:
 	# Down to eye level along the street: buildings on the camera's side sink away (building.gdshader near_cut).
-	var keys := [[-3.2, 50.0], [-1.9, 40.0], [-0.8, 0.0], [0.2, 5.0], [0.6, 6.0], [1.1, 9.0], [1.6, 24.0], [2.2, 56.0], [3.6, 56.0], [5.0, 64.0], [6.6, 78.0], [9.4, 78.0], [11.0, 58.0], [19.6, 58.0], [21.0, 48.0]]
+	var keys := [[-3.2, 50.0], [-1.9, 40.0], [-0.8, 0.0], [0.2, 5.0], [0.6, 6.0], [1.1, 9.0], [1.6, 22.0], [2.4, 36.0], [3.4, 42.0], [5.0, 64.0], [6.6, 78.0], [9.4, 78.0], [11.0, 58.0], [19.6, 58.0], [21.0, 48.0]]
 	if l <= keys[0][0]: return keys[0][1]
 	for i in range(1, keys.size()):
 		if l <= keys[i][0]:
@@ -747,7 +751,7 @@ func _process(dt: float) -> void:
 	sun.light_energy = lerpf(1.55, 3.1, low); sun.light_color = Color(1.0, 0.88, 0.72).lerp(Color(1.0, 0.92, 0.80), low)
 	env.ambient_light_sky_contribution = lerpf(0.35, 0.5, low); env.tonemap_exposure = lerpf(0.85, 0.75, low)
 	env.ambient_light_energy *= lerpf(1.0, 0.82, low)
-	sun.shadow_enabled = L < 3.0 and L > -1.5
+	sun.shadow_enabled = L < SHADOW_L and L > -1.5; sun.shadow_opacity = smoothstep(SHADOW_L, SHADOW_L - 0.35, L)   # they fade in from high up
 	env.fog_enabled = L < 4.6 and L > -1.0
 	# Fog is set per metre, so a street-sized view gets almost none and a city-sized one gets haze.
 	env.fog_density = minf(0.0011, 9.0e-6 * m_per_unit) * smoothstep(4.6, 3.8, L)

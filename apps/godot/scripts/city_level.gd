@@ -768,7 +768,7 @@ func update(l: float, _view_m: float, px_m: float, a: float) -> void:
 		m.set_shader_parameter("masks", rig.mask_k); m.set_shader_parameter("vaxed", rig.vax_k * 0.3)
 	for p in kit: kit[p].cast_shadow = buildings.cast_shadow if not p.ends_with("-far") else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # further off the walls' own shadow is enough
 	trees.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if l < 2.4 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	buildings.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if l < 3.0 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	buildings.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if l < 3.75 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 # --- Real places: OpenStreetMap ------------------------------------------------------------------
 
