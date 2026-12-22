@@ -163,7 +163,7 @@ static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vec
 			while s < total:
 				var a := at(ln, cum, s); var sd: Vector2 = Vector2(-a[1].y, a[1].x) * sg
 				var p: Vector2 = a[0] + sd * (hw + 0.55)
-				if lamps.size() < 500 and open.call(s, 2.0) and clear.call(p) and p.distance_to(me) > 5.0:
+				if lamps.size() < 500 and open.call(s, 2.0) and clear.call(p) and p.distance_to(me) > 14.0:   # none crossing in front of the person as they walk
 					var arm := Vector3(-sd.y, 0.0, sd.x)   # over the road
 					lamps.append(Transform3D(Basis(arm, Vector3.UP, arm.cross(Vector3.UP)).scaled(Vector3.ONE / unit_m), up.call(p, 0.0)))
 				s += 29.0
