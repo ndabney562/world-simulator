@@ -31,17 +31,17 @@ static func at(ln: PackedVector2Array, cum: PackedFloat32Array, s: float) -> Arr
 	var d := (ln[i + 1] - ln[i]).normalized()
 	return [ln[i] + d * (s - cum[i]), d]
 
-## Half width for a road running along the focus person's walk (60 m either way from c): it leaves them their
+## Half width for a road running along the focus person's walk (24 m either way from c): it leaves them their
 ## pavement, also where the map draws the same street in several pieces or as two carriageways. 0: no room for it.
 static func _beside(ln: PackedVector2Array, hw: float, c: Vector2, u: Vector2) -> float:
 	var out := hw
-	for k in range(-15, 16):
+	for k in range(-6, 7):
 		var p := c + u * (4.0 * k)
 		for i in ln.size() - 1:
 			if absf(u.cross((ln[i + 1] - ln[i]).normalized())) > 0.35: continue
 			var d := Geometry2D.get_closest_point_to_segment(p, ln[i], ln[i + 1]).distance_to(p)
 			if d < hw + 1.3: out = minf(out, d - 1.3)
-	return 0.0 if out < 2.0 else out
+	return out
 
 ## Everything near anchor c. own: a point on the road the focus person stands beside (INF: none). gy is the height (m) of the ground there.
 static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vector2, hole: Rect2, seed_: int, americas := true) -> Dictionary:
@@ -93,7 +93,8 @@ static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vec
 						s += 9.0
 					if tight * 3 > tried: hw = minf(hw, 3.0)
 				if own != Vector2.INF: hw = _beside(ln, hw, c, own_u)
-				if hw < 2.0: continue   # a lane mapped along the pavement itself: they walk there
+				if hw < 2.0 and rd[1] == "service": continue   # a lane mapped along the pavement itself: they walk there
+				hw = maxf(hw, 2.5)
 				rds.append([ln, cum, hw, rd[1], []])
 	_junctions(rds)
 	var out := {"near_img": _kerb_map(box.position, rds, paths), "near_rect": Vector4(box.position.x, box.position.y, 2.0 * HALF, 1.0 if not rds.is_empty() else 0.0)}
@@ -108,6 +109,7 @@ static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vec
 		for q in [p - a - b, p + a - b, p + a + b, p - a - b, p + a + b, p - a + b]:
 			mv.append(up.call(q, 0.0)); mc.append(col)
 	var me := c   # the focus person stands at the anchor
+	var kerb_trees := PackedVector2Array(); var leafy := hash(Vector2i(seed_, 5)) % 100 / 100.0 * 0.35 + 0.45   # some places plant more
 	for r in rds:
 		var ln: PackedVector2Array = r[0]; var cum: PackedFloat32Array = r[1]; var hw: float = r[2]; var cls: String = r[3]
 		if cls == "service": continue
@@ -164,12 +166,23 @@ static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vec
 					var arm := Vector3(-sd.y, 0.0, sd.x)   # over the road
 					lamps.append(Transform3D(Basis(arm, Vector3.UP, arm.cross(Vector3.UP)).scaled(Vector3.ONE / unit_m), up.call(p, 0.0)))
 				s += 29.0
+			# Street trees between the lamps, each in a square of soil, where the houses leave their crowns room.
+			s = (9.0 if sg > 0.0 else 23.0) + 9.7 - 29.0
+			while s < total:
+				if s > 0.0 and cls != "primary" and rng.randf() < leafy:
+					var a := at(ln, cum, s); var sd: Vector2 = Vector2(-a[1].y, a[1].x) * sg
+					var p: Vector2 = a[0] + sd * (hw + 1.0)
+					if box.has_point(p) and open.call(s, 5.0) and clear.call(p + sd * 1.6) and clear.call(p) and p.distance_to(me) > 7.0:
+						kerb_trees.append(p)
+						var u: Vector2 = a[1] * 0.65; var w := sd * 0.65
+						for q in [p - u - w, p + u - w, p + u + w, p - u - w, p + u + w, p - u + w]: mv.append(up.call(q, 0.156)); mc.append(Color(0.065, 0.048, 0.035))
+				s += 9.7 if fposmod(s - (9.0 if sg > 0.0 else 23.0), 29.0) < 15.0 else 19.3
 			# On the kerb's edge of the pavement: hydrants, bins with their bags, cabinets.
 			s = rng.randf_range(4.0, 14.0)
 			while s < total:
 				var a := at(ln, cum, s); var sd: Vector2 = Vector2(-a[1].y, a[1].x) * sg
 				var pick := rng.randf(); var p: Vector2 = a[0] + sd * (hw + (0.55 if pick < 0.3 else 0.75))
-				if box.has_point(p) and open.call(s, 5.0) and clear.call(p) and p.distance_to(me) > 3.5 and absf(fposmod(s - (9.0 if sg > 0.0 else 23.0) + 14.5, 29.0) - 14.5) > 1.2:
+				if box.has_point(p) and open.call(s, 5.0) and clear.call(p) and p.distance_to(me) > 3.5 and _apart(p, kerb_trees, 1.3) and absf(fposmod(s - (9.0 if sg > 0.0 else 23.0) + 14.5, 29.0) - 14.5) > 1.2:
 					var fwd := Vector3(sd.y, 0.0, -sd.x)
 					var bs := Basis(Vector3.UP, rng.randf_range(-0.12, 0.12)) * Basis(Vector3.UP.cross(fwd), Vector3.UP, fwd).scaled(Vector3.ONE / unit_m)
 					var kind: String = "hydrant" if pick < 0.3 else ("cabinet" if pick < 0.42 else ("bins" if pick < 0.62 else "bags"))
@@ -179,22 +192,27 @@ static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vec
 			# People: clear straight stretches of pavement to walk along.
 			s = 0.0
 			while s < total - 6.0:
+				if not open.call(s, 1.0): s += 2.0; continue   # start where the junction ends
 				var a := at(ln, cum, s + 0.01)
 				var run := 4.0
 				while run < 60.0 and s + run + 4.0 < total and at(ln, cum, s + run + 4.0)[1].dot(a[1]) > 0.996 and open.call(s + run + 4.0, 1.0): run += 4.0
 				if run >= 8.0 and open.call(s, 1.0) and (a[0] as Vector2).distance_to(c) < PEOPLE_R + 30.0: walks.append([a[0], a[1], sg, hw, run])
 				s += run
-	out["mark_v"] = mv; out["mark_c"] = mc; out["lamps"] = lamps; out["pxf"] = pxf; out["pcd"] = pcd
+	out["kerb_trees"] = kerb_trees; out["mark_v"] = mv; out["mark_c"] = mc; out["lamps"] = lamps; out["pxf"] = pxf; out["pcd"] = pcd
 	# A busy place has more people out: about one for every two houses near, up to PEOPLE_MAX.
-	var want := mini(PEOPLE_MAX, 10 + houses / 2) if not walks.is_empty() else 0
+	var want := mini(PEOPLE_MAX, 10 + houses * 3 / 2) if not walks.is_empty() else 0
+	# The stretches in view of the focus person are filled first, so their street is never the empty one.
+	var close := walks.filter(func(w): return Geometry2D.get_closest_point_to_segment(c, w[0], w[0] + w[1] * w[4]).distance_to(c) < 32.0)
+	var first := mini(want, 14) if not close.is_empty() else 0
 	var people := []; var tries := 0
 	while people.size() < want and tries < want * 6:
 		tries += 1
-		var w: Array = walks[rng.randi() % walks.size()]
-		if rng.randf() * 60.0 > w[4]: continue
+		var here := people.size() < first and tries < 200
+		var w: Array = close[rng.randi() % close.size()] if here else walks[rng.randi() % walks.size()]
+		if not here and rng.randf() * 60.0 > w[4]: continue
 		var p0: Vector2 = w[0]; var d: Vector2 = w[1]
 		if rng.randf() < 0.35 and p0.distance_to(c) > 90.0: continue   # a little denser round the focus
-		var off: Vector2 = Vector2(-d.y, d.x) * w[2] * (w[3] + rng.randf_range(1.5, 3.1))
+		var off: Vector2 = Vector2(-d.y, d.x) * w[2] * (w[3] + rng.randf_range(1.2, 2.2 if here else 3.1))
 		var len: float = w[4]
 		# The person in view walks this pavement too: others pass a step to the side, never through them.
 		var near: Vector2 = Geometry2D.get_closest_point_to_segment(me, p0 + off, p0 + off + d * len) if me != Vector2.INF else Vector2.INF
@@ -219,6 +237,11 @@ static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vec
 	out["people_xf"] = xf; out["people_cd"] = cd
 	out["paved"] = smoothstep(150.0, 420.0, houses)   # houses in 600 m: a village has verges, a city paving
 	return out
+
+## True when p is at least r from every one of pts.
+static func _apart(p: Vector2, pts: PackedVector2Array, r: float) -> bool:
+	for q in pts: if p.distance_to(q) < r: return false
+	return true
 
 static func _near(ln: PackedVector2Array, p: Vector2) -> float:
 	var b := INF

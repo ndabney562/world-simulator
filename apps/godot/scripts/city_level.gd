@@ -987,6 +987,7 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 		var s := trng.randf_range(0.75, 1.25); var sy := trng.randf_range(0.9, 1.2)
 		var bs := Basis(Vector3.UP, trng.randf() * TAU).scaled(Vector3(s, s * sy, s) / unit_m)
 		txf.append(Transform3D(bs, Terrain.to_local(p) / unit_m)); trnd.append(trng.randf())
+	var near_box := Rect2(c - Vector2.ONE * StreetNet.HALF, Vector2.ONE * 2.0 * StreetNet.HALF)
 	for g in grounds:
 		for rd in g["roads"]:
 			if not ["minor", "tertiary", "secondary"].has(rd[1]): continue
@@ -1000,7 +1001,7 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 					while x < len and txf.size() < 9000:
 						for sgn in [1.0, -1.0]:
 							var p: Vector2 = a + d * x + side * sgn
-							if trng.randf() < 0.55 and free.call(p): add_tree.call(p)
+							if trng.randf() < 0.55 and free.call(p) and not near_box.has_point(p): add_tree.call(p)   # nearer ones: street_net.gd
 						x += trng.randf_range(8.0, 12.0)
 		for rr in g["park"]:
 			var outer: PackedVector2Array = rr[0]
@@ -1039,6 +1040,7 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 	for id in side_ids: WorkerThreadPool.wait_for_task_completion(id)
 	out.merge(extra[1])
 	out["cabs"] = 1.0 if absf(ll.x - 40.75) < 0.2 and absf(ll.y + 73.95) < 0.25 else 0.0   # New York's yellow ones
+	for p in out["kerb_trees"]: add_tree.call(p)
 	# No tree in a roadway, nor right on top of the person at the focus.
 	var nr: Vector4 = out["near_rect"]; var ni: Image = out["near_img"]
 	var keep: Array[Transform3D] = []; var krnd := PackedFloat32Array()

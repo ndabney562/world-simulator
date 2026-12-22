@@ -39,5 +39,16 @@ func _initialize() -> void:
 	check(off_road == 0 and overlap == 0, "parked cars stand on the road, clear of each other (%d off, %d overlap)" % [off_road, overlap])
 	check((out["mark_v"] as PackedVector3Array).size() > 100, "lane lines and crossings are painted")
 	check(not (out["lamps"] as Array).is_empty(), "lamps stand along the street")
+	check((out["kerb_trees"] as PackedVector2Array).size() > 3, "trees stand along the street")
+	for q in out["kerb_trees"]: check(kerb.call(q) > 0.0, "a street tree is on the pavement (%.2f)" % kerb.call(q))
+	# A short block between two crossings, with a lane mapped along the pavement itself.
+	var sb := [[PackedVector2Array([Vector2(-21, 0), Vector2(21, 0)]), "minor"], [PackedVector2Array([Vector2(-21, -90), Vector2(-21, 90)]), "minor"], [PackedVector2Array([Vector2(21, -90), Vector2(21, 90)]), "minor"], [PackedVector2Array([Vector2(-16, 7), Vector2(16, 7)]), "service"]]
+	var sg := {"roads": sb.map(func(x): return [x[0], x[1], [x[0]]]), "buildings": [[[house], 12.0, 0.0]], "water": [], "park": []}
+	out = StreetNet.build(me, [sg], 10.0, -1.0, Vector2.ZERO, Rect2(), 7); im = out["near_img"]; r = out["near_rect"]
+	check(kerb.call(me) > 0.5, "a lane mapped along the pavement leaves the person their pavement (%.2f)" % kerb.call(me))
+	check(kerb.call(Vector2.ZERO) < -3.0, "and their own road stays (%.2f)" % kerb.call(Vector2.ZERO))
+	var here := 0
+	for x in out["people_xf"]: if absf(ground.call(x).x) < 14.0 and absf(ground.call(x).y) < 9.0: here += 1
+	check(here > 2, "a short block between crossings has people on it (%d)" % here)
 	print("street_net_tests: ", "PASS" if fails == 0 else "%d FAILED" % fails)
 	quit(1 if fails else 0)
