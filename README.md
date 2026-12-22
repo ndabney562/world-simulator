@@ -14,13 +14,17 @@
 
 ## What This Is
 
-**World Simulator** is a living 3D Earth simulation you can explore right in your web browser.
+**World Simulator** is a living 3D Earth simulation. You can explore the earlier version right in your web browser while a new one is being built.
 
 - **Continuous scale:** Zoom smoothly from a `63 µm` human cell to a real Bay Ridge, Brooklyn block, Planet Earth, and the `11 AU` solar system.
 - **Living people:** Residents follow daily schedules across homes, shops, schools, and transit.
 - **Click to inspect:** Tap any building or person to see real-time occupancy, activity, and neighborhood details.
 
 ## Visual Preview
+
+<img src="https://raw.githubusercontent.com/ndabney562/ndabney562/main/assets/projects/world-simulator.jpg" width="100%" alt="Four views from one zoom: the solar system, Earth, a New York street and an atom's nucleus">
+
+*The new version, being built in Godot. The browser link above opens the earlier web version, pictured below.*
 
 | 63 µm Human Cell | Planet Earth | 11 AU Solar System |
 |---|---|---|
