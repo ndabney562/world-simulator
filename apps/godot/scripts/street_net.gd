@@ -7,6 +7,7 @@ const N := 512             # pixels of the kerb map
 const PAD := 7.0           # the kerb map is filled this far outside the road
 const DRIVE := ["motorway", "trunk", "primary", "secondary", "tertiary", "minor", "service"]
 const PROPS := ["hydrant", "bins", "bags", "cabinet"]
+const PROPS_R := 80.0      # hydrants, bins and the like stand this near the person: smaller than a few pixels beyond
 const WALKED := ["primary", "secondary", "tertiary", "minor"]   # roads with pavements, parking and lamps
 const PEOPLE_R := 190.0
 const PEOPLE_MAX := 260
@@ -182,7 +183,7 @@ static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vec
 			while s < total:
 				var a := at(ln, cum, s); var sd: Vector2 = Vector2(-a[1].y, a[1].x) * sg
 				var pick := rng.randf(); var p: Vector2 = a[0] + sd * (hw + (0.55 if pick < 0.3 else 0.75))
-				if box.has_point(p) and open.call(s, 5.0) and clear.call(p) and p.distance_to(me) > 3.5 and _apart(p, kerb_trees, 1.3) and absf(fposmod(s - (9.0 if sg > 0.0 else 23.0) + 14.5, 29.0) - 14.5) > 1.2:
+				if p.distance_to(c) < PROPS_R and open.call(s, 5.0) and clear.call(p) and p.distance_to(me) > 3.5 and _apart(p, kerb_trees, 1.3) and absf(fposmod(s - (9.0 if sg > 0.0 else 23.0) + 14.5, 29.0) - 14.5) > 1.2:
 					var fwd := Vector3(sd.y, 0.0, -sd.x)
 					var bs := Basis(Vector3.UP, rng.randf_range(-0.12, 0.12)) * Basis(Vector3.UP.cross(fwd), Vector3.UP, fwd).scaled(Vector3.ONE / unit_m)
 					var kind: String = "hydrant" if pick < 0.3 else ("cabinet" if pick < 0.42 else ("bins" if pick < 0.62 else "bags"))

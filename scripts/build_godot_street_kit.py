@@ -1,7 +1,7 @@
 """Builds the Godot slice's street kit from Poly Haven models (CC0): facade bays, street furniture and a tree.
 
 Download the glTF files from polyhaven.com into <src>/<asset>/ (facade 2k, the rest 1k), then:
-  blender -b --factory-startup -P scripts/build_godot_street_kit.py -- <src> apps/godot/assets/kit [facade|props|escape|tree]
+  blender -b --factory-startup -P scripts/build_godot_street_kit.py -- <src> apps/godot/assets/kit [facade|props|escape|tree|light]
 Textures: python3 scripts/shrink_kit_textures.py <src> apps/godot/assets/kit
 Afterwards: godot --headless --path apps/godot --import
 """
@@ -162,4 +162,22 @@ def tree():
     export([j], "tree"); print("KIT places", len(places))
 
 
-{"facade": facade, "props": props, "escape": escape, "tree": tree}[WHAT]()
+def light():
+    """Lighter copies of the finished bays: <name>.glb thinned for the walls beside you, <name>-far.glb for the hundreds further off."""
+    near = {"up_large": 900, "up_small": 800, "up_double": 1000, "gr_window": 900, "gr_door": 900, "crown": 420, "escape": 900, "stair": 900}
+    far = {"up_large": 150, "up_small": 110, "up_double": 190, "gr_window": 170, "gr_door": 150, "crown": 36, "band": 20, "base": 20, "escape": 170, "stair": 130, "aircon": 60}
+    for f in ("facade", "escape", "stair", "aircon"):
+        for want, tail in ((near, ""), (far, "-far")):
+            bpy.ops.wm.read_factory_settings(use_empty=True)
+            bpy.ops.import_scene.gltf(filepath=f"{OUT}/{f}.glb")
+            objs = [o for o in bpy.data.objects if o.type == "MESH"]
+            for o in objs:
+                bm = bmesh.new(); bm.from_mesh(o.data)
+                bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0005)
+                if tail: bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(12), verts=bm.verts, edges=bm.edges, delimit={"MATERIAL", "UV"})
+                bmesh.ops.triangulate(bm, faces=bm.faces); bm.to_mesh(o.data); bm.free()
+                decimate(o, want.get(o.name.split(".")[0], 10 ** 6))
+            if tail or f != "aircon": export(objs, f + tail)
+
+
+{"facade": facade, "props": props, "escape": escape, "tree": tree, "light": light}[WHAT]()

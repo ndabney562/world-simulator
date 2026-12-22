@@ -127,7 +127,7 @@ func _ready() -> void:
 	var start := Vector2(rig.world_e, -rig.world_n) if rig else Vector2.ZERO
 	_apply(generate(anchor_for(start, Vector2.ZERO), unit_m))
 
-const TREE_FINE := 110.0    # trees nearer than this have their branches
+const TREE_FINE := 60.0    # trees nearer than this have their branches
 const FINE_R := 45.0        # cars and people nearer than this are drawn finely
 ## How far the road lies below the focus (a hand), and the pavement's height above it.
 static func road_y(home: bool) -> float: return -1.05 if home else -1.0
@@ -147,7 +147,8 @@ func _make_streets() -> void:
 	kit_mesh = Facade.meshes(unit_m, bmat, kit_mats)
 	for p in ["tank", "plant", "shed"]: kit_mesh[p] = Facade.roof_part(p, unit_m, kit_mats)
 	for p in Facade.PARTS:
-		kit[p] = MultiMeshInstance3D.new(); add_child(kit[p])
+		for q in [p, p + "-far"]:
+			if kit_mesh.has(q): kit[q] = MultiMeshInstance3D.new(); add_child(kit[q])
 	for p in StreetNet.PROPS:
 		kit_mesh[p] = Facade.prop_mesh(p)
 		props[p] = MultiMeshInstance3D.new(); streets.add_child(props[p])
@@ -185,12 +186,17 @@ func _apply_streets(r: Dictionary) -> void:
 	ground.set_shader_parameter("kerb", WALK_Y - road_y(home))
 	marks.mesh = null
 	var fc: Dictionary = r.get("facade", {})
-	for p in Facade.PARTS:
-		var f: Array = fc.get(p, [[] as Array[Transform3D], PackedColorArray(), PackedColorArray()])
+	var by := Terrain.to_local(r["anchor"]) / unit_m
+	for q in kit:
+		var p := String(q).trim_suffix("-far"); var all: Array = fc.get(p, [[] as Array[Transform3D], PackedColorArray(), PackedColorArray()])
+		var f := [[] as Array[Transform3D], PackedColorArray(), PackedColorArray()]
+		for i in all[0].size():
+			var o: Vector3 = all[0][i].origin; var fine: bool = not kit.has(p + "-far") or Vector2(o.x - by.x, o.z - by.z).length() * unit_m < Facade.FINE_R
+			if fine == (q == p): for k in 3: f[k].append(all[k][i])
 		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true; mm.use_colors = true
-		mm.mesh = kit_mesh[p]; mm.instance_count = f[0].size()
+		mm.mesh = kit_mesh[q]; mm.instance_count = f[0].size()
 		for i in f[0].size(): mm.set_instance_transform(i, f[0][i]); mm.set_instance_color(i, f[1][i]); mm.set_instance_custom_data(i, f[2][i])
-		kit[p].multimesh = mm
+		kit[q].multimesh = mm
 	if not has: return
 	for p in StreetNet.PROPS: props[p].multimesh = _multimesh(kit_mesh[p], r["props"][p], func(_i): return Color())
 	_near = [r["near_img"], r["near_rect"]]
@@ -742,7 +748,7 @@ func update(l: float, _view_m: float, px_m: float, a: float) -> void:
 	for w in walkers.size(): walkers[w].visible = l < (2.6 if w < Street.RIGS.size() else 2.5)
 	for m in crowd_mats:
 		m.set_shader_parameter("grow", smoothstep(2.5, 2.2, l)); m.set_shader_parameter("outbreak", rig.outbreak_local); m.set_shader_parameter("protect", pr)
-	for p in kit: kit[p].cast_shadow = buildings.cast_shadow
+	for p in kit: kit[p].cast_shadow = buildings.cast_shadow if not p.ends_with("-far") else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # further off the walls' own shadow is enough
 	trees.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if l < 2.4 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	buildings.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if l < 3.0 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 

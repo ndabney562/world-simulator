@@ -96,6 +96,7 @@ func _ready() -> void:
 		crowd_nodes.append(p); crowd_base.append(p.position); crowd_home.append(p.position)
 		masks.append(_mask(p, models[c[3]]))
 		_set_overlay(p, rim if c[4] else vrim)
+		for g in p.find_children("*", "GeometryInstance3D", true, false): g.lod_bias = 0.12   # scans of 100,000 triangles, never seen close
 		if c[4]:
 			coughs.append(_cough(p.position + Vector3(0, 1.6, 0), p.rotation.y))
 			cough_of.append(crowd_nodes.size() - 1)

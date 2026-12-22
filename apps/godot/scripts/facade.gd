@@ -6,6 +6,7 @@ class_name Facade
 const R := 130.0            # buildings with a wall this near the anchor are dressed (m)
 const OUT_M := 0.25         # how far the bays stand out from the mapped wall: a window's depth
 const MAX_BAYS := 5200
+const FINE_R := 26.0        # bays nearer the person than this are drawn finely (m), the rest from the light kit
 const PARTS := ["up_large", "up_small", "up_double", "gr_window", "gr_door", "band", "crown", "base", "escape", "stair", "aircon", "tank", "plant", "shed"]
 
 ## plan: CityLevel's buildings [rings, height, min height, tint, cuts]. kerb: Callable(ground point) -> metres from the
@@ -165,7 +166,7 @@ static func _corner(d0: Vector2, d1: Vector2) -> float:
 ## The kit's meshes by part, their surfaces wearing facade.gdshader; mats collects the materials to update each frame.
 static func meshes(unit_m: float, bmat: ShaderMaterial, mats: Array) -> Dictionary:
 	var out := {}; var made := {}
-	for f in ["facade", "escape", "stair", "aircon"]:
+	for f in ["facade", "escape", "stair", "aircon", "facade-far", "escape-far", "stair-far", "aircon-far"]:
 		var root: Node = load("res://assets/kit/%s.glb" % f).instantiate()
 		for n: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
 			var mesh: Mesh = n.mesh.duplicate()
@@ -181,7 +182,7 @@ static func meshes(unit_m: float, bmat: ShaderMaterial, mats: Array) -> Dictiona
 					for t in ["brick", "wbrick", "plaster"]:
 						for pre in ["t_", "n_"]: m.set_shader_parameter(pre + t, bmat.get_shader_parameter(pre + t))
 				mesh.surface_set_material(i, made[nm])
-			out[String(n.name)] = mesh
+			out[String(n.name) + ("-far" if f.ends_with("-far") else "")] = mesh
 		root.free()
 	return out
 
