@@ -486,11 +486,11 @@ func update(l: float, _view_m: float, _px_m: float, a: float) -> void:
 			crowd_base[i] = crowd_home[i]
 			if not home and rig.city != null:
 				in_road = true
-				for dx in [0.0, 1.3, -1.3, 2.6, -2.6, 4.0, -4.0, 5.5, -5.5]:   # across the road, to the nearest pavement
+				for dx in [0.0, 1.3, -1.3, 2.6, -2.6, 4.0, -4.0, 5.5, -5.5]:   # across the road, to the nearest pavement clear of the line the person in view walks
 					var b: Vector3 = crowd_home[i] + Vector3(dx, 0.0, 0.0)
 					var q := b.rotated(Vector3.UP, heading)
 					var k: float = rig.city.kerb_at(rig.anchor_g + Vector2(-q.z, q.x))
-					if k > 0.5 and k < 4.0 and Vector2(q.x, q.z).length() > 1.6: crowd_base[i] = b; in_road = false; break
+					if k > 0.5 and k < 4.0 and absf(b.x) > 1.1: crowd_base[i] = b; in_road = false; break
 			crowd_nodes[i].visible = not in_road
 			if cough_of.has(i):
 				var cp: CPUParticles3D = coughs[cough_of.find(i)]

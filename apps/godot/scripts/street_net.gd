@@ -159,6 +159,9 @@ static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vec
 		if rng.randf() < 0.35 and p0.distance_to(c) > 90.0: continue   # a little denser round the focus
 		var off: Vector2 = Vector2(-d.y, d.x) * w[2] * (w[3] + rng.randf_range(1.5, 3.1))
 		var len: float = w[4]
+		# The person in view walks this pavement too: others pass a step to the side, never through them.
+		var near: Vector2 = Geometry2D.get_closest_point_to_segment(me, p0 + off, p0 + off + d * len) if me != Vector2.INF else Vector2.INF
+		if near.distance_to(me) < 1.0: off += (near - me).normalized() * (1.1 - near.distance_to(me)) if near.distance_to(me) > 0.05 else off.normalized() * 1.1
 		var ok := true; var k := 0.0
 		while k <= len: ok = ok and clear.call(p0 + d * k + off); k += 2.0
 		if not ok: continue
