@@ -165,12 +165,15 @@ func _person_mesh(r: String, far: String, stride: float) -> Mesh:
 	var n: Node = load("res://assets/crowd/%s%s.glb" % [r, far]).instantiate()
 	var mesh: Mesh = Street._first_mesh(n).mesh.duplicate(); n.free()
 	var anim: Texture2D = load("res://assets/crowd/%s%s_anim.res" % [r, far])
+	var means: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/crowd/parts.json"))
 	for i in mesh.get_surface_count():
 		var part := mesh.surface_get_material(i).resource_name.get_slice("_", 1)   # body, head or opacity
 		var m := ShaderMaterial.new(); m.shader = load("res://shaders/crowd.gdshader")
 		m.set_shader_parameter("anim", anim); m.set_shader_parameter("stride", stride)
 		m.set_shader_parameter("body", load("res://assets/people/%s_%s_color.%s" % [r, part, "png" if part == "opacity" else "jpg"]))
 		m.set_shader_parameter("dress", 1.0 if part == "body" else 0.0)
+		m.set_shader_parameter("parts", load("res://assets/crowd/%s_parts.png" % r))
+		m.set_shader_parameter("mean_top", means[r]["top"]); m.set_shader_parameter("mean_low", means[r]["low"])
 		m.set_shader_parameter("cut", 1.0 if part == "opacity" else 0.0)
 		mesh.surface_set_material(i, m); crowd_mats.append(m)
 	return mesh

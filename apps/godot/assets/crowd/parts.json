@@ -1,0 +1,22 @@
+{
+ "female-adult-01": {
+  "low": 0.0698,
+  "top": 0.2265
+ },
+ "female-adult-03": {
+  "low": 0.0127,
+  "top": 0.0867
+ },
+ "female-adult-05": {
+  "low": 0.0624,
+  "top": 0.37
+ },
+ "male-adult-01": {
+  "low": 0.227,
+  "top": 0.3573
+ },
+ "male-adult-03": {
+  "low": 0.0096,
+  "top": 0.0592
+ }
+}
