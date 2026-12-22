@@ -20,7 +20,7 @@ static func build(plan: Array, c: Vector2, unit_m: float, kerb: Callable, brick:
 		for q in b[0][0]: bb = bb.expand(q)
 		if bb.grow(R).has_point(c): near.append([b, bb])
 	near.sort_custom(func(x, y): return x[1].get_center().distance_squared_to(c) < y[1].get_center().distance_squared_to(c))
-	var bays := 0
+	var bays := 0; var trades := []   # shops so far: [where, which sign, which paint]
 	for nb in near:
 		var b: Array = nb[0]; var h: float = b[1]; var t: Color = b[3]
 		if b[2] > 1.0 or h < 2.6 or t.b - t.r >= 0.03 or bays > MAX_BAYS: continue
@@ -73,7 +73,7 @@ static func build(plan: Array, c: Vector2, unit_m: float, kerb: Callable, brick:
 			var trade := 0.0; var cover := false; var way := 0
 			for k in n:
 				if shop and front:
-					if k % 2 == 0: trade = rng.randf(); cover = rng.randf() < 0.45; way = rng.randi() % 2
+					if k % 2 == 0: trade = _trade(rng, a + d * (k * w - x0), trades); cover = rng.randf() < 0.45; way = rng.randi() % 2
 					var alone := k % 2 == 0 and k == n - 1
 					var tone := Color(trade, 1.0 if alone else (0.5 if k % 2 == 0 else 0.0), 0.0, t.a)   # g: which half of the sign
 					put.call("shop_door" if alone or k % 2 == way else "shop", k, 0.0, 1.0, w / 3.0, 0.0, tone)
@@ -165,6 +165,26 @@ static func _roof_mesh(part: String) -> ArrayMesh:
 			box.call(Vector3(0.95, 2.05, 0.08), Vector3(0.5, 1.05, 1.2), 1.5)
 	st.index()
 	return st.commit()
+
+## A shop unlike its neighbours: another sign than any within SIGN_R, another paint than the shop next door.
+## Steps of 1/256, which the instance colour holds exactly; the sums are facade.gdshader's own.
+const SIGN_R := 45.0
+static func _trade(rng: RandomNumberGenerator, at: Vector2, trades: Array) -> float:
+	var best := 0.0; var least := INF
+	for i in 24:
+		var id := (rng.randi() % 256) / 256.0; var worth := 0.0
+		for o in trades:
+			var far: float = at.distance_to(o[0])
+			if far < SIGN_R and o[1] == sign_of(id): worth += 10.0
+			if far < 9.0 and o[2] == paint_of(id): worth += 1.0
+		if worth < least: least = worth; best = id
+		if worth == 0.0: break
+	trades.append([at, sign_of(best), paint_of(best)])
+	return best
+static func sign_of(id: float) -> int: return int(fposmod(id * 91.7, 1.0) * 16.0)
+static func paint_of(id: float) -> int:
+	var x := fposmod(id * 47.3, 1.0)
+	return 0 if x < 0.22 else 1 if x < 0.42 else 2 if x < 0.6 else 3 if x < 0.8 else 4
 
 ## A shop front bay (x -3..0, y 0..3.3, z out from the wall), UV.x: 0 joinery, 1 glass, 2 sign, 3 cloth, 4 metal, 5 stone, 6 lamp.
 static func _shop_mesh(part: String) -> ArrayMesh:

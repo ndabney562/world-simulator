@@ -19,7 +19,7 @@ func _init(m: Motion, clips: Dictionary, cycles := 4, seed_ := 0) -> void:
 	var wn := int(Motion.clip(walk)["frames"]); var tn := int(Motion.clip(turn)["frames"]); var sn := int(Motion.clip(stop)["frames"])
 	# Where the turn's last steps run into the walk, and the walk into the stop's first: the closest poses.
 	var ta := _meet(turn, range(int(tn * 0.55), tn - 2), walk, wn); var sa := _meet(stop, range(1, int(sn * 0.4)), walk, wn)
-	var stand := 4.2; var w0: int = ta[1]; var steps := cycles * wn + posmod(int(sa[1]) - w0, wn)
+	var stand := 1.8; var w0: int = ta[1]; var steps := cycles * wn + posmod(int(sa[1]) - w0, wn)
 	var hw := _head(walk, 0.0)
 	parts = [["", 0.0, 0.0, stand, 0.0]]
 	var tl: float = ta[0] / 30.0

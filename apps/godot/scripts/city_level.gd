@@ -128,6 +128,7 @@ func _ready() -> void:
 	_apply(generate(anchor_for(start, Vector2.ZERO), unit_m))
 
 const TREE_FINE := 60.0    # trees nearer than this have their branches
+const TWIN_R := 30.0        # nobody nearer than this is the person in view's double
 const FINE_R := 45.0        # cars and people nearer than this are drawn finely
 ## How far the road lies below the focus (a hand), and the pavement's height above it.
 static func road_y(home: bool) -> float: return -1.05 if home else -1.0
@@ -218,16 +219,18 @@ func _apply_streets(r: Dictionary) -> void:
 	var at := Terrain.to_local(r["anchor"]) / unit_m
 	_split([cmesh_fine, cmesh], parked, r["pxf"], r["pcd"], at, 1)
 	var meshes := walkers.map(func(w): return w.get_meta("mesh"))
-	_split(meshes, walkers, r["people_xf"], r["people_cd"], at, Street.RIGS.size())
+	_split(meshes, walkers, r["people_xf"], r["people_cd"], at, Street.RIGS.size(), int(Street.focus_pick(r["anchor"]).substr(1)))
 
 ## Deals instances out to kinds x (near, far) batches: the finer model where it can be seen to be finer.
-func _split(meshes: Array, nodes: Array[MultiMeshInstance3D], xf: Array[Transform3D], cd: PackedColorArray, at: Vector3, kinds: int) -> void:
+func _split(meshes: Array, nodes: Array[MultiMeshInstance3D], xf: Array[Transform3D], cd: PackedColorArray, at: Vector3, kinds: int, not_near := -1) -> void:
 	var tx := []; var tc := []
 	for i in nodes.size(): tx.append([] as Array[Transform3D]); tc.append(PackedColorArray())
 	for i in xf.size():
 		var o := xf[i].origin; var run := xf[i].basis.z.normalized() * cd[i].a * 100.0 / unit_m if kinds > 1 else Vector3.ZERO
 		var d := Geometry3D.get_closest_point_to_segment(at, o, o + run).distance_to(at) * unit_m
-		var b := i % kinds + (0 if d < FINE_R else kinds)
+		var who := i % kinds
+		if who == not_near and d < TWIN_R: who = (who + 1 + (i / kinds) % (kinds - 1)) % kinds   # no double of the person in view beside them
+		var b := who + (0 if d < FINE_R else kinds)
 		tx[b].append(xf[i]); tc[b].append(cd[i])
 	for i in nodes.size():
 		var c: PackedColorArray = tc[i]
