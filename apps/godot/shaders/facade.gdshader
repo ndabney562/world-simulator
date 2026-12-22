@@ -85,6 +85,13 @@ void fragment() {
 		vec3 stone = mix(wall, vec3(0.46, 0.43, 0.38), 0.6);
 		ALBEDO = pick < 0.4 ? tx.rgb * 1.6 : stone * clamp(0.75 + l * 7.0, 0.7, 1.2);
 		NORMAL_MAP = texture(t_normal, UV).rgb;
+	} else if (part_kind == 6) {   // rooftop pieces, by UV.x: tank staves, black steel, tarred cap, galvanised sheet, rendered wall
+		int k = int(UV.x);
+		float grain = fract(sin(dot(floor(vec2(atan(mp.x, mp.z) * 9.0, 0.0)), vec2(12.99, 78.23)) + a) * 43758.5);
+		float wear = 0.8 + 0.4 * fract(sin(dot(floor(mp * 3.0), vec3(12.9, 78.2, 37.7)) + rnd) * 43758.5);
+		ALBEDO = k == 0 ? vec3(0.17, 0.115, 0.075) * (0.7 + 0.6 * grain) : k == 1 ? vec3(0.045, 0.045, 0.048) : k == 2 ? vec3(0.09, 0.08, 0.075)
+			: k == 3 ? vec3(0.36, 0.37, 0.37) * (0.93 + 0.14 * wear * 0.5) * (1.0 - 0.45 * step(0.55, fract(mp.y * 9.0)) * step(abs(mp.x), 0.6) * step(mp.y, 1.1)) : mix(wall, vec3(0.30, 0.29, 0.27), 0.5);
+		ROUGHNESS = k == 3 ? 0.5 : 0.85;
 	} else {
 		ALBEDO = tx.rgb; NORMAL_MAP = texture(t_normal, UV).rgb; ROUGHNESS = 0.55;
 	}

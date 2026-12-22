@@ -145,6 +145,7 @@ func _make_streets() -> void:
 	var lm := StandardMaterial3D.new(); lm.vertex_color_use_as_albedo = true; lm.roughness = 0.55; lm.metallic = 0.3
 	lamps.material_override = lm; streets.add_child(lamps)
 	kit_mesh = Facade.meshes(unit_m, bmat, kit_mats)
+	for p in ["tank", "plant", "shed"]: kit_mesh[p] = Facade.roof_part(p, unit_m, kit_mats)
 	for p in Facade.PARTS:
 		kit[p] = MultiMeshInstance3D.new(); add_child(kit[p])
 	for p in StreetNet.PROPS:

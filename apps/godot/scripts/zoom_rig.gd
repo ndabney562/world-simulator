@@ -601,7 +601,7 @@ func _pinch_dist() -> float:
 ## Camera pitch above the horizon for a given L (degrees).
 func pitch_for(l: float) -> float:
 	# Down to eye level along the street: buildings on the camera's side sink away (building.gdshader near_cut).
-	var keys := [[-3.2, 50.0], [-1.9, 40.0], [-0.8, 0.0], [0.2, 5.0], [0.6, 13.0], [1.1, 20.0], [1.6, 31.0], [2.2, 42.0], [3.6, 48.0], [5.0, 62.0], [6.6, 78.0], [9.4, 78.0], [11.0, 58.0], [19.6, 58.0], [21.0, 48.0]]
+	var keys := [[-3.2, 50.0], [-1.9, 40.0], [-0.8, 0.0], [0.2, 5.0], [0.6, 13.0], [1.1, 20.0], [1.6, 34.0], [2.2, 56.0], [3.6, 56.0], [5.0, 64.0], [6.6, 78.0], [9.4, 78.0], [11.0, 58.0], [19.6, 58.0], [21.0, 48.0]]
 	if l <= keys[0][0]: return keys[0][1]
 	for i in range(1, keys.size()):
 		if l <= keys[i][0]:

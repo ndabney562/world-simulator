@@ -6,7 +6,7 @@ class_name Facade
 const R := 130.0            # buildings with a wall this near the anchor are dressed (m)
 const OUT_M := 0.25         # how far the bays stand out from the mapped wall: a window's depth
 const MAX_BAYS := 5200
-const PARTS := ["up_large", "up_small", "up_double", "gr_window", "gr_door", "band", "crown", "base", "escape", "stair", "aircon"]
+const PARTS := ["up_large", "up_small", "up_double", "gr_window", "gr_door", "band", "crown", "base", "escape", "stair", "aircon", "tank", "plant", "shed"]
 
 ## plan: CityLevel's buildings [rings, height, min height, tint, cuts]. kerb: Callable(ground point) -> metres from the
 ## nearest kerb. Returns part -> [transforms, tints, customs (building centre from c, its height and radius)].
@@ -51,6 +51,11 @@ static func build(plan: Array, c: Vector2, unit_m: float, kerb: Callable, brick:
 			var front: bool = kerb.call(mid + o) < 16.0
 			# Where two walls meet, their bays meet too: longer round an outer corner, shorter in an inner one.
 			var x0 := _corner((a - ring[i - 1]).normalized(), d); var x1 := _corner(d, (ring[(i + 2) % ring.size()] - e).normalized())
+			var inn := d * 0.5 - o * 0.4   # a neighbour's wall carries straight on: nothing to turn round
+			for ob in near:
+				if ob[0] == b or not ob[1].grow(1.0).has_point(mid) and not ob[1].grow(1.0).has_point(a) and not ob[1].grow(1.0).has_point(e): continue
+				if Geometry2D.is_point_in_polygon(a - d * 0.5 - o * 0.4, ob[0][0][0]): x0 = 0.0
+				if Geometry2D.is_point_in_polygon(e + inn, ob[0][0][0]): x1 = 0.0
 			var full := len + x0 + x1; var n := maxi(1, roundi(full / 3.1)); var w := full / n
 			var put := func(part: String, k: float, y: float, ys: float, ws := w / 3.0, push := 0.0) -> void:
 				# The kit's bays run from x = -3 to 0 with +Z facing out; local X runs from the wall's end to its start.
@@ -72,7 +77,62 @@ static func build(plan: Array, c: Vector2, unit_m: float, kerb: Callable, brick:
 				for f in floors:
 					put.call("escape", ek, g0 + f * 3.0 * sy + 0.1, 1.0, 1.0)
 					if f < floors - 1: put.call("stair", ek, g0 + f * 3.0 * sy + 0.1, sy, 1.0)
+		_roof(out, ring, c, h, t, cu, rng, unit_m, brick)
 	return out
+
+## What stands on a flat roof: the stair head, ventilation plant and, on taller brick blocks, a wooden water tank.
+static func _roof(out: Dictionary, ring: PackedVector2Array, c: Vector2, h: float, t: Color, cu: Color, rng: RandomNumberGenerator, unit_m: float, brick: bool) -> void:
+	var bb := Rect2(ring[0], Vector2.ZERO); var far := 0
+	for i in ring.size():
+		bb = bb.expand(ring[i])
+		if ring[i].distance_to(ring[(i + 1) % ring.size()]) > ring[far].distance_to(ring[(far + 1) % ring.size()]): far = i
+	var d := (ring[(far + 1) % ring.size()] - ring[far]).normalized(); var o := Vector2(d.y, -d.x)
+	var put := []
+	for k in clampi(int(bb.get_area() / 90.0), 2, 9): put.append("plant")
+	put.append("shed")
+	if brick and h > 17.0 and rng.randf() < 0.6: put.append("tank")
+	var taken := []
+	for part in put:
+		var r := 2.6 if part != "plant" else 1.3
+		for tries in 8:
+			var p := bb.position + Vector2(rng.randf(), rng.randf()) * bb.size
+			var ok := Geometry2D.is_point_in_polygon(p, ring)
+			for k in 8: ok = ok and Geometry2D.is_point_in_polygon(p + Vector2.from_angle(k * TAU / 8.0) * r, ring)
+			for q in taken: ok = ok and p.distance_to(q[0]) > r + q[1]
+			if not ok: continue
+			taken.append([p, r])
+			var s := rng.randf_range(0.8, 1.25)
+			var bs := Basis(Vector3(-d.y, 0.0, d.x), Vector3.UP, Vector3(-d.x, 0.0, -d.y)) * Basis().scaled(Vector3.ONE * s / unit_m)
+			out[part][0].append(Transform3D(bs, Vector3(p.y, h, -p.x) / unit_m)); out[part][1].append(t); out[part][2].append(cu)
+			break
+
+## Rooftop pieces built from plain shapes, in metres; COLOR is not used by them, UV.x picks the material in facade.gdshader.
+static func _roof_mesh(part: String) -> ArrayMesh:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var add := func(m: Mesh, at: Vector3, kind: float) -> void:
+		var a := m.surface_get_arrays(0)
+		for i in a[Mesh.ARRAY_INDEX]:
+			st.set_normal(a[Mesh.ARRAY_NORMAL][i]); st.set_uv(Vector2(kind, 0.0)); st.add_vertex(a[Mesh.ARRAY_VERTEX][i] + at)
+	var box := func(size: Vector3, at: Vector3, kind: float) -> void:
+		var m := BoxMesh.new(); m.size = size; add.call(m, at, kind)
+	var cyl := func(r0: float, r1: float, tall: float, at: Vector3, kind: float) -> void:
+		var m := CylinderMesh.new(); m.top_radius = r1; m.bottom_radius = r0; m.height = tall; m.radial_segments = 16; m.rings = 0; add.call(m, at, kind)
+	match part:
+		"tank":
+			for q in [Vector3(1, 0, 1), Vector3(-1, 0, 1), Vector3(1, 0, -1), Vector3(-1, 0, -1)]: box.call(Vector3(0.14, 3.0, 0.14), q * 1.1 + Vector3.UP * 1.5, 1.5)
+			for y in [1.0, 2.9]:
+				for k in [-1.1, 1.1]: box.call(Vector3(2.3, 0.1, 0.1), Vector3(0, y, k), 1.5); box.call(Vector3(0.1, 0.1, 2.3), Vector3(k, y, 0), 1.5)
+			cyl.call(1.55, 1.45, 3.0, Vector3.UP * 4.5, 0.5); cyl.call(1.65, 0.05, 1.1, Vector3.UP * 6.55, 2.5)
+			for y in [3.4, 4.1, 4.8, 5.5]: cyl.call(1.57, 1.57, 0.05, Vector3.UP * y, 1.5)
+		"plant":
+			box.call(Vector3(1.5, 1.0, 1.0), Vector3.UP * 0.7, 3.5); box.call(Vector3(1.6, 0.2, 1.1), Vector3.UP * 0.1, 1.5)
+			cyl.call(0.36, 0.36, 0.12, Vector3(-0.36, 1.26, 0), 1.5); cyl.call(0.36, 0.36, 0.12, Vector3(0.38, 1.26, 0), 1.5)
+			cyl.call(0.13, 0.13, 1.1, Vector3(1.15, 0.55, 0.2), 3.5); cyl.call(0.2, 0.2, 0.16, Vector3(1.15, 1.18, 0.2), 3.5)
+		"shed":
+			box.call(Vector3(3.2, 2.7, 2.4), Vector3.UP * 1.35, 4.5); box.call(Vector3(3.4, 0.14, 2.6), Vector3.UP * 2.75, 1.5)
+			box.call(Vector3(0.95, 2.05, 0.08), Vector3(0.5, 1.05, 1.2), 1.5)
+	st.index()
+	return st.commit()
 
 ## How far a wall's bays run on past a corner between directions d0 and d1 (negative: they stop short).
 static func _corner(d0: Vector2, d1: Vector2) -> float:
@@ -101,6 +161,13 @@ static func meshes(unit_m: float, bmat: ShaderMaterial, mats: Array) -> Dictiona
 			out[String(n.name)] = mesh
 		root.free()
 	return out
+
+## A rooftop piece's mesh with its material.
+static func roof_part(part: String, unit_m: float, mats: Array) -> Mesh:
+	var m := ShaderMaterial.new(); m.shader = load("res://shaders/facade.gdshader"); mats.append(m)
+	m.set_shader_parameter("part_kind", 6); m.set_shader_parameter("unit_m", unit_m)
+	var mesh := _roof_mesh(part); mesh.surface_set_material(0, m)
+	return mesh
 
 ## A kit material's texture name: the models carry no images of their own.
 static func _tex(material: String) -> String:

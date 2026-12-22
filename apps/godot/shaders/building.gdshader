@@ -177,7 +177,7 @@ void fragment() {
 	vec2 rp = lp.xz * unit_m; float strip = floor(rp.x / 1.1);
 	float rh = fract(sin(dot(vec2(strip, floor(rp.y / 7.0)) + COLOR.a * 37.0, vec2(12.9898, 78.233))) * 43758.5453);
 	float ph = fract(sin(dot(floor(rp / vec2(4.3, 3.1)) + COLOR.a * 11.0, vec2(39.3, 11.1))) * 9758.5);
-	col *= mix(1.0, (0.88 + 0.2 * rh) * (1.0 - 0.25 * step(0.86, ph)) * (1.0 - 0.35 * step(fract(rp.x / 1.1), 0.04)), roof * (1.0 - smoothstep(0.15, 0.7, px_m)));
+	col *= mix(1.0, (0.96 + 0.07 * rh) * (1.0 - 0.16 * step(0.88, ph)) * (1.0 - 0.13 * step(fract(rp.x / 1.1), 0.04)) * (0.78 + 0.44 * textureLod(t_roof, rp / 23.0 + COLOR.a, 3.0).g / 0.482), roof * (1.0 - smoothstep(0.15, 0.7, px_m)));
 	// Outbreak: the same patchy, growing set of sick buildings as the ground shader paints.
 	float reach = 1.0 - smoothstep(0.0, 1.0, length(centre - ob_g) / (300.0 + 200000.0 * outbreak + 7.0e6 * outbreak * outbreak));
 	float sick = step(fract(COLOR.a * 7.31), 0.4 * reach) * step(0.0005, outbreak);
