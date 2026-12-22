@@ -39,3 +39,5 @@ accounted for - detail is not good enough - movement isn't present - no interven
 indicated". The slice's scope therefore includes two player interventions, a vaccine and masks with
 distancing, as on-screen toggles whose effect shows at every level. They are part of reaching the
 gate, not additions after it. The rule that nothing else is added before 8/10 is unchanged.
+
+Amended 2026-12-21: the bar is one small scene scored 9.5/10 by Noah before any level, place or character is added; it replaces the 8/10 above.
