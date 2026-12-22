@@ -491,7 +491,7 @@ func update(l: float, _view_m: float, _px_m: float, a: float) -> void:
 					var b: Vector3 = crowd_home[i] + Vector3(dx, 0.0, 0.0)
 					var q := b.rotated(Vector3.UP, heading)
 					var k: float = rig.city.kerb_at(rig.anchor_g + Vector2(-q.z, q.x))
-					if k > 0.5 and k < 4.0 and absf(b.x) > 1.1: crowd_base[i] = b; in_road = false; break
+					if k > 0.5 and k < 2.0 and absf(b.x) > 1.1: crowd_base[i] = b; in_road = false; break
 			crowd_nodes[i].visible = not in_road
 			if cough_of.has(i):
 				var cp: CPUParticles3D = coughs[cough_of.find(i)]

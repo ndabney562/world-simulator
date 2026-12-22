@@ -20,6 +20,14 @@ func _init() -> void:
 	ok(is_equal_approx(float(ZoomRigScript.FOV), 40.0), "FOV == 40.0")
 	ok(float(ZoomRigScript.VIEW_UNITS) > 0.0, "VIEW_UNITS > 0")
 	ok(ZoomRigScript.SUN.length() > 0.5, "SUN vector is non-zero")
+	# The street sun: over the road and ahead for any street, high enough to clear the houses; from space it is the globe's.
+	for k in 16:
+		var u := Vector2.from_angle(k * TAU / 16.0); var to_road := Vector2(-u.y, u.x) * (1.0 if k % 2 == 0 else -1.0)
+		var sd: Vector3 = ZoomRigScript.street_sun(u, to_road); var east_south := Vector2(-sd.z, sd.x)
+		ok(east_south.dot(to_road) > 0.5 and east_south.dot(u) > 0.3, "the street sun shines from over the road and ahead")
+		ok(sd.y > 0.6 and sd.y < 0.8 and absf(sd.length() - 1.0) < 1e-4, "the street sun stands 40 to 50 degrees high")
+		ok(ZoomRigScript.sun_at(5.3, sd).is_equal_approx(ZoomRigScript.SUN.normalized()), "from space the sun is the globe's")
+		ok(ZoomRigScript.sun_at(3.0, sd).is_equal_approx(sd), "the sun has settled before street shadows show")
 
 	var rig: Node3D = ZoomRigScript.new()
 	ok(rig.L >= ZoomRigScript.L_MIN and rig.L <= ZoomRigScript.L_MAX, "Default rig.L within [L_MIN, L_MAX]")

@@ -18,7 +18,7 @@ void vertex() {
 	float t = dot(q, c) / max(dot(c, c), 1e-6);
 	float side = length(q - c * t) / max(length(c), 1e-6);
 	float block = step(0.12, t) * (1.0 - smoothstep(0.10, 0.22, side));
-	VERTEX *= grow * (1.0 - near_cut * block);
+	VERTEX *= grow * smoothstep(0.55, 0.45, near_cut * block);   // gone or whole: half-shrunk it looks like a shrub
 	VERTEX.y -= 0.84 / length(MODEL_MATRIX[1].xyz) * base_k;
 	v_rnd = INSTANCE_CUSTOM.x;
 }

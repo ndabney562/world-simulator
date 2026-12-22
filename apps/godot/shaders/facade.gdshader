@@ -46,7 +46,7 @@ void fragment() {
 		int kind = wall.r - wall.b > 0.12 ? 1 : (fract(a * 3.91) < 0.4 ? 2 : 3);
 		vec2 uv = vec2(mp.x, -mp.y); vec3 s; vec3 n;
 		if (kind == 1) { s = texture(t_brick, uv).rgb / vec3(0.251, 0.166, 0.104); n = texture(n_brick, uv).rgb; }
-		else if (kind == 2) { s = texture(t_wbrick, uv).rgb / vec3(0.723, 0.683, 0.656); n = texture(n_wbrick, uv).rgb; }
+		else if (kind == 2) { s = texture(t_wbrick, uv).rgb / vec3(0.723, 0.683, 0.656); s = mix(vec3(1.0), s, 0.45); n = texture(n_wbrick, uv).rgb; }
 		else { s = texture(t_plaster, uv / 3.0).rgb / vec3(0.679, 0.653, 0.630); n = texture(n_plaster, uv / 3.0).rgb; }
 		// Rain streaks and soot: under the sills, and a slow change along the wall.
 		vec3 grime = tx.rgb / vec3(0.42, 0.18, 0.09);
@@ -59,7 +59,7 @@ void fragment() {
 		vec3 pale = vec3(0.60, 0.58, 0.53) * clamp(0.75 + l * 6.0, 0.7, 1.15);
 		vec3 green = vec3(0.035, 0.07, 0.05) * clamp(0.6 + l * 14.0, 0.6, 1.6);
 		float pick = fract(a * 23.0);
-		ALBEDO = pick < 0.5 ? pale : (pick < 0.65 ? green : tx.rgb);
+		ALBEDO = pick < 0.55 ? pale : pick < 0.78 ? mix(wall, vec3(0.40, 0.36, 0.30), 0.6) * clamp(0.75 + l * 6.0, 0.7, 1.15) : (pick < 0.88 ? green : tx.rgb);
 		NORMAL_MAP = texture(t_normal, UV).rgb; ROUGHNESS = 0.5;
 	} else if (part_kind == 2) {
 		// The room behind the glass: a blind part-way down, curtains to the sides, or dark; seen 20 cm in.
@@ -77,7 +77,7 @@ void fragment() {
 		vec3 rw = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
 		float az = atan(rw.x, rw.z) * 5.0; float roofs = 0.10 + 0.22 * fract(sin(floor(az)) * 437.5);
 		vec3 mir = mix(vec3(0.07, 0.065, 0.06), mix(vec3(0.62, 0.70, 0.78), vec3(0.25, 0.42, 0.66), clamp(rw.y, 0.0, 1.0)), smoothstep(roofs - 0.02, roofs + 0.02, rw.y));
-		float fr = 0.20 + 0.72 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+		float fr = 0.30 + 0.62 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
 		ALBEDO = room * (1.0 - fr); EMISSION = room * lit * 0.4 + mir * fr * 1.05; ROUGHNESS = 0.12; SPECULAR = 0.02;   // its reflection is the one drawn above
 	} else if (part_kind == 3) {
 		float l = dot(tx.rgb, vec3(0.333));
