@@ -11,6 +11,7 @@ uniform sampler2D n_wbrick : hint_normal, filter_linear_mipmap_anisotropic, repe
 uniform sampler2D t_plaster : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D n_plaster : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float alpha = 1.0;
+uniform float near_low = 0.0;   // the same for ordinary heights: they block the view only from lower down
 uniform float near_cut = 0.0;
 uniform vec2 focus_r = vec2(0.0);    // the focus, metres from the street anchor
 uniform vec2 sight = vec2(1.0, 30.0);
@@ -29,7 +30,7 @@ void vertex() {
 		vec2 r = INSTANCE_CUSTOM.xy - focus_r;
 		float t = dot(r, cam_g); float side = length(r - cam_g * t);
 		float over = INSTANCE_CUSTOM.z + 4.0 - max(t - max(INSTANCE_CUSTOM.w, 16.0) - sight.y, 0.0) * sight.x;
-		float cut = near_cut * smoothstep(4.0, 9.0, t) * smoothstep(0.0, 6.0, over) * (1.0 - smoothstep(0.8, 1.0, side / (max(18.0, 6.0 + sight.y) + max(INSTANCE_CUSTOM.w, 14.0) + 0.45 * t)));
+		float cut = mix(near_low, near_cut, smoothstep(45.0, 70.0, INSTANCE_CUSTOM.z)) * smoothstep(4.0, 9.0, t) * smoothstep(0.0, 6.0, over) * (1.0 - smoothstep(0.8, 1.0, side / (max(18.0, 6.0 + sight.y) + max(INSTANCE_CUSTOM.w, 14.0) + 0.45 * t)));
 		drop += cut * cut * 420.0;
 	}
 	VERTEX.y -= drop * length(MODEL_MATRIX[2].xyz) / length(MODEL_MATRIX[1].xyz);   // a bay is stretched to its storey

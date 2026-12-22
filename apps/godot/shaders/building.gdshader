@@ -4,6 +4,7 @@ uniform float alpha = 1.0;
 uniform float outbreak = 0.0;
 uniform float protect = 0.0;
 uniform vec2 ob_g = vec2(0.0);   // ground point where the outbreak started
+uniform float near_low = 0.0;   // the same for ordinary heights: they block the view only from lower down
 uniform float near_cut = 0.0;        // 0..1 at street scale: buildings between the camera and the focus are left out
 uniform vec2 focus_g = vec2(0.0);    // the focus, ground metres (x east, y south)
 uniform vec2 sight = vec2(1.0, 30.0); // the view line's rise per metre, and how far round the focus stays clear (m)
@@ -35,7 +36,7 @@ void vertex() {
 		float side = length(r - cam_g * t);
 		// Only a building tall enough to stand in the line of sight goes (CUSTOM0: its height and radius).
 		float over = CUSTOM0.x + 4.0 - max(t - max(CUSTOM0.y, 16.0) - sight.y, 0.0) * sight.x;
-		float cut = near_cut * smoothstep(4.0, 9.0, t) * smoothstep(0.0, 6.0, over) * (1.0 - smoothstep(0.8, 1.0, side / (max(18.0, 6.0 + sight.y) + max(CUSTOM0.y, 14.0) + 0.45 * t)));
+		float cut = mix(near_low, near_cut, smoothstep(45.0, 70.0, CUSTOM0.x)) * smoothstep(4.0, 9.0, t) * smoothstep(0.0, 6.0, over) * (1.0 - smoothstep(0.8, 1.0, side / (max(18.0, 6.0 + sight.y) + max(CUSTOM0.y, 14.0) + 0.45 * t)));
 		VERTEX.y -= cut * cut * 420.0 / unit_m;   // it sinks through the pavement whole, never squashed to a slab
 	}
 }

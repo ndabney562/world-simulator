@@ -95,6 +95,7 @@ def bake(name, clips, keep, out):
         for row in rows_p + rows_n:
             f.write(b"".join(struct.pack("<4e", x, y, z, 1.0) for x, y, z in row))
     # Every vertex carries its column in a second UV, which survives the exporter's splits.
+    while len(mesh.data.uv_layers) > 1: mesh.data.uv_layers.remove(mesh.data.uv_layers[-1])   # one avatar brings a spare that would take the slot
     uv = mesh.data.uv_layers.new(name="column")
     for lp in mesh.data.loops:
         uv.data[lp.index].uv = ((lp.vertex_index + 0.5) / n, 0.0)

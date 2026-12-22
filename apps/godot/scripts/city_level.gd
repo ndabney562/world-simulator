@@ -89,7 +89,7 @@ static func osm_enabled() -> bool:
 	return DisplayServer.get_name() != "headless" and not OS.get_cmdline_user_args().has("--no-osm")
 
 func _ready() -> void:
-	unit_m = 10.0; lo = 0.6; hi = 4.75; fade = 0.3; frame = "world"
+	unit_m = 10.0; lo = -0.3; hi = 4.75; fade = 0.3; frame = "world"
 	var pm := PlaneMesh.new(); pm.size = Vector2(9000, 9000); pm.subdivide_width = 8; pm.subdivide_depth = 8
 	ground = ShaderMaterial.new(); ground.shader = load("res://shaders/city_ground.gdshader")
 	ground.set_shader_parameter("g_mask", Terrain.mask()); ground.set_shader_parameter("g_tint", Terrain.tint()); ground.set_shader_parameter("g_origin", Terrain.ORIGIN)
@@ -718,12 +718,13 @@ func update(l: float, _view_m: float, px_m: float, a: float) -> void:
 	var foc := Vector2(rig.world_e, -rig.world_n) - built_anchor if rig else Vector2.ZERO
 	for m in kit_mats:
 		m.set_shader_parameter("alpha", fa); m.set_shader_parameter("focus_r", foc)
-		for k in ["near_cut", "sight", "cam_g"]: m.set_shader_parameter(k, bmat.get_shader_parameter(k))
+		for k in ["near_cut", "near_low", "sight", "cam_g"]: m.set_shader_parameter(k, bmat.get_shader_parameter(k))
 	tmat.set_shader_parameter("grow", tg)
 	tmat.set_shader_parameter("near_cut", smoothstep(2.0, 1.6, l))
 	# Buildings between the camera and a walker on the street are left out (not while a re-centred
 	# field is being rebuilt round a moved mesh: the focus would be in the wrong frame).
 	bmat.set_shader_parameter("near_cut", smoothstep(2.95, 2.7, l) if rig and _mesh_off == Vector3.ZERO else 0.0)
+	bmat.set_shader_parameter("near_low", smoothstep(2.05, 1.8, l) if rig and _mesh_off == Vector3.ZERO else 0.0)
 	if rig and l < 3.0 and _mesh_off == Vector3.ZERO:
 		var yw: float = rig.yaw * smoothstep(-0.5, 1.5, l)
 		bmat.set_shader_parameter("sight", Vector2(tan(deg_to_rad(rig.pitch_for(l))), minf(0.3 * pow(10.0, l), 14.0)))
@@ -866,6 +867,14 @@ static func _osm_snap(c: Vector2, grounds: Array) -> Array:
 					var ok: bool = clear.call(q, u)
 					if not ok and (best_ok or d >= best_d): continue
 					if _fits(ln, q, OsmTiles.road_half_w(rd[1]), u):
+						# A bend carries the pavement away from under a straight walk: worth a detour to a straight stretch.
+						var bow := 0.0
+						for dx in [-14.0, 14.0]:
+							var e: Vector2 = q + u * dx; var nr := INF
+							for j in ln.size() - 1: nr = minf(nr, Geometry2D.get_closest_point_to_segment(e, ln[j], ln[j + 1]).distance_to(e))
+							bow = maxf(bow, nr)
+						d += 12.0 * maxf(bow - 0.3, 0.0)
+						if best != Vector2.INF and ok == best_ok and d >= best_d: continue
 						best_ok = ok; best_d = d; best = q; best_u = u; best_ln = ln; best_hw = OsmTiles.road_half_w(rd[1])
 	if best == Vector2.INF: return [c, Vector2(INF, INF), Vector2(1, 0)]
 	var lim := Vector2.ZERO
@@ -876,7 +885,7 @@ static func _osm_snap(c: Vector2, grounds: Array) -> Array:
 			var e := best + best_u * sg * (dd + 5.0)
 			var near := INF
 			for i in best_ln.size() - 1: near = minf(near, Geometry2D.get_closest_point_to_segment(e, best_ln[i], best_ln[i + 1]).distance_to(e))
-			if near > best_hw + 2.5: break
+			if near > (0.9 if dd >= 10.0 else best_hw + 2.5): break   # the walk turns back where the street bends away
 			dd += 5.0
 		lim[side] = dd
 	return [best - road_c(best_u), lim, best_u]
@@ -936,6 +945,8 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 			var rings: Array = bl[0]
 			var outer: PackedVector2Array = rings[0]
 			if outer[0].distance_to(c) > RADIUS_M: continue
+			if bl.size() < 4 or bl[3].is_empty():   # pilasters and jogs of a few hands: a straight wall takes the modelled bays
+				outer = Facade.straighten(outer); rings = [outer] + rings.slice(1)
 			var bb := Rect2(outer[0], Vector2.ZERO)
 			for q in outer: bb = bb.expand(q)
 			if home and hole.grow(2.0).intersects(bb): continue

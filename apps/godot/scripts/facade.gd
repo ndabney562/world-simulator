@@ -22,7 +22,7 @@ static func build(plan: Array, c: Vector2, unit_m: float, kerb: Callable, brick:
 	var bays := 0
 	for nb in near:
 		var b: Array = nb[0]; var h: float = b[1]; var t: Color = b[3]
-		if b[2] > 1.0 or h < 5.0 or t.b - t.r >= 0.03 or bays > MAX_BAYS: continue
+		if b[2] > 1.0 or h < 2.6 or t.b - t.r >= 0.03 or bays > MAX_BAYS: continue
 		var ring: PackedVector2Array = b[0][0]
 		var cen := Vector2.ZERO; var rad := 0.0
 		for q in ring: cen += q
@@ -32,9 +32,12 @@ static func build(plan: Array, c: Vector2, unit_m: float, kerb: Callable, brick:
 		var rng := RandomNumberGenerator.new(); rng.seed = hash(t.a)
 		var shop := fposmod(t.a * 5.13, 1.0) <= 0.45   # the building shader paints these a shop front: kept
 		var g0 := 3.3 if shop else 3.75
+		var low := h < 6.3   # one storey, stretched or squeezed to its height
+		if low: shop = false; g0 = h - 0.45
 		var up_h := h - g0 - 0.7
-		var floors := maxi(1, roundi(up_h / 3.25)); var sy := up_h / (floors * 3.0)
-		if sy < 0.75: continue
+		var floors := 0 if low else maxi(1, roundi(up_h / 3.25)); var sy := up_h / (maxi(floors, 1) * 3.0)
+		var gy := 0.3 if low else 0.75; var gs := (g0 - gy) / 3.0 if low else 1.0
+		var since := 3   # bays since the last door
 		var kinds := [["up_large", "up_large"], ["up_double", "up_double"], ["up_large", "up_double"], ["up_small", "up_large"]]
 		var pat: Array = kinds[rng.randi() % kinds.size()]
 		var fl: PackedByteArray = b[4][0] if b[4].size() > 0 else PackedByteArray()
@@ -62,16 +65,18 @@ static func build(plan: Array, c: Vector2, unit_m: float, kerb: Callable, brick:
 				var g := a + d * (k * w - x0) + o * (OUT_M + push)
 				var bs := Basis(Vector3(-d.y, 0.0, d.x) * ws, Vector3.UP * ys, Vector3(-d.x, 0.0, -d.y)) * Basis().scaled(Vector3.ONE / unit_m)
 				out[part][0].append(Transform3D(bs, Vector3(g.y, y, -g.x) / unit_m)); out[part][1].append(t); out[part][2].append(cu)
-			var door := rng.randi() % n
+			since += n
+			var door := rng.randi() % n if since > 4 else -1   # a door every few bays, however the wall is broken up
+			if door >= 0: since = 0
 			for k in n:
 				if not shop:
-					put.call("base", k, 0.0, 1.0)
-					put.call("gr_door" if front and k == door else ("gr_window" if front else "up_small"), k, 0.75, 1.0)
-				put.call("band", k, g0 - (0.0 if shop else 0.25), 0.7)
+					put.call("base", k, 0.0, gy / 0.75)
+					put.call("gr_door" if front and k == door else ("gr_window" if front else "up_small"), k, gy, gs)
+				if not low: put.call("band", k, g0 - (0.0 if shop else 0.25), 0.7)
 				for f in floors: put.call(pat[k % 2] if front else "up_small", k, g0 + f * 3.0 * sy, sy)
-				put.call("crown", k, h - 0.7, 1.0)
+				put.call("crown", k, h - (0.45 if low else 0.7), 0.65 if low else 1.0)
 				bays += floors + 1
-				if not front and rng.randf() < 0.25: put.call("aircon", k + 0.5, g0 + (rng.randi() % floors) * 3.0 * sy + 0.1, 1.0, 1.0, 0.19)
+				if floors > 0 and not front and rng.randf() < 0.25: put.call("aircon", k + 0.5, g0 + (rng.randi() % floors) * 3.0 * sy + 0.1, 1.0, 1.0, 0.19)
 			if brick and front and floors >= 4 and n >= 3 and rng.randf() < 0.55:
 				var ek := clampf(0.5 + rng.randi() % n, 0.8, n - 0.8)
 				for f in floors:
@@ -79,6 +84,24 @@ static func build(plan: Array, c: Vector2, unit_m: float, kerb: Callable, brick:
 					if f < floors - 1: put.call("stair", ek, g0 + f * 3.0 * sy + 0.1, sy, 1.0)
 		_roof(out, ring, c, h, t, cu, rng, unit_m, brick)
 	return out
+
+## An outline without its small jogs (Douglas-Peucker, 45 cm), so a wall is one straight run of bays.
+static func straighten(ring: PackedVector2Array) -> PackedVector2Array:
+	if ring.size() < 6: return ring
+	var far := 0
+	for i in ring.size(): if ring[i].distance_squared_to(ring[0]) > ring[far].distance_squared_to(ring[0]): far = i
+	var out := PackedVector2Array()
+	for part in [[0, far], [far, ring.size()]]:
+		var keep := {part[0]: true}; var todo := [part]
+		while not todo.is_empty():
+			var s: Array = todo.pop_back(); var a := ring[s[0]]; var b := ring[s[1] % ring.size()]; var worst := 0.45; var at := -1
+			for i in range(s[0] + 1, s[1]):
+				var dd := Geometry2D.get_closest_point_to_segment(ring[i], a, b).distance_to(ring[i])
+				if dd > worst: worst = dd; at = i
+			if at >= 0: keep[at] = true; todo.append([s[0], at]); todo.append([at, s[1]])
+		var ks := keep.keys(); ks.sort()
+		for k in ks: out.append(ring[k])
+	return out if out.size() >= 3 else ring
 
 ## What stands on a flat roof: the stair head, ventilation plant and, on taller brick blocks, a wooden water tank.
 static func _roof(out: Dictionary, ring: PackedVector2Array, c: Vector2, h: float, t: Color, cu: Color, rng: RandomNumberGenerator, unit_m: float, brick: bool) -> void:
