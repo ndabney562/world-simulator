@@ -6,7 +6,7 @@ const HALF := 300.0        # metres either side of the anchor
 const N := 512             # pixels of the kerb map
 const PAD := 7.0           # the kerb map is filled this far outside the road
 const DRIVE := ["motorway", "trunk", "primary", "secondary", "tertiary", "minor", "service"]
-const PROPS := ["hydrant", "bins", "bags", "cabinet"]
+const PROPS := ["hydrant", "bins", "bags", "cabinet", "bike", "meter", "news", "planter", "board", "guard"]   # the first four are photographed (facade.gd), the rest furniture.gd
 const PROPS_R := 80.0      # hydrants, bins and the like stand this near the person: smaller than a few pixels beyond
 const WALKED := ["primary", "secondary", "tertiary", "minor"]   # roads with pavements, parking and lamps
 const PEOPLE_R := 190.0
@@ -231,6 +231,7 @@ static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vec
 					out["props"][kind].append(Transform3D(bs, up.call(p, 0.153)))
 					if kind == "bags": out["props"][kind].append(Transform3D(bs * Basis(Vector3.UP, 2.0), up.call(p + a[1] * 0.5, 0.153)))
 				s += rng.randf_range(9.0, 20.0)
+			_furnish(out["props"], r, sg, c, unit_m, up, func(p: Vector2, sat: float, m: float) -> bool: return p.distance_to(c) < PROPS_R and open.call(sat, m) and clear.call(p) and p.distance_to(me) > 2.5 and off_way.call(p) > 0.75, clear, kerb_trees, hash(Vector2i(seed_, int(sg) + 7 * int(total))))
 			# People: clear straight stretches of pavement to walk along.
 			s = 0.0
 			while s < total - 6.0:
@@ -277,7 +278,7 @@ static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vec
 					for z in [me, way_end, (me + way_end) * 0.5]:
 						if me != Vector2.INF and Geometry2D.get_closest_point_to_segment(z, q, q + dir * run).distance_to(z) < 0.95: ok = false
 				if not ok: continue
-				lanes.append([a, dir, run, rng.randf_range(1.05, 1.4), 2.0 * (run + PI * WALK_BACK * 0.5), [], here])
+				lanes.append([a, dir, run, rng.randf_range(0.98, 1.42), 2.0 * (run + PI * WALK_BACK * 0.5), [], here])
 				if here: closest.append(lanes[-1])
 				if gap < 9.0: beside.append(lanes[-1])
 				if whole[1] - whole[0] == len: break   # they go past: no need of the two halves
@@ -323,6 +324,40 @@ static func _near(ln: PackedVector2Array, p: Vector2) -> float:
 	return b
 
 ## Where roads meet: each road gets [metres along it, half the crossing road's width along it, that road's half width].
+## The smaller things along one side of road r: racks, meters and news boxes at the kerb, rails round its trees, planters and
+## boards against the houses. free(p, metres along, clear of a junction by) says whether p can be stood on.
+static func _furnish(props: Dictionary, r: Array, sg: float, c: Vector2, unit_m: float, up: Callable, free: Callable, clear: Callable, trees: PackedVector2Array, seed_: int) -> void:
+	var rng := RandomNumberGenerator.new(); rng.seed = seed_
+	var taken := PackedVector2Array(trees); var ln: PackedVector2Array = r[0]; var cum: PackedFloat32Array = r[1]; var hw: float = r[2]
+	for k in ["hydrant", "bins", "bags", "cabinet"]:
+		for t in props[k]: var o: Vector3 = t.origin * unit_m; taken.append(Vector2(-o.z, o.x))
+	var put := func(kind: String, p: Vector2, sd: Vector2, turn := 0.0) -> void:
+		var fwd := Vector3(sd.y, 0.0, -sd.x)
+		props[kind].append(Transform3D(Basis(Vector3.UP, turn) * Basis(Vector3.UP.cross(fwd), Vector3.UP, fwd).scaled(Vector3.ONE / unit_m), up.call(p, 0.153)))
+	for t in trees:
+		if t.distance_to(c) > PROPS_R or _near(ln, t) > hw + 1.4: continue
+		for i in ln.size() - 1:
+			if Geometry2D.get_closest_point_to_segment(t, ln[i], ln[i + 1]).distance_to(t) > hw + 1.4: continue
+			var d := (ln[i + 1] - ln[i]).normalized(); var sd := Vector2(-d.y, d.x) * sg
+			if (t - ln[i]).dot(sd) > 0.0 and rng.randf() < 0.7: put.call("guard", t, sd)
+			break
+	var s := rng.randf_range(3.0, 9.0)
+	while s < cum[-1]:
+		var a := at(ln, cum, s); var sd: Vector2 = Vector2(-a[1].y, a[1].x) * sg; var pick := rng.randf()
+		var kind: String = "bike" if pick < 0.55 else ("meter" if pick < 0.8 else "news"); var p: Vector2 = a[0] + sd * (hw + (0.85 if kind == "bike" else 0.65))
+		if free.call(p, s, 3.0) and _apart(p, taken, 1.9):
+			taken.append(p); put.call(kind, p, sd, rng.randf_range(-0.05, 0.05))
+			var p2: Vector2 = p + a[1] * 1.95   # racks come in pairs
+			if kind == "bike" and rng.randf() < 0.6 and free.call(p2, s + 1.95, 3.0) and _apart(p2, taken, 1.6): taken.append(p2); put.call(kind, p2, sd, rng.randf_range(-0.05, 0.05) + PI)
+		s += rng.randf_range(4.5, 10.0)
+	s = rng.randf_range(2.0, 7.0)
+	while s < cum[-1]:   # against the houses: out from the kerb until there is no more pavement
+		var a := at(ln, cum, s); var sd: Vector2 = Vector2(-a[1].y, a[1].x) * sg; var w := 1.5
+		while w < 7.0 and clear.call(a[0] + sd * (hw + w)): w += 0.25
+		var kind := "planter" if rng.randf() < 0.65 else "board"; var p: Vector2 = a[0] + sd * (hw + w - (0.75 if kind == "planter" else 1.05))
+		if w > 2.9 and w < 7.0 and free.call(p, s, 0.5) and _apart(p, taken, 1.4): taken.append(p); put.call(kind, p, sd, 0.0 if kind == "planter" else PI * 0.5 + rng.randf_range(-0.2, 0.2))
+		s += rng.randf_range(5.0, 11.0)
+
 static func _junctions(rds: Array) -> void:
 	var boxes := []
 	for r in rds:

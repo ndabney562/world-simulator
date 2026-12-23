@@ -339,7 +339,17 @@ func _initialize() -> void:
 		none = none and st.cast == "r1"
 	check(none, "panning above the street builds no new person")
 	rig0.anchor_g = other; st.update(3.5, 1.0, 1.0, 1.0); st.update(2.9, 1.0, 1.0, 1.0)
-	check(st.cast == Street.focus_pick(other) and st.street.position.distance_to(st.street_base) < 0.2, "coming down into a new place brings its person (%s)" % st.cast)
+	var set_off: Vector3 = st.walk.at(float(st.walk.parts[2][2]) + 0.4)[2]   # found just as their walk begins
+	check(st.cast == Street.focus_pick(other) and st.stroll_t - float(st.walk.parts[2][2]) < 0.6, "coming down into a new place brings its person (%s), already walking" % st.cast)
+	st.stroll_t = float(st.walk.parts[2][2]) + 0.4; st.animate_focus(2.9, 0.0)
+	check(st.street.position.distance_to(st.street_base - Street.turn(Vector3(set_off.z, 0.0, -set_off.x))) < 0.05 and set_off.length() < 2.0, "at the start of their way, nothing of the last person's carried over (%.2f m)" % set_off.length())
+	# The map may come in after they have set off: the longer way is taken up when a round begins again, not never.
+	var short: float = st.walk.half; rig0.leg = 40.0
+	st.stroll_t = short * 2.0 - 0.2; st.animate_focus(1.5, 0.05)
+	check(st.walk.half == short, "nobody's walk changes while they are walking")
+	for i in 8: st.animate_focus(1.5, 0.05)
+	check(st.walk.half > short * 2.0 and st.stroll_t < 1.0 and absf(st.stroll) < 0.3, "a pavement that comes in late is still used (%.0f s where it was %.0f)" % [st.walk.half, short])
+	rig0.leg = 0.0; st.set_focus(Street.focus_pick(other))
 	# The masks fit the rigged figure: on, it sits small on the face.
 	rig0.mask_k = 1.0; st.update(1.5, 1.0, 1.0, 1.0)
 	check(st.focus_mask.scale.x > 0.1 and st.focus_mask.scale.x < 0.3, "the figure's mask is on and face-sized (%s)" % st.focus_mask.scale)

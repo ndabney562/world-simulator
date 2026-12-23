@@ -40,6 +40,7 @@ var cmesh_fine: ArrayMesh
 var streets: Node3D             # the real streets close up (street_net.gd): markings, lamps, parked cars, people
 var marks: MeshInstance3D
 var lamps: MultiMeshInstance3D
+var corners: MeshInstance3D      # street-name signs (corner_signs.gd)
 var parked: Array[MultiMeshInstance3D] = []   # near ones finely modelled, then the rest
 var walkers: Array[MultiMeshInstance3D] = []  # one per person model, near then far
 var markmat: ShaderMaterial
@@ -145,13 +146,15 @@ func _make_streets() -> void:
 	lamps = MultiMeshInstance3D.new()
 	var lm := StandardMaterial3D.new(); lm.vertex_color_use_as_albedo = true; lm.roughness = 0.55; lm.metallic = 0.3
 	lamps.material_override = lm; streets.add_child(lamps)
+	corners = MeshInstance3D.new(); var cm := StandardMaterial3D.new(); cm.roughness = 0.5; cm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	corners.material_override = cm; streets.add_child(corners)
 	kit_mesh = Facade.meshes(unit_m, bmat, kit_mats)
-	for p in ["tank", "plant", "shed", "shop", "shop_door", "awning"]: kit_mesh[p] = Facade.roof_part(p, unit_m, kit_mats)
+	for p in ["tank", "plant", "shed", "shop", "shop_door", "awning", "blade"]: kit_mesh[p] = Facade.roof_part(p, unit_m, kit_mats)
 	for p in Facade.PARTS:
 		for q in [p, p + "-far"]:
 			if kit_mesh.has(q): kit[q] = MultiMeshInstance3D.new(); add_child(kit[q])
 	for p in StreetNet.PROPS:
-		kit_mesh[p] = Facade.prop_mesh(p)
+		kit_mesh[p] = Furniture.mesh(p) if Furniture.KINDS.has(p) else Facade.prop_mesh(p)
 		props[p] = MultiMeshInstance3D.new(); streets.add_child(props[p])
 	for i in 2:
 		var m := MultiMeshInstance3D.new(); m.material_override = carmat; streets.add_child(m); parked.append(m)
@@ -192,7 +195,12 @@ func _apply_streets(r: Dictionary) -> void:
 	var home := Terrain.at_home(r["anchor"])
 	(get_child(0) as Node3D).position.y = road_y(home) / unit_m
 	ground.set_shader_parameter("kerb", WALK_Y - road_y(home))
-	marks.mesh = null
+	marks.mesh = null; corners.mesh = null
+	var cs: Dictionary = r.get("corners", {})
+	if not cs.is_empty():
+		var ca := []; ca.resize(Mesh.ARRAY_MAX); ca[Mesh.ARRAY_VERTEX] = cs["v"]; ca[Mesh.ARRAY_NORMAL] = cs["n"]; ca[Mesh.ARRAY_TEX_UV] = cs["uv"]
+		var cm := ArrayMesh.new(); cm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ca); corners.mesh = cm
+		(corners.material_override as StandardMaterial3D).albedo_texture = ImageTexture.create_from_image(cs["img"])
 	var fc: Dictionary = r.get("facade", {})
 	var by := Terrain.to_local(_way_mid(r)) / unit_m; var more := float(r.get("leg", 0.0)) * 0.25   # the middle of the person's walk
 	for q in kit:
@@ -205,6 +213,9 @@ func _apply_streets(r: Dictionary) -> void:
 		mm.mesh = kit_mesh[q]; mm.instance_count = f[0].size()
 		for i in f[0].size(): mm.set_instance_transform(i, f[0][i]); mm.set_instance_color(i, f[1][i]); mm.set_instance_custom_data(i, f[2][i])
 		kit[q].multimesh = mm
+	if r.has("sign_img"):
+		var tn := ImageTexture.create_from_image(r["sign_img"])
+		for m in kit_mats: if m.get_shader_parameter("part_kind") == 7: m.set_shader_parameter("t_names", tn)
 	if not has: return
 	for p in StreetNet.PROPS: props[p].multimesh = _multimesh(kit_mesh[p], r["props"][p], func(_i): return Color())
 	_near = [r["near_img"], r["near_rect"]]
@@ -1087,7 +1098,13 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 	var kerb := func(g: Vector2) -> float:
 		var q := (g - Vector2(nr.x, nr.y)) / nr.z * ni.get_width()
 		return ni.get_pixel(int(q.x), int(q.y)).r if q.x >= 0.0 and q.y >= 0.0 and q.x < ni.get_width() and q.y < ni.get_width() else 99.0
-	out["facade"] = Facade.build(plan, c, unit_m, kerb, out["style"] == "brick") if not home else {}
+	var shops := []
+	for g in grounds: shops.append_array(g.get("shops", []))
+	out["facade"] = Facade.build(plan, c, unit_m, kerb, out["style"] == "brick", shops) if not home else {}
+	if not out["facade"].get("names", []).is_empty(): out["sign_img"] = Signs.sheet(out["facade"]["names"])
+	var named := []
+	for g in grounds: named.append_array(g.get("names", []))
+	out["corners"] = CornerSigns.build(named, c, unit_m, WALK_Y, kerb, ll.y < -30.0) if not home else {}
 	out["osm_rect"] = Vector4(c.x - RADIUS_M, c.y - RADIUS_M, 2.0 * RADIUS_M, 1.0)
 	return out
 

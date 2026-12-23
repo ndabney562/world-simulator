@@ -10,7 +10,10 @@ uniform sampler2D t_wbrick : source_color, filter_linear_mipmap_anisotropic, rep
 uniform sampler2D n_wbrick : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D t_plaster : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D n_plaster : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D t_names : filter_linear_mipmap_anisotropic;   // the real shops' names (signs.gd), two to a row
 uniform float alpha = 1.0;
+// The name in slot no (1 up), su across and up it, -0.5..0.5 up.
+float name_ink(sampler2D t, float no, vec2 su) { float s = floor(no + 0.5) - 1.0; return texture(t, vec2((mod(s, 2.0) + su.x) * 0.5, (floor(s * 0.5) + 0.5 - su.y) / 32.0)).r; }
 uniform float near_low = 0.0;   // the same for ordinary heights: they block the view only from lower down
 uniform float near_cut = 0.0;
 uniform vec2 focus_r = vec2(0.0);    // the focus, metres from the street anchor
@@ -60,6 +63,22 @@ vec3 shelves(vec2 p, float seed, vec3 wallc, float px) {
 	return mix(g, mean_c, smoothstep(0.02, 0.08, px));
 }
 
+// Edges as wide as a pixel (w), so nothing drawn in the glass snaps from one side of a pixel to the other as the view moves.
+float edge(float x, float at, float w) { return clamp((x - at) / max(w, 1e-5) + 0.5, 0.0, 1.0); }
+// A stripe from lo to hi of every unit of x; past a unit a pixel it is its own mean.
+float stripe(float x, float lo, float hi, float w) { float f = fract(x); return mix(edge(f, lo, w) - edge(f, hi, w), hi - lo, smoothstep(0.35, 0.9, w)); }
+float hsh(float x) { return fract(sin(x) * 437.5); }
+// The other side of the street in the pane: houses with rows of windows under a pale sky, rw the way the reflection goes.
+vec3 mirrored(vec3 rw, vec3 dw, float low) {
+	float az = atan(rw.x, rw.z) * 5.0; float wa = min(length(dw.xz) / max(length(rw.xz), 0.05) * 5.0, 1.0); float i = floor(az);
+	float next = edge(fract(az), 1.0 - 0.5 * wa, wa);   // how much of the pixel is the next house
+	float roofs = low + 0.22 * mix(hsh(i), hsh(i + 1.0), next); float hs = mix(hsh(i + 7.3), hsh(i + 8.3), next);
+	float win = stripe(az * 5.0, 0.3, 0.7, wa * 5.0) * stripe(rw.y * 14.0, 0.25, 0.8, dw.y * 14.0);
+	vec3 opp = mix(vec3(0.22, 0.12, 0.085), vec3(0.30, 0.28, 0.25), smoothstep(0.40, 0.50, hs)) * (0.75 + 0.5 * hs) * mix(1.0, 0.35, win);
+	vec3 sky = mix(vec3(0.62, 0.70, 0.78), vec3(0.25, 0.42, 0.66), clamp(rw.y, 0.0, 1.0));
+	return mix(mix(vec3(0.20, 0.19, 0.18), opp, edge(rw.y, -0.01, 0.03 + dw.y)), sky, edge(rw.y, roofs, 0.03 + dw.y));
+}
+
 void fragment() {
 	if (alpha < 0.999 && alpha < fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))))) discard;
 	vec3 wall = tint.rgb; float a = tint.a;
@@ -90,7 +109,7 @@ void fragment() {
 		vec3 uy = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 		vec3 nz = normalize(cross(nx, uy));
 		vec2 slip = -vec2(dot(VIEW, nx), dot(VIEW, uy)) / max(abs(dot(VIEW, nz)), 0.15);
-		vec2 q = mp.xy + slip * 0.18;
+		vec2 q = mp.xy + slip * 0.18; float px = length(fwidth(mp.xy));
 		float lit = step(0.84, fract(rnd * 9.1));
 		// A room 3 m wide and 3.4 deep, by ray: daylight falls off into it; a picture, a door or a bookcase on the far wall.
 		vec2 rm = vec2((slip.x > 0.0 ? 0.0 : -3.0) - mp.x, (slip.y > 0.0 ? 2.9 : 0.05) - mp.y) / (slip + 1e-4 * sign(slip + 1e-6));
@@ -100,24 +119,23 @@ void fragment() {
 		if (dp >= 3.39) {
 			room = paper; vec2 w2 = vec2(hp.x + 1.5, hp.y); float side_r = fract(rnd * 41.0) - 0.5;
 			if (kind_r < 0.4) { vec2 e = abs(w2 - vec2(side_r, 1.65)) - vec2(0.42, 0.30); if (max(e.x, e.y) < 0.0) room = max(e.x, e.y) > -0.04 ? vec3(0.06, 0.04, 0.03) : mix(vec3(0.20, 0.30, 0.38), vec3(0.45, 0.34, 0.20), smoothstep(1.45, 1.75, w2.y + 0.05 * sin(w2.x * 19.0))); }
-			else if (kind_r < 0.7) { if (abs(w2.x - side_r) < 0.62 && w2.y < 2.0) { float bk = fract(sin(dot(floor(vec2(w2.x * 26.0, w2.y / 0.33)) + rnd * 57.0, vec2(12.99, 78.23))) * 43758.5); room = fract(w2.y / 0.33) < 0.68 + 0.2 * bk ? 0.06 + 0.32 * fract(vec3(bk * 7.0, bk * 13.0, bk * 29.0)) * vec3(1.0, 0.75, 0.6) : vec3(0.05, 0.035, 0.025); if (fract(w2.y / 0.33) < 0.08) room = vec3(0.16, 0.09, 0.05); } }
+			else if (kind_r < 0.7) { if (abs(w2.x - side_r) < 0.62 && w2.y < 2.0) { float fine = smoothstep(0.012, 0.035, px); float bk = fract(sin(dot(floor(vec2(w2.x * 26.0, w2.y / 0.33)) + rnd * 57.0, vec2(12.99, 78.23))) * 43758.5); room = fract(w2.y / 0.33) < 0.68 + 0.2 * bk ? 0.06 + 0.32 * fract(vec3(bk * 7.0, bk * 13.0, bk * 29.0)) * vec3(1.0, 0.75, 0.6) : vec3(0.05, 0.035, 0.025); if (fract(w2.y / 0.33) < 0.08) room = vec3(0.16, 0.09, 0.05); room = mix(room, vec3(0.16, 0.12, 0.10), fine); } }
 			else if (abs(w2.x - side_r) < 0.42 && w2.y < 2.05) room = vec3(0.50, 0.48, 0.44) * (max(abs(abs(w2.x - side_r) - 0.2) - 0.13, abs(fract(w2.y) - 0.5) - 0.36) < 0.0 ? 0.85 : 1.0);
 			if (w2.y < 0.75 && abs(w2.x + side_r) < 0.9) room = mix(vec3(0.20, 0.10, 0.08), vec3(0.12, 0.16, 0.18), step(0.5, fract(rnd * 61.0)));   // a sofa's back
 		} else if (dp == rm.y) room = slip.y > 0.0 ? vec3(0.62) : vec3(0.24, 0.15, 0.09) * (0.8 + 0.4 * step(0.5, fract(hp.x * 4.0)));
 		else room = paper * 0.7;
 		room *= mix(0.42, 0.13, dp / 3.4) + lit * vec3(0.45, 0.32, 0.17);
 		float side = abs(q.x + 1.5);
-		if (fract(rnd * 5.9) < 0.55 && side > 0.42 + 0.3 * fract(rnd * 17.0)) { float cr = fract(rnd * 71.0); room = (cr < 0.5 ? vec3(0.40, 0.385, 0.35) : cr < 0.65 ? vec3(0.30, 0.10, 0.08) : cr < 0.8 ? vec3(0.10, 0.16, 0.24) : vec3(0.30, 0.25, 0.12)) * (0.72 + 0.28 * sin(q.x * 42.0)); }
-		if (fract(rnd * 3.3) < 0.42 && q.y > mix(0.7, 2.3, fract(rnd * 7.7))) { float br = fract(rnd * 83.0); room = (br < 0.45 ? vec3(0.34, 0.33, 0.30) : br < 0.8 ? vec3(0.36, 0.29, 0.18) : vec3(0.17, 0.10, 0.06)) * (0.80 + 0.20 * step(0.25, fract(q.y * 18.0))); }
+		if (fract(rnd * 5.9) < 0.55) { float cr = fract(rnd * 71.0); vec3 cloth = (cr < 0.5 ? vec3(0.40, 0.385, 0.35) : cr < 0.65 ? vec3(0.30, 0.10, 0.08) : cr < 0.8 ? vec3(0.10, 0.16, 0.24) : vec3(0.30, 0.25, 0.12)) * (0.72 + 0.28 * sin(q.x * 42.0) * (1.0 - smoothstep(0.03, 0.08, px)));
+			room = mix(room, cloth, edge(side, 0.42 + 0.3 * fract(rnd * 17.0), px)); }
+		if (fract(rnd * 3.3) < 0.42) { float br = fract(rnd * 83.0); vec3 slats = (br < 0.45 ? vec3(0.34, 0.33, 0.30) : br < 0.8 ? vec3(0.36, 0.29, 0.18) : vec3(0.17, 0.10, 0.06)) * (0.80 + 0.20 * stripe(q.y * 18.0, 0.25, 1.0, px * 18.0));
+			room = mix(room, slats, edge(q.y, mix(0.7, 2.3, fract(rnd * 7.7)), px)); }
 		float pot = fract(rnd * 97.0);   // a plant on some sills
 		if (pot < 0.28) { vec2 pq = mp.xy + slip * 0.08 - vec2(-1.75 + 0.5 * pot / 0.28, 0.98); float lf = 0.15 + 0.07 * sin(atan(pq.y, pq.x) * 9.0 + rnd * 40.0);
 			if (length(pq - vec2(0.0, 0.12)) < lf) room = vec3(0.05, 0.11, 0.03) * (0.7 + 2.0 * max(pq.y, 0.0)); else if (abs(pq.x) < 0.08 && pq.y < 0.0 && pq.y > -0.16) room = vec3(0.32, 0.13, 0.07); }
 		// The street and sky opposite, mirrored in the pane: a skyline of dark blocks under a pale sky.
 		vec3 rw = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
-		float az = atan(rw.x, rw.z) * 5.0; float roofs = 0.10 + 0.22 * fract(sin(floor(az)) * 437.5);
-		float hs = fract(sin(floor(az)) * 91.7); vec2 pn = fract(vec2(az * 5.0, rw.y * 14.0));   // the houses opposite: brick and stone with rows of windows
-		vec3 opp = mix(vec3(0.22, 0.12, 0.085), vec3(0.30, 0.28, 0.25), step(0.45, hs)) * (0.75 + 0.5 * hs) * (pn.x > 0.3 && pn.x < 0.7 && pn.y > 0.25 && pn.y < 0.8 ? 0.35 : 1.0);
-		vec3 mir = mix(mix(vec3(0.20, 0.19, 0.18), opp, smoothstep(-0.03, 0.0, rw.y)), mix(vec3(0.62, 0.70, 0.78), vec3(0.25, 0.42, 0.66), clamp(rw.y, 0.0, 1.0)), smoothstep(roofs - 0.02, roofs + 0.02, rw.y));
+		vec3 mir = mirrored(rw, fwidth(rw), 0.10);
 		float fr = 0.16 + 0.70 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
 		ALBEDO = room * (1.0 - fr); EMISSION = room * lit * 0.4 + mir * fr * 1.05; ROUGHNESS = 0.12; SPECULAR = 0.02;   // its reflection is the one drawn above
 	} else if (part_kind == 3) {
@@ -146,7 +164,7 @@ void fragment() {
 			// One sign over the shop's two bays, or a smaller one over a single bay.
 			float half_ = tint.g; vec2 su = half_ > 0.9 ? vec2((mp.x + 3.0) / 3.0, (mp.y - 2.95) / 0.27) : vec2((mp.x + (half_ > 0.25 ? 6.0 : 3.0)) / 6.0, (mp.y - 2.95) / 0.44);
 			float ink = 0.0;
-			if (abs(su.y) < 0.5 && dot(NORMAL, (VIEW_MATRIX * vec4(bay_z, 0.0)).xyz) > 0.7) ink = texture(t_albedo, vec2(su.x, (floor(q3.y * 16.0) + 0.5 - su.y) / 16.0)).r;
+			if (abs(su.y) < 0.5 && dot(NORMAL, (VIEW_MATRIX * vec4(bay_z, 0.0)).xyz) > 0.7) ink = tint.b > 0.002 ? name_ink(t_names, tint.b * 256.0, su) : texture(t_albedo, vec2(su.x, (floor(q3.y * 16.0) + 0.5 - su.y) / 16.0)).r;
 			vec3 face = q3.z < 0.35 ? paint * 1.2 : q3.z < 0.7 ? vec3(0.55, 0.52, 0.45) : paint.brg * 1.4 + 0.02;
 			vec3 letters = dot(face, vec3(0.33)) > 0.25 ? vec3(0.05, 0.03, 0.03) : (q3.z < 0.2 ? vec3(0.75, 0.55, 0.22) : vec3(0.85, 0.83, 0.76));
 			ALBEDO = mix(face * worn, letters, ink);
@@ -157,6 +175,12 @@ void fragment() {
 		} else if (k == 4) { ALBEDO = vec3(0.08); ROUGHNESS = 0.35; }
 		else if (k == 5) { ALBEDO = mix(vec3(0.20, 0.19, 0.18), paint * 1.6, step(0.5, q3.y)) * worn * (1.0 - 0.45 * step(0.94, max(fract(mp.x / 0.3), fract(mp.y / 0.15 + 0.5 * step(0.5, fract(mp.x / 0.6)) * 0.0)))); ROUGHNESS = 0.4; }
 		else if (k == 6) { ALBEDO = paint; }
+		else if (k == 7) {   // the tall sign: the name runs up it, lit from inside
+			float side = dot(NORMAL, (VIEW_MATRIX * vec4(bay_x, 0.0)).xyz); vec2 su = vec2((mp.y - 3.6) / 2.3, (mp.z - 0.59) / 0.30 * sign(side));
+			float ink = abs(side) > 0.7 && abs(su.y) < 0.5 && su.x > 0.0 && su.x < 1.0 ? name_ink(t_names, tint.b * 256.0, su) : 0.0;
+			vec3 glow = q3.z < 0.3 ? vec3(0.95, 0.22, 0.12) : q3.z < 0.55 ? vec3(0.95, 0.80, 0.45) : vec3(0.92, 0.92, 0.88);
+			ALBEDO = mix(paint * worn, glow, ink); EMISSION = glow * ink * 0.35;
+		}
 		else {
 			// Behind the glass: goods on a low shelf in the window, then a lit room with stocked shelves, by ray.
 			vec3 nx = normalize((VIEW_MATRIX * vec4(bay_x, 0.0)).xyz);
@@ -205,8 +229,7 @@ void fragment() {
 				}
 			}
 			vec3 rw = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
-			float az = atan(rw.x, rw.z) * 5.0; float roofs = 0.16 + 0.22 * fract(sin(floor(az)) * 437.5);
-			vec3 mir = mix(vec3(0.10, 0.09, 0.08) * (0.6 + 0.8 * fract(sin(floor(az * 3.0)) * 91.7)), mix(vec3(0.62, 0.70, 0.78), vec3(0.25, 0.42, 0.66), clamp(rw.y, 0.0, 1.0)), smoothstep(roofs - 0.02, roofs + 0.02, rw.y));
+			vec3 mir = mirrored(rw, fwidth(rw), 0.16) * vec3(0.6 + 0.4 * edge(rw.y, 0.16, 0.2));
 			float fr = 0.07 + 0.6 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
 			ALBEDO = room * 0.25 * (1.0 - fr); EMISSION = room * (0.35 + 0.25 * q3.x) * (1.0 - fr) + mir * fr; ROUGHNESS = 0.1; SPECULAR = 0.02;
 		}

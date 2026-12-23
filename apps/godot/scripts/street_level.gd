@@ -262,7 +262,9 @@ func _place(still: float) -> void:
 func animate_focus(l: float, dt: float) -> void:
 	_still = move_toward(_still, 0.0 if l > 0.3 else 1.0, dt * (1.6 if l > 0.3 else 3.2))
 	var s := smoothstep(0.0, 1.0, _still)
-	if rig != null and rig.leg != _leg and stroll_t < float(walk.parts[1][2]): _walk_for(rig.leg)   # the street came in: while they stand, every round is the same
+	if rig != null and rig.leg != _leg:   # the street came in: taken up as they next stand where every round starts, and all rounds are alike there
+		var u := fposmod(stroll_t, walk.half * 2.0)
+		if u < float(walk.parts[1][2]): stroll_t = u; _walk_for(rig.leg)
 	stroll_t += dt * (1.0 - s)
 	var a := walk.at(stroll_t); _amp = a[3] * (1.0 - s)
 	stroll = a[2].z; aside = -a[2].x
@@ -549,6 +551,7 @@ func update(l: float, view_m: float, px_m: float, a: float) -> void:
 	var arriving := l < hi and _above
 	_above = l >= hi
 	if cast == "" or _force != "" or arriving: set_focus(_force if _force != "" else focus_pick(rig.anchor_g))
+	if arriving: stroll_t = float(walk.parts[2][2]) + 0.4   # found on their way, not standing about and turning round first
 	animate_focus(l, dt)
 	var sa := smoothstep(hi, hi - fade, l) * smoothstep(-1.6, -1.3, l)   # the street stays behind the hand until skin fills the view
 	# Away from the modelled block the street is the place's own, drawn by city_level from the map.

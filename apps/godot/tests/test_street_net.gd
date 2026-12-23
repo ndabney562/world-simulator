@@ -17,6 +17,8 @@ func _where(p: Vector2, x: Transform3D, cd: Color, t: float) -> Vector2:
 	return p - f * r * sin(a) + right * r * (1.0 + cos(a))
 
 func _initialize() -> void:
+	corner_signs()
+	furniture()
 	Terrain.load_images(); Terrain.use(Terrain.build(48.857, 2.352, 0.0, 0.0))
 	var me := Vector2(0.0, 5.99)   # as far from the middle of their own road as in the game (CityLevel.ROAD_C)
 	var roads := []
@@ -86,3 +88,50 @@ func _initialize() -> void:
 	check(here > 2, "a short block between crossings has people on it (%d)" % here)
 	print("street_net_tests: ", "PASS" if fails == 0 else "%d FAILED" % fails)
 	quit(1 if fails else 0)
+
+## Street-name signs: at real crossings only, on the pavement, each blade along its own street and readable from both sides.
+func corner_signs() -> void:
+	check(CornerSigns.short("East 7th Street") == "E 7 St" and CornerSigns.short("1st Avenue") == "1 Av" and CornerSigns.short("St Marks Place") == "St Marks Pl" and CornerSigns.short("Avenue A") == "Avenue A", "names as an American sign has them")
+	var ew := PackedVector2Array([Vector2(-100, 0), Vector2(100, 0)]); var ns := PackedVector2Array([Vector2(20, -100), Vector2(20, 100)])
+	var lines := [[ew, "East 7th Street", "minor"], [ns, "1st Avenue", "primary"], [PackedVector2Array([Vector2(32, -100), Vector2(32, 100)]), "1st Avenue", "primary"], [PackedVector2Array([Vector2(-100, 1), Vector2(100, 1)]), "East 7th Street", "minor"]]
+	var x := CornerSigns.crossings(lines, Vector2.ZERO)
+	check(x.size() == 1 and x[0][0].distance_to(Vector2(20, 0)) < 13.0, "one crossing, however many lines the streets are drawn with (%d)" % x.size())
+	var kerb := func(g: Vector2) -> float: return maxf(0.0, minf(absf(g.y) - 5.0, absf(g.x - 20.0) - 9.0))
+	var s := CornerSigns.build(lines.slice(0, 2), Vector2.ZERO, 2.0, -0.8, kerb, true)
+	check(s["posts"].size() == 2 and s["names"].size() == 2, "a post on two corners, both names (%s)" % [s["names"]])
+	for p in s["posts"]: check(kerb.call(p) > 0.5 and kerb.call(p) < 2.6, "the post stands on the pavement by the kerb (%s)" % p)
+	var facing := true; var level := true; var reads := 0
+	for i in range(0, s["v"].size(), 3):
+		var a: Vector3 = s["v"][i]; var b: Vector3 = s["v"][i + 1]; var c: Vector3 = s["v"][i + 2]; var n: Vector3 = s["n"][i]
+		facing = facing and (c - a).cross(b - a).normalized().dot(n) > 0.99
+		level = level and minf(a.y, minf(b.y, c.y)) > -0.41 and maxf(a.y, maxf(b.y, c.y)) < 1.5
+		var du: Vector2 = s["uv"][i + 1] - s["uv"][i]
+		if i % 6 == 0 and du.x > 0.1:   # a lettered face: its text runs to the reader's right
+			reads += 1; check((b - a).normalized().dot((-n).cross(Vector3.UP)) > 0.99, "the name is not back to front")
+	check(facing and level and reads == 8, "every face shows outward, within a sign's height; 2 posts x 2 blades x 2 sides (%d)" % reads)
+	var img: Image = s["img"]; var white := 0
+	for y in 64: for px in 576: if img.get_pixel(px, y).r > 0.7: white += 1
+	check(white > 1500 and img.get_pixel(20, 12).g > img.get_pixel(20, 12).r + 0.1, "white names on green (%d)" % white)
+	check(CornerSigns.build([], Vector2.ZERO, 1.0, 0.0, kerb, true).is_empty(), "nowhere to put one: nothing made")
+
+## Racks, planters and the rest: real models of a sane size, right way out, none on another, in the road or on the way of the person in view.
+func furniture() -> void:
+	for k in Furniture.KINDS:
+		var m := Furniture.mesh(k); var bb := m.get_aabb(); var tris := m.surface_get_array_index_len(0) / 3
+		check(bb.position.y > -0.05 and bb.end.y > 0.4 and bb.end.y < 1.9 and bb.size.x < 2.2 and bb.size.z < 1.6 and tris < 9000, "%s: %s, %d triangles" % [k, bb, tris])
+	var props := {}
+	for k in StreetNet.PROPS: props[k] = [] as Array[Transform3D]
+	var ln := PackedVector2Array([Vector2(-90, 0), Vector2(90, 0)]); var trees := PackedVector2Array([Vector2(10, 6), Vector2(20, 6), Vector2(30, 6), Vector2(-20, 6)])
+	var up := func(p: Vector2, y: float) -> Vector3: return Vector3(p.y, y, -p.x) / 2.0
+	var clear := func(p: Vector2) -> bool: return p.y < 10.0
+	StreetNet._furnish(props, [ln, PackedFloat32Array([0.0, 180.0]), 5.0, "minor", []], 1.0, Vector2.ZERO, 2.0, up, func(p: Vector2, _s: float, _m: float) -> bool: return clear.call(p) and absf(p.y - 7.8) > 0.75, clear, trees, 3)
+	var spots := PackedVector2Array(); var fine := true
+	for k in Furniture.KINDS:
+		for t in props[k]:
+			var p := Vector2(-t.origin.z, t.origin.x) * 2.0
+			fine = fine and p.y > 5.4 and p.y < 9.8 and absf(p.y - 7.8) > 0.7 and absf(t.basis.y.length() - 0.5) < 1e-3 and (k == "board" or t.basis.z.normalized().x > 0.95 or k == "bike")
+			if k != "guard":
+				for o in spots: fine = fine and o.distance_to(p) > 1.3
+				spots.append(p)
+	check(fine, "everything stands on the pavement, facing out, clear of the rest")
+	check(props["bike"].size() > 2 and props["planter"].size() > 2 and props["guard"].size() > 0 and spots.size() > 14, "a street has plenty of it (%d)" % spots.size())

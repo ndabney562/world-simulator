@@ -7,11 +7,11 @@ const R := 130.0            # buildings with a wall this near the anchor are dre
 const OUT_M := 0.25         # how far the bays stand out from the mapped wall: a window's depth
 const MAX_BAYS := 5200
 const FINE_R := 26.0        # bays nearer the person than this are drawn finely (m), the rest from the light kit
-const PARTS := ["up_large", "up_small", "up_double", "gr_window", "gr_door", "band", "crown", "base", "escape", "stair", "aircon", "tank", "plant", "shed", "shop", "shop_door", "awning"]
+const PARTS := ["up_large", "up_small", "up_double", "gr_window", "gr_door", "band", "crown", "base", "escape", "stair", "aircon", "tank", "plant", "shed", "shop", "shop_door", "awning", "blade"]
 
 ## plan: CityLevel's buildings [rings, height, min height, tint, cuts]. kerb: Callable(ground point) -> metres from the
 ## nearest kerb. Returns part -> [transforms, tints, customs (building centre from c, its height and radius)].
-static func build(plan: Array, c: Vector2, unit_m: float, kerb: Callable, brick: bool) -> Dictionary:
+static func build(plan: Array, c: Vector2, unit_m: float, kerb: Callable, brick: bool, shops := []) -> Dictionary:
 	var out := {}
 	for p in PARTS: out[p] = [[] as Array[Transform3D], PackedColorArray(), PackedColorArray()]
 	var near := []
@@ -20,9 +20,12 @@ static func build(plan: Array, c: Vector2, unit_m: float, kerb: Callable, brick:
 		for q in b[0][0]: bb = bb.expand(q)
 		if bb.grow(R).has_point(c): near.append([b, bb])
 	near.sort_custom(func(x, y): return x[1].get_center().distance_squared_to(c) < y[1].get_center().distance_squared_to(c))
+	var real := _fronts(near, c, kerb, shops); var names: Array = real["names"]
+	var mapped: bool = real["count"] >= MAPPED
+	out["names"] = names if mapped else []
 	var bays := 0; var trades := []   # shops so far: [where, which sign, which paint]
-	for nb in near:
-		var b: Array = nb[0]; var h: float = b[1]; var t: Color = b[3]
+	for bi in near.size():
+		var b: Array = near[bi][0]; var h: float = b[1]; var t: Color = b[3]
 		if b[2] > 1.0 or h < 2.6 or t.b - t.r >= 0.03 or bays > MAX_BAYS: continue
 		var ring: PackedVector2Array = b[0][0]
 		var cen := Vector2.ZERO; var rad := 0.0
@@ -32,6 +35,7 @@ static func build(plan: Array, c: Vector2, unit_m: float, kerb: Callable, brick:
 		var cu := Color(cen.x - c.x, cen.y - c.y, h, rad)
 		var rng := RandomNumberGenerator.new(); rng.seed = hash(t.a)
 		var shop := fposmod(t.a * 5.13, 1.0) <= 0.45   # the building shader paints these a shop front further off
+		if mapped: shop = real.has(bi)   # where the map has the shops, only they are shops
 		var g0 := 3.3 if shop else 3.75
 		var low := h < 6.3   # one storey, stretched or squeezed to its height
 		if low: shop = false; g0 = h - 0.45
@@ -71,8 +75,19 @@ static func build(plan: Array, c: Vector2, unit_m: float, kerb: Callable, brick:
 			if door >= 0: since = 0
 			# Shops take two bays each (the last may have one): a display window and the door, one sign over both.
 			var trade := 0.0; var cover := false; var way := 0
+			var let := _let(real[bi].get(i, []), n, w, x0) if mapped and shop else []   # per bay: [shop, 0 or 1 of its two bays, alone]
 			for k in n:
-				if shop and front:
+				if not let.is_empty() and front and let[k] != null:
+					var who: Array = let[k][0]; var second: int = let[k][1]; var single: bool = let[k][2]
+					if second == 0:
+						trade = _trade(rng, a + d * (k * w - x0), trades, who[2]); cover = rng.randf() < 0.35; way = rng.randi() % 2
+						var sign_no := names.find([who[1], who[2]]) + 1   # 0: too far off to read, any sign does
+						way += sign_no * 2
+						if sign_no > 0 and rng.randf() < 0.5: put.call("blade", k + (0.5 if single else 1.0), 0.0, 1.0, 1.0, 0.0, Color(trade, 0.0, sign_no / 256.0, t.a))
+					var tone := Color(trade, 1.0 if single else (0.5 if second == 0 else 0.0), (way / 2) / 256.0, t.a)
+					put.call("shop_door" if single or second == way % 2 else "shop", k, 0.0, 1.0, w / 3.0, 0.0, tone)
+					if cover: put.call("awning", k, 0.0, 1.0, w / 3.0, 0.0, tone)
+				elif shop and front and not mapped:
 					if k % 2 == 0: trade = _trade(rng, a + d * (k * w - x0), trades); cover = rng.randf() < 0.45; way = rng.randi() % 2
 					var alone := k % 2 == 0 and k == n - 1
 					var tone := Color(trade, 1.0 if alone else (0.5 if k % 2 == 0 else 0.0), 0.0, t.a)   # g: which half of the sign
@@ -169,19 +184,68 @@ static func _roof_mesh(part: String) -> ArrayMesh:
 ## A shop unlike its neighbours: another sign than any within SIGN_R, another paint than the shop next door.
 ## Steps of 1/256, which the instance colour holds exactly; the sums are facade.gdshader's own.
 const SIGN_R := 45.0
-static func _trade(rng: RandomNumberGenerator, at: Vector2, trades: Array) -> float:
-	var best := 0.0; var least := INF
-	for i in 24:
-		var id := (rng.randi() % 256) / 256.0; var worth := 0.0
+const MAPPED := 5   # with this many real shops about, no others are made up
+## want: what must stand in the window (OsmTiles.SHOPS), or -1 for anything.
+static func _trade(rng: RandomNumberGenerator, at: Vector2, trades: Array, want := -1) -> float:
+	var best := 0.0; var least := INF; var from := rng.randi() % 256
+	for i in (24 if want < 0 else 256):
+		var id := (rng.randi() % 256) / 256.0 if want < 0 else ((from + i * 37) % 256) / 256.0; var worth := 0.0
+		if want >= 0 and window_of(id) != want: continue
 		for o in trades:
 			var far: float = at.distance_to(o[0])
-			if far < SIGN_R and o[1] == sign_of(id): worth += 10.0
+			if want < 0 and far < SIGN_R and o[1] == sign_of(id): worth += 10.0   # a real shop has its own name up
 			if far < 9.0 and o[2] == paint_of(id): worth += 1.0
 		if worth < least: least = worth; best = id
 		if worth == 0.0: break
 	trades.append([at, sign_of(best), paint_of(best)])
 	return best
 static func sign_of(id: float) -> int: return int(fposmod(id * 91.7, 1.0) * 16.0)
+## What stands in the window behind sign s: 0 bottles, 1 dressed figures, 2 jars and tins, 3 fruit (facade.gdshader's own).
+static func window_of(id: float) -> int:
+	var s := sign_of(id)
+	return 0 if s == 7 else 1 if [9, 1, 5, 14].has(s) else 3 if [0, 3, 2].has(s) else 2
+
+## Which wall each real shop [place, name, trade] opens onto: building index -> {wall index -> [[metres along it, shop]]}.
+## The wall is the nearest one on a street, of the house the map puts the shop in, or failing that of any house close by.
+static func _fronts(near: Array, c: Vector2, kerb: Callable, shops: Array) -> Dictionary:
+	var out := {"count": 0, "names": []}   # names: [name, trade] of the nearest ones, as many as a sheet holds; a shop's number is its place there
+	shops = shops.duplicate(); shops.sort_custom(func(x, y): return (x[0] as Vector2).distance_squared_to(c) < (y[0] as Vector2).distance_squared_to(c))
+	for s in shops:
+		var p: Vector2 = s[0]
+		if p.distance_to(c) > R: continue
+		var best := INF; var at := []
+		for bi in near.size():
+			var b: Array = near[bi][0]
+			if b[2] > 1.0 or b[1] < 6.3 or not (near[bi][1] as Rect2).grow(9.0).has_point(p): continue
+			var ring: PackedVector2Array = b[0][0]; var inside := Geometry2D.is_point_in_polygon(p, ring)
+			for i in ring.size():
+				var a := ring[i]; var e := ring[(i + 1) % ring.size()]; var len := a.distance_to(e)
+				if len < 3.0: continue
+				var d := (e - a) / len; var q := Geometry2D.get_closest_point_to_segment(p, a, e); var far := q.distance_to(p) + (0.0 if inside else 6.0)
+				if far >= best or not inside and far > 15.0 or kerb.call((a + e) * 0.5 + Vector2(d.y, -d.x)) >= 16.0: continue
+				best = far; at = [bi, i, q.distance_to(a)]
+		if at.is_empty(): continue
+		if not out.has(at[0]): out[at[0]] = {}
+		if not out[at[0]].has(at[1]): out[at[0]][at[1]] = []
+		out[at[0]][at[1]].append([at[2], s]); out["count"] += 1
+		if out["names"].size() < Signs.SLOTS: out["names"].append([s[1], s[2]])
+	return out
+
+## Deals a wall's n bays out to its shops, two bays each where there is room, one where there is not: per bay
+## [shop, which of its bays, alone] or null. They keep their order along the wall and stand as near their mapped place as they can.
+static func _let(on: Array, n: int, w: float, x0: float) -> Array:
+	var out := []; out.resize(n)
+	if on.is_empty(): return out
+	on = on.duplicate(); on.sort_custom(func(x, y): return x[0] < y[0])
+	while on.size() > n: on.remove_at(on.size() / 2)
+	var wide := 2 if on.size() * 2 <= n else 1; var k := 0
+	for j in on.size():
+		var left := (on.size() - 1 - j) * wide   # bays the ones after it need
+		k = clampi(roundi((on[j][0] + x0) / w - wide * 0.5), k, n - left - wide)
+		for m in wide: out[k + m] = [on[j][1], m, wide == 1]
+		k += wide
+	return out
+
 static func paint_of(id: float) -> int:
 	var x := fposmod(id * 47.3, 1.0)
 	return 0 if x < 0.22 else 1 if x < 0.42 else 2 if x < 0.6 else 3 if x < 0.8 else 4
@@ -203,6 +267,10 @@ static func _shop_mesh(part: String) -> ArrayMesh:
 		quad.call(Vector3(-3, 2.3, 1.2), Vector3(0, 2.3, 1.2), Vector3(0, 2.08, 1.2), Vector3(-3, 2.08, 1.2))
 		box.call(-3.0, 2.28, 1.17, 0.0, 2.31, 1.2, 4)
 		for x in [-2.9, -0.12]: box.call(x, 2.26, 0.0, x + 0.03, 2.29, 1.18, 4)
+		st.index(); return st.commit()
+	if part == "blade":   # a tall sign standing out from the wall over the door, read from both sides
+		box.call(-0.09, 3.55, 0.32, 0.09, 5.95, 0.86, 7)
+		for y in [3.7, 5.75]: box.call(-0.02, y, -0.1, 0.02, y + 0.04, 0.34, 4)
 		st.index(); return st.commit()
 	for x in [-3.0, -0.13]: box.call(x, 0.0, -0.25, x + 0.13, 2.66, 0.06, 0); box.call(x - 0.015, 0.0, -0.25, x + 0.145, 0.28, 0.08, 0); box.call(x - 0.01, 2.5, -0.25, x + 0.14, 2.66, 0.12, 0)
 	var glaze := func(x0: float, x1: float) -> void:
@@ -256,7 +324,7 @@ static func meshes(unit_m: float, bmat: ShaderMaterial, mats: Array) -> Dictiona
 ## A rooftop or shop front piece's mesh with its material.
 static func roof_part(part: String, unit_m: float, mats: Array) -> Mesh:
 	var m := ShaderMaterial.new(); m.shader = load("res://shaders/facade.gdshader"); mats.append(m)
-	var shop := part.begins_with("shop") or part == "awning"
+	var shop := part.begins_with("shop") or part == "awning" or part == "blade"
 	m.set_shader_parameter("part_kind", 7 if shop else 6); m.set_shader_parameter("unit_m", unit_m)
 	if shop: m.set_shader_parameter("t_albedo", load("res://assets/kit/shop_signs.png"))
 	var mesh := _shop_mesh(part) if shop else _roof_mesh(part); mesh.surface_set_material(0, m)

@@ -10,9 +10,15 @@ const TILEJSON := "https://tiles.openfreemap.org/planet"
 const HEADERS := ["User-Agent: WorldSimulator/0.1 (open-source zoom app, Godot)"]
 const CACHE := "user://osm"
 const CREDIT := "© OpenStreetMap contributors · © OpenMapTiles · OpenFreeMap"
-const LAYERS := ["building", "transportation", "water", "park", "landcover", "landuse"]
+const LAYERS := ["building", "transportation", "water", "park", "landcover", "landuse", "poi", "transportation_name"]
 static var drawn_frame := -10   # the last frame map data was on screen (the HUD shows the credit)
 static func drawn() -> bool: return Engine.get_process_frames() - drawn_frame <= 1
+## Map classes that have a front on the street -> what stands in the window (facade.gd TRADES).
+const SHOPS := {"restaurant": 0, "fast_food": 0, "cafe": 0, "bar": 0, "beer": 0, "ice_cream": 0, "alcohol_shop": 0, "clothing_store": 1, "hairdresser": 1,
+	"laundry": 1, "jewelry": 1, "shop": 2, "library": 2, "pharmacy": 2, "bank": 2, "music": 2, "art_gallery": 2, "furniture": 2, "post": 2, "veterinary": 2,
+	"theatre": 2, "cinema": 2, "bakery": 3, "grocery": 3, "butcher": 3}
+const NAMED := ["primary", "secondary", "tertiary", "minor", "trunk"]   # classes of road whose names are kept
+static var CLASSES := NAMED + SHOPS.keys()
 const LEVEL_M := 3.2        # storey height when a building only has levels
 const DEFAULT_H := 9.0      # a building with no height in the data
 const PLACEHOLDER_H := 5.0  # the tiles' stand-in render_height for a building mapped without one
@@ -75,8 +81,12 @@ static func _inside(p: Array, end: int) -> void:
 
 static func _packed(b: PackedByteArray, p: Array) -> PackedInt64Array:
 	var end := _end(b, p)
-	var out := PackedInt64Array()
-	while p[0] < end: out.append(_varint(b, p))
+	var out := PackedInt64Array(); var i: int = p[0]
+	while i < end:
+		var c := b[i]
+		if c < 128: out.append(c); i += 1; continue   # one byte, as most are: read in place
+		p[0] = i; out.append(_varint(b, p)); i = p[0]
+	p[0] = i
 	return out
 
 static func _value(b: PackedByteArray, p: Array) -> Variant:
@@ -95,6 +105,8 @@ static func _value(b: PackedByteArray, p: Array) -> Variant:
 	_inside(p, end)
 	return v
 
+## The tags kept of layers whose features carry far more than is used (a shop's name in seventy languages).
+const TAGS := {"poi": ["name", "class"], "transportation_name": ["name", "class"]}
 ## Geometry commands -> rings / lines in tile units (0..extent).
 static func _geom(cmds: PackedInt64Array) -> Array[PackedVector2Array]:
 	var out: Array[PackedVector2Array] = []
@@ -112,6 +124,44 @@ static func _geom(cmds: PackedInt64Array) -> Array[PackedVector2Array]:
 			if id == 1 and cur.size() > 0: out.append(cur); cur = PackedVector2Array()
 			cur.append(Vector2(x, y))
 	if cur.size() > 0: out.append(cur)
+	return out
+
+## The features of a layer of which only the tags "class" and "name" are kept, and only those of a class in
+## CLASSES. `feats` and `vals` are where each one starts. A place of no use is passed over at its class, unread.
+static func _few(b: PackedByteArray, p: Array, feats: Array, keys: PackedStringArray, vals: Array) -> Array:
+	var out := []; var back: int = p[0]; var ck := keys.find("class"); var nk := keys.find("name"); var read := {}; var size := b.size()
+	if ck < 0 or nk < 0: return out
+	var good := PackedByteArray(); good.resize(vals.size())   # 0 not looked at, 1 a class of use, 2 not
+	for at in feats:
+		p[0] = at; var fend := _end(b, p); var ci := -1; var ni := -1; var type := 0; var geom := -1
+		while p[0] < fend:
+			var fk := _varint(b, p)
+			match fk >> 3:
+				2:
+					var end := _end(b, p); var i: int = p[0]
+					while i < end and (ci < 0 or ni < 0):
+						var k := b[i]; i += 1
+						if k >= 128: p[0] = i - 1; k = _varint(b, p); i = p[0]
+						if k == ck or k == nk:
+							p[0] = i; var v := _varint(b, p); i = p[0]
+							if k == ck: ci = v
+							else: ni = v
+						else:   # another tag's value: stepped over
+							while i < size and b[i] >= 128: i += 1
+							i += 1
+					p[0] = end
+					if ci < 0 or ni < 0 or ci >= vals.size() or ni >= vals.size(): break
+					if good[ci] == 0:
+						p[0] = vals[ci]; read[ci] = _value(b, p); good[ci] = 1 if CLASSES.has(str(read[ci])) else 2; p[0] = end
+					if good[ci] == 2: break
+				3: type = _varint(b, p)
+				4: geom = p[0]; p[0] = _end(b, p)
+				_: _skip(b, p, fk & 7)
+		if ci < 0 or ni < 0 or geom < 0 or ci >= vals.size() or ni >= vals.size() or good[ci] != 1: continue
+		if not read.has(ni): p[0] = vals[ni]; read[ni] = _value(b, p)
+		p[0] = geom
+		out.append({"id": -1, "type": type, "tags": {"class": read[ci], "name": read[ni]}, "geom": _geom(_packed(b, p))})
+	p[0] = back
 	return out
 
 ## Decodes the layers in `want` -> {layer: {"extent": e, "features": [{type, tags, geom}]}}.
@@ -133,11 +183,12 @@ static func decode(b: PackedByteArray, want: Array = LAYERS) -> Dictionary:
 			_skip(b, p, lk & 7)
 		if not want.has(name): p[0] = end; continue
 		p[0] = start
-		var keys: PackedStringArray = []; var vals: Array = []; var feats: Array = []; var extent := 4096
+		var keys: PackedStringArray = []; var vals: Array = []; var few: Array = TAGS.get(name, []); var feats: Array = []; var extent := 4096
 		while p[0] < end:
 			var lk := _varint(b, p); var f := lk >> 3
 			match f:
 				2:
+					if not few.is_empty(): feats.append(p[0]); p[0] = _end(b, p); continue
 					var fend := _end(b, p)
 					var ft := {"id": -1, "type": 0, "tags": PackedInt64Array(), "geom": PackedInt64Array()}
 					while p[0] < fend:
@@ -151,10 +202,16 @@ static func decode(b: PackedByteArray, want: Array = LAYERS) -> Dictionary:
 					_inside(p, fend)
 					feats.append(ft)
 				3: var e := _end(b, p); keys.append(b.slice(p[0], e).get_string_from_utf8()); p[0] = e
-				4: vals.append(_value(b, p))
+				4:
+					if few.is_empty(): vals.append(_value(b, p))
+					else: vals.append(p[0]); p[0] = _end(b, p)   # read only if a kept feature uses it
 				5: extent = _varint(b, p)
 				_: _skip(b, p, lk & 7)
 		_inside(p, end)
+		if not few.is_empty():
+			if extent <= 0: return {"error": "bad extent"}
+			out[name] = {"extent": extent, "features": _few(b, p, feats, keys, vals)}
+			continue
 		var fo: Array = []
 		for ft in feats:
 			var tags := {}; var tg: PackedInt64Array = ft["tags"]
@@ -253,7 +310,7 @@ static func cut_key(rings: Array, cuts: Array, ext: float) -> Vector2:
 static func to_ground(t: Vector2i, d: Dictionary) -> Dictionary:
 	var a := lat_lon_of(t, 0.0, 0.0); var b := lat_lon_of(t, 1.0, 1.0)
 	var nw := Terrain.ground_of(a.x, a.y); var se := Terrain.ground_of(b.x, b.y)
-	var out := {"buildings": [], "roads": [], "water": [], "park": [], "square": PackedVector2Array([nw, Vector2(se.x, nw.y), se, Vector2(nw.x, se.y)]),
+	var out := {"buildings": [], "roads": [], "water": [], "park": [], "shops": [], "names": [], "square": PackedVector2Array([nw, Vector2(se.x, nw.y), se, Vector2(nw.x, se.y)]),
 		"has_data": d.values().any(func(l): return l is Dictionary and not l.get("features", []).is_empty())}
 	var conv := func(r: PackedVector2Array, ext: float) -> PackedVector2Array:
 		var o := PackedVector2Array(); o.resize(r.size())
@@ -279,6 +336,23 @@ static func to_ground(t: Vector2i, d: Dictionary) -> Dictionary:
 	polys.call("water", func(_tg): return true, "water")
 	polys.call("park", func(_tg): return true, "park")
 	polys.call("landcover", func(tg): return ["grass", "wood"].has(str(tg.get("class", ""))), "park")
+	# Real shops [place, name, trade] and named streets [line, name]; one mapped twice counts once.
+	if d.has("poi"):
+		var ext: float = d["poi"]["extent"]; var seen := {}
+		for f in d["poi"]["features"]:
+			var nm := str(f["tags"].get("name", "")).strip_edges(); var cls := str(f["tags"].get("class", ""))
+			if f["type"] != 1 or nm == "" or not SHOPS.has(cls) or f["geom"].is_empty(): continue
+			var q: Vector2 = f["geom"][0][0]
+			if q.x < 0.0 or q.y < 0.0 or q.x >= ext or q.y >= ext: continue   # the next tile's
+			var at: Vector2 = conv.call(PackedVector2Array([q]), ext)[0]
+			if seen.get(nm, Vector2.INF).distance_to(at) < 20.0: continue
+			seen[nm] = at; out["shops"].append([at, nm, SHOPS[cls]])
+	if d.has("transportation_name"):
+		var ext: float = d["transportation_name"]["extent"]
+		for f in d["transportation_name"]["features"]:
+			var nm := str(f["tags"].get("name", "")); var cls := str(f["tags"].get("class", ""))
+			if f["type"] != 2 or nm == "" or not NAMED.has(cls): continue
+			for r in f["geom"]: if r.size() > 1: out["names"].append([conv.call(r, ext), nm, cls])
 	if d.has("transportation"):
 		var ext: float = d["transportation"]["extent"]
 		for f in d["transportation"]["features"]:

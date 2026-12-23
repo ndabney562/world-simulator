@@ -37,7 +37,9 @@ void vertex() {
 	float tall = 0.94 + 0.12 * fract(rnd * 7.3);
 	vec3 clip; float f; vec2 at = vec2(0.0); float face = 0.0;
 	if (walk) {
-		clip = walks[int(fract(rnd * 5.7) * 4.0)];
+		// The recorded walk made at nearest this pace (each is 30 frames a second), so nobody hurries or drags; a close second now and then.
+		float miss = 9.0;
+		for (int i = 0; i < 4; i++) { float m_ = abs(log(v * walks[i].y / (30.0 * walks[i].z * tall))) + 0.10 * fract(rnd * 5.7 + float(i) * 0.37); if (m_ < miss) { miss = m_; clip = walks[i]; } }
 		float arc = PI * WALK_R; float all = 2.0 * (len + arc);
 		float s = fract(INSTANCE_CUSTOM.x + TIME * v / all) * all;
 		// The feet cover exactly the ground the body does: the cycle follows the distance walked.

@@ -16,6 +16,26 @@ func _initialize() -> void:
 				if (trades[i][0] as Vector2).distance_to(trades[j][0]) < Facade.SIGN_R and trades[i][1] == trades[j][1]: same += 1
 	check(same == 0, "no shop has the sign of another within 45 m (%d do)" % same)
 	check(signs.size() >= 12, "most signs are used (%d of 16)" % signs.size())
+	# What a shop sells decides its window, and each window can be had.
+	for want in 4:
+		var trades := []
+		for k in 3: check(Facade.window_of(Facade._trade(rng, Vector2(k * 6.0, 0.0), trades, want)) == want, "a shop of kind %d has its own goods in the window" % want)
+	# Real shops go on the wall they open onto: the street side of their own house, in their order along it.
+	var ring := PackedVector2Array([Vector2(0, 0), Vector2(0, 12), Vector2(24, 12), Vector2(24, 0)])   # outward is (d.y, -d.x)
+	var house := [[[ring], 14.0, 0.0, Color(0.5, 0.3, 0.2, 0.9)], Rect2(0, 0, 24, 12)]
+	var road := func(g: Vector2) -> float: return absf(g.y + 4.0)   # a kerb along y = -4
+	var shops := [[Vector2(18, 3), "Second", 0], [Vector2(4, 3), "First", 1], [Vector2(500, 3), "Far away", 1], [Vector2(10, 200), "No house near", 1]]
+	var got := Facade._fronts([house], Vector2(12, -2), road, shops)
+	check(got["count"] == 2 and got.has(0) and got[0].size() == 1 and got[0].has(3), "both shops, and only they, open onto the street wall (%s)" % got)
+	var bays := Facade._let(got[0][3] if got.has(0) and got[0].has(3) else [], 8, 3.0, 0.0); var seen := []
+	for b in bays: if b != null and (seen.is_empty() or seen[-1] != b[0][1]): seen.append(b[0][1])
+	check(bays.size() == 8 and bays.count(null) == 4 and seen == ["Second", "First"], "two bays each, in order along the wall (%s)" % [seen])
+	check(Facade._let([[1.0, shops[0]], [2.0, shops[1]], [3.0, shops[2]]], 2, 3.0, 0.0).count(null) == 0, "more shops than bays: every bay is let, none twice over")
+	# Names are drawn in their own place on the sheet, and stay inside it.
+	var sheet := Signs.sheet([["Saifee Hardware", 2], ["A name far too long for any sign board that was ever put up over a shop in the whole of the city", 0]])
+	var inked := [0, 0, 0]
+	for y in range(0, 128): for x in range(0, 2048, 2): if sheet.get_pixel(x, y).r > 0.5: inked[2 if y >= 64 else x / 1024] += 1
+	check(inked[0] > 500 and inked[1] > 500 and inked[2] == 0 and sheet.has_mipmaps(), "each name keeps to its own slot (%s)" % [inked])
 	# Ten of each kind of person, all of them within reach of the one in view, some walking a whole block past them.
 	var City = load("res://scripts/city_level.gd"); var city = City.new(); city.unit_m = 10.0
 	var kinds := 5; var nodes: Array[MultiMeshInstance3D] = []; var meshes := []; var xf: Array[Transform3D] = []; var cd := PackedColorArray()
