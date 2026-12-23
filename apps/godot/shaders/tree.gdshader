@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode cull_disabled;
+render_mode cull_disabled, alpha_to_coverage;   // leaf edges take part of a pixel: no sparkle as the view moves
 // Street and yard trees (one MultiMesh). COLOR.g: crown (leaf cards, UV over leaf_tex), INSTANCE_CUSTOM.x: random.
 uniform sampler2D leaf_tex : source_color, filter_linear_mipmap_anisotropic;
 uniform sampler2D trunk_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -35,7 +35,7 @@ void fragment() {
 	vec2 cell = fract(UV * 2.0) - 0.5;
 	lt.a *= step(length(cell), 0.49);   // each card is round: no straight cuts at its edge
 	ALPHA = mix(1.0, lt.a, crown);
-	ALPHA_SCISSOR_THRESHOLD = 0.5;
+	ALPHA_SCISSOR_THRESHOLD = 0.4; ALPHA_ANTIALIASING_EDGE = 0.4; ALPHA_TEXTURE_COORDINATE = UV * vec2(textureSize(leaf_tex, 0));
 	BACKLIGHT = vec3(0.10, 0.13, 0.04) * crown;
 	ROUGHNESS = 0.9;
 	SPECULAR = 0.2;

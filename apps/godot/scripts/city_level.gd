@@ -40,6 +40,7 @@ var cmesh_fine: ArrayMesh
 var streets: Node3D             # the real streets close up (street_net.gd): markings, lamps, parked cars, people
 var marks: MeshInstance3D
 var lamps: MultiMeshInstance3D
+var lampmat: ShaderMaterial
 var corners: MeshInstance3D      # street-name signs (corner_signs.gd)
 var parked: Array[MultiMeshInstance3D] = []   # near ones finely modelled, then the rest
 var walkers: Array[MultiMeshInstance3D] = []  # one per person model, near then far
@@ -144,8 +145,8 @@ func _make_streets() -> void:
 	marks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	streets.add_child(marks)
 	lamps = MultiMeshInstance3D.new()
-	var lm := StandardMaterial3D.new(); lm.vertex_color_use_as_albedo = true; lm.roughness = 0.55; lm.metallic = 0.3
-	lamps.material_override = lm; streets.add_child(lamps)
+	lampmat = ShaderMaterial.new(); lampmat.shader = load("res://shaders/lamp.gdshader")
+	lamps.material_override = lampmat; streets.add_child(lamps)
 	corners = MeshInstance3D.new(); var cm := StandardMaterial3D.new(); cm.roughness = 0.5; cm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	corners.material_override = cm; streets.add_child(corners)
 	kit_mesh = Facade.meshes(unit_m, bmat, kit_mats)
@@ -752,7 +753,9 @@ func update(l: float, _view_m: float, px_m: float, a: float) -> void:
 		for k in ["near_cut", "near_low", "sight", "cam_g"]: m.set_shader_parameter(k, bmat.get_shader_parameter(k))
 	tmat.set_shader_parameter("grow", tg)
 	tmat.set_shader_parameter("near_cut", smoothstep(2.0, 1.6, l))
-	if rig and rig.cam and rig.cam.is_inside_tree(): tmat.set_shader_parameter("cam_xz", Vector2(rig.cam.global_position.x, rig.cam.global_position.z))
+	lampmat.set_shader_parameter("near_cut", smoothstep(2.0, 1.6, l))
+	if rig and rig.cam and rig.cam.is_inside_tree():
+		for m in [tmat, lampmat]: m.set_shader_parameter("cam_xz", Vector2(rig.cam.global_position.x, rig.cam.global_position.z))
 	# Buildings between the camera and a walker on the street are left out (not while a re-centred
 	# field is being rebuilt round a moved mesh: the focus would be in the wrong frame).
 	bmat.set_shader_parameter("near_cut", smoothstep(2.95, 2.7, l) * (1.0 - rig.open_view() * rig.street_k(l)) if rig and _mesh_off == Vector3.ZERO else 0.0)

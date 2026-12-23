@@ -5,6 +5,9 @@ func check(ok: bool, what: String) -> void:
 	if not ok: fails += 1; print("FAIL: ", what)
 
 func _initialize() -> void:
+	# A window's room and curtains must not change as the view moves: nothing random may come from where a bay is in the world.
+	for line in FileAccess.get_file_as_string("res://shaders/facade.gdshader").split("\n"):
+		if line.strip_edges().begins_with("rnd ="): check(not line.get_slice("//", 0).contains("MODEL_MATRIX"), "a window keeps its room as the view moves")
 	var rng := RandomNumberGenerator.new(); var same := 0; var signs := {}
 	for street in 20:
 		rng.seed = street; var trades := []

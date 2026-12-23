@@ -28,7 +28,7 @@ varying flat vec3 bay_x;              // the bay's own axes in the world (a Mult
 varying flat vec3 bay_z;
 void vertex() {
 	mp = VERTEX; tint = COLOR; bay_x = normalize(MODEL_MATRIX[0].xyz); bay_z = normalize(MODEL_MATRIX[2].xyz);
-	rnd = fract(sin(dot(MODEL_MATRIX[3].xyz * 7.0 + float(INSTANCE_ID) * 0.37, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+	rnd = fract(sin(dot(vec2(float(INSTANCE_ID) * 0.618, COLOR.a * 97.0), vec2(12.9898, 78.233))) * 43758.5453);   // never from the bay's place in the world: that changes as the view moves, and every window with it
 	// The same sinking as building.gdshader: a building between the camera and the person goes whole.
 	float drop = 0.86;
 	if (near_cut > 0.0) {
@@ -90,6 +90,9 @@ void fragment() {
 		if (kind == 1) { s = texture(t_brick, uv).rgb / vec3(0.251, 0.166, 0.104); n = texture(n_brick, uv).rgb; }
 		else if (kind == 2) { s = texture(t_wbrick, uv).rgb / vec3(0.723, 0.683, 0.656); s = mix(vec3(1.0), s, 0.45); n = texture(n_wbrick, uv).rgb; }
 		else { s = texture(t_plaster, uv / 3.0).rgb / vec3(0.679, 0.653, 0.630); n = texture(n_plaster, uv / 3.0).rgb; }
+		// Pale brick has pale joints; and once a course is no bigger than a pixel or two the wall is its own mean, not a sparkle.
+		float cp = length(fwidth(uv)); float far_ = smoothstep(0.012, 0.05, cp);
+		s = mix(vec3(1.0), s, (kind == 1 ? mix(0.95, 0.5, smoothstep(0.30, 0.55, wall.g)) : 1.0) * (1.0 - 0.75 * far_)); n = mix(n, vec3(0.5, 0.5, 1.0), far_);
 		// Rain streaks and soot: under the sills, and a slow change along the wall.
 		vec3 grime = tx.rgb / vec3(0.42, 0.18, 0.09);
 		ALBEDO = wall * s * mix(vec3(1.0), clamp(grime, 0.6, 1.3), 0.6);
