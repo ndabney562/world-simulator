@@ -17,6 +17,10 @@ static func mesh(kind: String) -> ArrayMesh:
 	var ring := func(at: Vector3, r0: float, r1: float, col: Color, sides := 6) -> void:   # standing upright, seen from the side
 		var m := TorusMesh.new(); m.inner_radius = r0; m.outer_radius = r1; m.rings = 28; m.ring_segments = sides
 		ZoomLevel.add_prim(st, m, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), at), col)
+	var saddle := func(at: Vector3, way: float, col: Color) -> void:   # a broad back narrowing to a nose, rounded over
+		var m := SphereMesh.new(); m.radius = 0.5; m.height = 1.0; m.radial_segments = 12; m.rings = 6
+		ZoomLevel.add_prim(st, m, Transform3D(Basis.from_scale(Vector3(0.15, 0.065, 0.165)), at - Vector3(0.055 * way, 0, 0)), col)
+		ZoomLevel.add_prim(st, m, Transform3D(Basis.from_scale(Vector3(0.24, 0.05, 0.06)), at + Vector3(0.05 * way, 0.002, 0)), col)
 	var steel := Color(0.34, 0.35, 0.36); var iron := Color(0.035, 0.037, 0.04); var rubber := Color(0.025, 0.025, 0.027)
 	match kind:
 		"bike":
@@ -35,9 +39,18 @@ static func mesh(kind: String) -> ArrayMesh:
 				for dz in [-0.035, 0.035]:
 					tube.call(p.call(-0.52, 0.34, dz), p.call(-0.19, 0.78, dz * 0.4), 0.009, paint); tube.call(p.call(-0.52, 0.34, dz), p.call(-0.06, 0.29, dz), 0.011, paint)
 					tube.call(p.call(0.52, 0.34, dz), p.call(0.36, 0.72, dz * 0.8), 0.012, paint)
-				tube.call(seat, p.call(-0.235, 0.96), 0.013, steel); box.call(p.call(-0.23, 0.985), Vector3(0.26, 0.05, 0.13), iron)
-				tube.call(head, p.call(0.315, 0.99), 0.013, steel); tube.call(p.call(0.33, 0.995, -0.27), p.call(0.33, 0.995, 0.27), 0.012, iron)
-				for dz in [-0.24, 0.24]: tube.call(p.call(0.33, 0.995, dz - 0.05), p.call(0.33, 0.995, dz + 0.05), 0.018, iron)
+				tube.call(seat, p.call(-0.235, 0.96), 0.013, steel); saddle.call(p.call(-0.23, 0.985), float(way), iron)
+				tube.call(head, p.call(0.315, 0.99), 0.013, steel); 
+				# Bars that rise from the stem and sweep back to the grips, brake levers, cables down to the frame, and spokes.
+				for sd in [-1.0, 1.0]:
+					var bar := [p.call(0.36, 1.0, 0.0), p.call(0.37, 1.01, sd * 0.07), p.call(0.35, 1.055, sd * 0.15), p.call(0.30, 1.065, sd * 0.23)]
+					for i in 3: tube.call(bar[i], bar[i + 1], 0.0115, steel, 8)
+					tube.call(bar[3], p.call(0.18, 1.06, sd * 0.275), 0.016, iron, 8)
+					tube.call(p.call(0.31, 1.05, sd * 0.215), p.call(0.22, 1.02, sd * 0.255), 0.005, steel)
+					tube.call(p.call(0.32, 1.055, sd * 0.2), p.call(0.41, 0.93, sd * 0.05), 0.0035, iron); tube.call(p.call(0.41, 0.93, sd * 0.05), p.call(0.35, 0.80, sd * 0.02), 0.0035, iron)
+				tube.call(p.call(0.315, 0.985), p.call(0.365, 1.0), 0.015, steel)
+				for x in [-0.52, 0.52]:
+					for i in 14: tube.call(p.call(x, 0.34, 0.02 if i % 2 else -0.02), p.call(x + 0.3 * cos(TAU * i / 14.0), 0.34 + 0.3 * sin(TAU * i / 14.0)), 0.0018, steel, 3)
 				ring.call(p.call(-0.06, 0.29, 0.05), 0.075, 0.095, steel, 4)
 				tube.call(p.call(-0.06, 0.29, 0.06), p.call(0.05, 0.16, 0.06), 0.01, steel); box.call(p.call(0.05, 0.155, 0.1), Vector3(0.09, 0.02, 0.07), iron)
 		"meter":
@@ -72,11 +85,10 @@ static func mesh(kind: String) -> ArrayMesh:
 				for f in [[Vector3(0, 0, 0), Vector3(0.52, 0.86, 0.018), Color(0.03, 0.034, 0.033)], [Vector3(-0.27, 0, 0), Vector3(0.045, 0.94, 0.032), Color(0.20, 0.12, 0.065)], [Vector3(0.27, 0, 0), Vector3(0.045, 0.94, 0.032), Color(0.20, 0.12, 0.065)],
 						[Vector3(0, 0.44, 0), Vector3(0.56, 0.045, 0.03), Color(0.20, 0.12, 0.065)], [Vector3(0, -0.36, 0), Vector3(0.56, 0.045, 0.03), Color(0.20, 0.12, 0.065)]]: box.call(mid + lean * f[0], f[1], f[2], lean)
 				var y := 0.33
-				for i in 6:   # chalk writing, as it looks from across the pavement
-					var big := i == 0; var x := -0.2; var ink := Color(0.62, 0.62, 0.58) if i != 3 else Color(0.60, 0.42, 0.16)
-					while x < (0.18 if not big else 0.14):
-						var w := rng.randf_range(0.03, 0.09); box.call(mid + lean * Vector3((x + w * 0.5) * s, y, 0.0105 * s), Vector3(w, 0.055 if big else 0.02, 0.002), ink, lean); x += w + 0.02
-					y -= 0.13 if big else 0.095
+				for row in [["TODAY", 0.075, 0], ["Soup of the day", 0.036, 1], ["Egg & cheese  5", 0.036, 1], ["HOT COFFEE  2.50", 0.036, 2], ["Bagel + lox  11", 0.036, 1], ["Iced tea  3", 0.036, 1], ["Open till 9", 0.036, 2]]:
+					var t := TextMesh.new(); t.text = row[0]; t.font_size = 32; t.pixel_size = row[1] / 24.0; t.depth = 0.0; t.curve_step = 4.0
+					ZoomLevel.add_prim(st, t, Transform3D(lean * Basis(Vector3.UP, 0.0 if s > 0.0 else PI) * Basis(Vector3.BACK, rng.randf_range(-0.012, 0.012)), mid + lean * Vector3(0, y, 0.0105 * s)), Color(0.62, 0.62, 0.58) if row[2] < 2 else Color(0.60, 0.42, 0.16))
+					y -= 0.13 if row[2] == 0 else 0.092
 		"guard":
 			for sd in 3:   # open towards the road, so car doors clear it
 				var turn := Basis(Vector3.UP, [0.0, PI * 0.5, -PI * 0.5][sd])

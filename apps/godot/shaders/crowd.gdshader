@@ -101,7 +101,7 @@ void fragment() {
 			float l = dot(t.rgb, vec3(0.3, 0.59, 0.11)); float wide = dot(textureLod(body, UV, cut > 0.5 ? 4.0 : 5.5).rgb, vec3(0.3, 0.59, 0.11));
 			float cheek = dot(textureLod(body, vec2(0.33, 0.42), 4.0).rgb, vec3(0.3, 0.59, 0.11));
 			hair = cut > 0.5 ? 1.0 : (1.0 - smoothstep(0.20, 0.42, wide / cheek)) * (1.0 - smoothstep(0.30, 0.62, l / cheek));
-			t.rgb *= mix(1.0, mix(0.75, 1.25, clamp(l / max(wide, 0.002) * 0.5, 0.0, 1.0)), hair);
+			t.rgb = mix(t.rgb, (t.rgb + vec3(0.020, 0.0125, 0.0080)) * mix(0.55, 1.55, clamp(l / max(wide, 0.002) * 0.5, 0.0, 1.0)), hair);   // hair_base in strands.gdshaderinc
 		}
 		t.rgb *= tone;
 	}

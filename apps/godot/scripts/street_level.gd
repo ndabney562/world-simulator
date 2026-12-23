@@ -273,7 +273,7 @@ func animate_focus(l: float, dt: float) -> void:
 	mo.pose(p)
 	var lift := mo.feet() * (1.0 - s)
 	if absf(lift) > 1e-5: mo.pose(p, lift)
-	_blink(Time.get_ticks_msec() / 1000.0 if dt > 0.0 else 0.0)
+	_blink_t += dt; _blink(_blink_t if dt > 0.0 else 0.0)
 	_place(maxf(s, smoothstep(0.3, -0.3, l)))   # however fast the dive, the hand is there for the camera
 	var off := turn(Vector3(stroll, 0.0, aside))
 	street.position = street_base - off
@@ -291,6 +291,7 @@ func _blink(t: float) -> void:
 		focus_sk.set_bone_pose_position(top, a + ((b - a) * 0.8 + Vector3(0.0, 0.25 * a.distance_to(b), 0.0) * sin(k * PI * 0.75)) * k)
 		focus_sk.set_bone_pose_position(low, b + (a - b) * 0.1 * k)
 
+var _blink_t := 0.0
 var _amp := 0.0       # how much she is walking, 0..1
 var _still := 0.0     # 1: she stands for the camera at her hand
 var _above := true    # the view was above the street (L >= hi) last frame; true at start, so the

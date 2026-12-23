@@ -16,7 +16,7 @@ void fragment() {
 	float cheek = lum(textureLod(albedo, CHEEK, 4.0).rgb);
 	hair = (1.0 - smoothstep(0.20, 0.42, wide / cheek)) * (1.0 - smoothstep(0.30, 0.62, l / cheek));
 	strand = clamp(l / max(wide, 0.002), 0.2, 3.0);
-	ALBEDO = mix(c, c * mix(0.75, 1.25, clamp(strand * 0.5, 0.0, 1.0)), hair);
+	ALBEDO = mix(c, hair_base(c, strand), hair);
 	NORMAL_MAP = texture(bumps, UV).rgb; NORMAL_MAP_DEPTH = mix(1.0, 1.4, hair);
 	ROUGHNESS = mix(0.52, 0.95, hair); SPECULAR = mix(0.38, 0.06, hair);
 	BACKLIGHT = vec3(0.09, 0.028, 0.016) * (1.0 - hair);

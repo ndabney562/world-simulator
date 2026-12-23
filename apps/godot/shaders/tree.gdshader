@@ -20,6 +20,8 @@ void vertex() {
 	float side = length(q - c * t) / max(length(c), 1e-6);
 	float block = smoothstep(0.05, 0.32, t) * (1.0 - smoothstep(0.10, 0.26, side));
 	v_gone = IN_SHADOW_PASS ? 0.0 : near_cut * block;   // it dissolves, and its shade stays on the pavement
+	// The crown thins out spray by spray, as if you looked past it; only the stem has to dissolve.
+	if (COLOR.g > 0.5) { VERTEX *= step(v_gone, COLOR.b * 0.98 + 0.01); v_gone = 0.0; } else v_gone = smoothstep(0.30, 0.55, v_gone);
 	VERTEX *= grow * step(v_gone, 0.99);
 	VERTEX.y -= 0.84 / length(MODEL_MATRIX[1].xyz) * base_k;
 	v_rnd = INSTANCE_CUSTOM.x;

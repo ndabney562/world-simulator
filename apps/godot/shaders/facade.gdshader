@@ -105,7 +105,9 @@ void fragment() {
 		vec3 green = vec3(0.035, 0.07, 0.05) * clamp(0.6 + l * 14.0, 0.6, 1.6);
 		float pick = fract(a * 23.0);
 		ALBEDO = pick < 0.55 ? pale : pick < 0.78 ? mix(wall, vec3(0.40, 0.36, 0.30), 0.6) * clamp(0.75 + l * 6.0, 0.7, 1.15) : (pick < 0.88 ? green : tx.rgb);
-		NORMAL_MAP = texture(t_normal, UV).rgb; ROUGHNESS = 0.5;
+		NORMAL_MAP = texture(t_normal, UV).rgb; ROUGHNESS = 0.7; SPECULAR = 0.25;
+		// Old paint: greyer and streaked where rain runs, dirt on the ledges.
+		float run_ = texture(t_plaster, vec2(mp.x * 1.3, mp.y * 0.22)).g; ALBEDO *= mix(0.72, 1.08, smoothstep(0.35, 0.8, run_)) * mix(1.0, 0.78, clamp(normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz).y, 0.0, 1.0));
 	} else if (part_kind == 2) {
 		// The room behind the glass: a blind part-way down, curtains to the sides, or dark; seen 20 cm in.
 		vec3 nx = normalize((VIEW_MATRIX * vec4(bay_x, 0.0)).xyz);
@@ -129,13 +131,13 @@ void fragment() {
 		else room = paper * 0.7;
 		room *= mix(0.42, 0.13, dp / 3.4) + lit * vec3(0.45, 0.32, 0.17);
 		float side = abs(q.x + 1.5);
-		if (fract(rnd * 5.9) < 0.55) { float cr = fract(rnd * 71.0); vec3 cloth = (cr < 0.5 ? vec3(0.40, 0.385, 0.35) : cr < 0.65 ? vec3(0.30, 0.10, 0.08) : cr < 0.8 ? vec3(0.10, 0.16, 0.24) : vec3(0.30, 0.25, 0.12)) * (0.72 + 0.28 * sin(q.x * 42.0) * (1.0 - smoothstep(0.03, 0.08, px)));
+		if (fract(rnd * 5.9) < 0.55) { float cr = fract(rnd * 71.0); vec3 cloth = (cr < 0.5 ? vec3(0.40, 0.385, 0.35) : cr < 0.65 ? vec3(0.22, 0.12, 0.10) : cr < 0.8 ? vec3(0.20, 0.22, 0.23) : vec3(0.27, 0.23, 0.15)) * 0.72 * (0.70 + (0.20 * sin(q.x * 42.0 + 1.6 * sin(q.x * 9.0 + rnd * 30.0)) + 0.10 * sin(q.x * 97.0)) * (1.0 - smoothstep(0.03, 0.08, px)));
 			room = mix(room, cloth, edge(side, 0.42 + 0.3 * fract(rnd * 17.0), px)); }
 		if (fract(rnd * 3.3) < 0.42) { float br = fract(rnd * 83.0); vec3 slats = (br < 0.45 ? vec3(0.34, 0.33, 0.30) : br < 0.8 ? vec3(0.36, 0.29, 0.18) : vec3(0.17, 0.10, 0.06)) * (0.80 + 0.20 * stripe(q.y * 18.0, 0.25, 1.0, px * 18.0));
 			room = mix(room, slats, edge(q.y, mix(0.7, 2.3, fract(rnd * 7.7)), px)); }
 		float pot = fract(rnd * 97.0);   // a plant on some sills
 		if (pot < 0.28) { vec2 pq = mp.xy + slip * 0.08 - vec2(-1.75 + 0.5 * pot / 0.28, 0.98); float lf = 0.15 + 0.07 * sin(atan(pq.y, pq.x) * 9.0 + rnd * 40.0);
-			if (length(pq - vec2(0.0, 0.12)) < lf) room = vec3(0.05, 0.11, 0.03) * (0.7 + 2.0 * max(pq.y, 0.0)); else if (abs(pq.x) < 0.08 && pq.y < 0.0 && pq.y > -0.16) room = vec3(0.32, 0.13, 0.07); }
+			if (length(pq - vec2(0.0, 0.12)) < lf) room = vec3(0.030, 0.052, 0.018) * (0.5 + 3.0 * max(pq.y, 0.0)) * (0.7 + 0.5 * sin(atan(pq.y, pq.x) * 27.0)); else if (abs(pq.x) < 0.08 && pq.y < 0.0 && pq.y > -0.16) room = vec3(0.15, 0.07, 0.045) * (1.0 - 4.0 * abs(pq.x)); }
 		// The street and sky opposite, mirrored in the pane: a skyline of dark blocks under a pale sky.
 		vec3 rw = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
 		vec3 mir = mirrored(rw, fwidth(rw), 0.10);
@@ -161,8 +163,11 @@ void fragment() {
 		int k = int(UV.x); float id = tint.r; vec3 q3 = fract(vec3(id * 47.3, id * 91.7, id * 13.1));
 		vec3 paint = q3.x < 0.22 ? vec3(0.018, 0.045, 0.035) : q3.x < 0.42 ? vec3(0.10, 0.018, 0.016) : q3.x < 0.6 ? vec3(0.018, 0.032, 0.075) : q3.x < 0.8 ? vec3(0.022) : vec3(0.42, 0.39, 0.32);
 		float worn = 0.85 + 0.3 * texture(t_plaster, mp.xy / 1.7).g;
-		ROUGHNESS = 0.45; SPECULAR = 0.4;
-		if (k == 0) ALBEDO = paint * worn;
+		ROUGHNESS = 0.62; SPECULAR = 0.22;   // old gloss paint: more and the low sun bleaches every sign
+		// Shade gathers under the cornice and in the corner by the pavement; feet and rain leave dirt low down.
+		float tuck = 1.0 - 0.45 * smoothstep(3.06, 3.20, mp.y) * step(mp.y, 3.21) - 0.40 * smoothstep(2.50, 2.62, mp.y) * step(mp.y, 2.625);
+		worn *= tuck * mix(0.62, 1.0, smoothstep(0.0, 0.35, mp.y));
+		if (k == 0) ALBEDO = mix(paint * worn, vec3(0.10, 0.09, 0.075), 0.35 * smoothstep(0.30, 0.0, mp.y));
 		else if (k == 2) {
 			// One sign over the shop's two bays, or a smaller one over a single bay.
 			float half_ = tint.g; vec2 su = half_ > 0.9 ? vec2((mp.x + 3.0) / 3.0, (mp.y - 2.95) / 0.27) : vec2((mp.x + (half_ > 0.25 ? 6.0 : 3.0)) / 6.0, (mp.y - 2.95) / 0.44);
@@ -233,7 +238,7 @@ void fragment() {
 			}
 			vec3 rw = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
 			vec3 mir = mirrored(rw, fwidth(rw), 0.16) * vec3(0.6 + 0.4 * edge(rw.y, 0.16, 0.2));
-			float fr = 0.07 + 0.6 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+			float fr = 0.15 + 0.65 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
 			ALBEDO = room * 0.25 * (1.0 - fr); EMISSION = room * (0.35 + 0.25 * q3.x) * (1.0 - fr) + mir * fr; ROUGHNESS = 0.1; SPECULAR = 0.02;
 		}
 	} else {

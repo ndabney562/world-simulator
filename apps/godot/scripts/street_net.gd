@@ -278,7 +278,10 @@ static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vec
 					for z in [me, way_end, (me + way_end) * 0.5]:
 						if me != Vector2.INF and Geometry2D.get_closest_point_to_segment(z, q, q + dir * run).distance_to(z) < 0.95: ok = false
 				if not ok: continue
-				lanes.append([a, dir, run, rng.randf_range(0.98, 1.42), 2.0 * (run + PI * WALK_BACK * 0.5), [], here])
+				# Beside the person people go clearly slower or clearly faster: at their own pace someone would trail them all the way.
+				var pace := rng.randf_range(0.98, 1.42)
+				if gap < 9.0: pace += -0.12 if pace < 1.2 else 0.16
+				lanes.append([a, dir, run, pace, 2.0 * (run + PI * WALK_BACK * 0.5), [], here])
 				if here: closest.append(lanes[-1])
 				if gap < 9.0: beside.append(lanes[-1])
 				if whole[1] - whole[0] == len: break   # they go past: no need of the two halves

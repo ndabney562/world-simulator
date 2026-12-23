@@ -13,7 +13,7 @@ void fragment() {
 	vec4 c = texture(albedo, UV);
 	if (fade < 1.0 && fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711056, 0.00583715)))) >= fade) discard;
 	strand = clamp(lum(c.rgb) / max(lum(textureLod(albedo, UV, 4.0).rgb), 0.002), 0.2, 3.0);
-	ALBEDO = c.rgb * tint * mix(0.75, 1.25, clamp(strand * 0.5, 0.0, 1.0));
+	ALBEDO = hair_base(c.rgb * tint, strand);
 	if (!FRONT_FACING) NORMAL = -NORMAL;
 	ROUGHNESS = 0.95; SPECULAR = 0.06;
 	ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = 0.42; ALPHA_ANTIALIASING_EDGE = 0.55; ALPHA_TEXTURE_COORDINATE = UV * vec2(textureSize(albedo, 0));

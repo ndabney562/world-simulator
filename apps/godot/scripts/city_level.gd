@@ -714,7 +714,7 @@ func _tree_mesh(fine := true) -> ArrayMesh:
 		for k in 2:
 			var bs := Basis(Vector3.UP, yaw + k * PI * 0.5) * Basis(Vector3.RIGHT, rng.randf_range(-0.6, 0.6))
 			for c in [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]:
-				st.set_color(Color(0, 1, 0)); st.set_normal(n)
+				st.set_color(Color(0, 1, fposmod(i * 0.618 + k * 0.37, 1.0))); st.set_normal(n)   # blue: when this spray goes as the tree makes way
 				st.set_uv(cell + Vector2(c[0] * 0.25 + 0.25, 0.25 - c[1] * 0.25))
 				st.add_vertex(p + bs * Vector3(c[0], c[1], 0) * size)
 	st.index()

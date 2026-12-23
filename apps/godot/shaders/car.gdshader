@@ -13,6 +13,16 @@ varying float v_id;
 varying float v_far;
 const float WHEEL_X = 1.38;   // zoom_level.gd CAR_WHEEL_X, CAR_WHEEL_R
 const float WHEEL_R = 0.33;
+const int GLYPH[17] = {31599, 11415, 29671, 29647, 23497, 31183, 31215, 29257, 31727, 31695, 11245, 31204, 23533, 4719, 23469, 18727, 29842};   // 0-9 A F H J K L T, 3 x 5
+// What a shiny panel mirrors out on a street: the road, the houses along it with their dark windows, and the sky over the roofs.
+vec3 street_in(vec3 r, float soft) {
+	float az = atan(r.x, r.z) * 3.5; float i = floor(az); float f = smoothstep(0.5 - soft * 2.0 - 0.02, 0.5 + soft * 2.0 + 0.02, fract(az));
+	float h0 = fract(sin(i * 12.9898) * 43758.5); float h1 = fract(sin((i + 1.0) * 12.9898) * 43758.5); float h = mix(h0, h1, f);
+	vec3 house = mix(vec3(0.17, 0.09, 0.065), vec3(0.24, 0.21, 0.18), h);
+	house *= 1.0 - 0.6 * smoothstep(0.0, 0.1 + soft, abs(fract(az * 4.0) - 0.5) - 0.2) * smoothstep(0.0, 0.1 + soft, abs(fract(r.y * 11.0) - 0.5) - 0.15);
+	vec3 sky = mix(vec3(0.78, 0.82, 0.86), vec3(0.24, 0.40, 0.64), clamp(r.y * 1.1, 0.0, 1.0));
+	return mix(mix(vec3(0.10), house, smoothstep(-0.03 - soft, 0.02 + soft, r.y)), sky, smoothstep(-0.02 - soft, 0.02 + soft, r.y - 0.30 - 0.30 * h));
+}
 void vertex() {
 	v_p = VERTEX; v_n = NORMAL; v_id = UV.x; v_far = UV.y;
 	float len = INSTANCE_CUSTOM.w * 400.0;
@@ -43,18 +53,27 @@ void fragment() {
 		seam = max(seam, side * step(0.0, v_p.z) * (1.0 - smoothstep(0.0, wy, cd - 0.002)));
 		vec2 hd = abs(vec2(min(abs(v_p.x + 0.24), abs(v_p.x + 1.16)), v_p.y - 0.835)); float handle = side * step(hd.x, 0.085) * step(hd.y, 0.013);
 		seam = max(seam, side * step(hd.x, 0.075) * step(abs(v_p.y - 0.812), 0.012) * 0.7);
+		// Behind: the boot lid's edge, the bumper's top line, its black lower lip and the red reflectors in it.
+		vec3 nn = normalize(v_n); float rear = step(0.5, -nn.x); float az = abs(v_p.z);
+		float lid = max(az - 0.60, 0.55 - v_p.y);
+		seam = max(seam, rear * step(v_p.y, 1.0) * (1.0 - smoothstep(0.0, max(wz, wy), abs(lid) - 0.003)));
+		seam = max(seam, rear * step(0.60, az) * (1.0 - smoothstep(0.0, wy, abs(v_p.y - 0.55) - 0.003)));
+		seam = max(seam, step(2.0, abs(v_p.x)) * smoothstep(0.36, 0.34, v_p.y));
+		float reflector = rear * step(abs(az - 0.62), 0.07) * step(abs(v_p.y - 0.44), 0.016);
+		float badge = rear * step(length(vec2(v_p.z, (v_p.y - 0.855) * 1.5)), 0.042);
 		// The light version carries its lamps in the paint.
 		float dirt = smoothstep(0.55, 0.22, v_p.y) * (0.35 + 0.4 * fract(v_paint * 37.0));
 		col = mix(paint, vec3(0.10, 0.09, 0.08), dirt * 0.6);
 		col = mix(col, vec3(0.008), seam * 0.85);
 		rough = mix(0.38, 0.8, dirt); coat = (1.0 - dirt) * (1.0 - seam);
-		col = mix(col, vec3(0.5), handle);
+		col = mix(col, vec3(0.5), max(handle, badge)); col = mix(col, vec3(0.35, 0.01, 0.01), reflector);
 		float lamp = step(0.42, abs(v_p.z)) * step(0.60, v_p.y) * step(v_p.y, 0.90) * step(0.5, v_far);
 		col = mix(col, vec3(0.55), lamp * step(2.1, v_p.x)); col = mix(col, vec3(0.30, 0.008, 0.008), lamp * step(v_p.x, -2.15));
 	} else if (id == 1) {
 		// Dark tinted glass: the seats and wheel show faintly as darker shapes, brighter towards the sky.
 		float seat = smoothstep(0.02, 0.0, abs(v_p.x + 0.15) - 0.12) + smoothstep(0.02, 0.0, abs(v_p.x + 1.05) - 0.10);
 		col = mix(vec3(0.030, 0.036, 0.038), vec3(0.010), side * clamp(seat, 0.0, 1.0) * step(v_p.y, 1.24)); rough = 0.04; metal = 0.0;
+		col = mix(col, vec3(0.034, 0.033, 0.032), (1.0 - side) * (1.0 - smoothstep(0.08, 0.14, length(vec2(abs(v_p.z) - 0.36, (v_p.y - 1.13) * 1.9)))));   // headrests
 	} else if (id == 2) {
 		float wr = length(vec2(abs(v_p.x) - WHEEL_X, v_p.y - WHEEL_R));
 		float face = step(0.9, abs(normalize(v_n).z)); float sp = abs(fract(atan(v_p.y - WHEEL_R, abs(v_p.x) - WHEEL_X) / TAU * 5.0) - 0.5) * wr * 1.26;
@@ -68,9 +87,23 @@ void fragment() {
 	} else if (id == 6) { col = mix(vec3(0.30, 0.008, 0.008), vec3(0.6, 0.55, 0.5), step(abs(v_p.y - 0.815), 0.012)); rough = 0.12; metal = 0.0; glow = vec3(0.12, 0.003, 0.003); }
 	else if (id == 7) {
 		vec2 q = vec2(v_p.z, v_p.y - (v_p.x > 0.0 ? 0.44 : 0.70));
-		float ink = step(abs(q.y), 0.026) * step(abs(q.x), 0.15) * step(0.35, fract(q.x * 21.0)) * step(0.25, fract(sin(floor(q.x * 63.0) * 12.9 + floor(q.y * 60.0) * 4.1 + v_paint * 91.0) * 437.5));
+		// Three letters, a gap, four figures; from far off they run together.
+		vec2 g = vec2((v_p.x > 0.0 ? -q.x : q.x) / 0.034 + 4.0, 0.5 - q.y / 0.056); int ci = int(floor(g.x)); vec2 cellp = vec2(fract(g.x) * 4.0, g.y * 5.0);
+		float ink = 0.0;
+		if (ci >= 0 && ci < 8 && ci != 3 && cellp.x < 3.0 && g.y >= 0.0 && g.y < 1.0) {
+			float hr = fract(sin(float(ci) * 12.9 + v_paint * 91.0) * 437.5); int gl = GLYPH[ci < 3 ? 10 + int(hr * 6.99) : int(hr * 9.99)];
+			ink = float((gl >> (14 - int(cellp.y) * 3 - int(cellp.x))) & 1);
+		}
+		ink = mix(ink, 0.42 * step(abs(q.y), 0.028) * step(abs(q.x), 0.136), smoothstep(0.004, 0.012, fwidth(q.y)));
 		col = mix(vec3(0.62, 0.62, 0.58), vec3(0.03, 0.04, 0.10), ink); rough = 0.5; metal = 0.0;
 	}
-	ALBEDO = col; EMISSION = glow; ROUGHNESS = rough; METALLIC = metal; SPECULAR = 0.5;
+	// The street mirrored in glass and lacquer. Panes and panels bulge a little, which bends the houses in them.
+	if (id == 0 || id == 1) {
+		vec3 bent = normalize(NORMAL + (VIEW_MATRIX * MODEL_MATRIX * vec4(0.0, 0.0, v_p.z * 0.22 * (1.0 - side), 0.0)).xyz / length(MODEL_MATRIX[2].xyz));
+		vec3 rw = normalize((INV_VIEW_MATRIX * vec4(reflect(-VIEW, bent), 0.0)).xyz);
+		float fz = pow(1.0 - clamp(dot(bent, VIEW), 0.0, 1.0), 5.0); float k = id == 1 ? 0.13 + 0.80 * fz : (0.05 + 0.75 * fz) * coat;
+		glow += street_in(rw, id == 1 ? 0.03 : 0.08) * k; col *= 1.0 - k; coat *= 0.6;
+	}
+	ALBEDO = col; EMISSION = glow; ROUGHNESS = rough; METALLIC = metal; SPECULAR = id == 1 ? 0.1 : 0.5;
 	CLEARCOAT = coat; CLEARCOAT_ROUGHNESS = 0.06;
 }
