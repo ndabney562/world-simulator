@@ -142,15 +142,16 @@ static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vec
 			mv.append(up.call(q, 0.0)); mc.append(col)
 	var me := c   # the focus person stands at the anchor
 	# Their first walk goes against own_u (stroll.gd): as far as the pavement runs on, clear of houses and crossings.
-	var leg := 0.0
+	# They come back beside it, up to Stroll.WIDE to the right of the way out, by the houses.
+	var leg := 0.0; var back_: Vector2 = own_u.orthogonal() if own != Vector2.INF else Vector2.ZERO
 	while leg < LEG and own != Vector2.INF:
-		var q := me - own_u * (leg + 1.5); var good: bool = clear.call(q) and clear.call(q + own_u.orthogonal() * 0.6) and clear.call(q - own_u.orthogonal() * 0.6)
+		var q := me - own_u * (leg + 1.5); var good: bool = clear.call(q) and clear.call(q - back_ * 0.6) and clear.call(q + back_ * 0.6) and clear.call(q + back_ * (Stroll.WIDE + 0.5))
 		for rd in rds: good = good and _near(rd[0], q) > rd[2] + 0.6
 		if not good: break
 		leg += 1.0
 	out["leg"] = leg
 	var way_end := me - own_u * leg
-	var off_way := func(p: Vector2) -> float: return Geometry2D.get_closest_point_to_segment(p, me, way_end).distance_to(p)
+	var off_way := func(p: Vector2) -> float: return minf(Geometry2D.get_closest_point_to_segment(p, me, way_end).distance_to(p), Geometry2D.get_closest_point_to_segment(p, me + back_ * 0.9, way_end + back_ * 0.9).distance_to(p))
 	var kerb_trees := PackedVector2Array(); var leafy := hash(Vector2i(seed_, 5)) % 100 / 100.0 * 0.35 + 0.45   # some places plant more
 	for r in rds:
 		var ln: PackedVector2Array = r[0]; var cum: PackedFloat32Array = r[1]; var hw: float = r[2]; var cls: String = r[3]
@@ -259,7 +260,7 @@ static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vec
 			if over < 5.0 and m > -9.0 and m < len + 9.0:
 				var e: float = (way_end - p0).dot(d); cuts = [[0.0, minf(m, e) - 9.0], [maxf(m, e) + 9.0, len]]
 				var mine: float = (me - p0).dot(side) - w[3]
-				if mine > 0.0: offs = [mine + 1.0, 1.3] + ([mine - WALK_BACK - 1.0] if mine > WALK_BACK + 1.9 else [])
+				if mine > 0.0: offs = [mine + 1.9, 1.3] + ([mine - WALK_BACK - 1.0] if mine > WALK_BACK + 1.9 else [])
 		for off in offs:
 			for whole in [[0.0, len]] + (cuts if cuts.size() > 1 else []):
 				var run: float = minf(whole[1], len) - maxf(whole[0], 0.0); if run < 5.0: continue
@@ -275,7 +276,7 @@ static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vec
 				run = best.y - best.x; a += dir * best.x; b += dir * best.x
 				if run < 5.0: continue
 				for q in [a, b]:
-					for z in [me, way_end, (me + way_end) * 0.5]:
+					for z in [me, way_end, (me + way_end) * 0.5, me + back_ * 0.9, way_end + back_ * 0.9, (me + way_end) * 0.5 + back_ * 0.9]:
 						if me != Vector2.INF and Geometry2D.get_closest_point_to_segment(z, q, q + dir * run).distance_to(z) < 0.95: ok = false
 				if not ok: continue
 				# Beside the person people go clearly slower or clearly faster: at their own pace someone would trail them all the way.

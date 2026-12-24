@@ -3,12 +3,14 @@ class_name Stroll
 ## curve on short steps, and walk back; then the same at the other end. Everything is a function of the time t, so the
 ## round closes exactly and any moment can be asked for. There is no recording of walking round a curve, so it is made
 ## from the walk: the steps shorten, the whole figure comes round about whichever foot is on the ground, that foot
-## keeps the way it was put down (the leg turns in the hip over it), and the head and then the chest go first.
+## keeps the way it was put down (the leg turns in the hip over it), and the head and then the chest go first. They come
+## round one way only and walk back beside the way they came; the next curve, the same way round, brings them onto it again.
 const EVEN := 0.45      # seconds the hips' way is evened over, so the view does not sway with every step
-const CURVE := 4.4      # seconds of the curve, with the slowing before it and the picking up after
+const CURVE := 4.0      # seconds of the curve, with the slowing before it and the picking up after
 const SLOW := 0.86      # how fast the steps go in it, of the walk's own pace
-const SHORT := 0.5      # how much shorter they get
-const BACK_BY := 0.75   # metres of the curve taken as behind them
+const SHORT := 0.3      # how much shorter they get
+const WIDE := 1.1       # metres: the way back lies less than this to the right of the way out, whoever walks it: away from the kerb
+const BACK_BY := 1.05   # metres of the curve taken as behind them
 const LEGS := ["L", "R"]
 var mo: Motion
 var clip_ := ""; var spin0 := 0.0  # the walk, and the turn that has it go along -Z
@@ -47,12 +49,7 @@ func _init(m: Motion, clips: Dictionary, cycles := 4, seed_ := 0) -> void:
 	for i in n:
 		ph[i] = at_; tight[i] = k[i - sn] if i >= sn and i < n - 1 else 0.0
 		at_ += 1.0 if i < sn else lerpf(1.0, SLOW, tight[i]) + over / cn
-	# They swing out a little first, as anyone does to turn in a narrow place: by as much as brings them back onto their own line.
-	var lo := 0.0; var hi := 1.3
-	for g in 11:
-		var mid := (lo + hi) * 0.5; _trace(sn, cn, mid)
-		if way[n - 1].x < 0.0: lo = mid
-		else: hi = mid
+	_trace(sn, cn)
 	_even()
 	# A round begins as they come out of the curve, half a metre behind the spot they are found on: they never go further back.
 	while late < CURVE * 0.4 and _path(-late).z < BACK_BY: late += 1.0 / 30.0
@@ -80,11 +77,11 @@ func _down(p: Array, f: int, joints: int) -> Vector3:
 	return v
 
 ## The hips' way over a half, frame by frame, from the foot on the ground: it stays, so they go where it sends them.
-func _trace(sn: int, cn: int, out: float) -> void:
+func _trace(sn: int, cn: int) -> void:
 	var n := ph.size(); way.resize(n); way[0] = Vector3.ZERO; var toes := []
 	for i in n:
 		var u := clampf((i - sn) / float(cn), 0.0, 1.0)
-		hd[i] = PI * smootherstep(0.28, 0.86, u) - out * smoothstep(0.08, 0.30, u) * smoothstep(0.66, 0.34, u)
+		hd[i] = -PI * smootherstep(0.2, 0.8, u)
 		var p := _stride(ph[i], tight[i]); toes.append([_down(p, 0, 5), _down(p, 1, 5)])
 	var on := [PackedFloat32Array(), PackedFloat32Array()]
 	for i in n:

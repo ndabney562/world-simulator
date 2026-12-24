@@ -129,11 +129,11 @@ func set_focus(k: String) -> void:
 	_place(0.0)
 
 var _leg := -1.0
-## The round for a pavement clear for leg metres: strides enough to use it, four at the least.
+## The round for a pavement clear for leg metres: strides enough to use it, three at the least.
 func _walk_for(leg: float) -> void:
 	if leg == _leg: return
 	var ri := int(cast.substr(1)); var set_ := Motion.set_of(RIGS[ri]); var step: float = mo.stride(set_["walk"][ri % 4])
-	var n := maxi(4, int((leg - 2.0) / step)); var id := "%s/%d" % [cast, n]
+	var n := maxi(3, int((leg - 2.6) / step)); var id := "%s/%d" % [cast, n]
 	if not _strolls.has(id): _strolls[id] = Stroll.new(mo, set_, n, ri)
 	walk = _strolls[id]; walk.mo = mo; _leg = leg
 

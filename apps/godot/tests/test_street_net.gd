@@ -49,8 +49,8 @@ func _initialize() -> void:
 	for i in out["people_xf"].size():
 		var x: Transform3D = out["people_xf"][i]; var p: Vector2 = ground.call(x); var f := Vector2(-x.basis.z.z, x.basis.z.x).normalized(); var way: float = out["people_cd"][i].a * 100.0
 		for k in 13:
-			var q := me - u * leg * k / 12.0
-			if Geometry2D.get_closest_point_to_segment(q, p, p + f * way).distance_to(q) < 0.85: on_way += 1; break
+			var q := me - u * leg * k / 12.0; var q2 := q + u.orthogonal() * 0.9   # the way out, and the way back beside it by the houses
+			if Geometry2D.get_closest_point_to_segment(q, p, p + f * way).distance_to(q) < 0.85 or Geometry2D.get_closest_point_to_segment(q2, p, p + f * way).distance_to(q2) < 0.85: on_way += 1; break
 		if way > 0.0 and absf(p.y) < 12.0 and p.x < 90.0: near_ += 1; long_ += int(way > 60.0)
 	check(on_way == 0, "nobody is in the way as they walk (%d are)" % on_way)
 	check(near_ > 5 and long_ >= near_ * 0.8, "passers-by on their street go the length of the block (%d of %d)" % [long_, near_])
