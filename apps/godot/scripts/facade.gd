@@ -261,6 +261,29 @@ static func _shop_mesh(part: String) -> ArrayMesh:
 		var a := m.surface_get_arrays(0)
 		for i in a[Mesh.ARRAY_INDEX]:
 			st.set_normal(a[Mesh.ARRAY_NORMAL][i]); st.set_uv(Vector2(kind + 0.5, 0.0)); st.add_vertex(a[Mesh.ARRAY_VERTEX][i] + at)
+	# A joiner's piece: as box, its edges planed off, so each catches the light.
+	var plank := func(x0: float, y0: float, z0: float, x1: float, y1: float, z1: float, kind: float, bev := 0.012) -> void:
+		var h := Vector3(x1 - x0, y1 - y0, z1 - z0) * 0.5; var mid := Vector3(x0 + x1, y0 + y1, z0 + z1) * 0.5; var g := h - Vector3.ONE * bev
+		var face := func(p: Array, nn: Vector3) -> void:
+			for t in range(1, p.size() - 1):
+				var tri := [p[0], p[t], p[t + 1]]
+				if (tri[1] - tri[0]).cross(tri[2] - tri[0]).dot(nn) > 0.0: tri = [p[0], p[t + 1], p[t]]
+				for v in tri: st.set_normal(nn); st.set_uv(Vector2(kind + 0.5, 0.0)); st.add_vertex(mid + v)
+		for a in 3:
+			var b := (a + 1) % 3; var c := (a + 2) % 3
+			for s in [-1.0, 1.0]:
+				var p := []; var q := []
+				for k in [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]]:
+					var v := Vector3.ZERO; v[a] = h[a] * s; v[b] = g[b] * k[0]; v[c] = g[c] * k[1]; p.append(v)
+				var n := Vector3.ZERO; n[a] = s; face.call(p, n)
+				for s2 in [-1.0, 1.0]:   # the edge between this face and b's
+					q = []
+					for k in [[h, g, -1.0], [g, h, -1.0], [g, h, 1.0], [h, g, 1.0]]:
+						var v := Vector3.ZERO; v[a] = k[0][a] * s; v[b] = k[1][b] * s2; v[c] = g[c] * k[2]; q.append(v)
+					var m := Vector3.ZERO; m[a] = s; m[b] = s2; face.call(q, m.normalized())
+	var turned := func(m: PrimitiveMesh, tr: Transform3D, kind: float) -> void:
+		var a := m.get_mesh_arrays()
+		for i in a[Mesh.ARRAY_INDEX]: st.set_normal((tr.basis * a[Mesh.ARRAY_NORMAL][i]).normalized()); st.set_uv(Vector2(kind + 0.5, 0.0)); st.add_vertex(tr * a[Mesh.ARRAY_VERTEX][i])
 	if part == "awning":
 		var quad := func(a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:   # both faces: cloth is seen from below too
 			for f in [[a, b, c, a, c, d], [a, c, b, a, d, c]]:
@@ -275,26 +298,41 @@ static func _shop_mesh(part: String) -> ArrayMesh:
 		box.call(-0.09, 3.55, 0.32, 0.09, 5.95, 0.86, 7)
 		for y in [3.7, 5.75]: box.call(-0.02, y, -0.1, 0.02, y + 0.04, 0.34, 4)
 		st.index(); return st.commit()
-	for x in [-3.0, -0.13]: box.call(x, 0.0, -0.25, x + 0.13, 2.66, 0.06, 0); box.call(x - 0.015, 0.0, -0.25, x + 0.145, 0.28, 0.08, 0); box.call(x - 0.01, 2.5, -0.25, x + 0.14, 2.66, 0.12, 0)
+	for x in [-3.0, -0.13]: plank.call(x, 0.0, -0.25, x + 0.13, 2.66, 0.06, 0); plank.call(x - 0.015, 0.0, -0.25, x + 0.145, 0.28, 0.08, 0); plank.call(x + 0.025, 0.40, 0.0, x + 0.105, 2.36, 0.074, 0); plank.call(x - 0.004, 2.44, -0.25, x + 0.134, 2.50, 0.085, 0); plank.call(x - 0.01, 2.5, -0.25, x + 0.14, 2.66, 0.12, 0)
 	var glaze := func(x0: float, x1: float) -> void:
-		box.call(x0, 0.0, -0.25, x1, 0.5, -0.02, 5); box.call(x0, 0.5, -0.25, x1, 0.56, 0.04, 0)
+		box.call(x0, 0.0, -0.25, x1, 0.5, -0.02, 5); plank.call(x0, 0.5, -0.25, x1, 0.56, 0.04, 0, 0.016)
 		box.call(x0, 0.56, -0.25, x1, 2.62, -0.12, 1)
-		box.call(x0, 2.06, -0.13, x1, 2.11, -0.05, 0)
+		plank.call(x0, 2.06, -0.13, x1, 2.11, -0.05, 0)
+		for y in [0.56, 2.58]: plank.call(x0, y, -0.13, x1, y + 0.04, -0.085, 0, 0.01)   # the beads that hold the pane
+		for x in [x0, x1 - 0.035]: plank.call(x, 0.56, -0.13, x + 0.035, 2.62, -0.085, 0, 0.01)
 	if part == "shop":
 		glaze.call(-2.87, -0.13)
-		box.call(-1.525, 0.56, -0.13, -1.475, 2.62, -0.05, 0)
+		plank.call(-1.525, 0.56, -0.13, -1.475, 2.62, -0.05, 0)
 	else:
 		glaze.call(-2.87, -2.05); glaze.call(-0.95, -0.13)
 		box.call(-2.05, 0.0, -0.25, -0.95, 0.06, 0.05, 5)
-		for x in [-2.05, -1.01]: box.call(x, 0.0, -0.25, x + 0.06, 2.62, -0.04, 0)
-		box.call(-1.99, 2.14, -0.25, -1.01, 2.2, -0.08, 0); box.call(-1.99, 0.06, -0.25, -1.01, 2.62, -0.2, 1)
-		for x in [-1.99, -1.1]: box.call(x, 0.06, -0.21, x + 0.09, 2.14, -0.15, 0)
-		box.call(-1.9, 0.06, -0.21, -1.1, 0.3, -0.15, 0); box.call(-1.9, 2.04, -0.21, -1.1, 2.14, -0.15, 0)
-		box.call(-1.16, 0.85, -0.15, -1.13, 1.35, -0.09, 4)
-	box.call(-3.0, 2.62, -0.25, 0.0, 2.7, 0.1, 0); box.call(-3.0, 2.7, -0.25, 0.0, 3.2, 0.06, 2)
-	box.call(-3.0, 3.2, -0.25, 0.0, 3.26, 0.14, 0); box.call(-3.0, 3.26, -0.25, 0.0, 3.32, 0.22, 0)
-	for x in [-2.25, -0.75]: box.call(x - 0.012, 3.32, 0.02, x + 0.012, 3.42, 0.05, 4); box.call(x - 0.012, 3.4, 0.03, x + 0.012, 3.425, 0.42, 4); box.call(x - 0.07, 3.3, 0.36, x + 0.07, 3.4, 0.5, 6)
+		for x in [-2.05, -1.01]: plank.call(x, 0.0, -0.25, x + 0.06, 2.62, -0.04, 0)
+		plank.call(-1.99, 2.14, -0.25, -1.01, 2.2, -0.08, 0); box.call(-1.99, 0.06, -0.25, -1.01, 2.62, -0.2, 1)
+		for x in [-1.99, -1.1]: plank.call(x, 0.06, -0.21, x + 0.09, 2.14, -0.15, 0)
+		plank.call(-1.9, 0.06, -0.21, -1.1, 0.3, -0.15, 0); plank.call(-1.9, 2.04, -0.21, -1.1, 2.14, -0.15, 0)
+		turned.call(_rod(0.013, 0.5), Transform3D(Basis(), Vector3(-1.145, 1.1, -0.095)), 4)
+		for y in [0.9, 1.3]: turned.call(_rod(0.009, 0.06), Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(-1.145, y, -0.12)), 4)
+	plank.call(-3.0, 2.62, -0.25, 0.0, 2.7, 0.1, 0, 0.02); box.call(-3.0, 2.7, -0.25, 0.0, 3.2, 0.06, 2)
+	plank.call(-3.0, 2.69, 0.0, 0.0, 2.725, 0.082, 0, 0.01); plank.call(-3.0, 3.175, 0.0, 0.0, 3.21, 0.095, 0, 0.012)
+	plank.call(-3.0, 3.2, -0.25, 0.0, 3.25, 0.135, 0, 0.02); plank.call(-3.0, 3.24, -0.25, 0.0, 3.285, 0.18, 0, 0.02); plank.call(-3.0, 3.28, -0.25, 0.0, 3.33, 0.23, 0, 0.014)
+	for x in [-2.25, -0.75]:   # sign lamps: a bent arm from the wall, a tin shade turned to the sign
+		turned.call(_rod(0.045, 0.02, 10), Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(x, 3.42, 0.01)), 4)
+		var bend := [Vector3(x, 3.42, 0.0), Vector3(x, 3.46, 0.12), Vector3(x, 3.60, 0.24), Vector3(x, 3.67, 0.36), Vector3(x, 3.64, 0.46), Vector3(x, 3.55, 0.50)]
+		for i in bend.size() - 1:
+			var way: Vector3 = (bend[i + 1] - bend[i]).normalized()
+			turned.call(_rod(0.011, bend[i].distance_to(bend[i + 1]) + 0.01), Transform3D(Basis(Vector3.RIGHT, way, Vector3.RIGHT.cross(way)), (bend[i] + bend[i + 1]) * 0.5), 4)
+		var tip := Basis(Vector3.RIGHT, 0.45); var cup := _rod(0.115, 0.075, 14); cup.top_radius = 0.045; var neck := _rod(0.045, 0.05, 14); neck.top_radius = 0.02
+		turned.call(neck, Transform3D(tip, Vector3(x, 3.55, 0.50) - tip.y * 0.02), 6); turned.call(cup, Transform3D(tip, Vector3(x, 3.55, 0.50) - tip.y * 0.082), 6)
 	st.index(); return st.commit()
+
+static func _rod(r: float, h: float, sides := 6) -> CylinderMesh:
+	var m := CylinderMesh.new(); m.top_radius = r; m.bottom_radius = r; m.height = h; m.radial_segments = sides; m.rings = 0
+	return m
 
 ## How far a wall's bays run on past a corner between directions d0 and d1 (negative: they stop short).
 static func _corner(d0: Vector2, d1: Vector2) -> float:
@@ -363,5 +401,9 @@ static func prop_mesh(f: String) -> Mesh:
 	for i in mesh.get_surface_count():
 		var t := _tex(mesh.surface_get_material(i).resource_name); var m := StandardMaterial3D.new()
 		m.albedo_texture = load("res://assets/kit/%s_color.jpg" % t); m.normal_enabled = true; m.normal_texture = load("res://assets/kit/%s_normal.jpg" % t)
-		m.roughness = 0.52 if f == "bags" else 0.6; m.metallic_specular = 0.3 if f == "bags" else 0.5; mesh.surface_set_material(i, m)
+		m.roughness = 0.6
+		if f == "bags":   # thin black plastic: grey where it is stretched, and every fold catches the sky
+			m.albedo_color = Color(2.4, 2.45, 2.6); m.roughness = 0.34; m.metallic_specular = 0.6; m.normal_scale = 1.6
+			m.rim_enabled = true; m.rim = 0.35; m.rim_tint = 0.1
+		mesh.surface_set_material(i, m)
 	return mesh

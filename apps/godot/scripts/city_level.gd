@@ -40,7 +40,7 @@ var cmesh_fine: ArrayMesh
 var streets: Node3D             # the real streets close up (street_net.gd): markings, lamps, parked cars, people
 var marks: MeshInstance3D
 var lamps: MultiMeshInstance3D
-var lampmat: ShaderMaterial
+var lampmat: ShaderMaterial; var signmat: ShaderMaterial
 var corners: MeshInstance3D      # street-name signs (corner_signs.gd)
 var parked: Array[MultiMeshInstance3D] = []   # near ones finely modelled, then the rest
 var walkers: Array[MultiMeshInstance3D] = []  # one per person model, near then far
@@ -147,8 +147,8 @@ func _make_streets() -> void:
 	lamps = MultiMeshInstance3D.new()
 	lampmat = ShaderMaterial.new(); lampmat.shader = load("res://shaders/lamp.gdshader")
 	lamps.material_override = lampmat; streets.add_child(lamps)
-	corners = MeshInstance3D.new(); var cm := StandardMaterial3D.new(); cm.roughness = 0.5; cm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	corners.material_override = cm; streets.add_child(corners)
+	corners = MeshInstance3D.new(); signmat = ShaderMaterial.new(); signmat.shader = load("res://shaders/signpost.gdshader")
+	corners.material_override = signmat; streets.add_child(corners)
 	kit_mesh = Facade.meshes(unit_m, bmat, kit_mats)
 	for p in ["tank", "plant", "shed", "shop", "shop_door", "awning", "blade"]: kit_mesh[p] = Facade.roof_part(p, unit_m, kit_mats)
 	for p in Facade.PARTS:
@@ -199,9 +199,9 @@ func _apply_streets(r: Dictionary) -> void:
 	marks.mesh = null; corners.mesh = null
 	var cs: Dictionary = r.get("corners", {})
 	if not cs.is_empty():
-		var ca := []; ca.resize(Mesh.ARRAY_MAX); ca[Mesh.ARRAY_VERTEX] = cs["v"]; ca[Mesh.ARRAY_NORMAL] = cs["n"]; ca[Mesh.ARRAY_TEX_UV] = cs["uv"]
+		var ca := []; ca.resize(Mesh.ARRAY_MAX); ca[Mesh.ARRAY_VERTEX] = cs["v"]; ca[Mesh.ARRAY_NORMAL] = cs["n"]; ca[Mesh.ARRAY_TEX_UV] = cs["uv"]; ca[Mesh.ARRAY_TEX_UV2] = cs["foot"]
 		var cm := ArrayMesh.new(); cm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ca); corners.mesh = cm
-		(corners.material_override as StandardMaterial3D).albedo_texture = ImageTexture.create_from_image(cs["img"])
+		signmat.set_shader_parameter("names", ImageTexture.create_from_image(cs["img"]))
 	var fc: Dictionary = r.get("facade", {})
 	var by := Terrain.to_local(_way_mid(r)) / unit_m; var more := float(r.get("leg", 0.0)) * 0.25   # the middle of the person's walk
 	for q in kit:
@@ -753,9 +753,9 @@ func update(l: float, _view_m: float, px_m: float, a: float) -> void:
 		for k in ["near_cut", "near_low", "sight", "cam_g"]: m.set_shader_parameter(k, bmat.get_shader_parameter(k))
 	tmat.set_shader_parameter("grow", tg)
 	tmat.set_shader_parameter("near_cut", smoothstep(2.0, 1.6, l))
-	lampmat.set_shader_parameter("near_cut", smoothstep(2.0, 1.6, l))
+	for m in [lampmat, signmat]: m.set_shader_parameter("near_cut", smoothstep(2.0, 1.6, l))
 	if rig and rig.cam and rig.cam.is_inside_tree():
-		for m in [tmat, lampmat]: m.set_shader_parameter("cam_xz", Vector2(rig.cam.global_position.x, rig.cam.global_position.z))
+		for m in [tmat, lampmat, signmat]: m.set_shader_parameter("cam_xz", Vector2(rig.cam.global_position.x, rig.cam.global_position.z))
 	# Buildings between the camera and a walker on the street are left out (not while a re-centred
 	# field is being rebuilt round a moved mesh: the focus would be in the wrong frame).
 	bmat.set_shader_parameter("near_cut", smoothstep(2.95, 2.7, l) * (1.0 - rig.open_view() * rig.street_k(l)) if rig and _mesh_off == Vector3.ZERO else 0.0)

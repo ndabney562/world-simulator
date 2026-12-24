@@ -68,21 +68,34 @@ float edge(float x, float at, float w) { return clamp((x - at) / max(w, 1e-5) + 
 // A stripe from lo to hi of every unit of x; past a unit a pixel it is its own mean.
 float stripe(float x, float lo, float hi, float w) { float f = fract(x); return mix(edge(f, lo, w) - edge(f, hi, w), hi - lo, smoothstep(0.35, 0.9, w)); }
 float hsh(float x) { return fract(sin(x) * 437.5); }
-// The other side of the street in the pane: houses with rows of windows under a pale sky, rw the way the reflection goes.
-vec3 mirrored(vec3 rw, vec3 dw, float low) {
-	float az = atan(rw.x, rw.z) * 5.0; float wa = min(length(dw.xz) / max(length(rw.xz), 0.05) * 5.0, 1.0); float i = floor(az);
-	float next = edge(fract(az), 1.0 - 0.5 * wa, wa);   // how much of the pixel is the next house
-	float roofs = low + 0.22 * mix(hsh(i), hsh(i + 1.0), next); float hs = mix(hsh(i + 7.3), hsh(i + 8.3), next);
-	float win = stripe(az * 5.0, 0.3, 0.7, wa * 5.0) * stripe(rw.y * 14.0, 0.25, 0.8, dw.y * 14.0);
-	vec3 opp = mix(vec3(0.22, 0.12, 0.085), vec3(0.30, 0.28, 0.25), smoothstep(0.40, 0.50, hs)) * (0.75 + 0.5 * hs) * mix(1.0, 0.35, win);
-	vec3 sky = mix(vec3(0.62, 0.70, 0.78), vec3(0.25, 0.42, 0.66), clamp(rw.y, 0.0, 1.0));
-	vec3 c = mix(mix(vec3(0.20, 0.19, 0.18), opp, edge(rw.y, -0.01, 0.03 + dw.y)), sky, edge(rw.y, roofs, 0.03 + dw.y));
-	// Street trees over it, and the parked cars along the bottom; both soft, as an old pane shows them.
-	float leaf = texture(t_plaster, vec2(az * 0.11, rw.y * 0.55)).g; float crown = 1.0 - smoothstep(0.10, 0.24, length(vec2((fract(az * 0.4) - 0.5) * 0.7, rw.y - 0.26 - 0.06 * hsh(floor(az * 0.4)))));
-	c = mix(c, vec3(0.045, 0.065, 0.028), 0.85 * crown * smoothstep(0.52, 0.66, leaf + 0.10 * crown));
-	float car = floor(az * 0.9); vec3 paint_ = hsh(car + 3.1) < 0.4 ? vec3(0.05) : hsh(car + 3.1) < 0.75 ? vec3(0.34, 0.35, 0.36) : vec3(0.10, 0.12, 0.17);
-	float body = edge(fract(az * 0.9), 0.08, 0.06 + wa) * (1.0 - edge(fract(az * 0.9), 0.92, 0.06 + wa));
-	return mix(c, paint_, 0.8 * body * edge(rw.y, -0.14, 0.03 + dw.y) * (1.0 - edge(rw.y, 0.0, 0.05 + dw.y)));
+// The other side of the street in the pane, where the reflected ray meets it: cars at the kerb, trees, then houses with shops
+// below, rows of windows and a cornice under the sky. rw: the ray in the world; dw: its change over a pixel; at: the point on
+// the wall (m along, m up); seed: the pane, each hung a hair out of true and old glass not quite flat.
+vec3 mirrored(vec3 rw, vec3 dw, vec2 at, float seed) {
+	vec3 r = vec3(dot(rw, bay_x), rw.y, max(dot(rw, bay_z), 0.05));
+	r.x += 0.020 * (hsh(seed * 7.1 + 1.0) - 0.5) + 0.004 * sin(at.y * 4.1 + seed * 40.0 + 1.3 * sin(at.x * 2.3)); r.y += 0.030 * (hsh(seed * 3.7 + 2.0) - 0.5) + 0.004 * sin(at.x * 3.7 + seed * 60.0);
+	float far_ = 19.0 / r.z; vec2 h = at + r.xy * far_; h.x += hsh(seed + 0.7) * 300.0;
+	float w = 0.03 + length(dw) * far_ * (1.0 + abs(r.x) / r.z);
+	float i = floor(h.x / 7.5); float hs = hsh(i + 7.3); float top = 13.0 + 6.0 * hsh(i + 1.9);
+	vec3 brick = hs < 0.35 ? vec3(0.30, 0.13, 0.085) : hs < 0.6 ? vec3(0.42, 0.37, 0.29) : hs < 0.8 ? vec3(0.21, 0.10, 0.075) : vec3(0.34, 0.31, 0.29);
+	float wx = h.x / 2.5; float wy = (h.y - 4.2) / 3.2;
+	float frame_ = stripe(wx, 0.24, 0.76, w / 2.5) * stripe(wy, 0.10, 0.80, w / 3.2); float pane = stripe(wx, 0.30, 0.70, w / 2.5) * stripe(wy, 0.15, 0.74, w / 3.2);
+	vec3 c = mix(mix(brick, vec3(0.42, 0.39, 0.34), frame_), vec3(0.05, 0.065, 0.08) + 0.10 * hsh(floor(wx) + 3.0 * floor(wy)), pane);
+	c = mix(c, vec3(0.40, 0.36, 0.30) * (0.4 + hs), edge(h.y, top - 0.8, w));   // the cornice
+	vec3 shop_ = hs < 0.3 ? vec3(0.03, 0.08, 0.06) : hs < 0.5 ? vec3(0.22, 0.03, 0.025) : hs < 0.75 ? vec3(0.05, 0.05, 0.055) : vec3(0.42, 0.38, 0.30);
+	vec3 low = mix(shop_, vec3(0.10, 0.10, 0.10), stripe(h.x / 2.5, 0.10, 0.90, w / 2.5) * edge(h.y, 0.6, w) * (1.0 - edge(h.y, 2.7, w)));
+	c = mix(low, c, edge(h.y, 3.6, w)); c = mix(vec3(0.27, 0.26, 0.245), c, edge(h.y, 0.0, w));
+	vec3 sky = mix(vec3(0.74, 0.80, 0.86), vec3(0.30, 0.47, 0.72), clamp(rw.y * 1.3, 0.0, 1.0));
+	c = mix(c, sky, edge(h.y, top, w));
+	vec2 tq = at + r.xy * far_ * 0.74 + vec2(hsh(seed + 0.7) * 300.0, 0.0); float ti = floor(tq.x / 9.0);   // a tree each nine metres or so
+	vec2 te = vec2((fract(tq.x / 9.0) - 0.5) * 9.0 + 2.0 * (hsh(ti) - 0.5), tq.y - 6.4 - hsh(ti + 4.0));
+	float leaf = texture(t_plaster, tq * 0.21).g; float crown = 1.0 - smoothstep(0.55, 1.05, length(te / vec2(3.0, 2.7)));
+	c = mix(c, mix(vec3(0.035, 0.055, 0.020), vec3(0.13, 0.18, 0.055), smoothstep(-1.5, 2.2, te.y)), 0.92 * smoothstep(0.50, 0.62, leaf + 0.22 * crown) * step(0.01, crown));
+	c = mix(c, vec3(0.07, 0.06, 0.05), (1.0 - edge(abs(te.x), 0.16, w)) * (1.0 - edge(te.y, -1.2, w)) * edge(tq.y, 0.0, w));
+	vec2 cq = at + r.xy * far_ * 0.56 + vec2(hsh(seed + 0.7) * 300.0, 0.0); float ci = floor(cq.x / 5.6); float cx = (fract(cq.x / 5.6) - 0.5) * 5.6; float cr = hsh(ci + 3.1);
+	vec3 paint_ = cr < 0.35 ? vec3(0.03) : cr < 0.6 ? vec3(0.42, 0.43, 0.44) : cr < 0.8 ? vec3(0.09, 0.12, 0.19) : vec3(0.25, 0.05, 0.04);
+	float body = (1.0 - edge(abs(cx), 2.2, w + 0.1)) * edge(cq.y, 0.25, w) * (1.0 - edge(cq.y, 0.92, w)); float roof_ = (1.0 - edge(abs(cx) + max(cq.y - 0.9, 0.0) * 0.9, 1.5, w + 0.1)) * edge(cq.y, 0.90, w) * (1.0 - edge(cq.y, 1.45, w));
+	c = mix(c, paint_, body); return mix(c, mix(vec3(0.05, 0.06, 0.07), paint_, edge(cq.y, 1.36, w)), roof_);
 }
 
 // The sides of a window's recess see half the sky at most, and dirt keeps there: darker than what faces the street.
@@ -152,8 +165,9 @@ void fragment() {
 			if (length(pq - vec2(0.0, 0.12)) < lf) room = vec3(0.030, 0.052, 0.018) * (0.5 + 3.0 * max(pq.y, 0.0)) * (0.7 + 0.5 * sin(atan(pq.y, pq.x) * 27.0)); else if (abs(pq.x) < 0.08 && pq.y < 0.0 && pq.y > -0.16) room = vec3(0.15, 0.07, 0.045) * (1.0 - 4.0 * abs(pq.x)); }
 		// The street and sky opposite, mirrored in the pane: a skyline of dark blocks under a pale sky.
 		vec3 rw = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
-		vec3 mir = mirrored(rw, fwidth(rw), 0.10);
-		float fr = 0.16 + 0.70 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
+		float sash = rnd + 0.37 * step(1.62, mp.y);   // the two sashes hang apart
+		vec3 mir = mirrored(rw, fwidth(rw), vec2(mp.x, 8.0 + mp.y), sash);
+		float fr = 0.14 + 0.80 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.6);
 		ALBEDO = room * (1.0 - fr); EMISSION = room * lit * 0.4 + mir * fr * 1.05; ROUGHNESS = 0.12; SPECULAR = 0.02;   // its reflection is the one drawn above
 	} else if (part_kind == 3) {
 		float l = dot(tx.rgb, vec3(0.333));
@@ -184,7 +198,9 @@ void fragment() {
 			// One sign over the shop's two bays, or a smaller one over a single bay.
 			float half_ = tint.g; vec2 su = half_ > 0.9 ? vec2((mp.x + 3.0) / 3.0, (mp.y - 2.95) / 0.27) : vec2((mp.x + (half_ > 0.25 ? 6.0 : 3.0)) / 6.0, (mp.y - 2.95) / 0.44);
 			float ink = 0.0;
-			if (abs(su.y) < 0.5 && dot(NORMAL, (VIEW_MATRIX * vec4(bay_z, 0.0)).xyz) > 0.7) ink = tint.b > 0.002 ? name_ink(t_names, tint.b * 256.0, su) : texture(t_albedo, vec2(su.x, (floor(q3.y * 16.0) + 0.5 - su.y) / 16.0)).r;
+			vec2 sq = vec2(su.x, clamp(su.y, -0.47, 0.47));   // held inside its row: a jump at the edge would dot a line there
+			ink = tint.b > 0.002 ? name_ink(t_names, tint.b * 256.0, sq) : textureGrad(t_albedo, vec2(sq.x, (floor(q3.y * 16.0) + 0.5 - sq.y) / 16.0), dFdx(su) * vec2(1.0, 0.0625), dFdy(su) * vec2(1.0, 0.0625)).r;
+			ink *= step(abs(su.y), 0.46) * step(0.7, dot(NORMAL, (VIEW_MATRIX * vec4(bay_z, 0.0)).xyz));
 			vec3 face = q3.z < 0.35 ? paint * 1.2 : q3.z < 0.7 ? vec3(0.55, 0.52, 0.45) : paint.brg * 1.4 + 0.02;
 			vec3 letters = dot(face, vec3(0.33)) > 0.25 ? vec3(0.05, 0.03, 0.03) : (q3.z < 0.2 ? vec3(0.75, 0.55, 0.22) : vec3(0.85, 0.83, 0.76));
 			ALBEDO = mix(face * worn, letters, ink);
@@ -248,11 +264,18 @@ void fragment() {
 					room = g * lit * mix(1.25, 0.75, d); got = true;
 				}
 			}
+			// Lamps hang in a row inside: warm globes on their cords, by ray like the goods.
+			vec3 lamp_ = vec3(0.0);
+			for (int i = 0; i < 2; i++) {
+				float dz = 1.1 + 1.5 * float(i); if (dz > dep) break;
+				vec2 lq = p0 + slip * dz; float lx = (fract(lq.x / 1.5) - 0.5) * 1.5; float e = length(vec2(lx / length(vec2(slip.x, 1.0)), lq.y - 2.28)); float lw = px * 2.0 + 0.01;
+				lamp_ += vec3(1.0, 0.72, 0.40) * (0.95 * (1.0 - edge(e, 0.11, lw)) + 0.10 * exp(-e * 5.0)); if (abs(lx) < 0.012 && lq.y > 2.38) room *= 0.4;
+			}
 			vec3 rw = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
-			vec3 mir = mirrored(rw, fwidth(rw), 0.16) * vec3(0.6 + 0.4 * edge(rw.y, 0.16, 0.2));
+			vec3 mir = mirrored(rw, fwidth(rw), vec2(p0.x, mp.y), id + 0.13 * floor(p0.x / 1.5));
 			// By day the street in the glass is brighter than the shop behind it.
-			float fr = 0.30 + 0.55 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-			vec3 inside = room * (0.20 + 0.14 * q3.x);
+			float fr = 0.16 + 0.78 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.4);
+			vec3 inside = room * (0.36 + 0.22 * q3.x) + lamp_;
 			// Notices taped inside the pane, a few to a shop, faded; and dust and hand marks where rain never washes.
 			vec2 nc = vec2(p0.x / 0.42, (mp.y - 1.0) / 0.5); vec2 ni = floor(nc); float nr = hsh(dot(ni, vec2(12.9, 78.2)) + id * 311.0);
 			if (nr < 0.10 && ni.y >= 0.0 && ni.y < 2.0) { vec2 e = abs(fract(nc) - vec2(0.5, 0.5)) - vec2(0.26 + nr, 0.30); float on = 1.0 - edge(max(e.x, e.y), 0.0, px / 0.45);

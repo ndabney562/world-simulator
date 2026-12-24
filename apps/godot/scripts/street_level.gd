@@ -124,7 +124,7 @@ func set_focus(k: String) -> void:
 	_set_overlay(person, vrim)
 	mo = Motion.new(focus_sk, _to_person(focus_sk))
 	_pose(focus_sk, focus_ids); stood = mo.now(); _turn_wrist(); mo.pose(stood); hand_m = _live_hand()
-	_find_lids(); _find_curl()
+	_find_lids(); _find_curl(); _add_contact()
 	_leg = -1.0; _walk_for(rig.leg if rig != null else 0.0)
 	_place(0.0)
 
@@ -275,11 +275,33 @@ func animate_focus(l: float, dt: float) -> void:
 	var lift := mo.feet() * (1.0 - s)
 	if absf(lift) > 1e-5: mo.pose(p, lift)
 	for c in _curl: focus_sk.set_bone_pose_rotation(c[0], focus_sk.get_bone_pose_rotation(c[0]) * Quaternion(c[1], c[2] * (1.0 - s)))
+	_touch()
 	_blink_t += dt; _blink(_blink_t if dt > 0.0 else 0.0)
 	_place(maxf(s, smoothstep(0.3, -0.3, l)))   # however fast the dive, the hand is there for the camera
 	var off := turn(Vector3(stroll, 0.0, aside))
 	street.position = street_base - off
 	crowd.position = -off.rotated(Vector3.UP, heading)
+
+var _contact := []   # [quad, foot bone, toe bone, their heights standing]; the last quad lies under the whole figure
+## Where a shoe meets the pavement no light gets in: a soft dark patch under each sole, and a faint wide one under the body.
+func _add_contact() -> void:
+	_contact = []; var sh := load("res://shaders/contact.gdshader"); var to := _to_person(focus_sk)
+	for n in ["L", "R", ""]:
+		var q := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(0.17, 0.36) if n != "" else Vector2(0.75, 0.75); q.mesh = pm
+		var m := ShaderMaterial.new(); m.shader = sh; q.material_override = m; q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; person.add_child(q)
+		var f := focus_sk.find_bone("Bip01 %s Foot" % n); var t := focus_sk.find_bone("Bip01 %s Toe0" % n)
+		if n != "" and f >= 0 and t >= 0: _contact.append([q, f, t, (to * focus_sk.get_bone_global_rest(f).origin).y, (to * focus_sk.get_bone_global_rest(t).origin).y])
+		else: _contact.append([q])
+
+func _touch() -> void:
+	var to := _to_person(focus_sk); var mid := Vector3.ZERO; var feet := 0
+	for c in _contact:
+		var q: MeshInstance3D = c[0]; var m: ShaderMaterial = q.material_override
+		if c.size() == 1: q.position = Vector3(mid.x / maxi(feet, 1), 0.006, mid.z / maxi(feet, 1)); m.set_shader_parameter("dark", 0.30); continue
+		var f := to * focus_sk.get_bone_global_pose(c[1]).origin; var t := to * focus_sk.get_bone_global_pose(c[2]).origin
+		var up := maxf(minf(f.y - c[3], t.y - c[4]), 0.0); var way := Vector2(t.x - f.x, t.z - f.z)
+		q.position = Vector3(lerpf(f.x, t.x, 0.55), 0.009, lerpf(f.z, t.z, 0.55)); q.rotation.y = atan2(way.x, way.y)
+		m.set_shader_parameter("dark", 0.72 * smoothstep(0.13, 0.0, up)); mid += q.position; feet += 1
 
 ## The eyelids: shut for a moment every few seconds. Their bones sit at the lids' edges, so the upper one goes down to the
 ## lower one, over the front of the eye.
@@ -333,7 +355,7 @@ func _find_curl() -> void:
 			for j in 3:
 				var b := focus_sk.find_bone("Bip01 %s Finger%d%s" % [sd, f, "" if j == 0 else str(j)]); var g := focus_sk.get_bone_global_rest(b)
 				var way: Vector3 = at.call("Finger%d2" % f) - at.call("Finger%d" % f)
-				_curl.append([b, (g.basis.orthonormalized().inverse() * way.cross(palm)).normalized(), [0.05, 0.11, 0.08][j] * (0.8 + 0.16 * f)])
+				_curl.append([b, (g.basis.orthonormalized().inverse() * way.cross(palm)).normalized(), [0.10, 0.20, 0.13][j] * (0.8 + 0.16 * f)])
 
 var _blink_t := 0.0
 var _amp := 0.0       # how much she is walking, 0..1

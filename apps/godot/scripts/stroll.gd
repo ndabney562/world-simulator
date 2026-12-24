@@ -10,6 +10,10 @@ const CURVE := 4.0      # seconds of the curve, with the slowing before it and t
 const SLOW := 0.86      # how fast the steps go in it, of the walk's own pace
 const SHORT := 0.3      # how much shorter they get
 const WIDE := 1.1       # metres: the way back lies less than this to the right of the way out, whoever walks it: away from the kerb
+const LIVELY := 1.4      # how much wider the chest goes about its middle than the recordings have it
+const SWING := 1.2       # and the upper arms
+const EASY := 0.72       # the forearms and hands go less far, or the elbow folds as in a march
+const CLOSE := 0.06      # radians the arms hang nearer the body
 const BACK_BY := 1.05   # metres of the curve taken as behind them
 const LEGS := ["L", "R"]
 var mo: Motion
@@ -25,7 +29,7 @@ var ph := PackedFloat32Array()     # frames into the walk
 var hd := PackedFloat32Array()     # how far round they have come
 var tight := PackedFloat32Array()  # 0 walking on .. 1 in the curve
 var tread := [PackedFloat32Array(), PackedFloat32Array()]   # per foot: how far it is turned from the way the hips have come
-var _mean: Array = []; var _chain := [[], []]; var _upper := {}
+var _mean: Array = []; var _chain := [[], []]; var _upper := {}; var _arms := {}; var _wide := {}
 
 func _init(m: Motion, clips: Dictionary, cycles := 4, seed_ := 0) -> void:
 	mo = m; clip_ = clips["walk"][seed_ % clips["walk"].size()]
@@ -36,6 +40,8 @@ func _init(m: Motion, clips: Dictionary, cycles := 4, seed_ := 0) -> void:
 	for i in names.size():   # what goes first into the curve, and by how much of the head's lead
 		if i in _chain[0] or i in _chain[1]: continue
 		_upper[i] = {"Bip01 Spine1": 0.25, "Bip01 Spine2": 0.4, "Bip01 Neck": 0.7}.get(names[i], 0.4 if _is_arm(names[i]) else 1.0)
+		if _upper[i] < 0.5: _wide[i] = LIVELY if not _is_arm(names[i]) else (SWING if "Clavicle" in names[i] or "UpperArm" in names[i] else EASY)
+		if _is_arm(names[i]) and not "Clavicle" in names[i]: _arms[i] = -1.0 if " L " in names[i] else 1.0   # facing +Z, left is +X
 	_mean = mo.turns(clip_, 0.0, spin0)   # the middle of the stride, which shorter steps keep closer to
 	for f in range(1, wn): _mean = Motion.mix(_mean, mo.turns(clip_, f, spin0), 1.0 / (f + 1.0))
 	# The curve takes the frames it takes; the straight before it fills up whole strides, so that the walk runs on into the next half.
@@ -60,6 +66,11 @@ func _init(m: Motion, clips: Dictionary, cycles := 4, seed_ := 0) -> void:
 func _path(u: float) -> Vector3:
 	if u < 0.0: return leg - _at(even, u + half)
 	return _at(even, u) if u <= half else leg - _at(even, u - half)
+
+static func _wider(q: Quaternion, k: float) -> Quaternion:
+	if q.w < 0.0: q = -q
+	var v := Vector3(q.x, q.y, q.z); var l := v.length()
+	return Quaternion(v / l, 2.0 * atan2(l, q.w) * k) if l > 1e-5 else q
 
 static func _is_arm(b: String) -> bool:
 	for w in ["Clavicle", "Arm", "arm", "Hand", "Finger"]: if w in b: return true
@@ -133,6 +144,8 @@ func at(t: float) -> Array:
 	var u := fposmod(t - late, half * 2.0); var second := u >= half
 	if second: u -= half
 	var k := _num(tight, u); var h := _num(hd, u); var pose := _stride(_num(ph, u), k)
+	for i in _wide:   # chest, shoulders and arms swing about their middle; the head stays level
+		pose[i + 1] = (_mean[i + 1] as Quaternion) * _wider((_mean[i + 1] as Quaternion).inverse() * (pose[i + 1] as Quaternion), _wide[i])
 	if k > 0.0:
 		for f in 2:   # the leg turned about the line from hip to toe, so the foot stays where it is
 			var top := _down(pose, f, 2); var toe := _down(pose, f, 5); var q := Quaternion((top - toe).normalized(), _num(tread[f], u))
@@ -143,6 +156,7 @@ func at(t: float) -> Array:
 	var pel: int = Motion.info()["bones"].find("Bip01 Pelvis") + 1
 	pose = _spin(pose, h); var d: Vector3 = (pose[pel] as Quaternion) * Vector3.BACK; var face := atan2(d.x, d.z)
 	var e := _at(even, u); pose = _spin(pose, -face)
+	for i in _arms: pose[i + 1] = Quaternion(Vector3.BACK, _arms[i] * CLOSE) * (pose[i + 1] as Quaternion)
 	var off := (_at(way, u) - e).rotated(Vector3.UP, -face); pose[0] = Vector3(off.x, (pose[0] as Vector3).y, off.z)
 	if second: face += PI; e = leg - e
 	return [pose, face, e - from_, 1.0 - 0.4 * k]
@@ -156,8 +170,17 @@ func glance(p: Array, t: float, k_: float) -> Array:
 	var neck := names.find("Bip01 Neck"); var head := names.find("Bip01 Head"); var nose := names.find("Bip01 MNose")
 	if neck >= 0: out[neck + 1] = Quaternion(Vector3.UP, a * 0.4) * (p[neck + 1] as Quaternion)
 	if head >= 0:
-		for j in range(head, maxi(head, nose) + 1): out[j + 1] = Quaternion(Vector3.UP, a) * (p[j + 1] as Quaternion)
+		var nod := lerpf(_down_by(i - 1.0), _down_by(i), s) * k_; var q := Quaternion(Vector3.UP, a) * Quaternion(Vector3.RIGHT, nod)
+		for j in range(head, maxi(head, nose) + 1): out[j + 1] = q * (p[j + 1] as Quaternion)
+		# The eyes are there first, and rest a little further round than the head does.
+		var eye := lerpf(_look(i - 1.0), _look(i), smoothstep(0.0, 0.09, t - i * 3.4)) * 1.25 * k_ - a
+		for b in ["Bip01 REye", "Bip01 LEye"]:
+			var j := names.find(b)
+			if j >= 0: out[j + 1] = Quaternion(Vector3.UP, clampf(eye, -0.38, 0.38)) * (out[j + 1] as Quaternion)
 	return out
+
+## How far down they look with glance i: now and then at the pavement ahead (facing +Z, a turn about +X is a nod).
+static func _down_by(i: float) -> float: return 0.02 + 0.15 * smoothstep(0.55, 0.9, fposmod(sin(i * 39.425 + 1.7) * 24634.6345, 1.0))
 
 static func _look(i: float) -> float:
 	var r := fposmod(sin(i * 12.9898 + 4.1) * 43758.5453, 1.0)

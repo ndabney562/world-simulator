@@ -45,7 +45,7 @@ static func crossings(lines: Array, c: Vector2) -> Array:
 ## kerb: Callable(ground point) -> metres from the nearest kerb, 0 in the road. gy: height of the pavement (m).
 ## Returns {} or {"v", "n", "uv" (the mesh, model units), "img" (its picture), "posts" (ground points)}.
 static func build(lines: Array, c: Vector2, unit_m: float, gy: float, kerb: Callable, americas: bool) -> Dictionary:
-	var v := PackedVector3Array(); var n := PackedVector3Array(); var uv := PackedVector2Array()
+	var v := PackedVector3Array(); var n := PackedVector3Array(); var uv := PackedVector2Array(); var foot := PackedVector2Array()
 	var names := []; var posts := PackedVector2Array()
 	var full := Vector2(CELL * Vector2i(COLS, ROWS)); var bare := Vector2(CELL * Vector2i(COLS - 1, ROWS - 1) + CELL / 2) / full
 	var at := func(g: Vector2, y: float) -> Vector3: return Vector3(g.y, gy + y, -g.x) / unit_m
@@ -84,8 +84,9 @@ static func build(lines: Array, c: Vector2, unit_m: float, gy: float, kerb: Call
 					var r: Vector2 = d * f   # the reader's right hand
 					var from: Vector2 = g + d * (0.04 + (0.0 if f > 0.0 else BLADE.x)) + o * f * 0.012; var to: Vector2 = from + r * BLADE.x
 					quad.call([at.call(from, y + BLADE.y), at.call(to, y + BLADE.y), at.call(to, y), at.call(from, y)], Vector3(o.y, 0.0, -o.x) * f, cell)
+			while foot.size() < v.size(): foot.append(Vector2(g.y, -g.x) / unit_m)
 	if posts.is_empty(): return {}
-	return {"v": v, "n": n, "uv": uv, "posts": posts, "names": names, "img": picture(names, Color(0.0, 0.30, 0.17) if americas else Color(0.05, 0.12, 0.33))}
+	return {"v": v, "n": n, "uv": uv, "foot": foot, "posts": posts, "names": names, "img": picture(names, Color(0.0, 0.30, 0.17) if americas else Color(0.05, 0.12, 0.33))}
 
 ## The blades' faces: white on the place's colour, inside a thin white border.
 static func picture(names: Array, plate: Color) -> Image:
