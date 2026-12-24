@@ -7,6 +7,7 @@ void vertex() {
 	vec2 q = MODEL_MATRIX[3].xz; float t = dot(q, cam_xz) / max(dot(cam_xz, cam_xz), 1e-6);
 	float side = length(q - cam_xz * t) / max(length(cam_xz), 1e-6);
 	v_gone = IN_SHADOW_PASS ? 0.0 : near_cut * smoothstep(0.05, 0.25, t) * (1.0 - smoothstep(0.14, 0.26, side));
+	v_gone = smoothstep(0.0, 0.75, v_gone);   // gone for good well before the middle: a few dots left would draw its outline
 	VERTEX *= step(v_gone, 0.99);
 }
 void fragment() {

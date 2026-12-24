@@ -4,7 +4,7 @@ class_name StreetNet
 ## cars, street lamps and the people on the pavements. Built on a worker with the rest of the city.
 const HALF := 300.0        # metres either side of the anchor
 const N := 512             # pixels of the kerb map
-const PAD := 7.0           # the kerb map is filled this far outside the road
+const PAD := 10.0          # the kerb map is filled this far outside the road
 const DRIVE := ["motorway", "trunk", "primary", "secondary", "tertiary", "minor", "service"]
 const PROPS := ["hydrant", "bins", "bags", "cabinet", "bike", "meter", "news", "planter", "board", "guard"]   # the first four are photographed (facade.gd), the rest furniture.gd
 const PROPS_R := 80.0      # hydrants, bins and the like stand this near the person: smaller than a few pixels beyond
@@ -358,7 +358,7 @@ static func _furnish(props: Dictionary, r: Array, sg: float, c: Vector2, unit_m:
 	while s < cum[-1]:   # against the houses: out from the kerb until there is no more pavement
 		var a := at(ln, cum, s); var sd: Vector2 = Vector2(-a[1].y, a[1].x) * sg; var w := 1.5
 		while w < 7.0 and clear.call(a[0] + sd * (hw + w)): w += 0.25
-		var kind := "planter" if rng.randf() < 0.65 else "board"; var p: Vector2 = a[0] + sd * (hw + w - (0.75 if kind == "planter" else 1.05))
+		var kind := "planter" if rng.randf() < 0.65 else "board"; var p: Vector2 = a[0] + sd * (hw + w - (0.75 if kind == "planter" else 1.35))
 		if w > 2.9 and w < 7.0 and free.call(p, s, 0.5) and _apart(p, taken, 1.4): taken.append(p); put.call(kind, p, sd, 0.0 if kind == "planter" else PI * 0.5 + rng.randf_range(-0.2, 0.2))
 		s += rng.randf_range(5.0, 11.0)
 

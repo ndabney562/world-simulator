@@ -307,7 +307,7 @@ static func meshes(unit_m: float, bmat: ShaderMaterial, mats: Array) -> Dictiona
 	for f in ["facade", "escape", "stair", "aircon", "facade-far", "escape-far", "stair-far", "aircon-far"]:
 		var root: Node = load("res://assets/kit/%s.glb" % f).instantiate()
 		for n: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
-			var mesh: Mesh = n.mesh.duplicate()
+			var mesh: Mesh = _capped(n.mesh) if n.name == "base" else n.mesh.duplicate()
 			for i in mesh.get_surface_count():
 				var src: BaseMaterial3D = mesh.surface_get_material(i); var nm := src.resource_name
 				if not made.has(nm):
@@ -323,6 +323,25 @@ static func meshes(unit_m: float, bmat: ShaderMaterial, mats: Array) -> Dictiona
 			out[String(n.name) + ("-far" if f.ends_with("-far") else "")] = mesh
 		root.free()
 	return out
+
+## The kit's stone base is a strip open at both ends; closed here, back to the mapped wall, for where a shop starts beside it.
+static func _capped(src: Mesh) -> ArrayMesh:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var A: Array = src.surface_get_arrays(0); var V: PackedVector3Array = A[Mesh.ARRAY_VERTEX]; var U: PackedVector2Array = A[Mesh.ARRAY_TEX_UV]; var box := src.get_aabb()
+	var uv := func(p: Vector3) -> Vector2:   # the face's own picture at the corner of it nearest p
+		var best := 0
+		for i in V.size(): if V[i].distance_squared_to(p) < V[best].distance_squared_to(p): best = i
+		return U[best]
+	var z := box.end.z; var low: Vector2 = uv.call(Vector3(box.end.x, 0.0, z)); var high: Vector2 = uv.call(Vector3(box.end.x, box.end.y - 0.01, z)); var other: Vector2 = uv.call(Vector3(box.position.x, 0.0, z))
+	var per := (other - low) / box.size.x   # picture per metre along the wall
+	for x in [box.position.x, box.end.x]:
+		var out := signf(x - box.get_center().x); var q := []
+		for p in [[-OUT_M, 0.0], [z, 0.0], [z, box.end.y], [-OUT_M, box.end.y]]: q.append([Vector3(x, p[1], p[0]), (low if p[1] == 0.0 else high) + per * (z - p[0])])
+		for i in ([0, 2, 1, 0, 3, 2] if out < 0.0 else [0, 1, 2, 0, 2, 3]):
+			st.set_normal(Vector3(out, 0.0, 0.0)); st.set_tangent(Plane(0.0, 0.0, -out, 1.0)); st.set_uv(q[i][1]); st.add_vertex(q[i][0])
+	st.index()   # or the strip's own indices would leave the ends out
+	st.append_from(src, 0, Transform3D.IDENTITY); st.set_material(src.surface_get_material(0))
+	return st.commit()
 
 ## A rooftop or shop front piece's mesh with its material.
 static func roof_part(part: String, unit_m: float, mats: Array) -> Mesh:

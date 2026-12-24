@@ -63,6 +63,12 @@ void fragment() {
 		vec2 q = on_top ? pu : pm;
 		vec2 d = texelFetch(near_map, ivec2(clamp((q - near_rect.xy) / near_rect.z, 0.0, 0.999) * vec2(textureSize(near_map, 0))), 0).gb;
 		vec2 c = q - near_rect.xy - 0.5 * near_rect.z;
+		// A street grid is one grid: streets within 4 degrees of the middle one, or square to it, all share its direction,
+		// so joints run straight past small bends and meet at the corners.
+		vec2 grid = normalize(texelFetch(near_map, textureSize(near_map, 0) / 2, 0).gb + vec2(1.0e-5, 0.0));
+		float turn = dot(d, grid); float askew = dot(d, vec2(-grid.y, grid.x));
+		bool gridded = min(abs(turn), abs(askew)) < 0.07;
+		if (gridded) d = abs(turn) > abs(askew) ? grid * sign(turn) : vec2(-grid.y, grid.x) * sign(askew);
 		float along = dot(c, d); float across = dot(c, vec2(-d.y, d.x));
 		float big = g_fbm(q / 7.0); float mid = g_noise(q * 1.7);
 		vec2 dq = vec2(along, across);
@@ -82,7 +88,8 @@ void fragment() {
 		road = mix(road, vec3(0.05, 0.046, 0.042) * (0.7 + 0.6 * step(0.5, fract((mp.x + mp.y) * 9.0))), cover);
 		road *= mix(0.62, 1.0, smoothstep(0.0, 0.55, -e_road));
 		// Pavement: slabs or poured squares laid along the street, a stone kerb, gum and grime; then yards or paving to the walls.
-		vec2 su = mu.r > 6.0 ? c : vec2(along, across);   // a square is laid one way, not along each street round it
+		// On the grid all squares are laid one way; on any other street they are counted out from its own kerb.
+		vec2 su = gridded ? vec2(dot(c, grid), dot(c, vec2(-grid.y, grid.x))) : mu.r > 6.0 ? c : vec2(along, mu.r);
 		vec3 sl = textureGrad(t_slab, su / 2.4, dFdx(pm) / 2.4, dFdy(pm) / 2.4).rgb / M_SLAB;
 		vec3 co = textureGrad(t_walk, su / 2.0, dFdx(pm) / 2.0, dFdy(pm) / 2.0).rgb / M_WALK;
 		vec2 jq = abs(fract(su / 1.5) - 0.5) * 1.5;
@@ -126,7 +133,7 @@ void fragment() {
 		vec2 oq = (q - g_osm_rect.xy) / g_osm_rect.z;
 		vec4 om = texture(g_osm, oq);
 		// Well back from the street, open ground is lawn and paths, not bare paving, unless the map says it is a paved place.
-		float lawn =   /* street_net.PAD = 7 m is as far as the map reckons */  smoothstep(5.4, 6.6, mu.r) * (1.0 - smoothstep(0.1, 0.4, om.r * g_osm_rect.w));
+		float lawn =   /* street_net.PAD = 10 m is as far as the map reckons */  smoothstep(8.6, 9.8, mu.r) * (1.0 - smoothstep(0.1, 0.4, om.r * g_osm_rect.w));
 		lot = mix(lot, grass, lawn * 0.92);
 		lot = mix(lot, grass, g_osm_rect.w * om.g);
 		vec3 top = mix(walk, lot, smoothstep(3.5 - fw, 3.6 + fw, mu.r));

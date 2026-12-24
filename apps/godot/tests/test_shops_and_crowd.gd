@@ -53,5 +53,12 @@ func _initialize() -> void:
 	check(all == kinds * 10, "everyone is still there (%d)" % all)
 	for n in nodes: n.free()
 	city.free()
+	# The stone base is closed at both ends, facing out, or its hollow shows beside a shop.
+	var kit: Node = load("res://assets/kit/facade.glb").instantiate(); var arr := Facade._capped((kit.find_child("base", true, false) as MeshInstance3D).mesh).surface_get_arrays(0); kit.free()
+	var ends := {-1.0: 0, 1.0: 0}; var ix: PackedInt32Array = arr[Mesh.ARRAY_INDEX]; var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	for i in range(0, ix.size(), 3):
+		var out := (vs[ix[i + 2]] - vs[ix[i]]).cross(vs[ix[i + 1]] - vs[ix[i]]).normalized()   # fronts run clockwise
+		if absf(out.x) > 0.9 and signf(out.x) == signf(vs[ix[i]].x + 1.5): ends[signf(out.x)] += 1
+	check(ends[-1.0] == 2 and ends[1.0] == 2, "the stone base has both its ends (%s)" % ends)
 	print("shops_and_crowd_tests: ", "PASS" if fails == 0 else "%d FAILED" % fails)
 	quit(1 if fails else 0)

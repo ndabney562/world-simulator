@@ -76,8 +76,17 @@ vec3 mirrored(vec3 rw, vec3 dw, float low) {
 	float win = stripe(az * 5.0, 0.3, 0.7, wa * 5.0) * stripe(rw.y * 14.0, 0.25, 0.8, dw.y * 14.0);
 	vec3 opp = mix(vec3(0.22, 0.12, 0.085), vec3(0.30, 0.28, 0.25), smoothstep(0.40, 0.50, hs)) * (0.75 + 0.5 * hs) * mix(1.0, 0.35, win);
 	vec3 sky = mix(vec3(0.62, 0.70, 0.78), vec3(0.25, 0.42, 0.66), clamp(rw.y, 0.0, 1.0));
-	return mix(mix(vec3(0.20, 0.19, 0.18), opp, edge(rw.y, -0.01, 0.03 + dw.y)), sky, edge(rw.y, roofs, 0.03 + dw.y));
+	vec3 c = mix(mix(vec3(0.20, 0.19, 0.18), opp, edge(rw.y, -0.01, 0.03 + dw.y)), sky, edge(rw.y, roofs, 0.03 + dw.y));
+	// Street trees over it, and the parked cars along the bottom; both soft, as an old pane shows them.
+	float leaf = texture(t_plaster, vec2(az * 0.11, rw.y * 0.55)).g; float crown = 1.0 - smoothstep(0.10, 0.24, length(vec2((fract(az * 0.4) - 0.5) * 0.7, rw.y - 0.26 - 0.06 * hsh(floor(az * 0.4)))));
+	c = mix(c, vec3(0.045, 0.065, 0.028), 0.85 * crown * smoothstep(0.52, 0.66, leaf + 0.10 * crown));
+	float car = floor(az * 0.9); vec3 paint_ = hsh(car + 3.1) < 0.4 ? vec3(0.05) : hsh(car + 3.1) < 0.75 ? vec3(0.34, 0.35, 0.36) : vec3(0.10, 0.12, 0.17);
+	float body = edge(fract(az * 0.9), 0.08, 0.06 + wa) * (1.0 - edge(fract(az * 0.9), 0.92, 0.06 + wa));
+	return mix(c, paint_, 0.8 * body * edge(rw.y, -0.14, 0.03 + dw.y) * (1.0 - edge(rw.y, 0.0, 0.05 + dw.y)));
 }
+
+// The sides of a window's recess see half the sky at most, and dirt keeps there: darker than what faces the street.
+float recess(vec3 n, mat4 view) { return mix(1.0, 0.58, smoothstep(0.55, 0.95, abs(dot(n, normalize((view * vec4(bay_x, 0.0)).xyz))))); }
 
 void fragment() {
 	if (alpha < 0.999 && alpha < fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))))) discard;
@@ -95,17 +104,20 @@ void fragment() {
 		s = mix(vec3(1.0), s, (kind == 1 ? mix(0.95, 0.5, smoothstep(0.30, 0.55, wall.g)) : 1.0) * (1.0 - 0.75 * far_)); n = mix(n, vec3(0.5, 0.5, 1.0), far_);
 		// Rain streaks and soot: under the sills, and a slow change along the wall.
 		vec3 grime = tx.rgb / vec3(0.42, 0.18, 0.09);
+		// City paint is never white: pale walls are duller, warmer, and darker in long streaks where the rain runs.
+		float white_ = smoothstep(0.30, 0.55, wall.g); float soot = texture(t_plaster, vec2(mp.x * 0.45 + a * 7.0, mp.y * 0.05)).g;
+		wall *= mix(vec3(1.0), vec3(0.80, 0.765, 0.70) * mix(0.74, 1.06, smoothstep(0.45, 0.80, soot)), white_);
 		ALBEDO = wall * s * mix(vec3(1.0), clamp(grime, 0.6, 1.3), 0.6);
 		NORMAL_MAP = n;
 		TANGENT = normalize(bay_x); TANGENT = normalize((VIEW_MATRIX * vec4(TANGENT, 0.0)).xyz);
 		BINORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 	} else if (part_kind == 1) {
 		float l = dot(tx.rgb, vec3(0.333));
-		vec3 pale = vec3(0.50, 0.475, 0.42) * clamp(0.75 + l * 6.0, 0.7, 1.15);
+		vec3 pale = vec3(0.42, 0.39, 0.335) * clamp(0.75 + l * 6.0, 0.7, 1.15);
 		vec3 green = vec3(0.035, 0.07, 0.05) * clamp(0.6 + l * 14.0, 0.6, 1.6);
 		float pick = fract(a * 23.0);
 		ALBEDO = pick < 0.55 ? pale : pick < 0.78 ? mix(wall, vec3(0.40, 0.36, 0.30), 0.6) * clamp(0.75 + l * 6.0, 0.7, 1.15) : (pick < 0.88 ? green : tx.rgb);
-		NORMAL_MAP = texture(t_normal, UV).rgb; ROUGHNESS = 0.7; SPECULAR = 0.25;
+		NORMAL_MAP = texture(t_normal, UV).rgb; ROUGHNESS = 0.7; SPECULAR = 0.25; ALBEDO *= recess(NORMAL, VIEW_MATRIX);
 		// Old paint: greyer and streaked where rain runs, dirt on the ledges.
 		float run_ = texture(t_plaster, vec2(mp.x * 1.3, mp.y * 0.22)).g; ALBEDO *= mix(0.72, 1.08, smoothstep(0.35, 0.8, run_)) * mix(1.0, 0.78, clamp(normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz).y, 0.0, 1.0));
 	} else if (part_kind == 2) {
@@ -145,7 +157,7 @@ void fragment() {
 		ALBEDO = room * (1.0 - fr); EMISSION = room * lit * 0.4 + mir * fr * 1.05; ROUGHNESS = 0.12; SPECULAR = 0.02;   // its reflection is the one drawn above
 	} else if (part_kind == 3) {
 		float l = dot(tx.rgb, vec3(0.333));
-		ALBEDO = mix(wall, vec3(0.44, 0.41, 0.36), 0.55) * clamp(0.55 + l * 2.6, 0.55, 1.25);
+		ALBEDO = mix(wall, vec3(0.40, 0.365, 0.31), 0.55) * clamp(0.55 + l * 2.6, 0.55, 1.25) * recess(NORMAL, VIEW_MATRIX);
 		NORMAL_MAP = texture(t_normal, UV).rgb;
 	} else if (part_kind == 4) {
 		float l = dot(tx.rgb, vec3(0.333)); float pick = fract(a * 11.0);
@@ -224,13 +236,13 @@ void fragment() {
 					float off = (cx - hx) / dn; float d = dz + (cx - hx) * slip.x / (dn * dn); float y = p0.y + slip.y * d - base; if (d < 0.03) continue;
 					float rad; float tall;
 					if (trade == 0) { tall = 0.27 + 0.06 * r; rad = mix(0.041, 0.013, smoothstep(tall * 0.58, tall * 0.74, y)); }
-					else if (trade == 1) { tall = 1.62; rad = y < 0.10 ? 0.16 : y < 0.62 ? 0.02 + 0.13 * step(0.4, fract(r * 3.7)) * smoothstep(0.1, 0.6, y) : y < 1.38 ? 0.13 + 0.055 * abs(sin((y - 0.98) * 3.6)) : y < 1.44 ? 0.05 : 0.085 * sqrt(max(1.0 - pow((y - 1.53) / 0.10, 2.0), 0.0)); }
+					else if (trade == 1) { tall = 1.46; rad = y < 0.10 ? 0.16 : y < 0.62 ? 0.018 : y < 1.38 ? 0.13 + 0.055 * abs(sin((y - 0.98) * 3.6)) : 0.05; }   // a dress form: no head
 					else if (trade == 2) { tall = 0.12 + 0.16 * fract(r * 5.3); rad = 0.055 + 0.035 * fract(r * 11.0); if (y > tall - 0.02) rad *= 0.9; }
 					else { tall = 0.14; rad = 0.082 * sqrt(max(1.0 - pow((y - 0.07) / 0.075, 2.0), 0.0)); }
 					if (y < 0.0 || y > tall || abs(off) > rad) continue;
 					float across = off / rad; float lit = 0.35 + 0.65 * sqrt(1.0 - across * across); vec3 g;
 					if (trade == 0) { g = r < 0.45 ? vec3(0.022, 0.05, 0.022) : r < 0.7 ? vec3(0.10, 0.045, 0.012) : vec3(0.32, 0.30, 0.20); if (y > tall * 0.18 && y < tall * 0.46) g = mix(vec3(0.62, 0.58, 0.48), vec3(0.30, 0.05, 0.05), step(0.75, fract(r * 9.0))); if (y > tall * 0.88) g = vec3(0.25, 0.04, 0.05); g += 0.35 * smoothstep(0.12, 0.0, abs(across + 0.45)); }
-					else if (trade == 1) { g = y < 0.10 ? vec3(0.2) : y > 1.38 ? vec3(0.52, 0.48, 0.42) : y < 0.62 ? 0.06 + 0.3 * vec3(fract(r * 13.0), fract(r * 13.0), fract(r * 17.0)) : mix(vec3(fract(r * 23.0)) * 0.45 + 0.04, 0.05 + 0.4 * fract(vec3(r * 23.0, r * 37.0, r * 51.0)), 0.35); g *= 0.9 + 0.1 * sin(across * 9.0 + y * 6.0); }
+					else if (trade == 1) { g = y < 0.10 ? vec3(0.2) : y > 1.38 ? vec3(0.16, 0.12, 0.085) : y < 0.62 ? 0.06 + 0.3 * vec3(fract(r * 13.0), fract(r * 13.0), fract(r * 17.0)) : mix(vec3(fract(r * 23.0)) * 0.45 + 0.04, 0.05 + 0.4 * fract(vec3(r * 23.0, r * 37.0, r * 51.0)), 0.35); g *= 0.9 + 0.1 * sin(across * 9.0 + y * 6.0); }
 					else if (trade == 2) { g = r < 0.35 ? vec3(0.05, 0.08, 0.13) : r < 0.55 ? vec3(0.32, 0.06, 0.045) : r < 0.75 ? vec3(0.06, 0.13, 0.08) : vec3(0.36, 0.26, 0.15); if (abs(y / tall - 0.5) < 0.22) g = mix(g, vec3(0.62, 0.60, 0.54), 0.75); if (y > tall - 0.02) g = vec3(0.45, 0.43, 0.40); }
 					else { g = r < 0.4 ? vec3(0.55, 0.10, 0.05) : r < 0.6 ? vec3(0.60, 0.30, 0.03) : r < 0.8 ? vec3(0.28, 0.40, 0.06) : vec3(0.62, 0.48, 0.10); g += 0.12 * smoothstep(0.4, 0.0, length(vec2(across + 0.35, (y - 0.1) / 0.075))); }
 					room = g * lit * mix(1.25, 0.75, d); got = true;
@@ -238,8 +250,15 @@ void fragment() {
 			}
 			vec3 rw = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
 			vec3 mir = mirrored(rw, fwidth(rw), 0.16) * vec3(0.6 + 0.4 * edge(rw.y, 0.16, 0.2));
-			float fr = 0.15 + 0.65 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-			ALBEDO = room * 0.25 * (1.0 - fr); EMISSION = room * (0.35 + 0.25 * q3.x) * (1.0 - fr) + mir * fr; ROUGHNESS = 0.1; SPECULAR = 0.02;
+			// By day the street in the glass is brighter than the shop behind it.
+			float fr = 0.30 + 0.55 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+			vec3 inside = room * (0.20 + 0.14 * q3.x);
+			// Notices taped inside the pane, a few to a shop, faded; and dust and hand marks where rain never washes.
+			vec2 nc = vec2(p0.x / 0.42, (mp.y - 1.0) / 0.5); vec2 ni = floor(nc); float nr = hsh(dot(ni, vec2(12.9, 78.2)) + id * 311.0);
+			if (nr < 0.10 && ni.y >= 0.0 && ni.y < 2.0) { vec2 e = abs(fract(nc) - vec2(0.5, 0.5)) - vec2(0.26 + nr, 0.30); float on = 1.0 - edge(max(e.x, e.y), 0.0, px / 0.45);
+				vec3 sheet = (nr < 0.05 ? vec3(0.40, 0.385, 0.34) : nr < 0.075 ? vec3(0.30, 0.08, 0.05) : vec3(0.09, 0.16, 0.24)) * (1.0 - 0.45 * stripe(fract(nc.y) * 9.0, 0.2, 0.55, px * 18.0) * step(e.x, -0.05)); inside = mix(inside, sheet * 0.55, on); fr = mix(fr, fr * 0.6, on); }
+			float dust = 0.10 * smoothstep(0.9, 0.35, mp.y) + 0.05 * smoothstep(0.55, 0.8, texture(t_plaster, mp.xy * 0.7 + id).g);
+			ALBEDO = mix(room * 0.10 * (1.0 - fr), vec3(0.34, 0.31, 0.27), dust); EMISSION = (inside * (1.0 - fr) + mir * fr) * (1.0 - dust); ROUGHNESS = 0.1; SPECULAR = 0.02;
 		}
 	} else {
 		ALBEDO = tx.rgb; NORMAL_MAP = texture(t_normal, UV).rgb; ROUGHNESS = 0.55;
