@@ -101,7 +101,7 @@ void fragment() {
 		BINORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 	} else if (part_kind == 1) {
 		float l = dot(tx.rgb, vec3(0.333));
-		vec3 pale = vec3(0.60, 0.58, 0.53) * clamp(0.75 + l * 6.0, 0.7, 1.15);
+		vec3 pale = vec3(0.50, 0.475, 0.42) * clamp(0.75 + l * 6.0, 0.7, 1.15);
 		vec3 green = vec3(0.035, 0.07, 0.05) * clamp(0.6 + l * 14.0, 0.6, 1.6);
 		float pick = fract(a * 23.0);
 		ALBEDO = pick < 0.55 ? pale : pick < 0.78 ? mix(wall, vec3(0.40, 0.36, 0.30), 0.6) * clamp(0.75 + l * 6.0, 0.7, 1.15) : (pick < 0.88 ? green : tx.rgb);

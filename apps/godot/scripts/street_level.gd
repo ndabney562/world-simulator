@@ -124,6 +124,7 @@ func set_focus(k: String) -> void:
 	_set_overlay(person, vrim)
 	mo = Motion.new(focus_sk, _to_person(focus_sk))
 	_pose(focus_sk, focus_ids); stood = mo.now(); _turn_wrist(); mo.pose(stood); hand_m = _live_hand()
+	_find_lids(); _find_curl()
 	_leg = -1.0; _walk_for(rig.leg if rig != null else 0.0)
 	_place(0.0)
 
@@ -262,7 +263,7 @@ func _place(still: float) -> void:
 func animate_focus(l: float, dt: float) -> void:
 	_still = move_toward(_still, 0.0 if l > 0.3 else 1.0, dt * (1.6 if l > 0.3 else 3.2))
 	var s := smoothstep(0.0, 1.0, _still)
-	if rig != null and rig.leg != _leg:   # the street came in: taken up as they next stand where every round starts, and all rounds are alike there
+	if rig != null and rig.leg != _leg:   # the street came in: taken up with their next first steps, where every round starts, and all rounds are alike there
 		var u := fposmod(stroll_t, walk.half * 2.0)
 		if u < float(walk.parts[1][2]): stroll_t = u; _walk_for(rig.leg)
 	stroll_t += dt * (1.0 - s)
@@ -273,6 +274,7 @@ func animate_focus(l: float, dt: float) -> void:
 	mo.pose(p)
 	var lift := mo.feet() * (1.0 - s)
 	if absf(lift) > 1e-5: mo.pose(p, lift)
+	for c in _curl: focus_sk.set_bone_pose_rotation(c[0], focus_sk.get_bone_pose_rotation(c[0]) * Quaternion(c[1], c[2] * (1.0 - s)))
 	_blink_t += dt; _blink(_blink_t if dt > 0.0 else 0.0)
 	_place(maxf(s, smoothstep(0.3, -0.3, l)))   # however fast the dive, the hand is there for the camera
 	var off := turn(Vector3(stroll, 0.0, aside))
@@ -284,12 +286,54 @@ func animate_focus(l: float, dt: float) -> void:
 func _blink(t: float) -> void:
 	var i := floorf(t / 3.1); var at_ := t - i * 3.1 - fposmod(sin(i * 78.233) * 43758.5453, 1.0) * 2.6
 	var k := smoothstep(0.0, 0.07, at_) * smoothstep(0.24, 0.12, at_)
+	if _lid_mat != null: _lid_mat.set_shader_parameter("lid", k)
 	for sd in ["L", "R"]:
 		var top := focus_sk.find_bone("Bip01 %sEyeBlinkTop" % sd); var low := focus_sk.find_bone("Bip01 %sEyeBlinkBottom" % sd)
 		if top < 0 or low < 0: continue
 		var a := focus_sk.get_bone_rest(top).origin; var b := focus_sk.get_bone_rest(low).origin
 		focus_sk.set_bone_pose_position(top, a + ((b - a) * 0.8 + Vector3(0.0, 0.25 * a.distance_to(b), 0.0) * sin(k * PI * 0.75)) * k)
 		focus_sk.set_bone_pose_position(low, b + (a - b) * 0.1 * k)
+
+var _lid_mat: ShaderMaterial = null
+static var _lid_at := {}   # cast key -> [both upper lids' places in the photograph, their size]
+## Tells the head's shader where the upper lids are, so that a shut eye is skin (head.gdshader).
+func _find_lids() -> void:
+	_lid_mat = null; var mi := _first_mesh(person)
+	for si in mi.mesh.get_surface_count():
+		var h := mi.get_active_material(si) as ShaderMaterial
+		if h == null or not h.resource_name.ends_with("head"): continue
+		if not _lid_at.has(cast):
+			var arr := mi.mesh.surface_get_arrays(si); var bo = arr[Mesh.ARRAY_BONES]; var we = arr[Mesh.ARRAY_WEIGHTS]; var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+			var per: int = bo.size() / uv.size(); var at := []; var size := 0.0
+			for sd in ["L", "R"]:
+				var on: Array[Vector2] = []; var bone := "Bip01 %sEyeBlinkTop" % sd
+				for b in mi.skin.get_bind_count():
+					if String(mi.skin.get_bind_name(b)) != bone and mi.skin.get_bind_bone(b) != focus_sk.find_bone(bone): continue
+					for v in uv.size(): for j in per: if bo[v * per + j] == b and we[v * per + j] > 0.4: on.append(uv[v])
+				if on.is_empty(): continue
+				var mid := Vector2.ZERO
+				for q in on: mid += q / on.size()
+				for q in on: size = maxf(size, q.distance_to(mid))
+				at.append(mid)
+			_lid_at[cast] = [at, size]
+		var f: Array = _lid_at[cast]
+		if f[0].size() == 2 and f[1] < 0.1:
+			_lid_mat = h; h.set_shader_parameter("lids", Vector4(f[0][0].x, f[0][0].y, f[0][1].x, f[0][1].y)); h.set_shader_parameter("lid_r", f[1])
+
+var _curl := []   # per finger joint: [bone, the axis it bends on, radians]
+## A hand at rest is half closed, the little finger most; the recordings hold it open and flat.
+func _find_curl() -> void:
+	_curl = []
+	for sd in ["L", "R"]:
+		var at := func(b: String) -> Vector3: return focus_sk.get_bone_global_rest(focus_sk.find_bone("Bip01 %s %s" % [sd, b])).origin
+		if focus_sk.find_bone("Bip01 %s Finger42" % sd) < 0: continue
+		var axis: Vector3 = at.call("Finger2") - at.call("Hand"); var palm := axis.cross(at.call("Finger1") - at.call("Finger4")).normalized()
+		if palm.dot(at.call("Finger22") - at.call("Finger2")) < 0.0: palm = -palm   # fingers curl to the palm
+		for f in range(1, 5):
+			for j in 3:
+				var b := focus_sk.find_bone("Bip01 %s Finger%d%s" % [sd, f, "" if j == 0 else str(j)]); var g := focus_sk.get_bone_global_rest(b)
+				var way: Vector3 = at.call("Finger%d2" % f) - at.call("Finger%d" % f)
+				_curl.append([b, (g.basis.orthonormalized().inverse() * way.cross(palm)).normalized(), [0.16, 0.34, 0.24][j] * (0.8 + 0.16 * f)])
 
 var _blink_t := 0.0
 var _amp := 0.0       # how much she is walking, 0..1
@@ -552,7 +596,7 @@ func update(l: float, view_m: float, px_m: float, a: float) -> void:
 	var arriving := l < hi and _above
 	_above = l >= hi
 	if cast == "" or _force != "" or arriving: set_focus(_force if _force != "" else focus_pick(rig.anchor_g))
-	if arriving: stroll_t = float(walk.parts[2][2]) + 0.4   # found on their way, not standing about and turning round first
+	if arriving: stroll_t = float(walk.parts[2][2]) + 0.4   # found on their way, past their first steps
 	animate_focus(l, dt)
 	var sa := smoothstep(hi, hi - fade, l) * smoothstep(-1.6, -1.3, l)   # the street stays behind the hand until skin fills the view
 	# Away from the modelled block the street is the place's own, drawn by city_level from the map.

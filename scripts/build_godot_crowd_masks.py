@@ -16,6 +16,17 @@ M = {
     "male-adult-01": dict(skin=both((0, 100, 124, 184), (0, 240, 122, 400), (90, 340, 155, 400)), low=both((0, 0, 125, 101)), shoe=both((92, 275, 129, 400), (92, 345, 155, 400))),
     "male-adult-03": dict(skin=both((0, 340, 102, 400)), low=both((0, 0, 125, 178)), shoe=both((88, 285, 129, 400), (88, 362, 170, 400), (100, 155, 128, 300)), under=lambda r, g, b: r > g * 1.7),
 }
+# The next six, on a 340 x 340 picture. hand: skin whatever its colour; keep: worn as it is.
+at = lambda rs: [tuple(v * 400 / 340 for v in r) for r in rs]
+pair = lambda *rs: at([r for x0, y0, x1, y1 in rs for r in ((x0, y0, x1, y1), (340 - x1, y0, 340 - x0, y1))])
+M |= {
+    "male-adult-04": dict(skin=[], hand=pair((0, 283, 74, 340)), low=pair((0, 0, 99, 146)), shoe=pair((74, 205, 116, 340)), keep=at([(100, 285, 240, 340)]), under=lambda r, g, b: b > r * 1.5 and b > 90),
+    "male-adult-12": dict(skin=[], hand=pair((0, 283, 78, 340)), low=pair((0, 0, 102, 146)), shoe=pair((78, 205, 126, 312)), keep=at([(98, 0, 242, 28)])),
+    "male-adult-17": dict(skin=[], hand=pair((0, 287, 74, 340)), low=pair((0, 0, 98, 146)), shoe=pair((74, 238, 108, 340))),
+    "female-adult-08": dict(skin=pair((0, 92, 114, 182)), hand=pair((0, 0, 56, 92)), low=pair((0, 184, 108, 340)), shoe=pair((56, 0, 114, 100)), keep=at([(112, 262, 228, 340)])),
+    "female-adult-15": dict(skin=at([(150, 148, 190, 192)]), hand=pair((0, 0, 60, 92), (0, 245, 104, 292)), low=pair((0, 168, 107, 245)), shoe=pair((60, 0, 108, 97), (0, 292, 107, 340))),
+    "female-adult-17": dict(skin=pair((0, 95, 97, 182)) + at([(138, 128, 202, 190)]), hand=pair((0, 0, 60, 95)), low=pair((0, 184, 112, 340)), shoe=pair((60, 0, 112, 100)), keep=at([(112, 292, 228, 340)])),
+}
 lin = lambda v: ((v / 255 + 0.055) / 1.055) ** 2.4 if v > 10 else v / 3294.6
 inside = lambda rs, x, y: any(a <= x < c and b <= y < d for a, b, c, d in rs)
 means = {}
@@ -25,6 +36,8 @@ for name, m in M.items():
     for j in range(256):
         for i in range(256):
             r, g, b = px[i, j]; x, y = i * 400 / 256, j * 400 / 256
+            if inside(m.get("hand", []), x, y): q[i, j] = (255, 0, 0); continue
+            if inside(m.get("keep", []), x, y): continue
             if inside(m["skin"], x, y) and r > 80 and r > g * 1.12 and g > b * 0.98: q[i, j] = (255, 0, 0); continue
             if "under" in m and 125 < x < 275 and 150 < y < 300 and r + g + b > 40 and m["under"](r, g, b): continue   # the shirt under a jacket
             k = "low" if inside(m["low"], x, y) else None if inside(m["shoe"], x, y) else "top"

@@ -291,6 +291,20 @@ func _initialize() -> void:
 				lo_h[h] = minf(lo_h[h], x); hi_h[h] = maxf(hi_h[h], x)
 		check(slid / gone < 0.12, "%s: planted feet stay put (they slide %.0f%% of the way walked)" % [k, slid / gone * 100.0])
 		check(hi_h[0] - lo_h[0] > 0.18 and hi_h[1] - lo_h[1] > 0.18, "%s: both arms swing (%.2f and %.2f m)" % [k, hi_h[0] - lo_h[0], hi_h[1] - lo_h[1]])
+		# They come round at the end of their way on their feet: always walking, never spun on the spot, no foot dragged.
+		st.stroll_t = float(st.walk.parts[3][2]); st.animate_focus(1.5, 0.0); was = st.person.position - st.street.position
+		var faced: float = st.walk.at(st.stroll_t)[1]; var came := 0.0; var fastest := 0.0; slid = 0.0; gone = 0.0; var slowest := INF; var jump := 0.0
+		for i in int(float(st.walk.parts[3][3]) * 30.0) + 1:
+			var is_at: Vector3 = st.person.position - st.street.position; var at := []; var pace := Vector2(is_at.x - was.x, is_at.z - was.z).length(); gone += pace; was = is_at
+			var now_: float = st.walk.at(st.stroll_t)[1]; var by := angle_difference(faced, now_); faced = now_; came += by; fastest = maxf(fastest, absf(by) * 30.0)
+			for f in 2: at.append(st.person.transform * (st._to_person(st.focus_sk) * st.focus_sk.get_bone_global_pose(feet[f]).origin) - st.street.position)
+			if i > 0:
+				var m := [Vector2(at[0].x - last[0].x, at[0].z - last[0].z).length(), Vector2(at[1].x - last[1].x, at[1].z - last[1].z).length()]
+				slid += minf(m[0], m[1]); jump = maxf(jump, maxf(m[0], m[1])); slowest = minf(slowest, pace * 30.0)
+			last = at; st.animate_focus(1.5, 1.0 / 30.0)
+		print("TURN %s came %.2f rad, slid %.3f of %.2f m, slowest %.2f m/s, fastest yaw %.2f, foot max %.3f m/frame" % [k, came, slid, gone, slowest, fastest, jump])
+		check(absf(absf(came) - PI) < 0.35 and fastest < 4.5 and slowest > 0.2, "%s: walks round the turn (%.0f degrees, %.1f a second at most, never under %.2f m/s)" % [k, rad_to_deg(came), rad_to_deg(fastest), slowest])
+		check(slid < 0.35 and jump < 0.2, "%s: feet stay put in the turn (%.2f m slid in all, no step over %.2f m a frame)" % [k, slid, jump])
 	# Diving mid-walk, she stops where she is: the stroll freezes and the hand stays on the focus
 	# while her legs settle.
 	st.set_focus("r2"); st.set_focus("r0")

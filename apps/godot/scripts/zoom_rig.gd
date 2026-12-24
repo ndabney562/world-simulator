@@ -124,7 +124,9 @@ static func make_sun() -> DirectionalLight3D:
 	light.light_energy = 1.55; light.light_color = Color(1.0, 0.88, 0.72)
 	light.shadow_enabled = true; light.directional_shadow_max_distance = 80.0
 	light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	light.shadow_blur = 1.5; light.shadow_bias = 0.03; light.shadow_normal_bias = 1.2
+	# The finer of the two maps has to reach past the person, who is CAM_DIST away, to the shop fronts beside them.
+	light.directional_shadow_split_1 = 0.24; light.directional_shadow_blend_splits = true
+	light.shadow_blur = 2.2; light.shadow_bias = 0.03; light.shadow_normal_bias = 1.2
 	return light
 
 ## Sky, ambient, tone and haze. Mobile renderer: no SSAO or SSR, so contact shading is in the shaders.

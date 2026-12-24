@@ -6,7 +6,7 @@ body_normal, head_color, head_normal and, where it has one, opacity_color (.tga)
   assets/people/<name>.glb           the whole model, its pictures reduced (1024 px colour, 512 px normal and hair)
   assets/crowd/<name>.glb, -far.glb  the same body thinned for the crowd, still in its T-pose, without pictures
   assets/crowd/<name>_parts.png      which parts of the body picture are skin (r), trousers or skirt (g) and top (b),
-                                     told by the bones each patch hangs on, and its garments' brightness in parts.json
+                                     told by the bones each patch hangs on, and its garments' brightness in parts.json (a first draft: run build_godot_crowd_masks.py after it for clean edges)
 Then, once Godot has imported them: scripts/pack_godot_round.gd and scripts/pack_godot_motion.gd.
 """
 import json, os, subprocess, sys

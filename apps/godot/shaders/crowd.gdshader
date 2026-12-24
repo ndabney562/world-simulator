@@ -65,7 +65,7 @@ void vertex() {
 	mat3 spin = mat3(vec3(cos(face), 0.0, -sin(face)), vec3(0.0, 1.0, 0.0), vec3(sin(face), 0.0, cos(face)));
 	VERTEX = spin * (m * vec4(VERTEX, 1.0)).xyz * tall * grow + vec3(at.x, 0.0, at.y);
 	if (phone > 0.5 && (walk || clip.z < 0.5)) VERTEX = vec3(at.x, 0.0, at.y);   // no phone in this hand: folded to a point
-	near_fade = eye_d > 0.0 ? smoothstep(0.30, 0.50, distance((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, eye) / eye_d) : 1.0;
+	near_fade = eye_d > 0.0 ? smoothstep(0.38, 0.45, distance((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, eye) / eye_d) : 1.0;
 	NORMAL = normalize(spin * mat3(m) * NORMAL);
 	dye = vec3(fract(rnd * 17.3), fract(rnd * 47.9), fract(rnd * 83.3));
 	shade = fract(rnd * 31.1);

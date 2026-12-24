@@ -1,117 +1,154 @@
 class_name Stroll
-## The person in view, going about on the pavement in recorded motion: they stand a while, turn right round, walk on,
-## slow and stop; then the same the other way, back to where they were. Everything is a function of the time t, so
-## the round closes exactly and any moment can be asked for. The feet stay where the recording planted them: the
-## figure's way along the pavement is the recorded hips' own way, only evened out.
-const BLEND := 0.35     # seconds from one clip into the next
+## The person in view, going about on the pavement in recorded motion: they walk down it, slow, come round in a tight
+## curve on short steps, and walk back; then the same at the other end. Everything is a function of the time t, so the
+## round closes exactly and any moment can be asked for. There is no recording of walking round a curve, so it is made
+## from the walk: the steps shorten, the whole figure comes round about whichever foot is on the ground, that foot
+## keeps the way it was put down (the leg turns in the hip over it), and the head and then the chest go first.
 const EVEN := 0.45      # seconds the hips' way is evened over, so the view does not sway with every step
+const CURVE := 4.4      # seconds of the curve, with the slowing before it and the picking up after
+const SLOW := 0.86      # how fast the steps go in it, of the walk's own pace
+const SHORT := 0.5      # how much shorter they get
+const BACK_BY := 0.75   # metres of the curve taken as behind them
+const LEGS := ["L", "R"]
 var mo: Motion
-var parts := []         # one half: [clip, first frame in it, start time, seconds, heading before it, frames a second]
-var half := 0.0         # seconds of one half (a stand, a turn, a walk, a stop)
+var clip_ := ""; var spin0 := 0.0  # the walk, and the turn that has it go along -Z
+var parts := []         # one half: [clip, first frame in it, start time, seconds]; the first two are the steps out of the last curve, the last the next one
+var half := 0.0         # seconds of one half
+var late := 0.0         # how long before the straight a round begins
+var from_ := Vector3.ZERO          # and where
 var way := PackedVector3Array()    # the hips over one half, 30 a second, in the frame the half starts in
 var even := PackedVector3Array()   # the same, evened out
 var leg := Vector3.ZERO            # where a half ends
-var idles: Array = []
+var ph := PackedFloat32Array()     # frames into the walk
+var hd := PackedFloat32Array()     # how far round they have come
+var tight := PackedFloat32Array()  # 0 walking on .. 1 in the curve
+var tread := [PackedFloat32Array(), PackedFloat32Array()]   # per foot: how far it is turned from the way the hips have come
+var _mean: Array = []; var _chain := [[], []]; var _upper := {}
 
 func _init(m: Motion, clips: Dictionary, cycles := 4, seed_ := 0) -> void:
-	mo = m; idles = clips["idle"]
-	var walk: String = clips["walk"][seed_ % clips["walk"].size()]; var turn: String = clips["turn"]; var stop: String = clips["stop"]
-	var wn := int(Motion.clip(walk)["frames"]); var tn := int(Motion.clip(turn)["frames"]); var sn := int(Motion.clip(stop)["frames"])
-	# Where the turn's last steps run into the walk, and the walk into the stop's first: the closest poses.
-	var ta := _meet(turn, range(int(tn * 0.55), tn - 2), walk, wn); var sa := _meet(stop, range(1, int(sn * 0.4)), walk, wn)
-	var stand := 1.8; var w0: int = ta[1]; var steps := cycles * wn + posmod(int(sa[1]) - w0, wn)
-	var hw := _head(walk, 0.0)
-	parts = [["", 0.0, 0.0, stand, 0.0]]
-	var tl: float = ta[0] / 30.0
-	# Facing +Z at the start; the turn leaves them facing the way the walk goes.
-	parts.append([turn, 0.0, stand, tl, 0.0])
-	parts.append([walk, float(w0), stand + tl, steps / 30.0, 0.0])
-	parts.append([stop, float(sa[0]), stand + tl + steps / 30.0, (sn - 1 - int(sa[0])) / 30.0, 0.0])
-	half = stand + tl + steps / 30.0 + float(parts[3][3])
-	# Each clip is turned so that it goes on the way the one before it was going.
-	parts[2][4] = PI - hw; parts[1][4] = PI - _head(turn, ta[0]); parts[3][4] = PI - _head(stop, sa[0])
-	_trace()
-
-## The way walk or turn k is heading at frame f: the way the hips go in a walk, else the way they face.
-static func _face(k: String, f: float) -> float:
-	var c := Motion.clip(k); var i: int = Motion.info()["bones"].find("Bip01 Pelvis"); var n := int(c["frames"])
-	var q := Motion._q(int(c["row"]) + clampi(int(f), 0, n - 1), i); var d := q * Vector3.BACK
-	return atan2(d.x, d.z)
-
-func _head(k: String, f: float) -> float:
-	var c := Motion.clip(k); var n := int(c["frames"])
-	if not c["once"]: return atan2(c["way"][0], c["way"][1])
-	var a := Motion._off(int(c["row"]) + clampi(int(f) - 10, 0, n - 1)); var b := Motion._off(int(c["row"]) + clampi(int(f) + 10, 0, n - 1)); var d := b - a
-	return atan2(d.x, d.z)
-
-func _meet(k: String, fs: Array, walk: String, wn: int) -> Array:
-	var best := [fs[0], 0]; var bd := INF; var hw := _head(walk, 0.0)
-	for f in fs:
-		var a: Array = mo.turns(k, f, -_head(k, f))
-		for w in wn:
-			var b: Array = mo.turns(walk, w, -hw); var d := 0.0
-			for i in range(1, a.size()): d += 1.0 - absf((a[i] as Quaternion).dot(b[i]))
-			if d < bd: bd = d; best = [f, w]
-	return best
-
-## The hips' place at local time u of a half, before evening: each clip carries on where the last one left them.
-func _trace() -> void:
-	var n := int(half * 30.0) + 1; way.resize(n); var at := Vector3.ZERO; var last := Vector3.ZERO; var lp := -1
+	mo = m; clip_ = clips["walk"][seed_ % clips["walk"].size()]
+	var c := Motion.clip(clip_); var wn := int(c["frames"]); spin0 = PI - atan2(c["way"][0], c["way"][1])
+	var names: Array = Motion.info()["bones"]
+	for f in 2:
+		for b in ["Pelvis", "Spine", "%s Thigh", "%s Calf", "%s Foot", "%s Toe0"]: _chain[f].append(names.find("Bip01 " + (b % LEGS[f] if "%" in b else b)))   # the thighs hang from the lowest spine bone
+	for i in names.size():   # what goes first into the curve, and by how much of the head's lead
+		if i in _chain[0] or i in _chain[1]: continue
+		_upper[i] = {"Bip01 Spine1": 0.25, "Bip01 Spine2": 0.4, "Bip01 Neck": 0.7}.get(names[i], 0.4 if _is_arm(names[i]) else 1.0)
+	_mean = mo.turns(clip_, 0.0, spin0)   # the middle of the stride, which shorter steps keep closer to
+	for f in range(1, wn): _mean = Motion.mix(_mean, mo.turns(clip_, f, spin0), 1.0 / (f + 1.0))
+	# The curve takes the frames it takes; the straight before it fills up whole strides, so that the walk runs on into the next half.
+	var cn := int(CURVE * 30.0); var took := 0.0; var k := PackedFloat32Array(); k.resize(cn)
+	for i in cn:
+		var u := i / float(cn); k[i] = smoothstep(0.0, 0.26, u) * smoothstep(1.0, 0.74, u); took += lerpf(1.0, SLOW, k[i])
+	var sn := cycles * wn - int(ceilf(took)) % wn
+	var over := ceilf((sn + took) / wn) * wn - sn - took   # under a frame, spread over the curve
+	var n := sn + cn + 1; half = (n - 1) / 30.0
+	ph.resize(n); tight.resize(n); hd.resize(n); var at_ := 0.0
 	for i in n:
-		var u := i / 30.0; var k := _part(u); var p: Array = parts[k]; var here := Vector3.ZERO
-		if k > 0:
-			var f: float = p[1] + (u - p[2]) * 30.0; var c := Motion.clip(p[0]); var r := mo._row(p[0], f)
-			here = Motion._off(int(r.x)).lerp(Motion._off(int(r.y)), r.z)
-			if not c["once"]:
-				var g := f / float(c["frames"]); here += Vector3(c["way"][0], 0.0, c["way"][1]) * g
-				if int(r.y) < int(r.x): here = Motion._off(int(r.x)) + Vector3(c["way"][0], 0.0, c["way"][1]) * g   # the loop's seam
-			here = here.rotated(Vector3.UP, p[4]) * mo.hip; here.y = 0.0
-		if k != lp: last = here; lp = k
-		at += here - last; last = here; way[i] = at
+		ph[i] = at_; tight[i] = k[i - sn] if i >= sn and i < n - 1 else 0.0
+		at_ += 1.0 if i < sn else lerpf(1.0, SLOW, tight[i]) + over / cn
+	# They swing out a little first, as anyone does to turn in a narrow place: by as much as brings them back onto their own line.
+	var lo := 0.0; var hi := 1.3
+	for g in 11:
+		var mid := (lo + hi) * 0.5; _trace(sn, cn, mid)
+		if way[n - 1].x < 0.0: lo = mid
+		else: hi = mid
+	_even()
+	# A round begins as they come out of the curve, half a metre behind the spot they are found on: they never go further back.
+	while late < CURVE * 0.4 and _path(-late).z < BACK_BY: late += 1.0 / 30.0
+	from_ = _path(-late); var a := maxf(late, 0.6)
+	parts = [[clip_, 0.0, 0.0, 0.4], [clip_, 0.0, 0.4, a - 0.4], [clip_, 0.0, a, sn / 30.0 + late - a], [clip_, float(sn), sn / 30.0 + late, CURVE]]
+
+## The evened way at time u from the start of a half's straight, going on into the half before and the half after.
+func _path(u: float) -> Vector3:
+	if u < 0.0: return leg - _at(even, u + half)
+	return _at(even, u) if u <= half else leg - _at(even, u - half)
+
+static func _is_arm(b: String) -> bool:
+	for w in ["Clavicle", "Arm", "arm", "Hand", "Finger"]: if w in b: return true
+	return false
+
+## The walk's pose at frame f with its steps shortened by how tight the curve is, going along -Z.
+func _stride(f: float, k: float) -> Array: return Motion.mix(mo.turns(clip_, f, spin0), _mean, SHORT * k)
+
+## Where a joint down leg f is from the hips' middle, in pose p.
+func _down(p: Array, f: int, joints: int) -> Vector3:
+	var v := Vector3.ZERO
+	for j in joints:
+		var a: int = mo.ids[_chain[f][j]]; var b: int = mo.ids[_chain[f][j + 1]]
+		v += (p[_chain[f][j] + 1] as Quaternion) * (mo.up * mo.sk.get_bone_global_rest(b).origin - mo.up * mo.sk.get_bone_global_rest(a).origin)
+	return v
+
+## The hips' way over a half, frame by frame, from the foot on the ground: it stays, so they go where it sends them.
+func _trace(sn: int, cn: int, out: float) -> void:
+	var n := ph.size(); way.resize(n); way[0] = Vector3.ZERO; var toes := []
+	for i in n:
+		var u := clampf((i - sn) / float(cn), 0.0, 1.0)
+		hd[i] = PI * smootherstep(0.28, 0.86, u) - out * smoothstep(0.08, 0.30, u) * smoothstep(0.66, 0.34, u)
+		var p := _stride(ph[i], tight[i]); toes.append([_down(p, 0, 5), _down(p, 1, 5)])
+	var on := [PackedFloat32Array(), PackedFloat32Array()]
+	for i in n:
+		var j := mini(i + 1, n - 1); var q := j - 1
+		var d: float = ((toes[j][0] - toes[q][0]) - (toes[j][1] - toes[q][1])).z   # they go along -Z: the foot on the ground goes back, +Z
+		var w := smoothstep(-0.012, 0.012, d); on[0].append(w); on[1].append(1.0 - w)
+	for i in n - 1:
+		var step := Vector3.ZERO
+		for f in 2: step += (toes[i][f].rotated(Vector3.UP, hd[i]) - toes[i + 1][f].rotated(Vector3.UP, hd[i + 1])) * on[f][i]
+		way[i + 1] = way[i] + Vector3(step.x, 0.0, step.z)
 	leg = way[n - 1]
-	even.resize(n); var h := int(EVEN * 30.0)
-	for i in n:
-		var s := Vector3.ZERO; var cnt := 0
-		for j in range(-mini(h, mini(i, n - 1 - i)), mini(h, mini(i, n - 1 - i)) + 1): s += way[i + j]; cnt += 1
-		even[i] = s / cnt
+	# A foot stands the way the hips face half way through its time on the ground, and swings round to the next.
+	for f in 2:
+		var mids := []; var from := -1
+		for i in n + 1:
+			var down: bool = i < n and on[f][i] > 0.5
+			if down and from < 0: from = i
+			if not down and from >= 0:
+				mids.append([from, i - 1, hd[(from + i - 1) / 2]]); from = -1
+		var a := PackedFloat32Array(); a.resize(n); var g := 0
+		for i in n:
+			while g < mids.size() - 1 and i > mids[g][1]: g += 1
+			var h: float = mids[g][2]
+			if i < mids[g][0] and g > 0: h = lerpf(mids[g - 1][2], h, smoothstep(mids[g - 1][1], mids[g][0], i))
+			a[i] = clampf(h - hd[i], -0.6, 0.6)
+		tread[f] = a
 
-func _part(u: float) -> int:
-	var k := 0
-	while k < parts.size() - 1 and u >= float(parts[k + 1][2]): k += 1
-	return k
+static func smootherstep(a: float, b: float, x: float) -> float:
+	var t := clampf((x - a) / (b - a), 0.0, 1.0); return t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+
+## The hips' way evened out; past the ends of a half it goes on into the halves before and after, which are the same way about.
+func _even() -> void:
+	var n := way.size(); even.resize(n); var h := int(EVEN * 30.0)
+	for i in n:
+		var s := Vector3.ZERO
+		for j in range(i - h, i + h + 1): s += way[j] if j >= 0 and j < n else (leg - way[n - 1 + j] if j < 0 else leg - way[j - n + 1])
+		even[i] = s / (2.0 * h + 1.0)
 
 func _at(a: PackedVector3Array, u: float) -> Vector3:
 	var f := clampf(u * 30.0, 0.0, a.size() - 1.0); var i := int(f)
 	return a[i].lerp(a[mini(i + 1, a.size() - 1)], f - i)
 
-func _clip_pose(k: int, u: float, which: int) -> Array:
-	var p: Array = parts[k]
-	if k == 0:
-		var id: String = idles[which % idles.size()]
-		return mo.turns(id, u * 30.0 + which * 71.0, -_face(id, 0.0))
-	return mo.turns(p[0], p[1] + (u - p[2]) * 30.0, p[4])
+func _num(a: PackedFloat32Array, u: float) -> float:
+	var f := clampf(u * 30.0, 0.0, a.size() - 1.0); var i := int(f)
+	return lerpf(a[i], a[mini(i + 1, a.size() - 1)], f - i)
 
 ## At time t: [the pose, facing +Z on the whole; the way it faces; the place along the pavement; how much it walks 0..1].
 func at(t: float) -> Array:
-	var tot := half * 2.0; var round_ := int(floorf(t / tot)); var u := fposmod(t, tot); var second := u >= half
+	var u := fposmod(t - late, half * 2.0); var second := u >= half
 	if second: u -= half
-	var which := round_ * 2 + (1 if second else 0)
-	var k := _part(u); var p: Array = parts[k]; var pose := _clip_pose(k, u, which)
-	var s := (u - float(p[2])) / BLEND; var sway: Vector3 = pose[0] if k == 0 else Vector3.ZERO   # a stander's hips sway over still feet
-	if s < 1.0:   # out of the clip before
-		var before: Array
-		if k > 0: before = _clip_pose(k - 1, u, which)
-		else: before = _spin(_clip_pose(3, half, which), PI)   # the half before this one ended facing the other way
-		s = smoothstep(0.0, 1.0, s)
-		sway = sway * s if k != 1 else (before[0] as Vector3) * (1.0 - s)
-		pose = Motion.mix(before, pose, s)
+	var k := _num(tight, u); var h := _num(hd, u); var pose := _stride(_num(ph, u), k)
+	if k > 0.0:
+		for f in 2:   # the leg turned about the line from hip to toe, so the foot stays where it is
+			var top := _down(pose, f, 2); var toe := _down(pose, f, 5); var q := Quaternion((top - toe).normalized(), _num(tread[f], u))
+			for j in range(2, 6): pose[_chain[f][j] + 1] = q * (pose[_chain[f][j] + 1] as Quaternion)
+		var lead := clampf(_num(hd, u + 0.45) - h, -0.6, 0.6); var turning := (_num(hd, u + 0.1) - _num(hd, u - 0.1)) / 0.2
+		var lean := Quaternion(Vector3.FORWARD, -0.035 * clampf(turning, -2.0, 2.0))   # into the curve
+		for i in _upper: pose[i + 1] = Quaternion(Vector3.UP, lead * _upper[i]) * (lean if _upper[i] < 0.5 else Quaternion.IDENTITY) * (pose[i + 1] as Quaternion)
 	var pel: int = Motion.info()["bones"].find("Bip01 Pelvis") + 1
-	var d: Vector3 = (pose[pel] as Quaternion) * Vector3.BACK; var face := atan2(d.x, d.z)
+	pose = _spin(pose, h); var d: Vector3 = (pose[pel] as Quaternion) * Vector3.BACK; var face := atan2(d.x, d.z)
 	var e := _at(even, u); pose = _spin(pose, -face)
-	var off := (_at(way, u) - e + Vector3(sway.x, 0.0, sway.z)).rotated(Vector3.UP, -face); pose[0] = Vector3(off.x, (pose[0] as Vector3).y, off.z)
-	var amp := 0.0 if k == 0 else smoothstep(0.0, 0.5, u - float(parts[1][2])) * smoothstep(0.0, 0.7, half - u)
+	var off := (_at(way, u) - e).rotated(Vector3.UP, -face); pose[0] = Vector3(off.x, (pose[0] as Vector3).y, off.z)
 	if second: face += PI; e = leg - e
-	return [pose, face, e, amp]
+	return [pose, face, e - from_, 1.0 - 0.4 * k]
 
 ## Looks about as they walk (k_ 1; a stander's clip has looks of its own): every few seconds the head goes to something else along the street, the neck part of the way with it.
 func glance(p: Array, t: float, k_: float) -> Array:
@@ -124,7 +161,7 @@ func glance(p: Array, t: float, k_: float) -> Array:
 
 static func _look(i: float) -> float:
 	var r := fposmod(sin(i * 12.9898 + 4.1) * 43758.5453, 1.0)
-	return 0.0 if r < 0.4 else (r - 0.7) * 1.8   # ahead as often as not, else up to 30 degrees to a side
+	return 0.0 if r < 0.2 else (r - 0.6) * 0.9 + signf(r - 0.6) * 0.18   # ahead now and then, else 10 to 30 degrees to a side
 
 static func _spin(p: Array, a: float) -> Array:
 	var q := Quaternion(Vector3.UP, a); var out := [q * (p[0] as Vector3)]

@@ -8,6 +8,9 @@ uniform sampler2D bumps : hint_normal, filter_linear_mipmap_anisotropic, repeat_
 const vec2 CHEEK = vec2(0.33, 0.42);   // where every head's photograph shows the cheek
 uniform float shine = 0.4;       // 0: a cap, or curls that send light every way
 uniform float fade = 1.0;
+uniform float lid = 0.0;         // how far the eyes are shut
+uniform vec4 lids = vec4(-9.0);  // where the upper lids are in the photograph, and how big
+uniform float lid_r = 0.01;
 varying float hair; varying float strand;
 float lum(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }
 void fragment() {
@@ -17,6 +20,8 @@ void fragment() {
 	hair = (1.0 - smoothstep(0.20, 0.42, wide / cheek)) * (1.0 - smoothstep(0.30, 0.62, l / cheek));
 	strand = clamp(l / max(wide, 0.002), 0.2, 3.0);
 	ALBEDO = mix(c, hair_base(c, strand), hair);
+	// A lid drawn down over the eye is skin: the photograph has only its dark rim to stretch over it.
+	if (lid > 0.0) ALBEDO = mix(ALBEDO, textureLod(albedo, CHEEK, 4.0).rgb * 0.82, 0.8 * lid * smoothstep(lid_r * 1.5, lid_r * 0.8, min(distance(UV, lids.xy), distance(UV, lids.zw))));
 	NORMAL_MAP = texture(bumps, UV).rgb; NORMAL_MAP_DEPTH = mix(1.0, 1.4, hair);
 	ROUGHNESS = mix(0.52, 0.95, hair); SPECULAR = mix(0.38, 0.06, hair);
 	BACKLIGHT = vec3(0.09, 0.028, 0.016) * (1.0 - hair);

@@ -16,7 +16,9 @@ void fragment() {
 	ALBEDO = hair_base(c.rgb * tint, strand);
 	if (!FRONT_FACING) NORMAL = -NORMAL;
 	ROUGHNESS = 0.95; SPECULAR = 0.06;
-	ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = 0.42; ALPHA_ANTIALIASING_EDGE = 0.55; ALPHA_TEXTURE_COORDINATE = UV * vec2(textureSize(albedo, 0));
+	// A lock seen from its edge is thinner than a pixel and breaks up into dots: it goes before that.
+	float side = abs(dot(normalize(cross(dFdx(VERTEX), dFdy(VERTEX))), VIEW));
+	ALPHA = c.a * smoothstep(0.05, 0.22, side); ALPHA_SCISSOR_THRESHOLD = 0.42; ALPHA_ANTIALIASING_EDGE = 0.55; ALPHA_TEXTURE_COORDINATE = UV * vec2(textureSize(albedo, 0));
 }
 void light() {
 	vec3 lit = ATTENUATION * LIGHT_COLOR;
