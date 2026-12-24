@@ -4,10 +4,11 @@ class_name Facade
 ## Further off, and on glass towers, the building shader's painted windows carry on alone.
 
 const R := 130.0            # buildings with a wall this near the anchor are dressed (m)
+const FRONT_R := 190.0      # and their street fronts out to here: they run on to the edge of the opening view
 const OUT_M := 0.25         # how far the bays stand out from the mapped wall: a window's depth
-const MAX_BAYS := 5200
+const MAX_BAYS := 9000    # enough for every house within R in lower Manhattan: a lower cap left big ones near the camera flat
 const FINE_R := 26.0        # bays nearer the person than this are drawn finely (m), the rest from the light kit
-const PARTS := ["up_large", "up_small", "up_double", "gr_window", "gr_door", "band", "crown", "base", "escape", "stair", "aircon", "tank", "plant", "shed", "shop", "shop_door", "awning", "blade"]
+const PARTS := ["up_large", "up_small", "up_double", "gr_window", "gr_door", "band", "crown", "base", "escape", "stair", "aircon", "tank", "plant", "shed", "shop", "shop_door", "awning", "blade", "stoop"]
 
 ## plan: CityLevel's buildings [rings, height, min height, tint, cuts]. kerb: Callable(ground point) -> metres from the
 ## nearest kerb. Returns part -> [transforms, tints, customs (building centre from c, its height and radius)].
@@ -18,7 +19,7 @@ static func build(plan: Array, c: Vector2, unit_m: float, kerb: Callable, brick:
 	for b in plan:
 		var bb := Rect2(b[0][0][0], Vector2.ZERO)
 		for q in b[0][0]: bb = bb.expand(q)
-		if bb.grow(R).has_point(c): near.append([b, bb])
+		if bb.grow(FRONT_R).has_point(c): near.append([b, bb])
 	near.sort_custom(func(x, y): return x[1].get_center().distance_squared_to(c) < y[1].get_center().distance_squared_to(c))
 	var real := _fronts(near, c, kerb, shops); var names: Array = real["names"]
 	var mapped: bool = real["count"] >= MAPPED
@@ -51,12 +52,12 @@ static func build(plan: Array, c: Vector2, unit_m: float, kerb: Callable, brick:
 			var a := ring[i]; var e := ring[(i + 1) % ring.size()]; var len := a.distance_to(e)
 			if len < 1.4: continue
 			var d := (e - a) / len; var o := Vector2(d.y, -d.x); var mid := (a + e) * 0.5
-			if Geometry2D.get_closest_point_to_segment(c, a, e).distance_to(c) > R: continue
+			var away := Geometry2D.get_closest_point_to_segment(c, a, e).distance_to(c); var front: bool = kerb.call(mid + o) < 16.0
+			if away > (FRONT_R if front else R): continue
 			var party := false
 			for ob in near:
 				if ob[0] != b and ob[1].grow(1.0).has_point(mid) and ob[0][1] > h - 2.0 and Geometry2D.is_point_in_polygon(mid + o * 0.8, ob[0][0][0]): party = true; break
 			if party: continue
-			var front: bool = kerb.call(mid + o) < 16.0
 			# Where two walls meet, their bays meet too: longer round an outer corner, shorter in an inner one.
 			var x0 := _corner((a - ring[i - 1]).normalized(), d); var x1 := _corner(d, (ring[(i + 2) % ring.size()] - e).normalized())
 			var inn := d * 0.5 - o * 0.4   # a neighbour's wall carries straight on: nothing to turn round
@@ -95,10 +96,11 @@ static func build(plan: Array, c: Vector2, unit_m: float, kerb: Callable, brick:
 					if cover: put.call("awning", k, 0.0, 1.0, w / 3.0, 0.0, tone)
 				else:
 					put.call("base", k, 0.0, gy / 0.75)
+					if front and k == door: put.call("stoop", k, 0.0, gy / 0.75)
 					put.call("gr_door" if front and k == door else ("gr_window" if front else "up_small"), k, gy, gs)
 				if not low: put.call("band", k, g0 - (0.0 if shop else 0.25), 0.7)
 				for f in floors: put.call(pat[k % 2] if front else "up_small", k, g0 + f * 3.0 * sy, sy)
-				put.call("crown", k, h - (0.45 if low else 0.7), 0.65 if low else 1.0)
+				put.call("crown", k, h - (0.51 if low else 0.79), 0.75 if low else 1.16)   # over the top of the bay: the far kit's crown starts 7 cm up, and the painted wall shone through
 				bays += floors + 1
 				if floors > 0 and (not front and rng.randf() < 0.25 or front and not brick and h < 24.0 and rng.randf() < 0.3): put.call("aircon", k + 0.5, g0 + (rng.randi() % floors) * 3.0 * sy + 0.1, 1.0, 1.0, 0.19)
 			if brick and front and floors >= 4 and n >= 3 and rng.randf() < 0.55:
@@ -181,6 +183,23 @@ static func _roof_mesh(part: String) -> ArrayMesh:
 		"shed":
 			box.call(Vector3(3.2, 2.7, 2.4), Vector3.UP * 1.35, 4.5); box.call(Vector3(3.4, 0.14, 2.6), Vector3.UP * 2.75, 1.5)
 			box.call(Vector3(0.95, 2.05, 0.08), Vector3(0.5, 1.05, 1.2), 1.5)
+		"stoop":   # stone steps up to a front door, an iron rail on either side (x -3..0 as the bays, 0.75 high)
+			for k in 4:
+				var y := 0.76 - 0.19 * k; var z := 0.55 + 0.29 * k
+				box.call(Vector3(1.72, y - 0.04, z + 0.2), Vector3(-1.5, (y - 0.04) * 0.5, (z - 0.2) * 0.5), 4.5)
+				box.call(Vector3(1.78, 0.04, 0.34 if k > 0 else 0.78), Vector3(-1.5, y - 0.02, z + 0.025 - (0.17 if k > 0 else 0.39)), 4.5)
+			for x in [-2.31, -0.69]:
+				var run := [Vector3(x, 1.62, 0.16), Vector3(x, 1.62, 0.50), Vector3(x, 1.05, 1.37), Vector3(x, 0.97, 1.46)]
+				for low_ in [0.0, 0.72]:
+					for i in 3:
+						var a: Vector3 = run[i] - Vector3.UP * low_; var b: Vector3 = run[i + 1] - Vector3.UP * low_; var m := CylinderMesh.new()
+						m.top_radius = 0.024 if low_ == 0.0 else 0.014; m.bottom_radius = m.top_radius; m.height = a.distance_to(b) + 0.02; m.radial_segments = 8; m.rings = 0
+						var way := (b - a).normalized(); var turn := Basis(Vector3.RIGHT, way, Vector3.RIGHT.cross(way)); var A := m.surface_get_arrays(0)
+						for q in A[Mesh.ARRAY_INDEX]: st.set_normal(turn * A[Mesh.ARRAY_NORMAL][q]); st.set_uv(Vector2(1.5, 0.0)); st.add_vertex(turn * A[Mesh.ARRAY_VERTEX][q] + (a + b) * 0.5)
+				for k in 11:   # uprights: a post at each end, thin bars between
+					var z := 0.18 + 0.119 * k; var top := 1.62 if z < 0.5 else lerpf(1.62, 1.05, (z - 0.5) / 0.87); var post := k == 0 or k == 10
+					var foot := 0.0 if post else top - 0.73; var r := 0.022 if post else 0.008
+					box.call(Vector3(r * 2.0, top - foot, r * 2.0), Vector3(x, (top + foot) * 0.5, z), 1.5)
 	st.index()
 	return st.commit()
 
@@ -215,7 +234,7 @@ static func _fronts(near: Array, c: Vector2, kerb: Callable, shops: Array) -> Di
 	shops = shops.duplicate(); shops.sort_custom(func(x, y): return (x[0] as Vector2).distance_squared_to(c) < (y[0] as Vector2).distance_squared_to(c))
 	for s in shops:
 		var p: Vector2 = s[0]
-		if p.distance_to(c) > R: continue
+		if p.distance_to(c) > FRONT_R: continue
 		var best := INF; var at := []
 		for bi in near.size():
 			var b: Array = near[bi][0]

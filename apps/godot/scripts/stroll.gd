@@ -151,7 +151,7 @@ func at(t: float) -> Array:
 			var top := _down(pose, f, 2); var toe := _down(pose, f, 5); var q := Quaternion((top - toe).normalized(), _num(tread[f], u))
 			for j in range(2, 6): pose[_chain[f][j] + 1] = q * (pose[_chain[f][j] + 1] as Quaternion)
 		var lead := clampf(_num(hd, u + 0.45) - h, -0.6, 0.6); var turning := (_num(hd, u + 0.1) - _num(hd, u - 0.1)) / 0.2
-		var lean := Quaternion(Vector3.FORWARD, -0.035 * clampf(turning, -2.0, 2.0))   # into the curve
+		var lean := Quaternion(Vector3.FORWARD, -0.058 * clampf(turning, -2.0, 2.0))   # into the curve
 		for i in _upper: pose[i + 1] = Quaternion(Vector3.UP, lead * _upper[i]) * (lean if _upper[i] < 0.5 else Quaternion.IDENTITY) * (pose[i + 1] as Quaternion)
 	var pel: int = Motion.info()["bones"].find("Bip01 Pelvis") + 1
 	pose = _spin(pose, h); var d: Vector3 = (pose[pel] as Quaternion) * Vector3.BACK; var face := atan2(d.x, d.z)

@@ -99,6 +99,9 @@ void fragment() {
 	}
 	// The street mirrored in glass and lacquer. Panes and panels bulge a little, which bends the houses in them.
 	if (id == 0 || id == 1) {
+		// Tail and nose are rounded from top to bottom too: they catch sky above and road below.
+		float ends = smoothstep(0.55, 0.85, abs(normalize(v_n).x)) * (id == 0 ? 1.0 : 0.4);
+		NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(0.0, clamp((v_p.y - 0.66) * 1.3, -0.45, 0.45) * ends, 0.0, 0.0)).xyz);
 		vec3 bent = normalize(NORMAL + (VIEW_MATRIX * MODEL_MATRIX * vec4(0.0, 0.0, v_p.z * 0.22 * (1.0 - side), 0.0)).xyz / length(MODEL_MATRIX[2].xyz));
 		vec3 rw = normalize((INV_VIEW_MATRIX * vec4(reflect(-VIEW, bent), 0.0)).xyz);
 		float fz = pow(1.0 - clamp(dot(bent, VIEW), 0.0, 1.0), 5.0); float k = id == 1 ? 0.13 + 0.80 * fz : (0.05 + 0.75 * fz) * coat;

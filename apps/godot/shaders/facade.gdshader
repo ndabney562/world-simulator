@@ -27,7 +27,9 @@ varying float up_m;
 varying flat vec3 bay_x;              // the bay's own axes in the world (a MultiMesh's fragments do not know their instance)
 varying flat vec3 bay_z;
 void vertex() {
-	mp = VERTEX; tint = COLOR; bay_x = normalize(MODEL_MATRIX[0].xyz); bay_z = normalize(MODEL_MATRIX[2].xyz);
+	mp = VERTEX; tint = COLOR;
+	if (part_kind == 7 && VERTEX.y > 3.36 && (int(UV.x) == 6 || int(UV.x) == 4) && fract(COLOR.r * 29.7) < 0.55) { VERTEX = vec3(-1.5, 3.3, -0.2); mp = VERTEX; }   // sign lamps: some shops have them, most do not
+	 bay_x = normalize(MODEL_MATRIX[0].xyz); bay_z = normalize(MODEL_MATRIX[2].xyz);
 	rnd = fract(sin(dot(vec2(float(INSTANCE_ID) * 0.618, COLOR.a * 97.0), vec2(12.9898, 78.233))) * 43758.5453);   // never from the bay's place in the world: that changes as the view moves, and every window with it
 	// The same sinking as building.gdshader: a building between the camera and the person goes whole.
 	float drop = 0.86;
@@ -130,7 +132,7 @@ void fragment() {
 		vec3 green = vec3(0.035, 0.07, 0.05) * clamp(0.6 + l * 14.0, 0.6, 1.6);
 		float pick = fract(a * 23.0);
 		ALBEDO = pick < 0.55 ? pale : pick < 0.78 ? mix(wall, vec3(0.40, 0.36, 0.30), 0.6) * clamp(0.75 + l * 6.0, 0.7, 1.15) : (pick < 0.88 ? green : tx.rgb);
-		NORMAL_MAP = texture(t_normal, UV).rgb; ROUGHNESS = 0.7; SPECULAR = 0.25; ALBEDO *= recess(NORMAL, VIEW_MATRIX);
+		NORMAL_MAP = texture(t_normal, UV).rgb; ROUGHNESS = 0.7; SPECULAR = 0.25; ALBEDO *= recess(NORMAL, VIEW_MATRIX); ALBEDO *= mix(1.0, 0.66, smoothstep(0.03, -0.16, mp.z));
 		// Old paint: greyer and streaked where rain runs, dirt on the ledges.
 		float run_ = texture(t_plaster, vec2(mp.x * 1.3, mp.y * 0.22)).g; ALBEDO *= mix(0.72, 1.08, smoothstep(0.35, 0.8, run_)) * mix(1.0, 0.78, clamp(normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz).y, 0.0, 1.0));
 	} else if (part_kind == 2) {
@@ -193,6 +195,8 @@ void fragment() {
 		// Shade gathers under the cornice and in the corner by the pavement; feet and rain leave dirt low down.
 		float tuck = 1.0 - 0.45 * smoothstep(3.06, 3.20, mp.y) * step(mp.y, 3.21) - 0.40 * smoothstep(2.50, 2.62, mp.y) * step(mp.y, 2.625);
 		worn *= tuck * mix(0.62, 1.0, smoothstep(0.0, 0.35, mp.y));
+		// Little sky reaches into the frame: darker towards the glass, on its cheeks and under its head.
+		if (k == 0 || k == 5) worn *= mix(1.0, 0.50, smoothstep(0.03, -0.12, mp.z) * step(mp.y, 2.7)) * mix(1.0, recess(NORMAL, VIEW_MATRIX), step(mp.z, 0.04)) * mix(1.0, 0.72, smoothstep(1.7, 2.6, mp.y) * step(mp.z, 0.0) * step(mp.y, 2.7));
 		if (k == 0) ALBEDO = mix(paint * worn, vec3(0.10, 0.09, 0.075), 0.35 * smoothstep(0.30, 0.0, mp.y));
 		else if (k == 2) {
 			// One sign over the shop's two bays, or a smaller one over a single bay.
@@ -210,7 +214,7 @@ void fragment() {
 			BACKLIGHT = ALBEDO * 0.35;
 		} else if (k == 4) { ALBEDO = vec3(0.08); ROUGHNESS = 0.35; }
 		else if (k == 5) { ALBEDO = mix(vec3(0.20, 0.19, 0.18), paint * 1.6, step(0.5, q3.y)) * worn * (1.0 - 0.45 * step(0.94, max(fract(mp.x / 0.3), fract(mp.y / 0.15 + 0.5 * step(0.5, fract(mp.x / 0.6)) * 0.0)))); ROUGHNESS = 0.4; }
-		else if (k == 6) { ALBEDO = paint; }
+		else if (k == 6) { ALBEDO = paint.g > 0.2 ? vec3(0.020, 0.040, 0.032) : paint; ROUGHNESS = 0.4; }   // enamel: over a pale front the shades are dark green
 		else if (k == 7) {   // the tall sign: the name runs up it, lit from inside
 			float side = dot(NORMAL, (VIEW_MATRIX * vec4(bay_x, 0.0)).xyz); vec2 su = vec2((mp.y - 3.6) / 2.3, (mp.z - 0.59) / 0.30 * sign(side));
 			float ink = abs(side) > 0.7 && abs(su.y) < 0.5 && su.x > 0.0 && su.x < 1.0 ? name_ink(t_names, tint.b * 256.0, su) : 0.0;

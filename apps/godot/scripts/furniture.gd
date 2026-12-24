@@ -72,14 +72,19 @@ static func mesh(kind: String) -> ArrayMesh:
 			box.call(Vector3(0, 0.25, 0), Vector3(0.86, 0.5, 0.36), Color(0.055, 0.05, 0.045))
 			for y in [0.02, 0.48]: box.call(Vector3(0, y, 0), Vector3(0.92, 0.05, 0.42), Color(0.075, 0.068, 0.06))
 			box.call(Vector3(0, 0.495, 0), Vector3(0.82, 0.03, 0.32), Color(0.045, 0.032, 0.022))
-			for i in 1700:   # leaves, thickest in the middle, a few in flower
-				var a := rng.randf() * TAU; var y := pow(rng.randf(), 0.8); var w := sqrt(rng.randf()) * (1.0 - 0.45 * y * y)
-				var at := Vector3(cos(a) * w * 0.44, 0.5 + y * 0.52, sin(a) * w * 0.23); var out := Vector3(at.x, (y - 0.3) * 0.5, at.z * 2.0).normalized()
-				var t := out.cross(Vector3.UP.rotated(out, rng.randf() * TAU)).normalized(); var b := out.cross(t); var l := rng.randf_range(0.019, 0.034)
-				var tip := (t + out * 0.5).normalized() * l; var c := Color(0.028, 0.062, 0.020).lerp(Color(0.075, 0.125, 0.038), rng.randf() * (0.35 + 0.65 * y)) * lerpf(0.45, 1.0, w)
-				if rng.randf() < 0.07 and y > 0.45: c = Color(0.62, 0.20, 0.24); tip *= 0.6
+			var core := SphereMesh.new(); core.radius = 0.5; core.height = 1.0; core.radial_segments = 14; core.rings = 7   # the shade inside, so no daylight shows between the leaves
+			ZoomLevel.add_prim(st, core, Transform3D(Basis().scaled(Vector3(0.68, 0.44, 0.34)), Vector3(0, 0.70, 0)), Color(0.012, 0.024, 0.009))
+			# A clipped bush: leaves lie like shingles over the whole outside, and looser shoots stand off it.
+			for i in 3400:
+				var y := 1.0 - 2.0 * (i + 0.5) / 2600.0; var skin := i < 2600; var a := i * 2.39996 + rng.randf() * 0.5
+				if not skin: y = rng.randf_range(-0.2, 1.0)
+				var rad := sqrt(maxf(1.0 - y * y, 0.0)); var out := Vector3(cos(a) * rad, y, sin(a) * rad); var lump := 1.0 + 0.07 * sin(out.x * 7.0 + 1.0) * cos(out.z * 6.0) + 0.05 * sin(out.y * 9.0)
+				var at := Vector3(0, 0.70, 0) + out * Vector3(0.38, 0.25, 0.195) * lump * (rng.randf_range(0.93, 1.03) if skin else rng.randf_range(1.02, 1.16))
+				out = (out / Vector3(0.38, 0.25, 0.195)).normalized()
+				var t := out.cross(Vector3.UP.rotated(out, rng.randf() * TAU) + Vector3(0.01, 0, 0)).normalized(); t = (t + out * rng.randf_range(0.15, 0.9)).normalized(); var b := out.cross(t).normalized(); var l := rng.randf_range(0.032, 0.052) * (1.0 if skin else 0.75)
+				var tip := t * l; var c := Color(0.026, 0.058, 0.018).lerp(Color(0.080, 0.135, 0.040), rng.randf() * (0.45 + 0.55 * maxf(y, 0.0))) * lerpf(0.45, 1.0, smoothstep(-0.9, 0.5, y))
 				var sag := out * l * 0.16
-				for q in [at, at + tip * 0.45 + b * l * 0.24 + sag, at + tip, at, at + tip, at + tip * 0.45 - b * l * 0.24 + sag]: st.set_color(c * (0.55 + 0.45 * y)); st.set_normal((out + Vector3.UP * 0.4).normalized()); st.add_vertex(q)
+				for q in [at, at + tip * 0.45 + b * l * 0.27 + sag, at + tip, at, at + tip, at + tip * 0.45 - b * l * 0.27 + sag]: st.set_color(c); st.set_normal((out + t * 0.35 + Vector3.UP * 0.25).normalized()); st.add_vertex(q)
 		"board":
 			for s in [-1.0, 1.0]:
 				var lean := Basis(Vector3.RIGHT, -0.2 * s); var mid := Vector3(0, 0.47, 0.105 * s)

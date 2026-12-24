@@ -150,7 +150,7 @@ func _make_streets() -> void:
 	corners = MeshInstance3D.new(); signmat = ShaderMaterial.new(); signmat.shader = load("res://shaders/signpost.gdshader")
 	corners.material_override = signmat; streets.add_child(corners)
 	kit_mesh = Facade.meshes(unit_m, bmat, kit_mats)
-	for p in ["tank", "plant", "shed", "shop", "shop_door", "awning", "blade"]: kit_mesh[p] = Facade.roof_part(p, unit_m, kit_mats)
+	for p in ["tank", "plant", "shed", "shop", "shop_door", "awning", "blade", "stoop"]: kit_mesh[p] = Facade.roof_part(p, unit_m, kit_mats)
 	for p in Facade.PARTS:
 		for q in [p, p + "-far"]:
 			if kit_mesh.has(q): kit[q] = MultiMeshInstance3D.new(); add_child(kit[q])
