@@ -15,7 +15,7 @@ static var drawn_frame := -10   # the last frame map data was on screen (the HUD
 static func drawn() -> bool: return Engine.get_process_frames() - drawn_frame <= 1
 ## Map classes that have a front on the street -> what stands in the window (facade.gd TRADES).
 const SHOPS := {"restaurant": 0, "fast_food": 0, "cafe": 0, "bar": 0, "beer": 0, "ice_cream": 0, "alcohol_shop": 0, "clothing_store": 1, "hairdresser": 1,
-	"laundry": 1, "jewelry": 1, "shop": 2, "library": 2, "pharmacy": 2, "bank": 2, "music": 2, "art_gallery": 2, "furniture": 2, "post": 2, "veterinary": 2,
+	"laundry": 2, "jewelry": 1, "shop": 2, "library": 2, "pharmacy": 2, "bank": 2, "music": 2, "art_gallery": 2, "furniture": 2, "post": 2, "veterinary": 2,
 	"theatre": 2, "cinema": 2, "bakery": 3, "grocery": 3, "butcher": 3}
 const NAMED := ["primary", "secondary", "tertiary", "minor", "trunk"]   # classes of road whose names are kept
 static var CLASSES := NAMED + SHOPS.keys()

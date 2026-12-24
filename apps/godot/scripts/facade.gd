@@ -149,7 +149,10 @@ static func _roof(out: Dictionary, ring: PackedVector2Array, c: Vector2, h: floa
 			if not ok: continue
 			taken.append([p, r])
 			var s := rng.randf_range(0.8, 1.25)
-			var bs := Basis(Vector3(-d.y, 0.0, d.x), Vector3.UP, Vector3(-d.x, 0.0, -d.y)) * Basis().scaled(Vector3.ONE * s / unit_m)
+			# No two units alike: each its own length, height and depth, set along the roof or across it.
+			var own := Vector3.ONE * s; var turn_ := 0.0
+			if part == "plant": own = Vector3(lerpf(0.65, 1.45, fposmod(s * 37.0, 1.0)), lerpf(0.6, 1.5, fposmod(s * 71.0, 1.0)), lerpf(0.7, 1.3, fposmod(s * 113.0, 1.0))); turn_ = PI * 0.5 * floorf(fposmod(s * 53.0, 1.0) * 4.0)
+			var bs := Basis(Vector3(-d.y, 0.0, d.x), Vector3.UP, Vector3(-d.x, 0.0, -d.y)) * Basis(Vector3.UP, turn_) * Basis().scaled(own / unit_m)
 			out[part][0].append(Transform3D(bs, Vector3(p.y, h, -p.x) / unit_m)); out[part][1].append(t); out[part][2].append(cu)
 			break
 
@@ -341,5 +344,5 @@ static func prop_mesh(f: String) -> Mesh:
 	for i in mesh.get_surface_count():
 		var t := _tex(mesh.surface_get_material(i).resource_name); var m := StandardMaterial3D.new()
 		m.albedo_texture = load("res://assets/kit/%s_color.jpg" % t); m.normal_enabled = true; m.normal_texture = load("res://assets/kit/%s_normal.jpg" % t)
-		m.roughness = 0.3 if f == "bags" else 0.6; mesh.surface_set_material(i, m)
+		m.roughness = 0.52 if f == "bags" else 0.6; m.metallic_specular = 0.3 if f == "bags" else 0.5; mesh.surface_set_material(i, m)
 	return mesh

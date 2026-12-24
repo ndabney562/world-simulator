@@ -151,9 +151,12 @@ func at(t: float) -> Array:
 func glance(p: Array, t: float, k_: float) -> Array:
 	var i := floorf(t / 3.4); var s := smoothstep(0.0, 0.55, t - i * 3.4)
 	var a := lerpf(_look(i - 1.0), _look(i), s) * k_; var out := p.duplicate(); var names: Array = Motion.info()["bones"]
-	for b in [["Bip01 Neck", 0.4], ["Bip01 Head", 1.0]]:
-		var k: int = names.find(b[0]) + 1
-		if k > 0: out[k] = Quaternion(Vector3.UP, a * b[1]) * (p[k] as Quaternion)
+	# A pose holds each bone's own direction, not one relative to its parent: eyes, jaw, lips and cheeks turn with the head,
+	# or the mouth is dragged across the face.
+	var neck := names.find("Bip01 Neck"); var head := names.find("Bip01 Head"); var nose := names.find("Bip01 MNose")
+	if neck >= 0: out[neck + 1] = Quaternion(Vector3.UP, a * 0.4) * (p[neck + 1] as Quaternion)
+	if head >= 0:
+		for j in range(head, maxi(head, nose) + 1): out[j + 1] = Quaternion(Vector3.UP, a) * (p[j + 1] as Quaternion)
 	return out
 
 static func _look(i: float) -> float:

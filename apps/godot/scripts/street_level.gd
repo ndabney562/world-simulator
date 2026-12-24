@@ -321,7 +321,7 @@ func _find_lids() -> void:
 			_lid_mat = h; h.set_shader_parameter("lids", Vector4(f[0][0].x, f[0][0].y, f[0][1].x, f[0][1].y)); h.set_shader_parameter("lid_r", f[1])
 
 var _curl := []   # per finger joint: [bone, the axis it bends on, radians]
-## A hand at rest is half closed, the little finger most; the recordings hold it open and flat.
+## A hand at rest is half closed, the little finger most; the recordings hold it a little too open (more than this and it is a claw).
 func _find_curl() -> void:
 	_curl = []
 	for sd in ["L", "R"]:
@@ -333,7 +333,7 @@ func _find_curl() -> void:
 			for j in 3:
 				var b := focus_sk.find_bone("Bip01 %s Finger%d%s" % [sd, f, "" if j == 0 else str(j)]); var g := focus_sk.get_bone_global_rest(b)
 				var way: Vector3 = at.call("Finger%d2" % f) - at.call("Finger%d" % f)
-				_curl.append([b, (g.basis.orthonormalized().inverse() * way.cross(palm)).normalized(), [0.16, 0.34, 0.24][j] * (0.8 + 0.16 * f)])
+				_curl.append([b, (g.basis.orthonormalized().inverse() * way.cross(palm)).normalized(), [0.05, 0.11, 0.08][j] * (0.8 + 0.16 * f)])
 
 var _blink_t := 0.0
 var _amp := 0.0       # how much she is walking, 0..1

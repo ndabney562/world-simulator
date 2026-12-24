@@ -293,7 +293,7 @@ static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vec
 		if tries % 6 == 0:   # someone standing at the kerb, looking along the street, often with someone
 			var w: Array = kerbs[rng.randi() % kerbs.size()]
 			var p: Vector2 = w[0] + w[1] * rng.randf() * w[3] + (w[2] as Vector2) + (w[2] as Vector2).normalized() * 0.4
-			var td: Vector2 = (w[1] as Vector2).rotated(rng.randf_range(-0.3, 0.3) + (PI if rng.randf() < 0.5 else 0.0)); var q := p + td * 1.1
+			var td: Vector2 = (w[1] as Vector2).rotated(rng.randf_range(-0.3, 0.3) + (PI if rng.randf() < 0.5 else 0.0)); var q := p + td * 1.35
 			var free: bool = clear.call(p) and clear.call(q) and people.all(func(o): return o[2] > 0.0 or (o[0].distance_to(p) > 1.0 and o[0].distance_to(q) > 1.0))
 			for tr in kerb_trees: free = free and tr.distance_to(p) > 1.0 and tr.distance_to(q) > 1.0
 			if not free or p.distance_to(me) < 3.0 or q.distance_to(me) < 3.0 or off_way.call(p) < 0.9 or off_way.call(q) < 0.9: continue
@@ -304,7 +304,7 @@ static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vec
 		var l: Array = beside[rng.randi() % beside.size()] if walkers < 18 and not beside.is_empty() else closest[rng.randi() % closest.size()] if walkers < 42 and not closest.is_empty() else lanes[rng.randi() % lanes.size()]
 		if not l[6] and rng.randf() * 60.0 > l[2]: continue
 		var ph := rng.randf(); var apart := true
-		for o in l[5]: apart = apart and absf(wrapf(ph - o, -0.5, 0.5)) * l[4] > 2.4
+		for o in l[5]: apart = apart and absf(wrapf(ph - o, -0.5, 0.5)) * l[4] > (2.4 if walkers % 4 == 0 else 5.5)   # mostly on their own, some close behind another
 		if not apart: continue
 		l[5].append(ph); walkers += 1
 		people.append([l[0], l[1], l[2], l[3], ph, rng.randf()])

@@ -290,6 +290,19 @@ func _initialize() -> void:
 				var x: float = (st._to_person(st.focus_sk) * st.focus_sk.get_bone_global_pose(hands[h]).origin).z
 				lo_h[h] = minf(lo_h[h], x); hi_h[h] = maxf(hi_h[h], x)
 		check(slid / gone < 0.12, "%s: planted feet stay put (they slide %.0f%% of the way walked)" % [k, slid / gone * 100.0])
+		# Looking aside, the whole face goes with the head: a jaw or lip left behind drags the mouth across the cheek.
+		var hd: int = st.focus_sk.find_bone("Bip01 Head"); var off_ := 0.0; var turned_ := 0.0; var hd0 := Quaternion.IDENTITY
+		for i in 24:
+			st.stroll_t = float(st.walk.parts[2][2]) + 0.5 + i * 0.6; st.animate_focus(1.5, 0.0)
+			var hq: Quaternion = st.focus_sk.get_bone_global_pose(hd).basis.get_rotation_quaternion()
+			if i == 0: hd0 = hq
+			turned_ = maxf(turned_, hq.angle_to(hd0))
+			for bn in ["MJaw", "MUpperLip", "LMouthCorner", "RMouthCorner", "LCheek", "RCheek", "MNose"]:
+				var fb: int = st.focus_sk.find_bone("Bip01 " + bn)
+				if fb < 0: continue
+				var now_f: Quaternion = hq.inverse() * st.focus_sk.get_bone_global_pose(fb).basis.get_rotation_quaternion()
+				off_ = maxf(off_, now_f.angle_to(st.focus_sk.get_bone_global_rest(hd).basis.get_rotation_quaternion().inverse() * st.focus_sk.get_bone_global_rest(fb).basis.get_rotation_quaternion()))
+		check(turned_ > 0.15 and off_ < 0.12, "%s: the face turns with the head (head %.0f degrees, a face bone at most %.0f off it)" % [k, rad_to_deg(turned_), rad_to_deg(off_)])
 		check(hi_h[0] - lo_h[0] > 0.18 and hi_h[1] - lo_h[1] > 0.18, "%s: both arms swing (%.2f and %.2f m)" % [k, hi_h[0] - lo_h[0], hi_h[1] - lo_h[1]])
 		# They come round at the end of their way on their feet: always walking, never spun on the spot, no foot dragged.
 		st.stroll_t = float(st.walk.parts[3][2]); st.animate_focus(1.5, 0.0); was = st.person.position - st.street.position
