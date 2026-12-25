@@ -275,6 +275,7 @@ func _initialize() -> void:
 	# always bears weight, so whichever moves less in a moment must hardly move (the swinging one may skim lower).
 	for k in Street.CAST:
 		st.set_focus(k)
+		check(st._lid_mat != null, "%s: can blink" % k)
 		var feet := [st.focus_sk.find_bone("Bip01 L Toe0"), st.focus_sk.find_bone("Bip01 R Toe0")]; var hands := [st.focus_sk.find_bone("Bip01 L Hand"), st.focus_sk.find_bone("Bip01 R Hand")]
 		var last := [Vector3.ZERO, Vector3.ZERO]; var slid := 0.0; var gone := 0.0; var lo_h := [INF, INF]; var hi_h := [-INF, -INF]; var low := INF; var frames := 0
 		st.stroll_t = float(st.walk.parts[2][2]) + 0.5; st.animate_focus(1.5, 0.0); var was: Vector3 = st.person.position - st.street.position

@@ -288,6 +288,22 @@ static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vec
 				if whole[1] - whole[0] == len: break   # they go past: no need of the two halves
 		kerbs.append([p0, d, side * w[3], len, here])
 	var people := []; var tries := 0; var walkers := 0
+	var stood := PackedVector2Array()   # what stands on the pavements: nobody stands in it
+	for k in out["props"]:
+		for t in out["props"][k]: var o: Vector3 = t.origin * unit_m; stood.append(Vector2(-o.z, o.x))
+	# Along the person's own walk there is no room for others to walk, so people stand there: talking at the kerb, or before a shop window.
+	if me != Vector2.INF and leg > 8.0:
+		var s_ := 5.0; var out_ := back_
+		while s_ < leg + 8.0:
+			var on: Vector2 = me - own_u * s_; var shop := rng.randf() < 0.45; var w := 0.0
+			while w < 6.0 and (clear.call(on + out_ * (w + 0.5)) if shop else _far_from_roads(rds, on - out_ * w) > 0.55): w += 0.1
+			var p: Vector2 = on + out_ * (w - 0.1) * (1.0 if shop else -1.0); var td: Vector2 = out_.rotated(rng.randf_range(-0.5, 0.5)) if shop else own_u.rotated(rng.randf_range(-0.3, 0.3))
+			var q := p + td * 1.25; var two: bool = not shop and rng.randf() < 0.7 and clear.call(q) and _apart(q, stood, 1.0) and off_way.call(q) > 0.95
+			if clear.call(p) and w < 6.0 and _apart(p, stood, 1.0) and _apart(p, kerb_trees, 1.0) and off_way.call(p) > 0.95 and p.distance_to(me) > 3.0:
+				people.append([p, td, 0.0, 0.0, rng.randf(), rng.randf()])
+				if two: people.append([q, -td, 0.0, 0.0, rng.randf(), rng.randf()])
+				s_ += rng.randf_range(4.0, 7.0)
+			s_ += 0.8
 	while people.size() < want and tries < want * 6 and not kerbs.is_empty():
 		tries += 1
 		if tries % 6 == 0:   # someone standing at the kerb, looking along the street, often with someone
@@ -295,6 +311,7 @@ static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vec
 			var p: Vector2 = w[0] + w[1] * rng.randf() * w[3] + (w[2] as Vector2) + (w[2] as Vector2).normalized() * 0.4
 			var td: Vector2 = (w[1] as Vector2).rotated(rng.randf_range(-0.3, 0.3) + (PI if rng.randf() < 0.5 else 0.0)); var q := p + td * 1.35
 			var free: bool = clear.call(p) and clear.call(q) and people.all(func(o): return o[2] > 0.0 or (o[0].distance_to(p) > 1.0 and o[0].distance_to(q) > 1.0))
+			free = free and _apart(p, stood, 1.0) and _apart(q, stood, 1.0)
 			for tr in kerb_trees: free = free and tr.distance_to(p) > 1.0 and tr.distance_to(q) > 1.0
 			if not free or p.distance_to(me) < 3.0 or q.distance_to(me) < 3.0 or off_way.call(p) < 0.9 or off_way.call(q) < 0.9: continue
 			people.append([p, td, 0.0, 0.0, rng.randf(), rng.randf()])
@@ -321,6 +338,12 @@ static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vec
 static func _apart(p: Vector2, pts: PackedVector2Array, r: float) -> bool:
 	for q in pts: if p.distance_to(q) < r: return false
 	return true
+
+## Metres from p to the nearest kerb of roads rds.
+static func _far_from_roads(rds: Array, p: Vector2) -> float:
+	var b := INF
+	for r in rds: b = minf(b, _near(r[0], p) - r[2])
+	return b
 
 static func _near(ln: PackedVector2Array, p: Vector2) -> float:
 	var b := INF

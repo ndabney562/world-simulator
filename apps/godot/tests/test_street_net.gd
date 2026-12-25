@@ -41,6 +41,17 @@ func _initialize() -> void:
 		if kerb.call(p) < 0.0: bad += 1
 		var f := Vector2(-x.basis.z.z, x.basis.z.x).normalized(); var way: float = out["people_cd"][i].a * 100.0
 		if Geometry2D.get_closest_point_to_segment(me, p, p + f * way).distance_to(me) < 0.95: through += 1
+	var in_it := 0; var things := 0; var still := 0
+	for sd in 40:
+		var o_: Dictionary = StreetNet.build(me, [g], 10.0, -1.0, Vector2.ZERO, Rect2(), sd)
+		var stood := []
+		for k in o_["props"]: for t in o_["props"][k]: stood.append(ground.call(t))
+		things += stood.size()
+		for i in o_["people_xf"].size():
+			if o_["people_cd"][i].g > 0.0: continue
+			still += 1; var at_: Vector2 = ground.call(o_["people_xf"][i])
+			if stood.any(func(q): return q.distance_to(at_) < 0.95): in_it += 1
+	check(still > 40 and things > 40 and in_it == 0, "nobody stands in a bicycle or a bin (%d of %d do, %d things)" % [in_it, still, things])
 	check(bad == 0, "nobody starts in the roadway (%d do)" % bad)
 	check(through == 0, "nobody walks through the person in view (%d do)" % through)
 	# The person walks on along their pavement, and nobody's way crosses theirs; passers-by go a whole block, not round in circles in view.

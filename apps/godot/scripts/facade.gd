@@ -5,10 +5,11 @@ class_name Facade
 
 const R := 130.0            # buildings with a wall this near the anchor are dressed (m)
 const FRONT_R := 190.0      # and their street fronts out to here: they run on to the edge of the opening view
+const SHADE_Y := 0.166      # metres: just over the pavement
 const OUT_M := 0.25         # how far the bays stand out from the mapped wall: a window's depth
 const MAX_BAYS := 9000    # enough for every house within R in lower Manhattan: a lower cap left big ones near the camera flat
 const FINE_R := 26.0        # bays nearer the person than this are drawn finely (m), the rest from the light kit
-const PARTS := ["up_large", "up_small", "up_double", "gr_window", "gr_door", "band", "crown", "base", "escape", "stair", "aircon", "tank", "plant", "shed", "shop", "shop_door", "awning", "blade", "stoop"]
+const PARTS := ["up_large", "up_small", "up_double", "gr_window", "gr_door", "band", "crown", "base", "escape", "stair", "aircon", "tank", "plant", "shed", "shop", "shop_door", "awning", "blade", "stoop", "skirt"]
 
 ## plan: CityLevel's buildings [rings, height, min height, tint, cuts]. kerb: Callable(ground point) -> metres from the
 ## nearest kerb. Returns part -> [transforms, tints, customs (building centre from c, its height and radius)].
@@ -98,6 +99,7 @@ static func build(plan: Array, c: Vector2, unit_m: float, kerb: Callable, brick:
 					put.call("base", k, 0.0, gy / 0.75)
 					if front and k == door: put.call("stoop", k, 0.0, gy / 0.75)
 					put.call("gr_door" if front and k == door else ("gr_window" if front else "up_small"), k, gy, gs)
+				if front: put.call("skirt", k, 0.0, 1.0)
 				if not low: put.call("band", k, g0 - (0.0 if shop else 0.25), 0.7)
 				for f in floors: put.call(pat[k % 2] if front else "up_small", k, g0 + f * 3.0 * sy, sy)
 				put.call("crown", k, h - (0.51 if low else 0.79), 0.75 if low else 1.16)   # over the top of the bay: the far kit's crown starts 7 cm up, and the painted wall shone through
@@ -409,6 +411,12 @@ static func roof_part(part: String, unit_m: float, mats: Array) -> Mesh:
 	var mesh := _shop_mesh(part) if shop else _roof_mesh(part); mesh.surface_set_material(0, m)
 	return mesh
 
+## The soft dark where something meets the pavement (contact.gdshader): along a wall's bay (x -3..0), or round a thing standing on it.
+static func shade_mesh(wall: bool) -> Mesh:
+	var pm := PlaneMesh.new(); pm.size = Vector2(3.0, 0.9) if wall else Vector2.ONE; pm.center_offset = Vector3(-1.5, SHADE_Y, 0.45) if wall else Vector3.UP * SHADE_Y
+	var m := ShaderMaterial.new(); m.shader = load("res://shaders/contact.gdshader"); m.set_shader_parameter("wall", 1.0 if wall else 0.0); m.set_shader_parameter("dark", 0.5 if wall else 0.6)
+	pm.material = m; return pm
+
 ## A kit material's texture name: the models carry no images of their own.
 static func _tex(material: String) -> String:
 	return material.trim_prefix("modular_urban_apartments_facade_").replace("glass", "objects").replace("exterior_aircon_unit_02", "exterior_aircon_unit_01").get_slice(".", 0)
@@ -422,7 +430,6 @@ static func prop_mesh(f: String) -> Mesh:
 		m.albedo_texture = load("res://assets/kit/%s_color.jpg" % t); m.normal_enabled = true; m.normal_texture = load("res://assets/kit/%s_normal.jpg" % t)
 		m.roughness = 0.6
 		if f == "bags":   # thin black plastic: grey where it is stretched, and every fold catches the sky
-			m.albedo_color = Color(2.4, 2.45, 2.6); m.roughness = 0.34; m.metallic_specular = 0.6; m.normal_scale = 1.6
-			m.rim_enabled = true; m.rim = 0.35; m.rim_tint = 0.1
+			m.albedo_color = Color(1.9, 1.95, 2.05); m.roughness = 0.52; m.metallic_specular = 0.42; m.normal_scale = 0.9
 		mesh.surface_set_material(i, m)
 	return mesh

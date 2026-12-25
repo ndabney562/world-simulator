@@ -94,10 +94,10 @@ void fragment() {
 		vec3 co = textureGrad(t_walk, su / 2.0, dFdx(pm) / 2.0, dFdy(pm) / 2.0).rgb / M_WALK;
 		vec2 jq = abs(fract(su / 1.5) - 0.5) * 1.5;
 		float joint = smoothstep(0.735 - fw, 0.745, max(jq.x, jq.y)) * (1.0 - smoothstep(0.03, 0.12, fw));
-		vec3 walk = mix(vec3(0.30, 0.29, 0.275) * co * (1.0 - 0.5 * joint), vec3(0.27, 0.255, 0.235) * mix(vec3(1.0), sl, 0.85), slabs);
+		vec3 walk = mix(vec3(0.245, 0.235, 0.222) * co * (1.0 - 0.5 * joint), vec3(0.212, 0.203, 0.190) * mix(vec3(1.0), sl, 0.95), slabs);
 		walk *= 1.0 + (0.2 * g_hash(floor(su / 1.5)) - 0.1) * (1.0 - smoothstep(0.04, 0.2, fw)) * (1.0 - smoothstep(4.0, 6.0, mu.r));
 		vec2 gc = floor(q * 2.3); vec2 gq = fract(q * 2.3) - vec2(0.3) - 0.4 * vec2(g_hash(gc), g_hash(gc + 5.0));
-		walk *= 1.0 - 0.45 * step(0.8, g_hash(gc + 1.0)) * (1.0 - smoothstep(0.03, 0.06, length(gq))) * (1.0 - smoothstep(0.02, 0.08, fw));
+		walk *= 1.0 - 0.5 * step(0.68, g_hash(gc + 1.0)) * (1.0 - smoothstep(0.03, 0.06, length(gq))) * (1.0 - smoothstep(0.02, 0.08, fw));
 		// Wear: squares relaid in fresher or older concrete, cracks across some, spills, grime along the joints and the kerb,
 		// a steel cellar hatch or a small cover now and then, leaves and scraps gathered at the kerb. All averages out from above.
 		float close = (1.0 - smoothstep(0.03, 0.14, fw)) * (1.0 - smoothstep(6.0, 7.0, mu.r));
@@ -109,7 +109,9 @@ void fragment() {
 			float line = sq.y - mix(0.25, 0.75, fract(ck * 57.0)) - (sq.x - 0.5) * (fract(ck * 91.0) - 0.5) - 0.07 * (g_noise(su * 4.0 + 9.0) - 0.5) - 0.035 * (g_noise(su * 23.0) - 0.5);
 			walk *= 1.0 - 0.42 * (1.0 - smoothstep(0.001, 0.003 + fw * 0.5, abs(line))) * (1.0 - smoothstep(0.02, 0.05, fw));
 		}
-		float spill = smoothstep(0.62, 0.74, g_fbm(q * 0.9 + 31.0)); walk *= 1.0 - 0.30 * spill * close;
+		float spill = smoothstep(0.62, 0.74, g_fbm(q * 0.9 + 31.0)); walk *= 1.0 - 0.42 * spill * close;
+		// Trodden dark down the middle, and dirt washed against the foot of the houses.
+		walk *= 1.0 - close * (0.16 * smoothstep(1.3, 0.2, abs(mu.r - 2.1)) * (0.4 + 0.6 * g_fbm(q * 0.5 + 11.0)) + 0.14 * smoothstep(0.45, 0.75, g_fbm(q * 2.6 + 57.0)));
 		walk *= 1.0 - 0.25 * close * (1.0 - smoothstep(0.2, 0.9, mu.r)) * (0.5 + 0.5 * mid);
 		vec2 hc = floor(dq / vec2(13.5, 60.0)); float hr = g_hash(hc + 21.0);
 		vec2 hq = vec2(dq.x - (hc.x + 0.25 + 0.5 * hr) * 13.5, mu.r - 2.75); vec2 he = vec2(0.75, 0.55) - abs(hq);

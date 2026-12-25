@@ -14,7 +14,8 @@ const LIVELY := 1.4      # how much wider the chest goes about its middle than t
 const SWING := 1.2       # and the upper arms
 const EASY := 0.72       # the forearms and hands go less far, or the elbow folds as in a march
 const CLOSE := 0.06      # radians the arms hang nearer the body
-const BACK_BY := 1.05   # metres of the curve taken as behind them
+const PIVOT := 0.7       # how much of the turning waits for a foot to be off the ground
+const BACK_BY := 1.15   # metres of the curve taken as behind them
 const LEGS := ["L", "R"]
 var mo: Motion
 var clip_ := ""; var spin0 := 0.0  # the walk, and the turn that has it go along -Z
@@ -90,10 +91,16 @@ func _down(p: Array, f: int, joints: int) -> Vector3:
 ## The hips' way over a half, frame by frame, from the foot on the ground: it stays, so they go where it sends them.
 func _trace(sn: int, cn: int) -> void:
 	var n := ph.size(); way.resize(n); way[0] = Vector3.ZERO; var toes := []
+	var apart := PackedFloat32Array(); var most := 0.01
+	for i in n:
+		var p := _stride(ph[i], tight[i]); toes.append([_down(p, 0, 5), _down(p, 1, 5)])
+		apart.append(absf((toes[i][0] - toes[i][1]).z)); if i >= sn: most = maxf(most, apart[i])
+	# The body comes round step by step: over the one foot as the other swings past it, hardly while both are down.
+	var sum := 0.0
 	for i in n:
 		var u := clampf((i - sn) / float(cn), 0.0, 1.0)
-		hd[i] = -PI * smootherstep(0.2, 0.8, u)
-		var p := _stride(ph[i], tight[i]); toes.append([_down(p, 0, 5), _down(p, 1, 5)])
+		sum += maxf(smootherstep(0.2, 0.8, u) - smootherstep(0.2, 0.8, u - 1.0 / cn), 0.0) * (1.0 - PIVOT * smoothstep(0.15, 1.0, apart[i] / most)); hd[i] = sum
+	for i in n: hd[i] *= -PI / sum
 	var on := [PackedFloat32Array(), PackedFloat32Array()]
 	for i in n:
 		var j := mini(i + 1, n - 1); var q := j - 1
@@ -154,7 +161,7 @@ func at(t: float) -> Array:
 		var lean := Quaternion(Vector3.FORWARD, -0.058 * clampf(turning, -2.0, 2.0))   # into the curve
 		for i in _upper: pose[i + 1] = Quaternion(Vector3.UP, lead * _upper[i]) * (lean if _upper[i] < 0.5 else Quaternion.IDENTITY) * (pose[i + 1] as Quaternion)
 	var pel: int = Motion.info()["bones"].find("Bip01 Pelvis") + 1
-	pose = _spin(pose, h); var d: Vector3 = (pose[pel] as Quaternion) * Vector3.BACK; var face := atan2(d.x, d.z)
+	pose = _spin(pose, h); var d: Vector3 = (_mean[pel] as Quaternion) * Vector3.BACK; var face := atan2(d.x, d.z) + h   # the way they are going: the hips swing about it
 	var e := _at(even, u); pose = _spin(pose, -face)
 	for i in _arms: pose[i + 1] = Quaternion(Vector3.BACK, _arms[i] * CLOSE) * (pose[i + 1] as Quaternion)
 	var off := (_at(way, u) - e).rotated(Vector3.UP, -face); pose[0] = Vector3(off.x, (pose[0] as Vector3).y, off.z)

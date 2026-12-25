@@ -333,7 +333,10 @@ func _find_lids() -> void:
 					if String(mi.skin.get_bind_name(b)) != bone and mi.skin.get_bind_bone(b) != focus_sk.find_bone(bone): continue
 					for v in uv.size(): for j in per: if bo[v * per + j] == b and we[v * per + j] > 0.4: on.append(uv[v])
 				if on.is_empty(): continue
-				var mid := Vector2.ZERO
+				var xs := on.map(func(q): return q.x); var ys := on.map(func(q): return q.y); xs.sort(); ys.sort()
+				var mid := Vector2(xs[xs.size() / 2], ys[ys.size() / 2])
+				on.assign(on.filter(func(q): return q.distance_to(mid) < 0.04))   # lashes may lie elsewhere in the photograph
+				mid = Vector2.ZERO
 				for q in on: mid += q / on.size()
 				for q in on: size = maxf(size, q.distance_to(mid))
 				at.append(mid)

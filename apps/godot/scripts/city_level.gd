@@ -27,6 +27,8 @@ var buildings: MeshInstance3D
 var trees: MultiMeshInstance3D
 var tmat: ShaderMaterial
 var cars: MultiMeshInstance3D
+var under: MultiMeshInstance3D  # the soft dark under what stands on the pavements
+const UNDER := {"planter": Vector2(1.15, 1.15), "bags": Vector2(1.3, 1.2), "bins": Vector2(1.1, 1.1), "cabinet": Vector2(1.3, 0.9), "hydrant": Vector2(0.7, 0.7), "news": Vector2(1.0, 0.9), "board": Vector2(0.9, 0.9), "meter": Vector2(0.5, 0.5)}
 var carmat: ShaderMaterial
 var tree_mesh: ArrayMesh
 var tree_far: ArrayMesh
@@ -157,6 +159,9 @@ func _make_streets() -> void:
 	for p in StreetNet.PROPS:
 		kit_mesh[p] = Furniture.mesh(p) if Furniture.KINDS.has(p) else Facade.prop_mesh(p)
 		props[p] = MultiMeshInstance3D.new(); streets.add_child(props[p])
+	kit_mesh["skirt"] = Facade.shade_mesh(true); kit["skirt"] = MultiMeshInstance3D.new(); add_child(kit["skirt"])
+	under = MultiMeshInstance3D.new(); streets.add_child(under)
+	for m in [under, kit["skirt"]]: m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for i in 2:
 		var m := MultiMeshInstance3D.new(); m.material_override = carmat; streets.add_child(m); parked.append(m)
 	for far in ["", "-far"]:
@@ -219,6 +224,12 @@ func _apply_streets(r: Dictionary) -> void:
 		for m in kit_mats: if m.get_shader_parameter("part_kind") == 7: m.set_shader_parameter("t_names", tn)
 	if not has: return
 	for p in StreetNet.PROPS: props[p].multimesh = _multimesh(kit_mesh[p], r["props"][p], func(_i): return Color())
+	var dark: Array[Transform3D] = []
+	for p in UNDER:
+		for t: Transform3D in r["props"][p]: dark.append(Transform3D(t.basis * Basis().scaled(Vector3(UNDER[p].x, 1.0, UNDER[p].y)), t.origin - t.basis.y * 0.153))
+	for i in r["people_xf"].size():
+		if r["people_cd"][i].g == 0.0: dark.append(r["people_xf"][i] * Transform3D(Basis().scaled(Vector3(0.75, 1.0, 0.65)), Vector3.ZERO))
+	under.multimesh = _multimesh(Facade.shade_mesh(false), dark, func(_i): return Color())
 	_near = [r["near_img"], r["near_rect"]]
 	ground.set_shader_parameter("near_map", ImageTexture.create_from_image(r["near_img"]))
 	carmat.set_shader_parameter("cabs", r["cabs"])
@@ -1072,15 +1083,19 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 				if len < 25.0 or a.distance_to(c) > CAR_R or cxf.size() > 5000: continue
 				var d := ab.normalized()
 				if home and hole.grow(8.0).intersects(Rect2(a, Vector2.ZERO).expand(a + d * len)): continue
+				var close := Geometry2D.get_closest_point_to_segment(c, a, a + ab).distance_to(c) < 130.0
 				for dirn in [1.0, -1.0]:
-					if trng.randf() > 0.45: continue
+					if trng.randf() > (0.9 if close else 0.45): continue
 					var gd: Vector2 = d * dirn
 					var start: Vector2 = a + Vector2(-gd.y, gd.x) * lane + (d * len if dirn < 0.0 else Vector2.ZERO)
 					if not _on_lines(a + (d * len if dirn < 0.0 else Vector2.ZERO) + gd * 1.0, mine): continue   # 1 m in: off the seam itself
 					var fwd := Vector3(gd.y, 0.0, -gd.x)
 					var bs := Basis(fwd, Vector3.UP, fwd.cross(Vector3.UP)).scaled(Vector3.ONE / unit_m)
-					cxf.append(Transform3D(bs, Terrain.to_local(start) / unit_m + Vector3(0, road_y(home) / unit_m, 0)))
-					cd.append(Color(trng.randf(), trng.randf_range(7.0, 12.0) / 20.0, trng.randf(), len / 400.0))
+					# Close by several go along a street, spaced out at one pace.
+					var many := clampi(int(len / 24.0), 1, 4) if close else 1; var first := trng.randf(); var pace := trng.randf_range(7.0, 12.0) / 20.0
+					for m in many:
+						cxf.append(Transform3D(bs, Terrain.to_local(start) / unit_m + Vector3(0, road_y(home) / unit_m, 0)))
+						cd.append(Color(fposmod(first + (m + trng.randf_range(-0.15, 0.15)) / many, 1.0), pace, trng.randf(), len / 400.0))
 	out["cxf"] = cxf; out["cd"] = cd
 	for id in side_ids: WorkerThreadPool.wait_for_task_completion(id)
 	out.merge(extra[1])
