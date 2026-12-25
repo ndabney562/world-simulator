@@ -12,7 +12,12 @@ func ok(cond: bool, msg: String) -> void:
 		print("  FAIL ", msg)
 		fails += 1
 
-func _init() -> void:
+func _initialize() -> void:
+	_run.call_deferred()
+
+# zoom_rig.gd needs the autoloads, so it is loaded after the first frame.
+func _run() -> void:
+	await process_frame
 	# 1. Scales.LADDER contiguous monotonic coverage from BUILT_MIN to BUILT_MAX
 	var ladder: Array = ScalesScript.LADDER
 	ok(ladder.size() == 16, "LADDER has 16 scale bands")
@@ -53,6 +58,29 @@ func _init() -> void:
 	ZoomLevelScript.set_tree_alpha(zl, -0.5)
 	ok(is_equal_approx(float(zl.get_meta("tree_alpha")), 0.0), "set_tree_alpha clamps <0.0 to 0.0")
 	zl.free()
+
+	# 5. ZoomRig.world_reach non-negative and non-decreasing for levels 0.0 to 6.0 in 0.1 steps
+	var rig = load("res://scripts/zoom_rig.gd")
+	# A script that fails to parse would raise inside _run and never reach quit().
+	if rig == null or not rig.can_instantiate():
+		ok(false, "scripts/zoom_rig.gd loads")
+		quit(1)
+		return
+	var prev_reach := -1.0
+	var reach_non_neg := true
+	var reach_non_dec := true
+	for step in range(0, 61):
+		var lv := float(step) * 0.1
+		var r: float = rig.world_reach(lv)
+		if r < 0.0:
+			reach_non_neg = false
+			print("  FAIL world_reach(%.1f) < 0 (got %.3f)" % [lv, r])
+		if step > 0 and r < prev_reach:
+			reach_non_dec = false
+			print("  FAIL world_reach(%.1f)=%.3f < prev %.3f" % [lv, r, prev_reach])
+		prev_reach = r
+	ok(reach_non_neg, "ZoomRig.world_reach(0.0..6.0, step 0.1) is >= 0")
+	ok(reach_non_dec, "ZoomRig.world_reach(0.0..6.0, step 0.1) never decreases")
 
 	print("zoom_level_contract_tests: ", "PASS" if fails == 0 else "FAIL (%d)" % fails)
 	quit(0 if fails == 0 else 1)
