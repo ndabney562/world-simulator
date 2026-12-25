@@ -296,10 +296,11 @@ static func build(c: Vector2, grounds: Array, unit_m: float, gy: float, own: Vec
 		var s_ := 5.0; var out_ := back_
 		while s_ < leg + 8.0:
 			var on: Vector2 = me - own_u * s_; var shop := rng.randf() < 0.45; var w := 0.0
-			while w < 6.0 and (clear.call(on + out_ * (w + 0.5)) if shop else _far_from_roads(rds, on - out_ * w) > 0.55): w += 0.1
-			var p: Vector2 = on + out_ * (w - 0.1) * (1.0 if shop else -1.0); var td: Vector2 = out_.rotated(rng.randf_range(-0.5, 0.5)) if shop else own_u.rotated(rng.randf_range(-0.3, 0.3))
+			while w < 6.0 and (clear.call(on + out_ * (w + 1.05)) if shop else _far_from_roads(rds, on - out_ * w) > 0.55): w += 0.1
+			var p: Vector2 = on + out_ * (w - (0.35 if shop else 0.1)) * (1.0 if shop else -1.0); var td: Vector2 = out_.rotated(rng.randf_range(-0.5, 0.5)) if shop else own_u.rotated(rng.randf_range(-0.3, 0.3))
 			var q := p + td * 1.25; var two: bool = not shop and rng.randf() < 0.7 and clear.call(q) and _apart(q, stood, 1.0) and off_way.call(q) > 0.95
-			if clear.call(p) and w < 6.0 and _apart(p, stood, 1.0) and _apart(p, kerb_trees, 1.0) and off_way.call(p) > 0.95 and p.distance_to(me) > 3.0:
+			var away_from_wall: bool = not shop or (clear.call(p + out_ * 0.9) and clear.call(p + out_ * 0.9 + own_u * 0.5) and clear.call(p + out_ * 0.9 - own_u * 0.5))
+			if clear.call(p) and away_from_wall and w < 6.0 and _apart(p, stood, 1.0) and _apart(p, kerb_trees, 1.0) and off_way.call(p) > 0.95 and p.distance_to(me) > 3.0:
 				people.append([p, td, 0.0, 0.0, rng.randf(), rng.randf()])
 				if two: people.append([q, -td, 0.0, 0.0, rng.randf(), rng.randf()])
 				s_ += rng.randf_range(4.0, 7.0)
