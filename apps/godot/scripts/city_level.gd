@@ -8,6 +8,7 @@ extends ZoomLevel
 const RADIUS_M := 1500.0
 const TREE_R := 900.0
 const CAR_R := 1000.0
+const Traffic := preload("res://scripts/traffic.gd")
 const TOWN := 40   # fewer mapped buildings than this is open country: the real ground keeps its shape there
 ## Above this height (m) a building is a tower: glass, concrete or pale stone in any city, not the local house style.
 const TOWER := 42.0
@@ -28,7 +29,7 @@ var trees: MultiMeshInstance3D
 var tmat: ShaderMaterial
 var cars: MultiMeshInstance3D
 var under: MultiMeshInstance3D  # the soft dark under what stands on the pavements
-const UNDER := {"planter": Vector2(1.15, 1.15), "bags": Vector2(1.3, 1.2), "bins": Vector2(1.1, 1.1), "cabinet": Vector2(1.3, 0.9), "hydrant": Vector2(0.7, 0.7), "news": Vector2(1.0, 0.9), "board": Vector2(0.9, 0.9), "meter": Vector2(0.5, 0.5)}
+const UNDER := {"planter": Vector2(1.35, 0.85), "bike": Vector2(1.9, 0.75), "bags": Vector2(1.3, 1.2), "bins": Vector2(1.1, 1.1), "cabinet": Vector2(1.3, 0.9), "hydrant": Vector2(0.7, 0.7), "news": Vector2(1.0, 0.9), "board": Vector2(0.9, 0.9), "meter": Vector2(0.5, 0.5)}
 var carmat: ShaderMaterial
 var tree_mesh: ArrayMesh
 var tree_far: ArrayMesh
@@ -48,6 +49,7 @@ var parked: Array[MultiMeshInstance3D] = []   # near ones finely modelled, then 
 var walkers: Array[MultiMeshInstance3D] = []  # one per person model, near then far
 var markmat: ShaderMaterial
 var crowd_mats: Array[ShaderMaterial] = []
+var _taken := PackedVector2Array()   # ground points where a thing or someone standing is, along the streets
 var slide := Vector3.ZERO       # how far the focus person has walked (metres): the city passes under her
 var built_anchor := Vector2.ZERO
 var _searched_f := Vector2.INF   # the last focus a rebuild search ran for
@@ -223,7 +225,8 @@ func _apply_streets(r: Dictionary) -> void:
 		var tn := ImageTexture.create_from_image(r["sign_img"])
 		for m in kit_mats: if m.get_shader_parameter("part_kind") == 7: m.set_shader_parameter("t_names", tn)
 	if not has: return
-	for p in StreetNet.PROPS: props[p].multimesh = _multimesh(kit_mesh[p], r["props"][p], func(_i): return Color())
+	_taken = taken_by(r)
+	for p in StreetNet.PROPS: props[p].multimesh = _multimesh(kit_mesh[p], r["props"][p], func(i): return Furniture.planter_look(i) if p == "planter" else Color())
 	var dark: Array[Transform3D] = []
 	for p in UNDER:
 		for t: Transform3D in r["props"][p]: dark.append(Transform3D(t.basis * Basis().scaled(Vector3(UNDER[p].x, 1.0, UNDER[p].y)), t.origin - t.basis.y * 0.153))
@@ -513,6 +516,17 @@ func _apply(r: Dictionary) -> void:
 	builds += 1
 
 var _near := []   # the kerb map and its place, for asking what is at a spot
+
+## Where the props and the people who stand still are, as ground points, from what a build made.
+func taken_by(r: Dictionary) -> PackedVector2Array:
+	var out := PackedVector2Array(); var add := func(t: Transform3D) -> void: out.append(Vector2(-t.origin.z, t.origin.x) * unit_m)
+	for k in r["props"]: for t in r["props"][k]: add.call(t)
+	for i in r["people_xf"].size(): if r["people_cd"][i].g == 0.0: add.call(r["people_xf"][i])
+	return out
+
+## Whether ground point g is clear of what stands on the pavement (things and people) by r metres.
+func room_at(g: Vector2, r: float) -> bool: return StreetNet._apart(g, _taken, r)
+
 ## Metres from the nearest kerb at ground point g (negative in a roadway), INF where no street is mapped close by.
 func kerb_at(g: Vector2) -> float:
 	if _near.is_empty() or not streets.get_meta("on", false): return INF
@@ -1068,35 +1082,13 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 				var p := bb.position + Vector2(trng.randf(), trng.randf()) * bb.size
 				if p.distance_to(c) < TREE_R and Geometry2D.is_point_in_polygon(p, outer) and free.call(p): add_tree.call(p)
 	out["txf"] = txf; out["trnd"] = trnd
-	# Traffic on the real roads, both directions, a segment at a time.
-	var cxf: Array[Transform3D] = []; var cd := PackedColorArray()
-	for g in grounds:
-		for rd in g["roads"]:
-			if not ["motorway", "trunk", "primary", "secondary", "tertiary", "minor"].has(rd[1]): continue
-			var lane := StreetNet.lane(StreetNet.half_w(rd[1]))
-			# Whole segments decide where traffic runs; a car belongs to the tile its start lies in,
-			# so a segment split by a seam still gets cars, once.
-			var ln: PackedVector2Array = rd[0]
-			var mine: Array = _own_lines(rd)
-			for i in ln.size() - 1:
-				var a := ln[i]; var ab := ln[i + 1] - a; var len := minf(ab.length(), 400.0)
-				if len < 25.0 or a.distance_to(c) > CAR_R or cxf.size() > 5000: continue
-				var d := ab.normalized()
-				if home and hole.grow(8.0).intersects(Rect2(a, Vector2.ZERO).expand(a + d * len)): continue
-				var close := Geometry2D.get_closest_point_to_segment(c, a, a + ab).distance_to(c) < 130.0
-				for dirn in [1.0, -1.0]:
-					if trng.randf() > (0.9 if close else 0.45): continue
-					var gd: Vector2 = d * dirn
-					var start: Vector2 = a + Vector2(-gd.y, gd.x) * lane + (d * len if dirn < 0.0 else Vector2.ZERO)
-					if not _on_lines(a + (d * len if dirn < 0.0 else Vector2.ZERO) + gd * 1.0, mine): continue   # 1 m in: off the seam itself
-					var fwd := Vector3(gd.y, 0.0, -gd.x)
-					var bs := Basis(fwd, Vector3.UP, fwd.cross(Vector3.UP)).scaled(Vector3.ONE / unit_m)
-					# Close by several go along a street, spaced out at one pace.
-					var many := clampi(int(len / 24.0), 1, 4) if close else 1; var first := trng.randf(); var pace := trng.randf_range(7.0, 12.0) / 20.0
-					for m in many:
-						cxf.append(Transform3D(bs, Terrain.to_local(start) / unit_m + Vector3(0, road_y(home) / unit_m, 0)))
-						cd.append(Color(fposmod(first + (m + trng.randf_range(-0.15, 0.15)) / many, 1.0), pace, trng.randf(), len / 400.0))
-	out["cxf"] = cxf; out["cd"] = cd
+	# Traffic on the real roads, both ways, stopping at the crossings (traffic.gd).
+	var cxf: Array[Transform3D] = []
+	var moving := Traffic.plan(grounds, c, CAR_R, u, mid if street else Vector2.INF, own_hw, trng.randi(), func(a: Vector2, b: Vector2) -> bool: return home and hole.grow(8.0).intersects(Rect2(a, Vector2.ZERO).expand(b)))
+	for k in moving["at"]:
+		var fwd := Vector3(k[1].y, 0.0, -k[1].x)
+		cxf.append(Transform3D(Basis(fwd, Vector3.UP, fwd.cross(Vector3.UP)).scaled(Vector3.ONE / unit_m), Terrain.to_local(k[0]) / unit_m + Vector3(0, road_y(home) / unit_m, 0)))
+	out["cxf"] = cxf; out["cd"] = moving["cd"]
 	for id in side_ids: WorkerThreadPool.wait_for_task_completion(id)
 	out.merge(extra[1])
 	out["cabs"] = 1.0 if absf(ll.x - 40.75) < 0.2 and absf(ll.y + 73.95) < 0.25 else 0.0   # New York's yellow ones

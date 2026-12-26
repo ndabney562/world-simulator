@@ -6,16 +6,17 @@ class_name Stroll
 ## keeps the way it was put down (the leg turns in the hip over it), and the head and then the chest go first. They come
 ## round one way only and walk back beside the way they came; the next curve, the same way round, brings them onto it again.
 const EVEN := 0.45      # seconds the hips' way is evened over, so the view does not sway with every step
-const CURVE := 4.0      # seconds of the curve, with the slowing before it and the picking up after
+const CURVE := 4.8      # seconds of the curve, with the slowing before it and the picking up after
 const SLOW := 0.86      # how fast the steps go in it, of the walk's own pace
-const SHORT := 0.3      # how much shorter they get
-const WIDE := 1.1       # metres: the way back lies less than this to the right of the way out, whoever walks it: away from the kerb
+const SHORT := 0.34      # how much shorter they get
+const WIDE := 1.2       # metres: the way back lies less than this to the right of the way out, whoever walks it: away from the kerb
 const LIVELY := 1.4      # how much wider the chest goes about its middle than the recordings have it
 const SWING := 1.2       # and the upper arms
 const EASY := 0.72       # the forearms and hands go less far, or the elbow folds as in a march
 const CLOSE := 0.06      # radians the arms hang nearer the body
-const PIVOT := 0.7       # how much of the turning waits for a foot to be off the ground
-const BACK_BY := 1.15   # metres of the curve taken as behind them
+const TUCK := 0.07       # and nearer still in the curve, where they hang and swing less
+const PIVOT := 0.45       # how much of the turning waits for a foot to be off the ground
+const BACK_BY := 1.4   # metres of the curve taken as behind them
 const LEGS := ["L", "R"]
 var mo: Motion
 var clip_ := ""; var spin0 := 0.0  # the walk, and the turn that has it go along -Z
@@ -152,7 +153,7 @@ func at(t: float) -> Array:
 	if second: u -= half
 	var k := _num(tight, u); var h := _num(hd, u); var pose := _stride(_num(ph, u), k)
 	for i in _wide:   # chest, shoulders and arms swing about their middle; the head stays level
-		pose[i + 1] = (_mean[i + 1] as Quaternion) * _wider((_mean[i + 1] as Quaternion).inverse() * (pose[i + 1] as Quaternion), _wide[i])
+		pose[i + 1] = (_mean[i + 1] as Quaternion) * _wider((_mean[i + 1] as Quaternion).inverse() * (pose[i + 1] as Quaternion), lerpf(_wide[i], minf(_wide[i], 0.8), k))
 	if k > 0.0:
 		for f in 2:   # the leg turned about the line from hip to toe, so the foot stays where it is
 			var top := _down(pose, f, 2); var toe := _down(pose, f, 5); var q := Quaternion((top - toe).normalized(), _num(tread[f], u))
@@ -163,7 +164,7 @@ func at(t: float) -> Array:
 	var pel: int = Motion.info()["bones"].find("Bip01 Pelvis") + 1
 	pose = _spin(pose, h); var d: Vector3 = (_mean[pel] as Quaternion) * Vector3.BACK; var face := atan2(d.x, d.z) + h   # the way they are going: the hips swing about it
 	var e := _at(even, u); pose = _spin(pose, -face)
-	for i in _arms: pose[i + 1] = Quaternion(Vector3.BACK, _arms[i] * CLOSE) * (pose[i + 1] as Quaternion)
+	for i in _arms: pose[i + 1] = Quaternion(Vector3.BACK, _arms[i] * (CLOSE + TUCK * k)) * (pose[i + 1] as Quaternion)
 	var off := (_at(way, u) - e).rotated(Vector3.UP, -face); pose[0] = Vector3(off.x, (pose[0] as Vector3).y, off.z)
 	if second: face += PI; e = leg - e
 	return [pose, face, e - from_, 1.0 - 0.4 * k]

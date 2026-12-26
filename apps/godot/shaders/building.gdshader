@@ -180,25 +180,30 @@ void fragment() {
 	col = mix(col, wall * mix(1.0, 0.85 + 0.3 * fract(COLOR.a * 13.7), UV.x), roof);
 	// No roof colour of its own: black tar, grey felt, silver paint, tan gravel or a white membrane.
 	float rk = fract(COLOR.a * 29.3);
-	vec3 felt = rk < 0.26 ? vec3(0.055, 0.053, 0.052) : rk < 0.50 ? vec3(0.15, 0.147, 0.143) : rk < 0.70 ? vec3(0.34, 0.345, 0.35) : rk < 0.86 ? vec3(0.27, 0.225, 0.175) : vec3(0.52, 0.51, 0.49);
+	vec3 felt = rk < 0.26 ? vec3(0.055, 0.053, 0.052) : rk < 0.50 ? vec3(0.15, 0.147, 0.143) : rk < 0.70 ? vec3(0.25, 0.253, 0.255) : rk < 0.86 ? vec3(0.23, 0.19, 0.145) : vec3(0.29, 0.282, 0.262);
 	col = mix(col, felt * (0.85 + 0.3 * fract(COLOR.a * 13.7)), roof * step(UV.x, 0.001) * 0.92);
 	// Flat roofs: strips of felt, patches, and water stains.
 	vec2 rp = lp.xz * unit_m; float strip = floor(rp.x / 1.1);
 	float rh = fract(sin(dot(vec2(strip, floor(rp.y / 7.0)) + COLOR.a * 37.0, vec2(12.9898, 78.233))) * 43758.5453);
 	float ph = fract(sin(dot(floor(rp / vec2(4.3, 3.1)) + COLOR.a * 11.0, vec2(39.3, 11.1))) * 9758.5);
 	col *= mix(1.0, (0.96 + 0.07 * rh) * (1.0 - 0.16 * step(0.88, ph)) * (1.0 - 0.13 * step(fract(rp.x / 1.1), 0.04)) * (0.78 + 0.44 * textureLod(t_roof, rp / 23.0 + COLOR.a, 3.0).g / 0.482), roof * (1.0 - smoothstep(0.15, 0.7, px_m)));
+	// Tar mopped over old leaks, in ragged patches, and the soot that gathers in the wet.
+	float mop = textureLod(t_roof, rp / 9.0 + COLOR.a * 5.0, 1.0).g * 0.5 + textureLod(t_roof, rp.yx / 31.0 + COLOR.a * 3.0, 2.0).g * 0.5; float flat_k = roof * (1.0 - smoothstep(0.4, 1.6, px_m));
+	float tar = smoothstep(0.53, 0.56, mop + 0.10 * (ph - 0.5)); col = mix(col, vec3(0.045, 0.043, 0.042), 0.62 * tar * flat_k); col *= 1.0 - 0.30 * flat_k * smoothstep(0.50, 0.40, mop);
 	// What stands on it: cooling units, skylights, stair huts and vents, each with its shadow, squared to the walls.
 	float up_k = roof * (1.0 - smoothstep(0.6, 1.8, px_m)) * step(UV.x, 0.75);
 	if (up_k > 0.0) {
 		float wa = UV.y - 10.0; vec2 dd = vec2(cos(wa), sin(wa)); vec2 gm = vec2(-rp.y, rp.x);   // ground metres: east, south
 		mat2 to = mat2(vec2(dd.x, -dd.y), vec2(dd.y, dd.x)); vec2 rq = to * gm; vec2 sh = to * vec2(0.55, -0.45);
-		const float CELL = 6.5; vec2 ce = floor(rq / CELL), cf = (fract(rq / CELL) - 0.5) * CELL;
+		const float CELL = 6.5; rq.x += CELL * fract(sin(floor(rq.y / CELL) * 91.7 + COLOR.a * 17.0) * 437.5);   // no row in line with the next
+		vec2 ce = floor(rq / CELL), cf = (fract(rq / CELL) - 0.5) * CELL;
 		vec4 h = fract(sin(vec4(dot(ce, vec2(127.1, 311.7)), dot(ce, vec2(269.5, 183.3)), dot(ce, vec2(113.5, 271.9)), dot(ce, vec2(71.7, 157.3))) + COLOR.a * 53.0) * 43758.5453);
-		vec2 half_s = h.x < 0.22 ? vec2(0.9, 0.6) : h.x < 0.38 ? vec2(0.55, 1.1) : h.x < 0.47 ? vec2(1.3, 1.7) : h.x < 0.62 ? vec2(0.22) : vec2(-9.0);
-		float tall = h.x < 0.22 ? 1.3 : h.x < 0.38 ? 0.4 : h.x < 0.47 ? 3.0 : 0.9; vec2 at = (h.yz - 0.5) * (CELL - 4.4);
+		vec2 half_s = h.x < 0.13 ? vec2(0.9, 0.6) * mix(0.65, 1.45, h.w) : h.x < 0.22 ? vec2(0.55, 1.1) : h.x < 0.29 ? vec2(1.3, 1.7) : h.x < 0.45 ? vec2(0.22) : vec2(-9.0);
+		float tall = h.x < 0.13 ? mix(0.7, 2.0, fract(h.w * 7.3)) : h.x < 0.22 ? 0.4 : h.x < 0.29 ? 3.0 : 0.9; vec2 at = (h.yz - 0.5) * (CELL - 4.4);
 		vec2 q = abs(cf - at) - half_s, qs = abs(cf - at - sh * tall * 0.5) - half_s - abs(sh) * tall * 0.35; float aa = px_m * 0.7 + 0.02;
 		float body = 1.0 - smoothstep(-aa, aa, max(q.x, q.y)), shade = (1.0 - smoothstep(-aa, aa, max(qs.x, qs.y))) * (1.0 - body);
-		vec3 top = h.x < 0.22 ? vec3(0.42, 0.43, 0.43) * (0.75 + 0.35 * step(0.36, length(cf - at) )) : h.x < 0.38 ? vec3(0.09, 0.13, 0.16) : h.x < 0.47 ? felt * 0.8 + 0.09 : vec3(0.32);
+		float make = fract(h.w * 13.7); vec3 unit_c = make < 0.35 ? vec3(0.21, 0.215, 0.215) : make < 0.6 ? vec3(0.10, 0.103, 0.107) : make < 0.8 ? vec3(0.20, 0.18, 0.145) : vec3(0.16, 0.09, 0.052);   // dull zinc, grey paint, old cream, rust
+		vec3 top = h.x < 0.13 ? unit_c * (0.75 + 0.35 * step(0.36, length(cf - at) )) : h.x < 0.22 ? vec3(0.07, 0.10, 0.12) : h.x < 0.29 ? felt * 0.8 + 0.05 : vec3(0.17);
 		col *= 1.0 - 0.62 * shade * up_k; col = mix(col, top * (0.8 + 0.4 * h.w), body * up_k);
 	}
 	// Outbreak: the same patchy, growing set of sick buildings as the ground shader paints.

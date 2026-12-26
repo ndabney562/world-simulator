@@ -6,6 +6,7 @@ class_name Facade
 const R := 130.0            # buildings with a wall this near the anchor are dressed (m)
 const FRONT_R := 190.0      # and their street fronts out to here: they run on to the edge of the opening view
 const SHADE_Y := 0.166      # metres: just over the pavement
+const SIDE_BASE := 0.3      # the stone foot of a shop building's other walls lies this much as deep as a front's, and just behind the brick: standing out, its end covers the shop's corner like a box
 const OUT_M := 0.25         # how far the bays stand out from the mapped wall: a window's depth
 const MAX_BAYS := 9000    # enough for every house within R in lower Manhattan: a lower cap left big ones near the camera flat
 const FINE_R := 26.0        # bays nearer the person than this are drawn finely (m), the rest from the light kit
@@ -67,10 +68,10 @@ static func build(plan: Array, c: Vector2, unit_m: float, kerb: Callable, brick:
 				if Geometry2D.is_point_in_polygon(a - d * 0.5 - o * 0.4, ob[0][0][0]): x0 = 0.0
 				if Geometry2D.is_point_in_polygon(e + inn, ob[0][0][0]): x1 = 0.0
 			var full := len + x0 + x1; var n := maxi(1, roundi(full / 3.1)); var w := full / n
-			var put := func(part: String, k: float, y: float, ys: float, ws := w / 3.0, push := 0.0, tone = null) -> void:
+			var put := func(part: String, k: float, y: float, ys: float, ws := w / 3.0, push := 0.0, tone = null, zs := 1.0) -> void:
 				# The kit's bays run from x = -3 to 0 with +Z facing out; local X runs from the wall's end to its start.
 				var g := a + d * (k * w - x0) + o * (OUT_M + push); var col: Color = t if tone == null else tone
-				var bs := Basis(Vector3(-d.y, 0.0, d.x) * ws, Vector3.UP * ys, Vector3(-d.x, 0.0, -d.y)) * Basis().scaled(Vector3.ONE / unit_m)
+				var bs := Basis(Vector3(-d.y, 0.0, d.x) * ws, Vector3.UP * ys, Vector3(-d.x, 0.0, -d.y) * zs) * Basis().scaled(Vector3.ONE / unit_m)
 				out[part][0].append(Transform3D(bs, Vector3(g.y, y, -g.x) / unit_m)); out[part][1].append(col); out[part][2].append(cu)
 			since += n
 			var door := rng.randi() % n if since > 4 else -1   # a door every few bays, however the wall is broken up
@@ -96,7 +97,7 @@ static func build(plan: Array, c: Vector2, unit_m: float, kerb: Callable, brick:
 					put.call("shop_door" if alone or k % 2 == way else "shop", k, 0.0, 1.0, w / 3.0, 0.0, tone)
 					if cover: put.call("awning", k, 0.0, 1.0, w / 3.0, 0.0, tone)
 				else:
-					put.call("base", k, 0.0, gy / 0.75)
+					put.call("base", k, 0.0, gy / 0.75, w / 3.0, -0.1 if shop else 0.0, null, SIDE_BASE if shop else 1.0)
 					if front and k == door: put.call("stoop", k, 0.0, gy / 0.75)
 					put.call("gr_door" if front and k == door else ("gr_window" if front else "up_small"), k, gy, gs)
 				if front: put.call("skirt", k, 0.0, 1.0)
@@ -139,7 +140,7 @@ static func _roof(out: Dictionary, ring: PackedVector2Array, c: Vector2, h: floa
 		if ring[i].distance_to(ring[(i + 1) % ring.size()]) > ring[far].distance_to(ring[(far + 1) % ring.size()]): far = i
 	var d := (ring[(far + 1) % ring.size()] - ring[far]).normalized(); var o := Vector2(d.y, -d.x)
 	var put := []
-	for k in clampi(int(bb.get_area() / 90.0), 2, 9): put.append("plant")
+	for k in clampi(int(bb.get_area() / rng.randf_range(95.0, 260.0)), 1, 7): put.append("plant")   # one roof is crowded, the next nearly bare
 	put.append("shed")
 	if brick and h > 17.0 and rng.randf() < 0.6: put.append("tank")
 	var taken := []
@@ -155,7 +156,7 @@ static func _roof(out: Dictionary, ring: PackedVector2Array, c: Vector2, h: floa
 			var s := rng.randf_range(0.8, 1.25)
 			# No two units alike: each its own length, height and depth, set along the roof or across it.
 			var own := Vector3.ONE * s; var turn_ := 0.0
-			if part == "plant": own = Vector3(lerpf(0.65, 1.45, fposmod(s * 37.0, 1.0)), lerpf(0.6, 1.5, fposmod(s * 71.0, 1.0)), lerpf(0.7, 1.3, fposmod(s * 113.0, 1.0))); turn_ = PI * 0.5 * floorf(fposmod(s * 53.0, 1.0) * 4.0)
+			if part == "plant": own = Vector3(lerpf(0.5, 1.6, fposmod(s * 37.0, 1.0)), lerpf(0.4, 1.7, pow(fposmod(s * 71.0, 1.0), 1.5)), lerpf(0.55, 1.4, fposmod(s * 113.0, 1.0))); turn_ = PI * 0.5 * floorf(fposmod(s * 53.0, 1.0) * 4.0)
 			var bs := Basis(Vector3(-d.y, 0.0, d.x), Vector3.UP, Vector3(-d.x, 0.0, -d.y)) * Basis(Vector3.UP, turn_) * Basis().scaled(own / unit_m)
 			out[part][0].append(Transform3D(bs, Vector3(p.y, h, -p.x) / unit_m)); out[part][1].append(t); out[part][2].append(cu)
 			break
@@ -414,7 +415,7 @@ static func roof_part(part: String, unit_m: float, mats: Array) -> Mesh:
 ## The soft dark where something meets the pavement (contact.gdshader): along a wall's bay (x -3..0), or round a thing standing on it.
 static func shade_mesh(wall: bool) -> Mesh:
 	var pm := PlaneMesh.new(); pm.size = Vector2(3.0, 0.9) if wall else Vector2.ONE; pm.center_offset = Vector3(-1.5, SHADE_Y, 0.45) if wall else Vector3.UP * SHADE_Y
-	var m := ShaderMaterial.new(); m.shader = load("res://shaders/contact.gdshader"); m.set_shader_parameter("wall", 1.0 if wall else 0.0); m.set_shader_parameter("dark", 0.5 if wall else 0.6)
+	var m := ShaderMaterial.new(); m.shader = load("res://shaders/contact.gdshader"); m.set_shader_parameter("wall", 1.0 if wall else 0.0); m.set_shader_parameter("dark", 0.5 if wall else 0.74); m.set_shader_parameter("core", 0.25 if wall else 0.45)
 	pm.material = m; return pm
 
 ## A kit material's texture name: the models carry no images of their own.

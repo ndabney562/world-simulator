@@ -23,15 +23,16 @@ void fragment() {
 	// A lid drawn down over the eye is skin: the photograph has only its dark rim to stretch over it.
 	if (lid > 0.0) ALBEDO = mix(ALBEDO, textureLod(albedo, CHEEK, 4.0).rgb * 0.82, 0.8 * lid * smoothstep(lid_r * 1.5, lid_r * 0.8, min(distance(UV, lids.xy), distance(UV, lids.zw))));
 	NORMAL_MAP = texture(bumps, UV).rgb; NORMAL_MAP_DEPTH = mix(1.0, 1.4, hair);
-	ROUGHNESS = mix(0.52, 0.95, hair); SPECULAR = mix(0.38, 0.06, hair);
-	BACKLIGHT = vec3(0.09, 0.028, 0.016) * (1.0 - hair);
+	ROUGHNESS = mix(0.62, 0.95, hair); SPECULAR = mix(0.30, 0.06, hair);
+	BACKLIGHT = vec3(0.12, 0.036, 0.018) * (1.0 - hair);
 }
 void light() {
 	float nl = dot(NORMAL, LIGHT); vec3 lit = ATTENUATION * LIGHT_COLOR;
-	float soft = clamp((nl + 0.18 * (1.0 - hair)) / (1.0 + 0.18 * (1.0 - hair)), 0.0, 1.0);
+	// Light goes into skin and comes out a little further on, red furthest: the edge of a shadow on a face is soft and warm.
+	vec3 wrap = vec3(0.34, 0.20, 0.15) * (1.0 - hair); vec3 soft = clamp((nl + wrap) / (1.0 + wrap), 0.0, 1.0); soft *= mix(vec3(1.0), soft, 0.25);
 	DIFFUSE_LIGHT += (soft + BACKLIGHT * clamp(-nl, 0.0, 1.0)) * lit / PI;
 	vec3 h = normalize(LIGHT + VIEW); float nh = max(dot(NORMAL, h), 0.0);
-	float a = ROUGHNESS * ROUGHNESS; float k = nh * nh * (a * a - 1.0) + 1.0; float gloss = a * a / (PI * k * k) * 0.25 * 0.08 * 0.38 / max(0.1, dot(LIGHT, h) * dot(LIGHT, h));
+	float a = ROUGHNESS * ROUGHNESS; float k = nh * nh * (a * a - 1.0) + 1.0; float gloss = a * a / (PI * k * k) * 0.25 * 0.08 * 0.30 / max(0.1, dot(LIGHT, h) * dot(LIGHT, h));
 	SPECULAR_LIGHT += gloss * clamp(nl, 0.0, 1.0) * lit * (1.0 - hair);
 	SPECULAR_LIGHT += hair_glint(NORMAL, LIGHT, VIEW, normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz), strand) * lit * hair * shine;
 }

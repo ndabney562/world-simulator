@@ -42,6 +42,7 @@ func _initialize() -> void:
 		var f := Vector2(-x.basis.z.z, x.basis.z.x).normalized(); var way: float = out["people_cd"][i].a * 100.0
 		if Geometry2D.get_closest_point_to_segment(me, p, p + f * way).distance_to(me) < 0.95: through += 1
 	var in_it := 0; var things := 0; var still := 0
+	var brushed := 0; var at_turn := 0; var shut := 0; var worst := INF; var near_ := 0; var long_ := 0; var own := Vector2.LEFT   # the road's direction for a person on this side of it (CityLevel.road_c)
 	for sd in 40:
 		var o_: Dictionary = StreetNet.build(me, [g], 10.0, -1.0, Vector2.ZERO, Rect2(), sd)
 		var stood := []
@@ -50,21 +51,43 @@ func _initialize() -> void:
 		for i in o_["people_xf"].size():
 			if o_["people_cd"][i].g > 0.0: continue
 			still += 1; var at_: Vector2 = ground.call(o_["people_xf"][i])
-			if stood.any(func(q): return q.distance_to(at_) < 0.95): in_it += 1
+			for k in o_["props"]:
+				for t in o_["props"][k]:
+					if ground.call(t).distance_to(at_) < StreetNet.STAND.get(k, StreetNet.REACH[k]) + 0.75: in_it += 1   # a bicycle counts at its whole length
+		# Nothing stands where the person in view walks, out or back, arms and all; nothing bulky where they turn before the camera;
+		# and no passer-by's way, up or back, goes through anything.
+		var far_: float = o_["leg"]; var turns := [me, me - own * (far_ - 2.6)]
+		for k in o_["props"]:
+			for t in o_["props"][k]:
+				var q: Vector2 = ground.call(t); var d: Vector2 = q - me; var out_by := Vector2(clampf(-d.dot(own), 0.0, far_), clampf(d.dot(own.orthogonal()), 0.0, Stroll.WIDE))
+				var gap: float = (me - own * out_by.x + own.orthogonal() * out_by.y).distance_to(q) - StreetNet.REACH[k]; worst = minf(worst, gap); brushed += int(gap < 0.6)
+				if k in StreetNet.BULKY: at_turn += int(turns.any(func(z): return z.distance_to(q) < 5.0))
+		for i in o_["people_xf"].size():
+			var way: float = o_["people_cd"][i].a * 100.0; if way <= 0.0: continue
+			var x: Transform3D = o_["people_xf"][i]; var p: Vector2 = ground.call(x); var f := Vector2(-x.basis.z.z, x.basis.z.x).normalized(); var rt := Vector2(-x.basis.x.z, x.basis.x.x).normalized() * StreetNet.WALK_BACK
+			if absf(p.y) < 12.0 and p.x < 90.0: near_ += 1; long_ += int(way > 60.0)
+			for k in o_["props"]:
+				for t in o_["props"][k]:
+					var q: Vector2 = ground.call(t)
+					if minf(Geometry2D.get_closest_point_to_segment(q, p, p + f * way).distance_to(q), Geometry2D.get_closest_point_to_segment(q, p + rt, p + rt + f * way).distance_to(q)) < StreetNet.REACH[k] + 0.28: shut += 1
 	check(still > 40 and things > 40 and in_it == 0, "nobody stands in a bicycle or a bin (%d of %d do, %d things)" % [in_it, still, things])
+	check(brushed == 0, "nothing stands in the way of the person in view (%d do, nearest %.2f m)" % [brushed, worst])
+	check(at_turn == 0, "nothing bulky stands where they turn round (%d do)" % at_turn)
+	check(shut == 0, "nobody walks through a bicycle or a planter (%d do)" % shut)
+	check(near_ > 80 and long_ >= near_ * 0.7, "passers-by on their street go the length of the block (%d of %d)" % [long_, near_])
+	check(not StreetNet.fits("planter", me - own * 20.0 + own.orthogonal() * 1.81, me, own, own.orthogonal(), 43.0) and StreetNet.fits("planter", me - own * 20.0 + own.orthogonal() * 2.3, me, own, own.orthogonal(), 43.0), "the planter walked through before has to go, one further in may stay")
+	check(not StreetNet.fits("news", me - own * 42.0 + own.orthogonal() * 3.0, me, own, own.orthogonal(), 43.0), "no box by the far turn")
 	check(bad == 0, "nobody starts in the roadway (%d do)" % bad)
 	check(through == 0, "nobody walks through the person in view (%d do)" % through)
 	# The person walks on along their pavement, and nobody's way crosses theirs; passers-by go a whole block, not round in circles in view.
 	var leg: float = out["leg"]; check(leg > 15.0, "the pavement is clear for a real walk (%.0f m)" % leg)
-	var u := Vector2.LEFT; var on_way := 0; var long_ := 0; var near_ := 0   # the road's direction for a person on this side of it (CityLevel.road_c)
+	var u := Vector2.LEFT; var on_way := 0
 	for i in out["people_xf"].size():
 		var x: Transform3D = out["people_xf"][i]; var p: Vector2 = ground.call(x); var f := Vector2(-x.basis.z.z, x.basis.z.x).normalized(); var way: float = out["people_cd"][i].a * 100.0
 		for k in 13:
 			var q := me - u * leg * k / 12.0; var q2 := q + u.orthogonal() * 0.9   # the way out, and the way back beside it by the houses
 			if Geometry2D.get_closest_point_to_segment(q, p, p + f * way).distance_to(q) < 0.85 or Geometry2D.get_closest_point_to_segment(q2, p, p + f * way).distance_to(q2) < 0.85: on_way += 1; break
-		if way > 0.0 and absf(p.y) < 12.0 and p.x < 90.0: near_ += 1; long_ += int(way > 60.0)
 	check(on_way == 0, "nobody is in the way as they walk (%d are)" % on_way)
-	check(near_ > 5 and long_ >= near_ * 0.8, "passers-by on their street go the length of the block (%d of %d)" % [long_, near_])
 	# Everyone going about: those on one stretch keep their distance the whole way round, out and back.
 	var close := INF
 	for t in [0.0, 7.3, 19.1, 42.7]:

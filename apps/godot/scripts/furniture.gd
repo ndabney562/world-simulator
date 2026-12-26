@@ -5,6 +5,9 @@ class_name Furniture
 
 const KINDS := ["bike", "meter", "news", "planter", "board", "guard"]
 
+## What sets planter i apart, for planter.gdshader: steps that never bring two alike next to each other.
+static func planter_look(i: int) -> Color: return Color(fposmod(i * 0.618 + 0.1, 1.0), fposmod(i * 0.382 + 0.55, 1.0), fposmod(i * 0.755 + 0.2, 1.0), fposmod(i * 0.445 + 0.05, 1.0))
+
 static func mesh(kind: String) -> ArrayMesh:
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rng := RandomNumberGenerator.new(); rng.seed = hash(kind)
@@ -101,7 +104,9 @@ static func mesh(kind: String) -> ArrayMesh:
 				for y in [0.12, 0.42]: tube.call(turn * Vector3(-0.68, y, 0.68), turn * Vector3(0.68, y, 0.68), 0.011, iron)
 				for i in 10: var x := -0.68 + i * 1.36 / 9.0; tube.call(turn * Vector3(x, 0.0, 0.68), turn * Vector3(x, 0.47 if i % 9 > 0 else 0.56, 0.68), 0.008 if i % 9 > 0 else 0.016, iron, 5)
 	st.index()
-	var out := st.commit(); var m := StandardMaterial3D.new(); m.vertex_color_use_as_albedo = true; m.roughness = 0.55; m.metallic = 0.0
-	if kind == "planter": m.cull_mode = BaseMaterial3D.CULL_DISABLED; m.roughness = 0.85
+	var out := st.commit()
+	if kind == "planter":
+		var pm := ShaderMaterial.new(); pm.shader = load("res://shaders/planter.gdshader"); out.surface_set_material(0, pm); return out
+	var m := StandardMaterial3D.new(); m.vertex_color_use_as_albedo = true; m.roughness = 0.55; m.metallic = 0.0
 	out.surface_set_material(0, m)
 	return out

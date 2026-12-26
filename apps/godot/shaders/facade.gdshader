@@ -185,13 +185,17 @@ void fragment() {
 		float grain = fract(sin(dot(floor(vec2(atan(mp.x, mp.z) * 9.0, 0.0)), vec2(12.99, 78.23)) + a) * 43758.5);
 		float wear = 0.8 + 0.4 * fract(sin(dot(floor(mp * 3.0), vec3(12.9, 78.2, 37.7)) + rnd) * 43758.5);
 		ALBEDO = k == 0 ? vec3(0.17, 0.115, 0.075) * (0.7 + 0.6 * grain) : k == 1 ? vec3(0.045, 0.045, 0.048) : k == 2 ? vec3(0.09, 0.08, 0.075)
-			: k == 3 ? vec3(0.36, 0.37, 0.37) * (0.93 + 0.14 * wear * 0.5) * (1.0 - 0.45 * step(0.55, fract(mp.y * 9.0)) * step(abs(mp.x), 0.6) * step(mp.y, 1.1)) : mix(wall, vec3(0.30, 0.29, 0.27), 0.5);
-		ROUGHNESS = k == 3 ? 0.5 : 0.85;
+			: k == 3 ? (rnd < 0.30 ? vec3(0.20, 0.205, 0.205) : rnd < 0.50 ? vec3(0.21, 0.19, 0.155) : rnd < 0.68 ? vec3(0.085, 0.088, 0.092) : rnd < 0.84 ? vec3(0.11, 0.13, 0.115) : vec3(0.17, 0.10, 0.06)) * (0.93 + 0.14 * wear * 0.5) * (1.0 - 0.45 * step(0.55, fract(mp.y * 9.0)) * step(abs(mp.x), 0.6) * step(mp.y, 1.1)) : mix(wall, vec3(0.30, 0.29, 0.27), 0.5);
+		if (k == 3) {   // years in the rain: rust runs down from the seams, soot lies low on the sides and in patches on top
+			float blot = texture(t_plaster, vec2(mp.x + mp.z, mp.y * 0.35) * 0.6 + rnd * 7.0).g; float rust = smoothstep(0.55, 0.80, blot) * (rnd < 0.84 ? 0.22 : 0.9);
+			ALBEDO = mix(ALBEDO, vec3(0.13, 0.058, 0.028), 0.75 * rust) * mix(0.55, 1.0, smoothstep(0.1, 0.7, mp.y)) * (0.75 + 0.45 * blot);
+		}
+		ROUGHNESS = k == 3 ? 0.78 : 0.85; SPECULAR = 0.3;
 	} else if (part_kind == 7) {   // shop fronts (facade.gd _shop_mesh). COLOR: r the shop, g which half of its sign
 		int k = int(UV.x); float id = tint.r; vec3 q3 = fract(vec3(id * 47.3, id * 91.7, id * 13.1));
 		vec3 paint = q3.x < 0.22 ? vec3(0.018, 0.045, 0.035) : q3.x < 0.42 ? vec3(0.10, 0.018, 0.016) : q3.x < 0.6 ? vec3(0.018, 0.032, 0.075) : q3.x < 0.8 ? vec3(0.022) : vec3(0.42, 0.39, 0.32);
 		float worn = 0.85 + 0.3 * texture(t_plaster, mp.xy / 1.7).g;
-		ROUGHNESS = 0.62; SPECULAR = 0.22;   // old gloss paint: more and the low sun bleaches every sign
+		ROUGHNESS = 0.50 + 0.34 * texture(t_plaster, mp.xy / 0.9 + id * 5.0).g; SPECULAR = 0.24;   // old gloss paint: more and the low sun bleaches every sign
 		// Shade gathers under the cornice and in the corner by the pavement; feet and rain leave dirt low down.
 		float tuck = 1.0 - 0.45 * smoothstep(3.06, 3.20, mp.y) * step(mp.y, 3.21) - 0.40 * smoothstep(2.50, 2.62, mp.y) * step(mp.y, 2.625);
 		worn *= tuck * mix(0.62, 1.0, smoothstep(0.0, 0.35, mp.y));
@@ -207,7 +211,9 @@ void fragment() {
 			ink *= step(abs(su.y), 0.46) * step(0.7, dot(NORMAL, (VIEW_MATRIX * vec4(bay_z, 0.0)).xyz));
 			vec3 face = q3.z < 0.35 ? paint * 1.2 : q3.z < 0.7 ? vec3(0.55, 0.52, 0.45) : paint.brg * 1.4 + 0.02;
 			vec3 letters = dot(face, vec3(0.33)) > 0.25 ? vec3(0.05, 0.03, 0.03) : (q3.z < 0.2 ? vec3(0.75, 0.55, 0.22) : vec3(0.85, 0.83, 0.76));
-			ALBEDO = mix(face * worn, letters, ink);
+			// A moulding round the board, lit along its top edge and dark along its foot; the letters stand off it and shade it.
+			float rim = smoothstep(half_ > 0.9 ? 0.40 : 0.36, 0.47, abs(su.y)); vec2 dq = vec2(sq.x - 0.004, clamp(su.y + 0.055, -0.47, 0.47)); float cast_ = tint.b > 0.002 ? name_ink(t_names, tint.b * 256.0, dq) : 0.0;
+			ALBEDO = mix(face * worn * (1.0 - 0.45 * cast_), face * worn * (su.y > 0.0 ? 1.45 : 0.45), rim); ALBEDO = mix(ALBEDO, letters, ink); ROUGHNESS = mix(ROUGHNESS, 0.42, ink);
 		} else if (k == 3) {
 			vec3 cloth = q3.y < 0.3 ? vec3(0.03, 0.10, 0.06) : q3.y < 0.55 ? vec3(0.22, 0.03, 0.03) : q3.y < 0.75 ? vec3(0.03, 0.05, 0.14) : vec3(0.05);
 			ALBEDO = q3.z < 0.5 ? mix(cloth, vec3(0.62, 0.59, 0.52), step(0.5, fract(mp.x / 0.375))) : cloth; ALBEDO *= worn * 1.1; ROUGHNESS = 0.95;
@@ -230,15 +236,15 @@ void fragment() {
 			vec2 p0 = vec2(mp.x + (tint.g > 0.25 && tint.g < 0.9 ? 6.0 : 3.0), mp.y); float wide = tint.g > 0.9 ? 3.0 : 6.0;
 			vec2 tm = vec2((slip.x > 0.0 ? wide : 0.0) - p0.x, (slip.y > 0.0 ? 3.0 : 0.05) - p0.y) / (slip + 1e-4 * sign(slip + 1e-6));
 			float dep = min(5.0, min(tm.x, tm.y)); vec2 hit = p0 + slip * dep;
-			vec3 wallc = mix(vec3(0.44, 0.41, 0.35), vec3(0.34, 0.24, 0.15), q3.y); vec3 room;
+			vec3 wallc = mix(vec3(0.32, 0.265, 0.195), vec3(0.25, 0.16, 0.09), q3.y); vec3 room;
 			if (dep >= 4.99) {
 				room = hit.y < 2.16 ? shelves(hit, id, wallc, px) : wallc;
-			} else if (dep == tm.y && slip.y > 0.0) room = vec3(0.45, 0.43, 0.39) + 1.6 * step(abs(fract(hit.x * 0.5) - 0.5), 0.06) * step(0.3, fract(dep));
+			} else if (dep == tm.y && slip.y > 0.0) room = vec3(0.30, 0.235, 0.16) + vec3(1.7, 1.25, 0.75) * step(abs(fract(hit.x * 0.5) - 0.5), 0.06) * step(0.3, fract(dep));
 			else if (dep == tm.y) room = mix(vec3(0.16, 0.10, 0.06), vec3(0.22, 0.21, 0.20), step(0.5, q3.z)) * (0.85 + 0.3 * step(0.5, fract(hit.x)));
 			else {   // the side walls are stocked too
 				room = hit.y < 2.16 && dep > 0.3 ? shelves(vec2(dep, hit.y), id + 0.31, wallc, px * 2.0) : wallc * 0.8;
 			}
-			room *= mix(0.9, 0.4, dep / 5.0);
+			room *= mix(0.95, 0.26, smoothstep(0.0, 5.0, dep)); room += vec3(0.20, 0.115, 0.045) * exp(-2.4 * max(3.0 - hit.y, 0.0)) * step(0.3, dep);   // dim towards the back, the lamps' glow under the ceiling
 			// What stands in the window is round: bottles, dressed figures, jars and tins, or fruit and flowers, by the sign's trade.
 			int shop = int(q3.y * 16.0); int trade = shop == 7 ? 0 : (shop == 9 || shop == 1 || shop == 5 || shop == 14) ? 1 : (shop == 0 || shop == 3 || shop == 2) ? 3 : 2;
 			float bench_y = trade == 1 ? 0.12 : 0.50; float dn = length(vec2(slip.x, 1.0));   // plan length of the ray per metre in
@@ -277,15 +283,15 @@ void fragment() {
 			}
 			vec3 rw = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
 			vec3 mir = mirrored(rw, fwidth(rw), vec2(p0.x, mp.y), id + 0.13 * floor(p0.x / 1.5));
-			// By day the street in the glass is brighter than the shop behind it.
-			float fr = 0.16 + 0.78 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.4);
-			vec3 inside = room * (0.36 + 0.22 * q3.x) + lamp_;
+			// Seen straight on the glass shows the shop; the street only comes up in it at a slant, and paler than it is.
+			float fr = 0.07 + 0.62 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0); mir = mix(vec3(dot(mir, vec3(0.3, 0.59, 0.11))), mir, 0.75) * 0.68;
+			vec3 inside = room * vec3(1.08, 0.96, 0.80) * (0.44 + 0.22 * q3.x) + lamp_;
 			// Notices taped inside the pane, a few to a shop, faded; and dust and hand marks where rain never washes.
 			vec2 nc = vec2(p0.x / 0.42, (mp.y - 1.0) / 0.5); vec2 ni = floor(nc); float nr = hsh(dot(ni, vec2(12.9, 78.2)) + id * 311.0);
 			if (nr < 0.10 && ni.y >= 0.0 && ni.y < 2.0) { vec2 e = abs(fract(nc) - vec2(0.5, 0.5)) - vec2(0.26 + nr, 0.30); float on = 1.0 - edge(max(e.x, e.y), 0.0, px / 0.45);
 				vec3 sheet = (nr < 0.05 ? vec3(0.40, 0.385, 0.34) : nr < 0.075 ? vec3(0.30, 0.08, 0.05) : vec3(0.09, 0.16, 0.24)) * (1.0 - 0.45 * stripe(fract(nc.y) * 9.0, 0.2, 0.55, px * 18.0) * step(e.x, -0.05)); inside = mix(inside, sheet * 0.55, on); fr = mix(fr, fr * 0.6, on); }
-			float dust = 0.10 * smoothstep(0.9, 0.35, mp.y) + 0.05 * smoothstep(0.55, 0.8, texture(t_plaster, mp.xy * 0.7 + id).g);
-			ALBEDO = mix(room * 0.10 * (1.0 - fr), vec3(0.34, 0.31, 0.27), dust); EMISSION = (inside * (1.0 - fr) + mir * fr) * (1.0 - dust); ROUGHNESS = 0.1; SPECULAR = 0.02;
+			float dust = 0.055 * smoothstep(0.9, 0.35, mp.y) + 0.025 * smoothstep(0.55, 0.8, texture(t_plaster, mp.xy * 0.7 + id).g);
+			ALBEDO = mix(room * 0.10 * (1.0 - fr), vec3(0.24, 0.21, 0.175), dust); EMISSION = (inside * (1.0 - fr) + mir * fr) * (1.0 - dust); ROUGHNESS = 0.1; SPECULAR = 0.02;
 		}
 	} else {
 		ALBEDO = tx.rgb; NORMAL_MAP = texture(t_normal, UV).rgb; ROUGHNESS = 0.55;

@@ -15,7 +15,7 @@ const CAST := ["r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10"
 const RIGS := ["female-adult-01", "male-adult-01", "female-adult-03", "male-adult-03", "female-adult-05",
 	"male-adult-04", "female-adult-08", "male-adult-12", "female-adult-17", "male-adult-17", "female-adult-15"]
 ## How much light runs along the hair of those whose hair is not long and smooth: curls, a crop, a cap.
-const HAIR_SHINE := {"male-adult-01": 0.25, "male-adult-03": 0.15, "male-adult-04": 0.06, "male-adult-12": 0.05, "male-adult-17": 0.0}
+const HAIR_SHINE := {"male-adult-01": 0.18, "male-adult-03": 0.15, "male-adult-04": 0.06, "male-adult-12": 0.05, "male-adult-17": 0.0}
 var cast := ""                    # who stands at the focus now
 var hand_m := Vector3.ZERO        # the hand's point in the person's own model space, standing
 var focus_sk: Skeleton3D = null
@@ -206,7 +206,7 @@ static func rig_model(i: int) -> Node3D:
 	var n: Node3D = load("res://assets/people/%s.glb" % RIGS[posmod(i, RIGS.size())]).instantiate()
 	var mi := _first_mesh(n)
 	mi.mesh = load("res://assets/people/%s_round.res" % RIGS[posmod(i, RIGS.size())])   # the same body with its corners rounded (scripts/pack_godot_round.gd)
-	var shine: float = HAIR_SHINE.get(RIGS[posmod(i, RIGS.size())], 0.4)
+	var shine: float = HAIR_SHINE.get(RIGS[posmod(i, RIGS.size())], 0.24)
 	for si in mi.mesh.get_surface_count():
 		var locks := mi.mesh.surface_get_material(si) as ShaderMaterial
 		if locks != null: locks = locks.duplicate(); locks.set_shader_parameter("shine", shine); mi.set_surface_override_material(si, locks)
@@ -229,14 +229,15 @@ static func rig_model(i: int) -> Node3D:
 static func light_person(m: BaseMaterial3D) -> void:
 	var part := m.resource_name
 	if part.ends_with("head"):
-		m.roughness = 0.52; m.metallic_specular = 0.38
-		m.backlight_enabled = true; m.backlight = Color(0.09, 0.028, 0.016)
+		m.roughness = 0.62; m.metallic_specular = 0.30
+		m.backlight_enabled = true; m.backlight = Color(0.12, 0.036, 0.018)
 	elif part.ends_with("opacity"):
-		m.roughness = 0.42; m.metallic_specular = 0.45
+		m.roughness = 0.60; m.metallic_specular = 0.28
 		m.anisotropy_enabled = true; m.anisotropy = 0.6
 		m.backlight_enabled = true; m.backlight = Color(0.05, 0.04, 0.03)
 	else:
-		m.roughness = 0.88; m.metallic_specular = 0.22
+		m.roughness = 0.94; m.metallic_specular = 0.14   # wool and cotton: no gloss, but the nap catches a little light at the edge
+		m.rim_enabled = true; m.rim = 0.12; m.rim_tint = 0.85
 
 ## The rigged figure's mask follows its head bone.
 func _rig_mask(p: Node3D) -> Node3D:
@@ -287,8 +288,8 @@ var _contact := []   # [quad, foot bone, toe bone, their heights standing]; the 
 func _add_contact() -> void:
 	_contact = []; var sh := load("res://shaders/contact.gdshader"); var to := _to_person(focus_sk)
 	for n in ["L", "R", ""]:
-		var q := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(0.17, 0.36) if n != "" else Vector2(0.75, 0.75); q.mesh = pm
-		var m := ShaderMaterial.new(); m.shader = sh; q.material_override = m; q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; person.add_child(q)
+		var q := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(0.16, 0.35) if n != "" else Vector2(0.62, 0.62); q.mesh = pm
+		var m := ShaderMaterial.new(); m.shader = sh; m.set_shader_parameter("core", 0.55 if n != "" else 0.1); q.material_override = m; q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; person.add_child(q)
 		var f := focus_sk.find_bone("Bip01 %s Foot" % n); var t := focus_sk.find_bone("Bip01 %s Toe0" % n)
 		if n != "" and f >= 0 and t >= 0: _contact.append([q, f, t, (to * focus_sk.get_bone_global_rest(f).origin).y, (to * focus_sk.get_bone_global_rest(t).origin).y])
 		else: _contact.append([q])
@@ -297,11 +298,11 @@ func _touch() -> void:
 	var to := _to_person(focus_sk); var mid := Vector3.ZERO; var feet := 0
 	for c in _contact:
 		var q: MeshInstance3D = c[0]; var m: ShaderMaterial = q.material_override
-		if c.size() == 1: q.position = Vector3(mid.x / maxi(feet, 1), 0.006, mid.z / maxi(feet, 1)); m.set_shader_parameter("dark", 0.30); continue
+		if c.size() == 1: q.position = Vector3(mid.x / maxi(feet, 1), 0.006, mid.z / maxi(feet, 1)); m.set_shader_parameter("dark", 0.36); continue
 		var f := to * focus_sk.get_bone_global_pose(c[1]).origin; var t := to * focus_sk.get_bone_global_pose(c[2]).origin
 		var up := maxf(minf(f.y - c[3], t.y - c[4]), 0.0); var way := Vector2(t.x - f.x, t.z - f.z)
 		q.position = Vector3(lerpf(f.x, t.x, 0.55), 0.009, lerpf(f.z, t.z, 0.55)); q.rotation.y = atan2(way.x, way.y)
-		m.set_shader_parameter("dark", 0.72 * smoothstep(0.13, 0.0, up)); mid += q.position; feet += 1
+		m.set_shader_parameter("dark", 0.88 * smoothstep(0.10, 0.0, up)); mid += q.position; feet += 1
 
 ## The eyelids: shut for a moment every few seconds. Their bones sit at the lids' edges, so the upper one goes down to the
 ## lower one, over the front of the eye.
@@ -592,7 +593,7 @@ func update(l: float, view_m: float, px_m: float, a: float) -> void:
 					var b: Vector3 = crowd_home[i] + Vector3(dx, 0.0, 0.0)
 					var q := b.rotated(Vector3.UP, heading)
 					var k: float = rig.city.kerb_at(rig.anchor_g + Vector2(-q.z, q.x))
-					if k > 0.5 and k < 2.0 and absf(b.x) > 1.1 and _in_view(Vector2(q.x, q.z), to_cam): crowd_base[i] = b; in_road = false; break
+					if k > 0.5 and k < 2.0 and absf(b.x) > 1.1 and rig.city.room_at(rig.anchor_g + Vector2(-q.z, q.x), 2.1) and _in_view(Vector2(q.x, q.z), to_cam): crowd_base[i] = b; in_road = false; break
 			if in_road: crowd_nodes[i].set_meta("keep_hidden", true)   # the level's fade leaves it hidden
 			else: crowd_nodes[i].remove_meta("keep_hidden")
 			crowd_nodes[i].visible = not in_road
