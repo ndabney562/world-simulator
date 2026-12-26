@@ -22,6 +22,10 @@
 
 ## Visual Preview
 
+<a href="docs/media/gameplay.mp4"><img src="docs/media/gameplay.gif" width="100%" alt="An outbreak starting in Madrid and spreading across the globe"></a>
+
+<p align="center"><i>The browser version: one tap starts an outbreak, shown at 2x speed. Tap the clip for the video.</i></p>
+
 <img src="https://raw.githubusercontent.com/ndabney562/ndabney562/main/assets/projects/world-simulator.jpg" width="100%" alt="Four views from one zoom: the solar system, Earth, a New York street and an atom's nucleus">
 
 *The new version, being built in Godot. The browser link above opens the earlier web version, pictured below.*
