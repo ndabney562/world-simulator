@@ -19,6 +19,7 @@ var nuc_glow: MeshInstance3D; var nuc_glow_mat: ShaderMaterial
 var nucleons: Array[MeshInstance3D] = []
 var n_mats: Array[ShaderMaterial] = []
 var n_home: PackedVector3Array = []
+var fields: Array[MeshInstance3D] = []; var field_mats: Array[ShaderMaterial] = []
 var haze: MeshInstance3D; var haze_mat: ShaderMaterial
 var quark_glows: Array[MeshInstance3D] = []
 var q_mats: Array[ShaderMaterial] = []
@@ -61,6 +62,11 @@ func _ready() -> void:
 	haze_mat = ShaderMaterial.new(); haze_mat.shader = load("res://shaders/proton_haze.gdshader")
 	haze_mat.set_shader_parameter("col", PROTON)
 	haze = _mi(ball, haze_mat)
+	# The electron cloud you fall through on the way to the nucleus, and the gluon field round a lone quark.
+	for c in [Color(0.34, 0.50, 0.86), Color(0.62, 0.20, 0.17)]:
+		var m := ShaderMaterial.new(); m.shader = haze_mat.shader; m.set_shader_parameter("col", c)
+		m.set_shader_parameter("calm", 1.0 if fields.is_empty() else 0.0)
+		field_mats.append(m); fields.append(_mi(ball, m))
 	# Quarks: points with a glow (no size has been measured), joined to a junction by flux tubes.
 	var tube_mesh := CylinderMesh.new(); tube_mesh.top_radius = 1.0; tube_mesh.bottom_radius = 1.0; tube_mesh.height = 1.0
 	tube_mesh.radial_segments = 8; tube_mesh.rings = 1; tube_mesh.cap_top = false; tube_mesh.cap_bottom = false
@@ -160,6 +166,12 @@ func update(l: float, view_m: float, px_m: float, _a: float) -> void:
 	haze.scale = Vector3.ONE * R_NUC / mpu
 	haze_mat.set_shader_parameter("fade", hk)
 
+	var fd := [band(l, -10.6, -11.2, -12.4, -13.2) * 0.75, band(l, -15.3, -15.9, -17.6, -19.4) * 0.8]
+	for i in 2:
+		fields[i].visible = fd[i] > 0.0
+		fields[i].scale = Vector3.ONE * 60.0
+		field_mats[i].set_shader_parameter("fade", fd[i]); field_mats[i].set_shader_parameter("zoom", -l)
+
 	# Quarks and flux tubes.
 	var qk := band(l, -14.3, -14.6, -18.2, -19.6)
 	var tk := band(l, -14.35, -14.6, -15.2, -15.6)
@@ -172,7 +184,7 @@ func update(l: float, view_m: float, px_m: float, _a: float) -> void:
 		var k := qk if i == 0 else qk * (1.0 - smoothstep(-15.2, -15.6, l))
 		g.visible = k > 0.0
 		g.position = qp[i]
-		g.scale = Vector3.ONE * 18.0 * px_u
+		g.scale = Vector3.ONE * lerpf(46.0, 18.0, smoothstep(-15.4, -16.4, l)) * px_u
 		q_mats[i].set_shader_parameter("fade", k * 1.4)
 		q_labels[i].visible = lk > 0.02
 		q_labels[i].position = qp[i]
@@ -183,7 +195,7 @@ func update(l: float, view_m: float, px_m: float, _a: float) -> void:
 		if tb.visible:
 			var y := d.normalized()
 			var x := y.cross(Vector3.UP if absf(y.y) < 0.9 else Vector3.RIGHT).normalized()
-			var r := 2.5 * px_u   # drawn as a thin string; a real flux tube is about as wide as the proton
+			var r := 5.0 * px_u   # drawn as a thin string; a real flux tube is about as wide as the proton
 			tb.transform = Transform3D(Basis(x * r, y * d.length(), y.cross(x) * r), qp[i] + d * 0.5)
 			tube_mats[i].set_shader_parameter("fade", tk)
 	# Sea quarks: pairs born from the gluon field that separate a little and vanish again.

@@ -10,6 +10,12 @@ uniform float ref_col = 160.0; // electrons/nm^2 that read as half bright (set f
 varying vec4 v_z;
 varying vec3 v_c;     // sphere centre, view space (MODEL_MATRIX leaves out the instance transform)
 varying float v_rv;   // sphere radius, view units
+float h3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+float n3(vec3 p) {
+	vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y),
+		mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
 void vertex() {
 	v_z = INSTANCE_CUSTOM;
 	v_c = (MODELVIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
@@ -47,8 +53,11 @@ void fragment() {
 	col_d /= upn; core /= upn;         // electrons per nm^2 along the ray
 	float x = col_d / ref_col;
 	float a = 0.95 * x * x / (1.0 + x * x);
-	vec3 col = mix(vec3(0.22, 0.34, 1.0), vec3(0.95, 0.97, 1.0), smoothstep(0.6, 3.0, x));
-	col = mix(col, col * vec3(1.05, 0.95, 0.8), smoothstep(0.4, 0.9, core / max(col_d, 1e-6)));   // inner shell: warmer
+	// The cloud is where an electron may be found, never still: a drifting grain at the size of the view.
+	vec3 g = d * (9.0 / max(-d.z, 0.3)); float w = 0.55 * n3(vec3(g.xy, TIME * 0.35)) + 0.30 * n3(vec3(g.yx * 2.7 + 5.0, TIME * 0.6)) + 0.15 * n3(vec3(g.xy * 7.9, TIME * 1.1));
+	x *= 0.62 + 0.78 * w; a = 0.95 * x * x / (1.0 + x * x);
+	vec3 col = mix(vec3(0.10, 0.20, 0.95), vec3(0.45, 0.78, 1.15), smoothstep(0.35, 1.5, x)); col = mix(col, vec3(1.25, 1.22, 1.15), smoothstep(1.4, 5.0, x));
+	col = mix(col, col * vec3(1.15, 0.92, 0.70), smoothstep(0.4, 0.9, core / max(col_d, 1e-6)));   // inner shell: warmer
 	ALBEDO = col;
 	ALPHA = a * fade;
 }

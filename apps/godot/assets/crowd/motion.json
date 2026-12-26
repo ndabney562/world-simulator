@@ -1,0 +1,399 @@
+{
+ "fps": 30,
+ "bones": [
+  "Bip01 Pelvis",
+  "Bip01 Spine",
+  "Bip01 Spine1",
+  "Bip01 Spine2",
+  "Bip01 Neck",
+  "Bip01 Head",
+  "Bip01 REye",
+  "Bip01 LEye",
+  "Bip01 MJaw",
+  "Bip01 MBottomLip",
+  "Bip01 MTongue",
+  "Bip01 LMouthBottom",
+  "Bip01 RMouthBottom",
+  "Bip01 RMasseter",
+  "Bip01 LMasseter",
+  "Bip01 MUpperLip",
+  "Bip01 RCaninus",
+  "Bip01 LCaninus",
+  "Bip01 REyeBlinkBottom",
+  "Bip01 LEyeBlinkBottom",
+  "Bip01 RUpperlip",
+  "Bip01 LUpperlip",
+  "Bip01 RMouthCorner",
+  "Bip01 LMouthCorner",
+  "Bip01 RCheek",
+  "Bip01 LCheek",
+  "Bip01 REyeBlinkTop",
+  "Bip01 LEyeBlinkTop",
+  "Bip01 RInnerEyebrow",
+  "Bip01 LInnerEyebrow",
+  "Bip01 MMiddleEyebrow",
+  "Bip01 ROuterEyebrow",
+  "Bip01 LOuterEyebrow",
+  "Bip01 MNose",
+  "Bip01 L Clavicle",
+  "Bip01 L UpperArm",
+  "Bip01 L Forearm",
+  "Bip01 L Hand",
+  "Bip01 L Finger0",
+  "Bip01 L Finger01",
+  "Bip01 L Finger02",
+  "Bip01 L Finger1",
+  "Bip01 L Finger11",
+  "Bip01 L Finger12",
+  "Bip01 L Finger2",
+  "Bip01 L Finger21",
+  "Bip01 L Finger22",
+  "Bip01 L Finger3",
+  "Bip01 L Finger31",
+  "Bip01 L Finger32",
+  "Bip01 L Finger4",
+  "Bip01 L Finger41",
+  "Bip01 L Finger42",
+  "Bip01 R Clavicle",
+  "Bip01 R UpperArm",
+  "Bip01 R Forearm",
+  "Bip01 R Hand",
+  "Bip01 R Finger0",
+  "Bip01 R Finger01",
+  "Bip01 R Finger02",
+  "Bip01 R Finger1",
+  "Bip01 R Finger11",
+  "Bip01 R Finger12",
+  "Bip01 R Finger2",
+  "Bip01 R Finger21",
+  "Bip01 R Finger22",
+  "Bip01 R Finger3",
+  "Bip01 R Finger31",
+  "Bip01 R Finger32",
+  "Bip01 R Finger4",
+  "Bip01 R Finger41",
+  "Bip01 R Finger42",
+  "Bip01 L Thigh",
+  "Bip01 L Calf",
+  "Bip01 L Foot",
+  "Bip01 L Toe0",
+  "Bip01 R Thigh",
+  "Bip01 R Calf",
+  "Bip01 R Foot",
+  "Bip01 R Toe0"
+ ],
+ "hip": 0.8951848149299622,
+ "clips": {
+  "f_cell_phone_talk_01": {
+   "row": 0,
+   "frames": 274,
+   "metres": 0.0125,
+   "way": [
+    -0.0046,
+    0.0117
+   ],
+   "once": false
+  },
+  "f_cell_phone_textmessage": {
+   "row": 274,
+   "frames": 150,
+   "metres": 0.0049,
+   "way": [
+    -0.0034,
+    -0.0036
+   ],
+   "once": false
+  },
+  "f_gestic_listen_neutral_01": {
+   "row": 424,
+   "frames": 155,
+   "metres": 0.0037,
+   "way": [
+    -0.0016,
+    0.0033
+   ],
+   "once": false
+  },
+  "f_gestic_talk_neutral_01": {
+   "row": 579,
+   "frames": 233,
+   "metres": 0.0021,
+   "way": [
+    -0.0021,
+    -0.0004
+   ],
+   "once": false
+  },
+  "f_idle_cough_01": {
+   "row": 812,
+   "frames": 107,
+   "metres": 0.0013,
+   "way": [
+    -0.001,
+    0.0008
+   ],
+   "once": false
+  },
+  "f_idle_look_around_03": {
+   "row": 919,
+   "frames": 120,
+   "metres": 0.0029,
+   "way": [
+    -0.0007,
+    0.0029
+   ],
+   "once": false
+  },
+  "f_idle_neutral_04": {
+   "row": 1039,
+   "frames": 266,
+   "metres": 0.0008,
+   "way": [
+    -0.0005,
+    0.0007
+   ],
+   "once": false
+  },
+  "f_turn_left_180_to_walk": {
+   "row": 1305,
+   "frames": 51,
+   "metres": 0.7365,
+   "way": [
+    0.0825,
+    -0.7318
+   ],
+   "once": true
+  },
+  "f_walk_fast_01": {
+   "row": 1356,
+   "frames": 31,
+   "metres": 1.5815,
+   "way": [
+    0.0,
+    1.5815
+   ],
+   "once": false
+  },
+  "f_walk_neutral_01": {
+   "row": 1387,
+   "frames": 36,
+   "metres": 1.4565,
+   "way": [
+    0.0,
+    1.4565
+   ],
+   "once": false
+  },
+  "f_walk_neutral_02": {
+   "row": 1423,
+   "frames": 37,
+   "metres": 1.6305,
+   "way": [
+    -0.0,
+    1.6305
+   ],
+   "once": false
+  },
+  "f_walk_self-assured": {
+   "row": 1460,
+   "frames": 36,
+   "metres": 1.3845,
+   "way": [
+    -0.0,
+    1.3845
+   ],
+   "once": false
+  },
+  "f_walk_start": {
+   "row": 1496,
+   "frames": 28,
+   "metres": 0.7683,
+   "way": [
+    0.0,
+    0.7683
+   ],
+   "once": true
+  },
+  "f_walk_stop": {
+   "row": 1524,
+   "frames": 53,
+   "metres": 0.6736,
+   "way": [
+    -0.0319,
+    0.6728
+   ],
+   "once": true
+  },
+  "f_walk_stroll_01": {
+   "row": 1577,
+   "frames": 42,
+   "metres": 1.2967,
+   "way": [
+    -0.0,
+    1.2967
+   ],
+   "once": false
+  },
+  "m_cell_phone_talk_01": {
+   "row": 1619,
+   "frames": 252,
+   "metres": 0.0167,
+   "way": [
+    -0.0137,
+    0.0094
+   ],
+   "once": false
+  },
+  "m_cell_phone_textmessage": {
+   "row": 1871,
+   "frames": 150,
+   "metres": 0.007,
+   "way": [
+    -0.0002,
+    -0.0069
+   ],
+   "once": false
+  },
+  "m_gestic_listen_neutral_01": {
+   "row": 2021,
+   "frames": 150,
+   "metres": 0.0209,
+   "way": [
+    0.0197,
+    -0.0072
+   ],
+   "once": false
+  },
+  "m_gestic_talk_neutral_01": {
+   "row": 2171,
+   "frames": 159,
+   "metres": 0.0066,
+   "way": [
+    -0.0062,
+    -0.0023
+   ],
+   "once": false
+  },
+  "m_idle_cough_01": {
+   "row": 2330,
+   "frames": 107,
+   "metres": 0.0003,
+   "way": [
+    -0.0002,
+    0.0002
+   ],
+   "once": false
+  },
+  "m_idle_look_around_03": {
+   "row": 2437,
+   "frames": 150,
+   "metres": 0.0136,
+   "way": [
+    0.0109,
+    -0.0081
+   ],
+   "once": false
+  },
+  "m_idle_neutral_03": {
+   "row": 2587,
+   "frames": 192,
+   "metres": 0.0106,
+   "way": [
+    -0.003,
+    -0.0102
+   ],
+   "once": false
+  },
+  "m_turn_left_180_to_walk": {
+   "row": 2779,
+   "frames": 49,
+   "metres": 1.0436,
+   "way": [
+    0.0514,
+    -1.0423
+   ],
+   "once": true
+  },
+  "m_walk_cool_01": {
+   "row": 2828,
+   "frames": 38,
+   "metres": 1.3275,
+   "way": [
+    -0.0,
+    1.3275
+   ],
+   "once": false
+  },
+  "m_walk_fast_01": {
+   "row": 2866,
+   "frames": 32,
+   "metres": 1.5951,
+   "way": [
+    0.0,
+    1.5951
+   ],
+   "once": false
+  },
+  "m_walk_neutral_01": {
+   "row": 2898,
+   "frames": 36,
+   "metres": 1.214,
+   "way": [
+    -0.0,
+    1.214
+   ],
+   "once": false
+  },
+  "m_walk_neutral_02": {
+   "row": 2934,
+   "frames": 32,
+   "metres": 1.4383,
+   "way": [
+    0.0,
+    1.4383
+   ],
+   "once": false
+  },
+  "m_walk_neutral_03": {
+   "row": 2966,
+   "frames": 32,
+   "metres": 1.4959,
+   "way": [
+    0.0,
+    1.4959
+   ],
+   "once": false
+  },
+  "m_walk_slow_01": {
+   "row": 2998,
+   "frames": 44,
+   "metres": 1.2041,
+   "way": [
+    -0.0,
+    1.2041
+   ],
+   "once": false
+  },
+  "m_walk_start": {
+   "row": 3042,
+   "frames": 29,
+   "metres": 0.607,
+   "way": [
+    0.0,
+    0.607
+   ],
+   "once": true
+  },
+  "m_walk_stop": {
+   "row": 3071,
+   "frames": 60,
+   "metres": 1.3913,
+   "way": [
+    0.0355,
+    1.3908
+   ],
+   "once": true
+  }
+ },
+ "rows": 3131
+}

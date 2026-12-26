@@ -20,7 +20,14 @@ uniform float protect = 0.0;    // 0..1: interventions on: reached places turn p
 
 varying vec3 lpos;
 
-void vertex() { lpos = VERTEX; }
+uniform float over = 0.0;       // 1 while it fades out on top of the real ground
+
+void vertex() {
+	lpos = VERTEX;
+	// The sphere never overlaps itself on screen, so while it fades it can sit in front of the ground.
+	POSITION = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+	if (over > 0.5) POSITION.z = POSITION.w * 0.9;
+}
 
 vec2 equirect(vec3 e) { return vec2(atan(-e.z, e.x) / TAU + 0.5, 0.5 - asin(clamp(e.y, -1.0, 1.0)) / PI); }
 
@@ -81,8 +88,13 @@ void fragment() {
 	vec3 v = normalize(-VERTEX); // view space
 	vec3 nv = normalize(NORMAL);
 	vec3 hv = normalize(normalize((VIEW_MATRIX * vec4(MODEL_NORMAL_MATRIX * normalize(sun_dir), 0.0)).xyz) + v);
-	float spec = pow(max(dot(nv, hv), 0.0), 90.0) * ocean * (1.0 - cl) * 0.9;
-	vec3 col = day * (0.035 + lit * 1.05) * (1.0 - 0.45 * cl_sh);
+	// Sun on the sea: a small bright core in a wide soft sheen, broken up by wind on the water.
+	float gl = max(dot(nv, hv), 0.0); float wind = 0.55 + 0.9 * g_fbm(pm / 260000.0);
+	float spec = (pow(gl, 420.0) * 0.30 + pow(gl, 34.0) * 0.085 * wind) * ocean * (1.0 - cl);
+	// The map is flat and grey-green: richer land, and a sea that shades from shelf to deep.
+	float grey = dot(day, vec3(0.3, 0.59, 0.11)); vec3 rich = max(mix(vec3(grey), day, 0.90), vec3(0.0));
+	day = mix(rich * vec3(1.08, 1.02, 0.98), mix(vec3(grey), day, 0.62) * vec3(0.55, 0.86, 1.0), ocean);
+	vec3 col = day * (0.035 + lit * 1.15) * (1.0 - 0.45 * cl_sh);
 	col += vec3(1.0, 0.92, 0.8) * spec * lit;
 	col = mix(col, vec3(0.95, 0.97, 1.0) * (0.05 + lit), cl * 0.92);
 	// City lights on the night side.

@@ -8,6 +8,7 @@ const L_MAX := Scales.BUILT_MAX
 const L_MIN := Scales.BUILT_MIN
 const CAM_DIST := 10.0
 const FOV := 40.0
+const STREET_OFF := 0.17     # how far off the line of the street the camera stands (radians)
 const VIEW_UNITS := 2.0 * CAM_DIST * 0.36397  # tan(20 deg): view height at the focus, in units
 const SUN := Vector3(0.52, 0.62, 0.59)
 
@@ -27,6 +28,7 @@ var mask_k := 0.0
 var day := 0.0
 const R0 := 2.6          # reproduction number with no interventions
 var yaw := 0.0
+var street_yaw := 0.0         # the turn that looks down the focus person's street (set once their street is known)
 var touches := {}   # touch index -> position, for two-finger pinch on iPhone
 var pinch_d := 0.0
 var pinch_a := 0.0   # angle between two fingers: twisting turns the view
@@ -60,12 +62,14 @@ var focus_lat := Terrain.LAT
 var focus_lon := Terrain.LON
 const RECENTRE_M := 20000.0
 const GLOBE_L := 4.6           # above this one-finger drags turn the globe
+const CITY_HOLD_L := 3.75      # a dive waits here, a few km up, until the real buildings below are ready
 const GLOBE_HOLD_L := 4.8      # the view waits above the city here while a new field builds
 const SPACE_L := 9.6           # above this one-finger drags orbit the view (the globe is a dot)
 var tilt := 0.0                # extra camera pitch (radians) set by dragging at space scales
 var _ter_task := -1
 var _ter_out := {}
 const CELL_REACH := 0.1        # metres you can travel through the cells from where you entered (the lattice streams)
+var skin_tone := Vector3(0.51, 0.315, 0.235)   # the focus person's skin, linear (street_level.set_focus)
 const MICRO_REACH := 0.1       # metres of skin you can travel over the back of the hand
 var cam: Camera3D
 var env: Environment
@@ -79,6 +83,8 @@ var demo_t := 0.0
 var frame_ms: PackedFloat32Array = []
 var frame_l: PackedFloat32Array = []
 var hud: CanvasLayer
+var earth: ZoomLevel   # real ground (earth_level.gd)
+var city: ZoomLevel
 var nohud := false
 var bench := false   # hold L for 300 frames, print frame times
 var hide_parts: PackedStringArray = []
@@ -118,7 +124,9 @@ static func make_sun() -> DirectionalLight3D:
 	light.light_energy = 1.55; light.light_color = Color(1.0, 0.88, 0.72)
 	light.shadow_enabled = true; light.directional_shadow_max_distance = 80.0
 	light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	light.shadow_blur = 1.5; light.shadow_bias = 0.03; light.shadow_normal_bias = 1.2
+	# The finer of the two maps has to reach past the person, who is CAM_DIST away, to the shop fronts beside them.
+	light.directional_shadow_split_1 = 0.24; light.directional_shadow_blend_splits = true
+	light.shadow_blur = 2.2; light.shadow_bias = 0.03; light.shadow_normal_bias = 1.2
 	return light
 
 ## Sky, ambient, tone and haze. Mobile renderer: no SSAO or SSR, so contact shading is in the shaders.
@@ -127,7 +135,9 @@ static func make_env(sky_m: ShaderMaterial) -> Environment:
 	var sky := Sky.new(); sky.sky_material = sky_m; sky.process_mode = Sky.PROCESS_MODE_REALTIME
 	e.background_mode = Environment.BG_SKY; e.sky = sky
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	e.ambient_light_energy = 0.6   # shadows stay readable but darker than the sunlit side
+	# Shade is lit by the sky and by light bounced off ground and walls: sky alone turns it deep blue.
+	e.ambient_light_color = Color(0.86, 0.84, 0.82); e.ambient_light_sky_contribution = 0.35
+	e.ambient_light_energy = 0.75   # shadows stay readable but darker than the sunlit side
 	e.tonemap_mode = Environment.TONE_MAPPER_AGX; e.tonemap_exposure = 0.85
 	e.adjustment_enabled = true; e.adjustment_contrast = 1.15; e.adjustment_saturation = 1.1
 	e.glow_enabled = true; e.glow_intensity = 0.35; e.glow_hdr_threshold = 1.1
@@ -136,8 +146,9 @@ static func make_env(sky_m: ShaderMaterial) -> Environment:
 	e.fog_aerial_perspective = 0.6   # fog itself is switched on per frame for the street and city views (_process)
 	return e
 
+var lens := CameraAttributesPractical.new()
 func _ready() -> void:
-	cam = Camera3D.new(); cam.fov = FOV; cam.near = 0.05; cam.far = 20000.0
+	cam = Camera3D.new(); cam.attributes = lens; cam.fov = FOV; cam.near = 0.05; cam.far = 20000.0
 	add_child(cam)
 	sun = make_sun(); add_child(sun)
 	var we := WorldEnvironment.new()
@@ -147,11 +158,13 @@ func _ready() -> void:
 	env = make_env(sky_mat)
 	we.environment = env; add_child(we)
 
-	for script_path in ["space_level", "planet_level", "city_level", "street_level", "skin_level", "cell_level", "molecule_level", "subatomic_level"]:
+	for script_path in ["space_level", "planet_level", "earth_level", "city_level", "street_level", "skin_level", "cell_level", "molecule_level", "subatomic_level"]:
 		var path := "res://scripts/%s.gd" % script_path
 		if ResourceLoader.exists(path):
 			var lv: ZoomLevel = load(path).new()
 			lv.rig = self; add_child(lv); levels.append(lv)
+			if script_path == "earth_level": earth = lv
+			elif script_path == "city_level": city = lv
 
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shots="):
@@ -160,6 +173,9 @@ func _ready() -> void:
 		elif a == "--demo": demo = true
 		elif a == "--tour":
 			demo = true; var plan := tour_plan(); demo_keys = plan[0]; demo_acts = plan[1]
+		elif a.begins_with("--dive="):   # one unbroken zoom from the globe down to this L, then back out
+			var to := float(a.trim_prefix("--dive="))
+			demo = true; demo_acts = []; demo_keys = [[0.0, 7.6], [2.0, 7.6], [12.0, to], [14.0, to], [19.0, 7.0], [20.0, 7.0]]
 		elif a.begins_with("--outbreak="): outbreak = float(a.trim_prefix("--outbreak=")); outbreak_on = outbreak > 0.0
 		elif a == "--nohud": nohud = true
 		elif a.begins_with("--globe="):
@@ -194,6 +210,8 @@ func _ready() -> void:
 				# Stop rendering it but keep it in the tree, so level scripts that touch it stay valid.
 				if c.get_class() == h or c.name == h: _no_render(c)
 	if shots.size() > 0: _run_shots()
+	# Still frames, recordings and timings are always at full resolution.
+	elif not bench and not OS.has_feature("movie") and DisplayServer.get_name() != "headless": add_child(load("res://scripts/frame_keeper.gd").new())
 
 func _run_shots() -> void:
 	for s in shots:
@@ -266,21 +284,27 @@ const WALK_REACH := 250.0
 const WALK_STEP := 5.0   # metres between the road-end checks
 const HOLD_L := 3.0 + 1.0e-3   # the zoom holds here, just above the street, when it cannot go in
 var _resume_L := INF            # the zoom asked for while a street was being built
+var stroll_off := Vector3.ZERO   # metres the city slides under the focus person as she walks (street_level)
+## Whether the city draws the real streets here itself (street_net.gd).
+func city_streets() -> bool: return city != null and city.get("streets") != null and city.streets.get_meta("on", false)
 var walk_lim := Vector2(INF, INF)   # west/east walk limits from the city's mapped street (INF: none)
 const WALK_PACE := 2.0   # metres walked per metre of view a drag crosses
 var walk_e := 0.0   # metres walked east of the person along the road; back to 0 off the street scales
+var leg := 0.0                     # metres the person can walk along the pavement before stopping (street_net)
+var road_dir := Vector2(1, 0)       # the way the person's road runs (east, south)
+var _walk_dir := Vector2(1, 0)      # the way of the walk last added to the target
 var walk_applied := 0.0   # the walk added to world_e_t last time, taken out before the anchor is checked
 static func walking(l: float) -> bool: return l >= WALK_LO and l < 1.8
 
-## How far (m) the road runs west (x) and east (y) of anchor a, up to WALK_REACH: it ends where the
+## How far (m) the road runs back (x, west) and on (y, east) along u from anchor a, up to WALK_REACH: it ends where the
 ## land does (water) or a park starts, the same test that keeps buildings off the ground there.
-static func walk_ends(a: Vector2) -> Vector2:
+static func walk_ends(a: Vector2, u := Vector2(1, 0)) -> Vector2:
 	var out := Vector2.ZERO
 	for side in 2:
 		var s := -1.0 if side == 0 else 1.0
 		var d := 0.0
 		while d < WALK_REACH:
-			var p := a + Vector2(s * (d + WALK_STEP), 0.0)
+			var p := a + u * s * (d + WALK_STEP)
 			if Terrain.land(p) < 45.0 or Terrain.park(p) > -0.03: break
 			d += WALK_STEP
 		out[side] = minf(d, WALK_REACH)
@@ -289,11 +313,12 @@ static func walk_ends(a: Vector2) -> Vector2:
 ## A drag at street scale walks along the road: sideways drags move with the finger, and up
 ## drags walk forward when the view looks along the street. A two-finger twist turns the view.
 func walk(rel: Vector2) -> void:
-	var a := yaw * smoothstep(-0.5, 1.5, L)
+	var a := view_yaw()
 	var vp := get_viewport()
 	var h := vp.get_visible_rect().size.y if vp else float(ProjectSettings.get_setting("display/window/size/viewport_height"))
 	var px_m := pow(10.0, L) / h
-	walk_e += (-cos(a) * rel.x - sin(a) * rel.y) * px_m * WALK_PACE
+	var step := Vector2(-cos(a) * rel.x - sin(a) * rel.y, -sin(a) * rel.x + cos(a) * rel.y)   # east, south
+	walk_e += step.dot(road_dir) * px_m * WALK_PACE
 	_clamp_targets()
 
 ## Which frame one-finger drags travel in at this L: "world" over the region, city and street,
@@ -394,7 +419,7 @@ static func _clamp_k(a: float, b: float, r: float) -> float:
 func _clamp_targets() -> void:
 	# The anchor is chosen from where the person stands, never from where the walk has got to;
 	# otherwise a long walk would pick the next block's anchor and walk on from there.
-	world_e_t -= walk_applied; walk_applied = 0.0
+	world_e_t -= walk_applied * _walk_dir.x; world_n_t += walk_applied * _walk_dir.y; walk_applied = 0.0
 	# No street here: stay above the streets. (While a new field builds, the check waits for it.)
 	# A street still being built holds the zoom just above it and carries on to the zoom asked for
 	# once it lands (unless the player has zoomed elsewhere meanwhile).
@@ -410,10 +435,11 @@ func _clamp_targets() -> void:
 	var k := _clamp_k(world_e_t - ae, world_n_t - an, world_reach(L_target))
 	world_e_t = ae + (world_e_t - ae) * k; world_n_t = an + (world_n_t - an) * k
 	if walking(L_target):
-		var ends := walk_ends(anchor_g).min(walk_lim)   # a mapped street also ends where it ends or turns
+		var ends := walk_ends(anchor_g, road_dir).min(walk_lim)   # a mapped street also ends where it ends or turns
 		walk_e = clampf(walk_e, -ends.x, ends.y)
 	else: walk_e = 0.0
-	world_e_t += walk_e; walk_applied = walk_e   # below L 1.8 the reach is 0: the person plus the walk
+	_walk_dir = road_dir
+	world_e_t += walk_e * _walk_dir.x; world_n_t -= walk_e * _walk_dir.y; walk_applied = walk_e   # below L 1.8 the reach is 0: the person plus the walk
 	var cells := L_target <= -2.9
 	var oy := cell_oy if cells else 0.0
 	var oz := cell_oz if cells else 0.0
@@ -426,6 +452,10 @@ func _clamp_targets() -> void:
 ## there before the city has rebuilt round the focus, the city builds at once (city_level), so the
 ## focus is never pulled back to an anchor it has left.
 ## Returns false when there is no street near the focus (open water).
+## A dive has come down to CITY_HOLD_L from above and the town under it is not there yet.
+func _city_hold(was: float) -> bool:
+	return L < CITY_HOLD_L and was >= CITY_HOLD_L - 1.0e-3 and shots.is_empty() and earth != null and city != null and terrain_ready() and city.arriving()
+
 func _build_pending() -> bool:
 	for lv in levels:
 		if lv.has_method("pending") and lv.pending(): return true
@@ -491,6 +521,10 @@ func terrain_building() -> bool:
 func terrain_ready() -> bool:
 	return Terrain.lat == focus_lat and Terrain.lon == focus_lon
 
+## 0..1: how far the real ground has taken over from the painted one at zoom l.
+func earth_covers(l: float) -> float:
+	return earth.covers(l) if earth else 0.0
+
 ## Starts and collects terrain builds: round a new globe focus, or a whole number of blocks along
 ## once region travel nears the field's edge. A result the focus has since left is dropped.
 func _pump_terrain() -> void:
@@ -533,11 +567,31 @@ func _use_terrain(d: Dictionary) -> void:
 	for lv in levels:
 		if lv.has_method("terrain_moved"): lv.terrain_moved()
 
+## What is left of the way between the view and the person's street after coming down from view height a to b: none of it
+## from ALIGN_LO down. Spread over the whole descent, the view never slides sideways all at once above the roofs.
+static func align_left(a: float, b: float) -> float:
+	if b >= a or b >= ALIGN_HI: return 1.0
+	if b <= ALIGN_LO: return 0.0
+	return (b - ALIGN_LO) / (minf(a, ALIGN_HI) - ALIGN_LO)
+const ALIGN_HI := 3.3
+const ALIGN_LO := 1.95
+var _align_was := INF
+
 func _update_focus(dt: float) -> void:
 	_clamp_targets()
+	if anchor_ok and L_target < 3.0:
+		var left := align_left(_align_was, L)
+		world_e_t = anchor_g.x + (world_e_t - anchor_g.x) * left; world_n_t = -anchor_g.y + (world_n_t + anchor_g.y) * left
+	_align_was = L
 	# Zooming in past the street returns to the person the body scales are built around; zooming
 	# out of the skin returns to the spot on her hand the person view shows.
 	if L_target < 1.8: world_e_t = anchor_g.x + walk_e; world_n_t = -anchor_g.y
+	# Going on down to the street, the view lines up over it early, above the rooftops: closing in
+	# later would carry the camera sideways through buildings.
+	elif L_target < 2.3 and L > L_target + 0.02:
+		var r := world_reach(L_target - 0.5); var dv := Vector2(world_e_t - anchor_g.x, world_n_t + anchor_g.y)
+		var kk := _clamp_k(dv.x, dv.y, r)
+		world_e_t = anchor_g.x + dv.x * kk; world_n_t = -anchor_g.y + dv.y * kk
 	# Zooming in from a walk: hold at the street until the view is back on the person, so the body
 	# scales open on her hand and not on an empty stretch of road.
 	# Held until she is centred on both axes (a re-centred walk can leave a north offset too).
@@ -567,10 +621,82 @@ func _pinch_dist() -> float:
 	var k := touches.keys()
 	return (touches[k[0]] as Vector2).distance_to(touches[k[1]])
 
+## How far the view has come down into the street (1) from the plan above it or the close-up below it (0).
+static func street_k(l: float) -> float: return smoothstep(2.4, 1.5, l) * smoothstep(-0.1, 0.7, l)
+
+## How far the camera has turned to look down the street: slowly, from high up, and done before it comes down among the houses.
+static func turn_k(l: float) -> float: return smoothstep(4.8, 2.5, l) * smoothstep(-0.1, 0.7, l)
+
+## 1 while the camera keeps to the line of the street, where no house stands in the way and none has to be hidden.
+func open_view() -> float: return smoothstep(0.6, 0.3, absf(wrapf(yaw, -PI, PI))) if not _look_for.is_empty() else 0.0
+
+## The camera's whole turn: the user's own, plus the street's.
+func view_yaw() -> float: return yaw * smoothstep(-0.5, 1.5, L) + street_yaw * turn_k(L)
+
+## The turn that puts the camera behind a person who faces along u (east, south), a little out over the road (to_road),
+## so the street runs away ahead.
+static func street_turn(u: Vector2, to_road: Vector2) -> float:
+	var g := -u * cos(STREET_OFF) + to_road * sin(STREET_OFF)
+	return atan2(-g.x, g.y)   # local +X is south, +Z is west
+
+## How far (m) the road beside the person runs clear along u: the view is worth more the longer it is.
+func _sight_along(u: Vector2, n: Vector2) -> float:
+	var d := 0.0
+	while d < 160.0:
+		var open := false
+		for w in [3.0, 6.0, 9.0]: open = open or city.kerb_at(anchor_g + u * (d + 8.0) + n * w) < 0.0
+		if not open: break
+		d += 8.0
+	return d
+
+var _look_for := []   # the place street_yaw was worked out for
+var _look_to := 0.0
+const SHADOW_L := 3.75   # shadows show below this view height
+
+## Where the sun stands for a street seen along u with its road toward to_road: over the road and ahead, so the pavement,
+## the shop fronts and the people on them are sunlit and throw their shadows toward the viewer.
+static func street_sun(u: Vector2, to_road: Vector2) -> Vector3:
+	var g := (to_road * 0.8 + u * 0.6).normalized()
+	return Vector3(g.y * cos(0.75), sin(0.75), -g.x * cos(0.75))
+
+## Of the places the sun could stand, over the road and ahead and higher if need be, the nearest to street_sun from which
+## it reaches most of the pavement ahead: a street in the houses' shade looks flat. lit(ground point offset, bearing, rise) -> bool.
+static func street_sun_past(u: Vector2, to_road: Vector2, lit: Callable) -> Vector3:
+	var best := street_sun(u, to_road); var top := -1.0
+	for up in [0.75, 0.88, 1.02]:
+		for a in [0.93, 0.7, 1.16, 0.45, 1.4, 0.22, 1.7, 1.95]:   # radians from straight ahead toward the road
+			var g := u * cos(a) + to_road * sin(a); var n := 0
+			for s in 9: n += int(lit.call(u * (s * 7.0 - 4.0), g, tan(up)))
+			var score: float = n / 9.0 - 0.10 * absf(a - 0.93) - 0.5 * (up - 0.75)
+			if score > top: top = score; best = Vector3(g.y * cos(up), sin(up), -g.x * cos(up))
+	return best
+
+## The sun at view height l: the globe's own (SUN) from space, the street's by the time shadows show (L 3).
+static func sun_at(l: float, street: Vector3) -> Vector3:
+	# Close up on the skin it is a studio lamp from the upper left again: a street's sun can lie flat along the hand.
+	var k := smoothstep(5.2, 3.3, l) * smoothstep(-1.4, -0.8, l) if street != Vector3.ZERO else 0.0
+	return SUN.normalized().slerp(street.normalized(), k) if k > 0.0 else SUN.normalized()
+
+var _sun_to := Vector3.ZERO   # street_sun of the place below, once its streets are known
+
+func _look_down_street(dt: float) -> void:
+	if city == null or not city.has_method("kerb_at") or not city_streets(): return
+	var at := [anchor_g, road_dir, city.builds]
+	if at != _look_for:
+		_look_for = at
+		var n := Vector2(-road_dir.y, road_dir.x)
+		if n.y < 0.0: n = -n
+		if not Terrain.at_home(anchor_g) and city.kerb_at(anchor_g - n * 3.0) < city.kerb_at(anchor_g + n * 3.0): n = -n
+		var u := road_dir if road_dir.y <= 0.0 else -road_dir   # looking away from the south, as the plan view does
+		if _sight_along(-u, n) > _sight_along(u, n) + 40.0: u = -u
+		_look_to = street_turn(u, n)
+		if L > 3.0 or _sun_to == Vector3.ZERO: _sun_to = street_sun_past(u, n, func(o: Vector2, g: Vector2, rise: float) -> bool: return city.sunlit(city.roofs, city.roofs_at, anchor_g + o, g, rise))   # chosen from above: no shadow swings round in the street
+	street_yaw = _look_to if turn_k(L) < 0.01 else lerp_angle(street_yaw, _look_to, 1.0 - exp(-dt * 2.0))
+
 ## Camera pitch above the horizon for a given L (degrees).
 func pitch_for(l: float) -> float:
-	# Steep (>= 40 deg) until the camera is inside the street canyon, so the near row never blocks the view.
-	var keys := [[-3.2, 50.0], [-1.9, 40.0], [-0.8, 0.0], [0.2, 5.0], [0.6, 16.0], [1.05, 40.0], [2.2, 42.0], [3.6, 48.0], [5.0, 62.0], [6.6, 78.0], [9.4, 78.0], [11.0, 58.0], [19.6, 58.0], [21.0, 48.0]]
+	# Down to eye level along the street: buildings on the camera's side sink away (building.gdshader near_cut).
+	var keys := [[-3.2, 50.0], [-1.9, 40.0], [-0.8, 0.0], [0.2, 5.0], [0.6, 6.0], [1.1, 9.0], [1.6, 22.0], [2.4, 36.0], [3.4, 42.0], [5.0, 64.0], [6.6, 78.0], [9.4, 78.0], [11.0, 58.0], [19.6, 58.0], [21.0, 48.0]]
 	if l <= keys[0][0]: return keys[0][1]
 	for i in range(1, keys.size()):
 		if l <= keys[i][0]:
@@ -589,11 +715,19 @@ func _process(dt: float) -> void:
 			elif act == "vaccine": set_vaccine(true)
 			if hud: hud.flash(act)
 			demo_act += 1
+		var was := L
 		L_target = demo_l(demo_t); L = L_target
+		if _city_hold(was): L = maxf(L, minf(was, CITY_HOLD_L)); demo_t -= dt   # the plan waits with the view
+		if demo_acts.is_empty():   # a dive comes down onto the person, and holds for the street, as a player's zoom does
+			if L > HOLD_L or L < was: L_target = minf(L, demo_l(demo_t + 1.0))   # a player's target runs ahead of the view
+			_update_focus(dt)
+			if _resume_L < INF and L < HOLD_L: L = maxf(L, minf(was, HOLD_L)); demo_t -= dt
 		if demo_t > demo_keys[-1][0]: get_tree().quit()
 	else:
+		var l0 := L
 		L = lerpf(L, L_target, 1.0 - exp(-dt * 7.0))
 		_pump_terrain()
+		if _city_hold(l0): L = maxf(L, minf(l0, CITY_HOLD_L))
 		if not terrain_ready(): L = maxf(L, GLOBE_HOLD_L)   # wait above the city for the new field
 		# The focus (and the hold at the street) settles before the camera and the render scale are
 		# worked out from L, so no frame is drawn below the hold.
@@ -607,7 +741,8 @@ func _process(dt: float) -> void:
 	var free := smoothstep(-0.5, 1.5, L)
 	# Wrap only while the orbit is fully free (same view), so zooming in turns the short way home without a jump.
 	if free >= 1.0: yaw = wrapf(yaw, -PI, PI)
-	var a := yaw * free
+	_look_down_street(dt)
+	var a := view_yaw()
 	if free < 0.001: yaw = 0.0
 	if L < SPACE_L - 0.2: tilt = lerpf(tilt, 0.0, 1.0 - exp(-dt * 3.0))
 	var p := clampf(deg_to_rad(pitch_for(L)) + tilt * smoothstep(SPACE_L - 0.2, SPACE_L, L), -1.45, 1.45)
@@ -615,11 +750,24 @@ func _process(dt: float) -> void:
 	cam.position = dir * CAM_DIST
 	var up := Vector3.UP if p < 1.5 else Vector3(-cos(a), 0, -sin(a))
 	cam.look_at(Vector3.ZERO, up)
+	cam.v_offset = 0.17 * VIEW_UNITS * street_k(L)   # the person in the lower third, the street and sky above
+	env.ambient_light_energy = lerpf(0.75, 1.25, smoothstep(3.2, 2.4, L) * smoothstep(-0.6, 0.4, L))   # down in a street, walls and paving light the shade
+	# At a hand the camera is a close-up lens: the street behind goes soft.
+	var soft := smoothstep(0.05, -0.55, L)
+	lens.dof_blur_far_enabled = soft > 0.0 and L > -1.45   # below, the skin sheet leaves no depth to go by
+	if lens.dof_blur_far_enabled:
+		lens.dof_blur_far_distance = CAM_DIST + 0.25 / m_per_unit; lens.dof_blur_far_transition = 1.4 / m_per_unit; lens.dof_blur_amount = 0.11 * soft
 	sky_mat.set_shader_parameter("day", smoothstep(5.3, 4.3, L))
 	sky_mat.set_shader_parameter("micro", smoothstep(-3.6, -3.9, L))
-	sky_mat.set_shader_parameter("atom", smoothstep(-8.2, -9.2, L))
+	var mh := micro_haze(L).srgb_to_linear(); sky_mat.set_shader_parameter("haze", Vector3(mh.r, mh.g, mh.b))
 	sky_mat.set_shader_parameter("deep", smoothstep(18.8, 20.2, L))
-	sun.shadow_enabled = L < 3.0 and L > -1.5
+	var sd := sun_at(L, _sun_to); var low := smoothstep(4.6, 3.3, L) * smoothstep(-1.45, -0.85, L)
+	sun.look_at_from_position(sd * 10.0, Vector3.ZERO); sky_mat.set_shader_parameter("sun_dir", sd)
+	# A clear day in the street: strong sun against cooler shade, exposed for the sunlit side.
+	sun.light_energy = lerpf(1.55, 3.1, low); sun.light_color = Color(1.0, 0.88, 0.72).lerp(Color(1.0, 0.92, 0.80), low)
+	env.ambient_light_sky_contribution = lerpf(0.35, 0.5, low); env.tonemap_exposure = lerpf(0.85, 0.75, low)
+	env.ambient_light_energy *= lerpf(1.0, 0.82, low)
+	sun.shadow_enabled = L < SHADOW_L and L > -1.5; sun.shadow_opacity = smoothstep(SHADOW_L, SHADOW_L - 0.35, L)   # they fade in from high up
 	env.fog_enabled = L < 4.6 and L > -1.0
 	# Fog is set per metre, so a street-sized view gets almost none and a city-sized one gets haze.
 	env.fog_density = minf(0.0011, 9.0e-6 * m_per_unit) * smoothstep(4.6, 3.8, L)
@@ -633,11 +781,10 @@ func _process(dt: float) -> void:
 		day += dt * 2.0
 	outbreak_local = outbreak_at(anchor_g)
 	if L < -3.3:
-		env.fog_enabled = true; env.fog_density = 0.03 * smoothstep(-3.3, -3.8, L)
-		# Inside the body the fog is dark red; among atoms it goes dark blue, so the electron clouds read.
-		env.fog_light_color = Color(0.32, 0.07, 0.09).lerp(Color(0.03, 0.04, 0.09), smoothstep(-8.2, -9.2, L))
+		env.fog_enabled = true; env.fog_density = lerpf(0.03, 0.045, smoothstep(-6.0, -7.0, L)) * smoothstep(-3.3, -3.8, L)
+		env.fog_light_color = micro_haze(L); env.fog_sun_scatter = 0.0; env.fog_aerial_perspective = 0.0
 	else:
-		env.fog_light_color = Color(0.62, 0.72, 0.84)
+		env.fog_light_color = Color(0.62, 0.72, 0.84); env.fog_sun_scatter = 0.3; env.fog_aerial_perspective = 0.6
 	for lv in levels:
 		if lv.has_method("poll"): lv.poll()
 	for lv in levels:
@@ -647,6 +794,10 @@ func _process(dt: float) -> void:
 		if lv.frame == "world": lv.position = (Vector3(world_n, 0.0, world_e) + lv.anchor_m) / m_per_unit
 		elif lv.frame == "cell": lv.position = -Vector3(0.0, micro_y - cell_oy, micro_z - cell_oz) / m_per_unit
 	if hud: hud.update(L, view_m)
+
+## What distance fades into inside the body: deep red among cells, lit mauve fluid among molecules, near black among atoms.
+static func micro_haze(l: float) -> Color:
+	return Color(0.24, 0.09, 0.11).lerp(Color(0.33, 0.25, 0.33), smoothstep(-5.6, -7.0, l)).lerp(Color(0.05, 0.06, 0.12), smoothstep(-8.2, -9.2, l))
 
 func demo_l(t: float) -> float:
 	for i in range(1, demo_keys.size()):

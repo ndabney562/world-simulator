@@ -36,7 +36,7 @@ var bug: Node3D                       # the virion with its focus spike, tip ato
 var rec_mat: ShaderMaterial
 var spike_mat: ShaderMaterial
 var focus_mat: ShaderMaterial
-var abm: StandardMaterial3D           # the antibodies on the virion (vaccine)
+var abm: ShaderMaterial           # the antibodies on the virion (vaccine)
 var env_mat: ShaderMaterial
 var mem_mat: ShaderMaterial
 var blob_mat: ShaderMaterial
@@ -52,7 +52,7 @@ var clouds: MultiMeshInstance3D
 var focus_spike: MeshInstance3D
 var receptor: MeshInstance3D
 var mem_node: MeshInstance3D
-var blobs: MultiMeshInstance3D
+var blobs: Node3D
 var atom_mat: ShaderMaterial
 var bond_mat: ShaderMaterial
 var cloud_mat: ShaderMaterial
@@ -160,40 +160,19 @@ static func scene_basis(pitch_deg: float) -> Basis:
 static func dome(r2: float, rad: float) -> float:
 	return sqrt(maxf(rad * rad - r2, 0.0)) - rad
 
-## A protein along +Y from its foot (0) to its top lobe's apex (len): stalk, three lobes, top lobe.
-## COLOR.g = 1 on the head.
-static func protein_mesh(len: float, top_r: float, stalk_r: float, lobe_r: float) -> ArrayMesh:
-	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var stalk := CapsuleMesh.new(); stalk.radius = stalk_r; stalk.height = len * 0.66; stalk.radial_segments = 10; stalk.rings = 2
-	add_prim(st, stalk, Transform3D(Basis(), Vector3(0, len * 0.30, 0)), Color(0, 0, 0))
-	var lobe := SphereMesh.new(); lobe.radius = lobe_r; lobe.height = lobe_r * 2.0; lobe.radial_segments = 14; lobe.rings = 7
-	for k in 3:
-		var a := TAU * k / 3.0
-		add_prim(st, lobe, Transform3D(Basis(), Vector3(cos(a) * lobe_r * 0.8, len - top_r * 1.35, sin(a) * lobe_r * 0.8)), Color(0, 1, 0))
-	var top := SphereMesh.new(); top.radius = top_r; top.height = top_r * 2.0; top.radial_segments = 28; top.rings = 14
-	add_prim(st, top, Transform3D(Basis(), Vector3(0, len - top_r, 0)), Color(0, 1, 0))
-	st.index()
-	return st.commit()
-
-## An antibody, nm: a Y of three rods, with the tip of one arm at the origin and the stem along +Y.
-static func antibody_mesh() -> ArrayMesh:
-	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var rod := CapsuleMesh.new(); rod.radius = 1.3; rod.height = 7.5; rod.radial_segments = 8; rod.rings = 2
-	var j := Vector3(4.0, 5.0, 0.0)       # where the arms meet the stem
-	add_prim(st, rod, Transform3D(Basis(), j + Vector3(0, 3.6, 0)), Color.WHITE)
-	for sgn in [-1.0, 1.0]:
-		var tip := j + Vector3(sgn * 4.0, -5.0, 0.0)
-		var d := (tip - j).normalized()
-		add_prim(st, rod, Transform3D(Basis(Vector3(0, 0, 1), atan2(-d.x, d.y)), (j + tip) * 0.5), Color.WHITE)
-	st.index()
-	return st.commit()
+## A molecule's surface (scripts/build_godot_proteins.py): nm, its foot at y = 0, standing along +Y.
+static func protein(name: String) -> Mesh:
+	var n: Node = load("res://assets/molecules/%s.glb" % name).instantiate()
+	var m: Mesh = (n.find_children("*", "MeshInstance3D", true, false) + [n]).filter(func(x): return x is MeshInstance3D)[0].mesh
+	n.free()
+	return m
 
 static func _basis_up(u: Vector3, twist: float) -> Basis:
 	var a := Vector3.UP if absf(u.y) < 0.9 else Vector3.RIGHT
 	var x := a.cross(u).normalized(); var z := x.cross(u)
 	return Basis(u, twist) * Basis(x, u, z)
 
-func _protein_mat(stalk: Color, head: Color, len: float) -> ShaderMaterial:
+static func _protein_mat(stalk: Color, head: Color, len: float) -> ShaderMaterial:
 	var m := ShaderMaterial.new(); m.shader = load("res://shaders/mol_spike.gdshader")
 	m.set_shader_parameter("stalk_col", Vector3(stalk.r, stalk.g, stalk.b))
 	m.set_shader_parameter("head_col", Vector3(head.r, head.g, head.b))
@@ -207,30 +186,63 @@ func _build_membrane() -> void:
 	var mem := MeshInstance3D.new(); mem.mesh = pm; mem.material_override = mem_mat; mem_node = mem
 	mem.position = Vector3(0, -REC_H, 0)
 	pivot.add_child(mem)
-	rec_mat = _protein_mat(Color(0.20, 0.42, 0.42), Color(0.30, 0.62, 0.58), REC_H)
+	rec_mat = _protein_mat(Color(0.13, 0.30, 0.34), Color(0.17, 0.44, 0.46), REC_H)
 	rec_mat.set_shader_parameter("flex", 0.0)
-	var rm := protein_mesh(REC_H, REC_R, 1.1, 2.4)
+	var rm := protein("receptor")
 	receptor = MeshInstance3D.new(); receptor.mesh = rm; receptor.material_override = rec_mat
 	receptor.position = Vector3(0, -REC_H, 0)
 	pivot.add_child(receptor)
 	# Other proteins on the membrane: more receptors, and low lumps.
-	blob_mat = _protein_mat(Color(0.30, 0.42, 0.44), Color(0.42, 0.58, 0.56), REC_H)
+	blob_mat = _protein_mat(Color(0.20, 0.24, 0.36), Color(0.34, 0.32, 0.46), REC_H)
 	blob_mat.set_shader_parameter("flex", 0.6)
+	# What else stands on it: receptors, channels and sugar-coated strands, crowded as on a real cell.
 	var rng := RandomNumberGenerator.new(); rng.seed = 404
+	var kinds := ["receptor-far", "channel-far", "mucin-far"]; var xf := [[], [], []]; var spots := PackedVector2Array(); var tries := 0
+	while spots.size() < 620 and tries < 8000:
+		tries += 1
+		var wide := 90.0 + 640.0 * rng.randf()
+		var p := Vector2(rng.randf_range(-1, 1), rng.randf_range(-1, 1)) * wide
+		var clear := p.length() < 15.0 or (p.x > 0.0 and absf(p.y) < 12.0 and p.x < 160.0)   # off the line of sight
+		if clear: continue
+		var ok := true
+		for q in spots: if q.distance_squared_to(p) < 72.0: ok = false; break
+		if not ok: continue
+		spots.append(p)
+		var roll := rng.randf(); var k := 0 if roll < 0.42 else (1 if roll < 0.75 else 2)
+		var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.8, 1.1))
+		b = Basis(Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)).normalized(), rng.randf_range(0.0, 0.3)) * b
+		xf[k].append(Transform3D(b, Vector3(p.x, -REC_H - 0.3, p.y)))
+	# The fluid above is as crowded: loose proteins at every depth, thinning into the haze. None in the way of the view.
+	kinds.append("channel-far"); kinds.append("antibody"); xf.append([]); xf.append([])
+	for n in 420:
+		var r := 26.0 + 420.0 * pow(rng.randf(), 0.7); var a := rng.randf() * TAU
+		var q := Vector3(cos(a) * r, -REC_H + 24.0 + rng.randf() * (40.0 + r * 0.9), sin(a) * r)
+		if q.x > -8.0 and absf(q.z) < 16.0 + q.x * 0.45: continue
+		var turn := Basis(Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized(), rng.randf() * TAU)
+		xf[4 if n % 6 == 0 else 3].append(Transform3D(turn.scaled(Vector3.ONE * rng.randf_range(0.45, 0.95)), q))
+	blobs = Node3D.new(); pivot.add_child(blobs)
+	for k in kinds.size():
+		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true
+		mm.mesh = protein(kinds[k]); mm.instance_count = xf[k].size()
+		for i in xf[k].size():
+			mm.set_instance_transform(i, xf[k][i]); mm.set_instance_custom_data(i, Color(rng.randf(), 0, 0, 0))
+		var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = blob_mat; blobs.add_child(mi)
+
+## Where the virion's spikes stand (nm, in the focus spike's frame, whose own place is left free). The cell scale's
+## docking virus uses the same ones, so it is the same particle at both scales.
+static func spike_poses() -> Array[Transform3D]:
+	var centre := Vector3(0, -TIP - ENV_R, 0)
+	var rng := RandomNumberGenerator.new(); rng.seed = 31
 	var xf: Array[Transform3D] = []
-	while xf.size() < 140:
-		var p := Vector2(rng.randf_range(-700, 700), rng.randf_range(-700, 700))
-		if p.length() < 14.0 or (p.x > 0.0 and absf(p.y) < 12.0 and p.x < 160.0): continue   # off the line of sight
-		var s := rng.randf_range(0.35, 1.1) if rng.randf() < 0.6 else 1.0
-		var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.8, 1.2), s))
-		b = Basis(Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)).normalized(), rng.randf_range(0.0, 0.35)) * b
-		xf.append(Transform3D(b, Vector3(p.x, -REC_H - 0.3, p.y)))
-	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true
-	mm.mesh = rm; mm.instance_count = xf.size()
-	for i in xf.size():
-		mm.set_instance_transform(i, xf[i]); mm.set_instance_custom_data(i, Color(rng.randf(), 0, 0, 0))
-	var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = blob_mat
-	pivot.add_child(mi); blobs = mi
+	var n := 96
+	for i in n:
+		var yy := 1.0 - 2.0 * (i + 0.5) / n
+		var r := sqrt(1.0 - yy * yy); var th := PI * (3.0 - sqrt(5.0)) * i
+		var u := Vector3(r * cos(th), yy, r * sin(th))
+		if u.y > 0.96: continue   # the focus spike's place
+		u = (u + Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)) * 0.06).normalized()
+		xf.append(Transform3D(_basis_up(u, rng.randf() * TAU), centre + u * ENV_R))
+	return xf
 
 ## The virion. The bug node's frame is the focus spike's: its apex at the origin, +Y outward.
 ## In the scene the spike points down onto the receptor.
@@ -242,38 +254,29 @@ func _build_virus() -> void:
 	var sm := SphereMesh.new(); sm.radius = ENV_R; sm.height = ENV_R * 2.0; sm.radial_segments = 64; sm.rings = 32
 	var env := MeshInstance3D.new(); env.mesh = sm; env.material_override = env_mat; env.position = centre
 	bug.add_child(env)
-	spike_mat = _protein_mat(Color(0.78, 0.42, 0.20), Color(0.95, 0.55, 0.22), TIP)
-	var mesh := protein_mesh(TIP, HEAD_R, 0.9, 2.6)
-	var rng := RandomNumberGenerator.new(); rng.seed = 31
-	var xf: Array[Transform3D] = []
-	var n := 96
-	for i in n:
-		var yy := 1.0 - 2.0 * (i + 0.5) / n
-		var r := sqrt(1.0 - yy * yy); var th := PI * (3.0 - sqrt(5.0)) * i
-		var u := Vector3(r * cos(th), yy, r * sin(th))
-		if u.y > 0.96: continue   # the focus spike's place
-		u = (u + Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)) * 0.06).normalized()
-		xf.append(Transform3D(_basis_up(u, rng.randf() * TAU), centre + u * ENV_R))
+	spike_mat = _protein_mat(Color(0.46, 0.16, 0.12), Color(0.70, 0.27, 0.15), TIP)
+	var mesh := protein("spike-far")
+	var rng := RandomNumberGenerator.new(); rng.seed = 32
+	var xf := spike_poses()
 	var spikes := MultiMesh.new(); spikes.transform_format = MultiMesh.TRANSFORM_3D; spikes.use_custom_data = true
 	spikes.mesh = mesh; spikes.instance_count = xf.size()
 	for i in xf.size():
 		spikes.set_instance_transform(i, xf[i]); spikes.set_instance_custom_data(i, Color(rng.randf(), 0, 0, 0))
 	var smi := MultiMeshInstance3D.new(); smi.multimesh = spikes; smi.material_override = spike_mat
 	bug.add_child(smi)
-	focus_mat = _protein_mat(Color(0.78, 0.42, 0.20), Color(0.95, 0.55, 0.22), TIP)
-	focus_spike = MeshInstance3D.new(); focus_spike.mesh = mesh; focus_spike.material_override = focus_mat
+	focus_mat = _protein_mat(Color(0.46, 0.16, 0.12), Color(0.70, 0.27, 0.15), TIP)
+	focus_spike = MeshInstance3D.new(); focus_spike.mesh = protein("spike"); focus_spike.material_override = focus_mat
 	focus_spike.position = Vector3(0, -TIP, 0)
 	bug.add_child(focus_spike)
 	# Antibodies (vaccine): one on the focus spike's tip, others on every fifth spike.
-	abm = StandardMaterial3D.new(); abm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_HASH; abm.albedo_color = Color(0.95, 0.85, 0.45); abm.roughness = 0.5
-	abm.emission_enabled = true; abm.emission = Color(0.9, 0.75, 0.3); abm.emission_energy_multiplier = 0.25
+	abm = _protein_mat(Color(0.62, 0.50, 0.22), Color(0.80, 0.66, 0.30), 12.0); abm.set_shader_parameter("flex", 0.0)
 	var side := Vector3(0, 0, 1)
 	_add_antibody(Vector3(0, -HEAD_R, 0) + (Vector3.UP * 0.35 + side).normalized() * HEAD_R, (Vector3.UP * 0.25 + side).normalized())
 	for i in range(0, xf.size(), 5):
 		var t := xf[i]
 		var up := t.basis.y.normalized(); var sd := t.basis.x.normalized()
 		_add_antibody(t.origin + up * (TIP - HEAD_R) + (up * 0.55 + sd * 0.83).normalized() * HEAD_R, (up * 0.4 + sd).normalized())
-	ab_mm = MultiMesh.new(); ab_mm.transform_format = MultiMesh.TRANSFORM_3D; ab_mm.mesh = antibody_mesh()
+	ab_mm = MultiMesh.new(); ab_mm.transform_format = MultiMesh.TRANSFORM_3D; ab_mm.mesh = protein("antibody")
 	ab_mm.instance_count = ab_pose.size()
 	var ami := MultiMeshInstance3D.new(); ami.multimesh = ab_mm; ami.material_override = abm
 	bug.add_child(ami)
@@ -452,7 +455,7 @@ func update(l: float, view_m: float, px_m: float, a: float) -> void:
 	# The focus spike and the antibodies belong to the virion, so they take its handoff too; the
 	# receptor is the cell's and does not.
 	focus_mat.set_shader_parameter("fade", mesh_k * handoff(l)); rec_mat.set_shader_parameter("fade", mesh_k)
-	abm.albedo_color.a = a * handoff(l)
+	abm.set_shader_parameter("fade", a * handoff(l))
 	focus_mat.set_shader_parameter("flex", 0.4 * smoothstep(-8.0, -7.2, l) * (1.0 - down * (1.0 - vk)))
 	focus_spike.visible = mesh_k > 0.0; receptor.visible = mesh_k > 0.0
 	for k in ab_pose.size():

@@ -44,7 +44,7 @@ var lad_top_note: Label
 var lad_bot_note: Label
 
 ## Third-party assets bundled in this build (CC BY 4.0 asks for credit where the work is shown).
-const CREDITS := "Earth, night, cloud and Milky Way textures: Solar System Scope (solarsystemscope.com/textures), based on NASA data, resized and recoloured.\n\nPeople: derived from HSRD-100 scans by Digital Reality Lab (humanscanrepository.com), converted and reduced for this app.\n\nBoth licensed CC BY 4.0: creativecommons.org/licenses/by/4.0\n\nWalkers and the rigged people: Microsoft Rocketbox avatar library, MIT licence (github.com/microsoft/Microsoft-Rocketbox).\n\nBrick, stucco, concrete, asphalt, bark and leaves: ambientCG (ambientcg.com), CC0.\n\nStreets, buildings, water and parks: © OpenStreetMap contributors, ODbL (openstreetmap.org/copyright), as vector tiles © OpenMapTiles, served by OpenFreeMap.\n\nTap to close."
+const CREDITS := "Earth, night, cloud and Milky Way textures: Solar System Scope (solarsystemscope.com/textures), based on NASA data, resized and recoloured.\n\nLicensed CC BY 4.0: creativecommons.org/licenses/by/4.0\n\nPeople, walkers and how they move: Microsoft Rocketbox avatar library, MIT licence (github.com/microsoft/Microsoft-Rocketbox).\n\nBrick, stucco, concrete, asphalt, bark and leaves: ambientCG (ambientcg.com), CC0. Road surface, paving, windows, fire escapes, street furniture and trees: Poly Haven (polyhaven.com), CC0.\n\nStreets, buildings, water and parks: © OpenStreetMap contributors, ODbL (openstreetmap.org/copyright), as vector tiles © OpenMapTiles, served by OpenFreeMap.\n\nSatellite photos: EOxCloudless (cloudless.eox.at) by EOX IT Services GmbH, contains modified Copernicus Sentinel data 2016 & 2017, CC BY 4.0. Aerial photos of the USA: USDA, USGS The National Map: Orthoimagery.\n\nGround heights: Terrain Tiles on AWS (Mapzen, Tilezen Joerd): SRTM, GMTED2010 and 3DEP courtesy of the U.S. Geological Survey; ETOPO1, U.S. NOAA; ArcticDEM (NSF 1043681, 1559691, 1542736); © Environment Agency (UK); © offene Daten Österreichs; © Kartverket; LINZ (New Zealand), Australian, Canadian and Mexican (INEGI) government data; EU-DEM, Copernicus.\n\nTap to close."
 
 ## Bands from far to near: lower bound of L, name, caption, with masks on, with the vaccine on ("" = same).
 ## "{trend}" becomes what the front is doing now (from R).
@@ -136,9 +136,7 @@ func _ready() -> void:
 	cb.pressed.connect(func(): credits.visible = not credits.visible)
 	# Map data asks for its credit wherever it is shown.
 	map_credit = _label(root, 13, Vector2(0, 0))
-	map_credit.anchor_left = 1.0; map_credit.anchor_right = 1.0
-	map_credit.offset_left = -330; map_credit.offset_right = -16; map_credit.offset_top = 92; map_credit.offset_bottom = 112
-	map_credit.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	map_credit.offset_left = 28; map_credit.offset_top = 156   # under the title lines, clear of the scale
 	map_credit.text = OsmTiles.CREDIT; map_credit.modulate = Color(1, 1, 1, 0.7); map_credit.visible = false
 
 ## A pill toggle at the bottom: side -1 left, +1 right. Lit when on.
@@ -250,10 +248,10 @@ static func place_title(t: String, anchor: Vector2, focus_en: Vector2, near: Arr
 
 var _near_at := Vector2.INF
 var _near_cache: Array = []
-## The nearest named place once the focus is over 40 km from Bay Ridge, else [] (titles stay New York's).
+## The nearest named place once the focus is over 2 km from Bay Ridge, else [].
 func _near() -> Array:
 	var g := Terrain.lat_lon(Vector2(rig.world_e, -rig.world_n))
-	if Places.km(g.x, g.y, Terrain.LAT, Terrain.LON) < 40.0: return []
+	if Places.km(g.x, g.y, Terrain.LAT, Terrain.LON) < 2.0: return []
 	if g.distance_to(_near_at) > 0.05:   # about 5 km: search again
 		_near_at = g; _near_cache = Places.nearest(g.x, g.y)
 	return _near_cache
@@ -262,13 +260,14 @@ static func scale_text(view_m: float) -> String:
 	return "%s tall" % Scales.length_text(view_m)
 
 func update(l: float, view_m: float) -> void:
-	var md := OsmTiles.drawn()
-	if map_credit.visible != md: map_credit.visible = md
+	var md := OsmTiles.drawn(); var gd: bool = rig.earth != null and rig.earth.showing()
+	var ct := (OsmTiles.CREDIT if md else "") + ("\n" if md and gd else "") + (EarthTiles.CREDIT if gd else "")
+	if map_credit.text != ct: map_credit.text = ct; map_credit.visible = ct != ""
 	for b in BANDS:
 		if l >= b[0]:
 			title.text = place_title(b[1], rig.anchor_g, Vector2(rig.world_e, rig.world_n), _near())
 			# Long titles (the Planck foam's) step down a size so they stay clear of Credits.
-			var fs := 34 if title.text.length() <= 24 else 27
+			var fs := 34 if title.text.length() <= 24 else (27 if title.text.length() <= 32 else 21)
 			if title.get_theme_font_size("font_size") != fs: title.add_theme_font_size_override("font_size", fs)   # unchanged: no theme invalidation
 			var parts: Array[String] = []
 			if rig.mask_k > 0.3 and b[3] != "": parts.append(b[3])

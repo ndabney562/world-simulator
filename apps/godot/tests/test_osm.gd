@@ -7,13 +7,12 @@ func check(ok: bool, what: String) -> void:
 ## Runs the city's stream at zoom l until a started build has landed.
 func _settle(city, l: float) -> void:
 	city._stream(l)
-	for i in 600:
-		await process_frame
-		if city._task < 0: break
+	var t0 := Time.get_ticks_msec()   # by the clock, not by frames: a busy computer builds slowly
+	while city.busy() and not WorkerThreadPool.is_task_completed(city._task) and Time.get_ticks_msec() - t0 < 60000: await process_frame
 	city._stream(l)
-	for i in 600:
-		await process_frame
-		if city._task < 0: break
+	t0 = Time.get_ticks_msec()
+	while city.busy() and not WorkerThreadPool.is_task_completed(city._task) and Time.get_ticks_msec() - t0 < 60000: await process_frame
+	city.poll()
 
 func _initialize() -> void:
 	var t := OsmTiles.tile_of(40.627, -74.03)
@@ -103,18 +102,19 @@ func _initialize() -> void:
 	var a0: Vector2 = out["anchor"]
 	check(a0 != c0 and a0.distance_to(c0) < City.SNAP_R + 10.0 and not Terrain.at_home(a0), "away from home the street moves onto a real street (%s from %s)" % [a0, c0])
 	var road_ok := false
+	var on_road: Vector2 = out["road_mid"]; var road_u: Vector2 = out["road_dir"]   # a street may run any way and be any width
+	check(a0.distance_to(on_road) < 16.0 and absf((a0 - on_road).dot(road_u)) < 3.0, "the person stands beside that road (%s, %s)" % [a0, on_road])
 	for rd in OsmTiles.to_ground(t, d)["roads"]:
 			var ln: PackedVector2Array = rd[0]
 			for i in ln.size() - 1:
-				if Geometry2D.get_closest_point_to_segment(a0 + City.ROAD_C, ln[i], ln[i + 1]).distance_to(a0 + City.ROAD_C) < 0.5: road_ok = true
+				if Geometry2D.get_closest_point_to_segment(on_road, ln[i], ln[i + 1]).distance_to(on_road) < 0.5: road_ok = true
 	check(road_ok, "the hand-built road lies on a street of the map")
 	# No building is drawn in the hand-built road.
-	var hole: Rect2 = City.street_hole(a0)
 	var inside := 0
 	var bv: PackedVector3Array = out["bv"]
 	for i in range(0, bv.size(), 3):
 		var gp := Vector2(-bv[i].z, bv[i].x) * 10.0
-		if hole.has_point(gp): inside += 1
+		if absf((gp - on_road).dot(road_u)) < 22.2 and absf((gp - on_road).cross(road_u)) < 3.45: inside += 1
 	check(inside == 0, "no building stands in the hand-built road (%d vertices)" % inside)
 	check(out.get("street", false), "a street found on the map can be visited")
 	# Map data that comes in while the street is in view: the city is rebuilt round the same anchor.
@@ -244,28 +244,86 @@ func _initialize() -> void:
 		for i in 30: st.animate_focus(-0.5, 0.1)
 		var hand_now: Vector3 = st.person.transform * (st._live_hand() if st.focus_sk != null else st.hand_m)
 		check(st.cast == k and hand_now.length() < 0.01, "%s: the hand sits on the focus (%s)" % [k, hand_now])
-	# The rigged figure strolls along the sidewalk while the street is in view: the street slides
+	# The figure goes about on the sidewalk while the street is in view: the street slides
 	# past her, the crowd with it, and she comes back round.
 	st.set_focus("r0")
 	var base: Vector3 = st.street_base
-	for i in 50: st.animate_focus(1.5, 0.1)
+	var go: float = st.walk.parts[3][2]      # when the walk runs into its last steps
+	for i in int(go / 0.05): st.animate_focus(1.5, 0.05)
 	var moved: Vector3 = st.street.position - base
 	check(moved.length() > 3.0 and moved.is_equal_approx(st.crowd.position) and absf(moved.y) < 1e-4, "she walks: the street slides by %s" % moved)
 	check(st._amp > 0.5, "her legs swing while she walks")
-	var far_s: float = absf(st.stroll)
-	for i in 170: st.animate_focus(1.5, 0.1)
-	check(absf(st.stroll) < far_s and absf(st.stroll) <= 7.0 * 1.1 + 0.01, "she turns back within her stretch (%.2f)" % st.stroll)
-	# Many loops later she is still on her stretch: no drift along the street.
-	st.set_focus("b"); st.set_focus("r0")
-	var span := 0.0
-	for i in 2200:
-		st.animate_focus(1.5, 0.1)
-		span = maxf(span, absf(st.stroll))
-	check(span < 7.0 * 1.1 + 0.6 and absf(fposmod(st.stroll_t, 22.0)) < 0.01 and absf(st.stroll) < 0.3, "after 10 loops she is back where she started (%.2f m, widest %.2f)" % [st.stroll, span])
+	# Many rounds later she is still on her stretch: no drift along the street or across it.
+	st.set_focus("r2"); st.set_focus("r0")
+	var round_s: float = st.walk.half * 2.0
+	var span := 0.0; var wide := 0.0; var other_ := 0.0   # across: to the side they come back on, and to the other
+	for i in 2000:
+		st.animate_focus(1.5, round_s / 200.0)
+		span = maxf(span, absf(st.stroll)); wide = maxf(wide, -st.aside); other_ = maxf(other_, st.aside)
+	check(span < 7.0 * 1.1 + 0.6 and wide < Stroll.WIDE and other_ < 0.15 and absf(st.stroll) < 0.3 and absf(st.aside) < 0.1, "after 10 rounds she is back where she started (%.2f m, widest %.2f along, %.2f across)" % [st.stroll, span, wide])
+	# Where the pavement is clear for 24 m she uses it: one long walk, never past its end, and exactly back.
+	st.set_focus("r2"); rig0.leg = 24.0; st.set_focus("r0")
+	var far_ := 0.0; var on := 0.0; var longest := 0.0; var over_ := 0.0; round_s = st.walk.half * 2.0
+	for i in int(round_s / 0.05):
+		st.animate_focus(1.5, 0.05); far_ = minf(far_, st.stroll); over_ = maxf(over_, st.stroll)
+		on = on + 0.05 if st._amp > 0.9 else 0.0; longest = maxf(longest, on)
+	st.stroll_t = round_s; st.animate_focus(1.5, 0.0)
+	check(far_ < -17.0 and far_ > -24.5 and over_ < 0.6 and longest > 9.0, "a long clear pavement is walked in one go (%.1f m, %.1f s without a stop)" % [-far_, longest])
+	check(absf(st.stroll) < 0.3 and absf(st.aside) < 0.1, "and she comes back to where she was (%.2f, %.2f)" % [st.stroll, st.aside])
+	rig0.leg = 0.0; st.set_focus("r2"); st.set_focus("r0")
+	# Real steps, for everyone: a foot that bears weight stays where it was put, and both arms swing. In a walk one foot
+	# always bears weight, so whichever moves less in a moment must hardly move (the swinging one may skim lower).
+	for k in Street.CAST:
+		st.set_focus(k)
+		check(st._lid_mat != null, "%s: can blink" % k)
+		var feet := [st.focus_sk.find_bone("Bip01 L Toe0"), st.focus_sk.find_bone("Bip01 R Toe0")]; var hands := [st.focus_sk.find_bone("Bip01 L Hand"), st.focus_sk.find_bone("Bip01 R Hand")]
+		var last := [Vector3.ZERO, Vector3.ZERO]; var slid := 0.0; var gone := 0.0; var lo_h := [INF, INF]; var hi_h := [-INF, -INF]; var low := INF; var frames := 0
+		st.stroll_t = float(st.walk.parts[2][2]) + 0.5; st.animate_focus(1.5, 0.0); var was: Vector3 = st.person.position - st.street.position
+		for i in 91:
+			st.animate_focus(1.5, 1.0 / 30.0)
+			var is_at: Vector3 = st.person.position - st.street.position; gone += Vector2(is_at.x - was.x, is_at.z - was.z).length(); was = is_at
+			var to_street: Vector3 = st.street.position; var at := []
+			for f in 2: at.append(st.person.transform * (st._to_person(st.focus_sk) * st.focus_sk.get_bone_global_pose(feet[f]).origin) - to_street)
+			if i > 0:
+				slid += minf(Vector2(at[0].x - last[0].x, at[0].z - last[0].z).length(), Vector2(at[1].x - last[1].x, at[1].z - last[1].z).length()); frames += 1
+			last = at; low = minf(low, minf(at[0].y, at[1].y))
+			for h in 2:
+				var x: float = (st._to_person(st.focus_sk) * st.focus_sk.get_bone_global_pose(hands[h]).origin).z
+				lo_h[h] = minf(lo_h[h], x); hi_h[h] = maxf(hi_h[h], x)
+		check(slid / gone < 0.12, "%s: planted feet stay put (they slide %.0f%% of the way walked)" % [k, slid / gone * 100.0])
+		# Looking aside, the whole face goes with the head: a jaw or lip left behind drags the mouth across the cheek.
+		var hd: int = st.focus_sk.find_bone("Bip01 Head"); var off_ := 0.0; var turned_ := 0.0; var hd0 := Quaternion.IDENTITY
+		for i in 24:
+			st.stroll_t = float(st.walk.parts[2][2]) + 0.5 + i * 0.6; st.animate_focus(1.5, 0.0)
+			var hq: Quaternion = st.focus_sk.get_bone_global_pose(hd).basis.get_rotation_quaternion()
+			if i == 0: hd0 = hq
+			turned_ = maxf(turned_, hq.angle_to(hd0))
+			for bn in ["MJaw", "MUpperLip", "LMouthCorner", "RMouthCorner", "LCheek", "RCheek", "MNose"]:
+				var fb: int = st.focus_sk.find_bone("Bip01 " + bn)
+				if fb < 0: continue
+				var now_f: Quaternion = hq.inverse() * st.focus_sk.get_bone_global_pose(fb).basis.get_rotation_quaternion()
+				off_ = maxf(off_, now_f.angle_to(st.focus_sk.get_bone_global_rest(hd).basis.get_rotation_quaternion().inverse() * st.focus_sk.get_bone_global_rest(fb).basis.get_rotation_quaternion()))
+		check(turned_ > 0.15 and off_ < 0.12, "%s: the face turns with the head (head %.0f degrees, a face bone at most %.0f off it)" % [k, rad_to_deg(turned_), rad_to_deg(off_)])
+		check(hi_h[0] - lo_h[0] > 0.18 and hi_h[1] - lo_h[1] > 0.18, "%s: both arms swing (%.2f and %.2f m)" % [k, hi_h[0] - lo_h[0], hi_h[1] - lo_h[1]])
+		# They come round at the end of their way on their feet: always walking, never spun on the spot, no foot dragged.
+		st.stroll_t = float(st.walk.parts[3][2]); st.animate_focus(1.5, 0.0); was = st.person.position - st.street.position
+		var faced: float = st.walk.at(st.stroll_t)[1]; var came := 0.0; var fastest := 0.0; slid = 0.0; gone = 0.0; var slowest := INF; var jump := 0.0; var wrong := 0.0
+		for i in int(float(st.walk.parts[3][3]) * 30.0) + 1:
+			var is_at: Vector3 = st.person.position - st.street.position; var at := []; var pace := Vector2(is_at.x - was.x, is_at.z - was.z).length(); gone += pace; was = is_at
+			var now_: float = st.walk.at(st.stroll_t)[1]; var by := angle_difference(faced, now_); faced = now_; came += by; wrong = maxf(wrong, came); fastest = maxf(fastest, absf(by) * 30.0)
+			for f in 2: at.append(st.person.transform * (st._to_person(st.focus_sk) * st.focus_sk.get_bone_global_pose(feet[f]).origin) - st.street.position)
+			if i > 0:
+				var m := [Vector2(at[0].x - last[0].x, at[0].z - last[0].z).length(), Vector2(at[1].x - last[1].x, at[1].z - last[1].z).length()]
+				slid += minf(m[0], m[1]); jump = maxf(jump, maxf(m[0], m[1])); slowest = minf(slowest, pace * 30.0)
+			last = at; st.animate_focus(1.5, 1.0 / 30.0)
+		print("TURN %s came %.2f rad, wrong %.2f, slid %.3f of %.2f m, slowest %.2f m/s, fastest yaw %.2f, foot max %.3f m/frame" % [k, came, wrong, slid, gone, slowest, fastest, jump])
+		check(absf(absf(came) - PI) < 0.35 and fastest < 4.5 and slowest > 0.35 and wrong < 0.2, "%s: walks round the turn (%.0f degrees, %.1f a second at most, never under %.2f m/s, %.0f the wrong way first)" % [k, rad_to_deg(came), rad_to_deg(fastest), slowest, rad_to_deg(wrong)])
+		check(slid < 0.35 and jump < 0.2, "%s: feet stay put in the turn (%.2f m slid in all, no step over %.2f m a frame)" % [k, slid, jump])
 	# Diving mid-walk, she stops where she is: the stroll freezes and the hand stays on the focus
 	# while her legs settle.
-	st.set_focus("b"); st.set_focus("r0")
-	for i in 30: st.animate_focus(1.5, 0.1)   # 3 s into the first walk
+	st.set_focus("r2"); st.set_focus("r0")
+	var mid: float = float(st.walk.parts[2][2]) + 2.0
+	for i in int(mid / 0.1): st.animate_focus(1.5, 0.1)   # 2 s into the first walk
 	check(st._amp > 0.5 and absf(st.stroll) > 2.0, "mid-walk before the dive (%.2f)" % st.stroll)
 	var at_s: float = st.stroll
 	var worst := 0.0
@@ -277,8 +335,10 @@ func _initialize() -> void:
 	var settled: float = st.stroll
 	for i in 10: st.animate_focus(-0.5, 0.1)
 	check(st._amp < 0.01 and st.stroll == settled, "and stands still")
+	# The close-up skin is in each person's own tone.
+	check(Street._tones.size() == Street.CAST.size(), "every person's hand has its own skin tone (%d)" % Street._tones.size())
 	# A new person at the same street puts the street back: no shift left from her stroll.
-	st.set_focus("b")
+	st.set_focus("r2")
 	check(st.street.position.is_equal_approx(st.street_base) and st.crowd.position == Vector3.ZERO, "a new person brings the street back to the focus")
 	# No swap mid-view: walking the road (L 1.5) keeps the person whatever the anchor's place.
 	st.set_focus("r1")
@@ -307,7 +367,17 @@ func _initialize() -> void:
 		none = none and st.cast == "r1"
 	check(none, "panning above the street builds no new person")
 	rig0.anchor_g = other; st.update(3.5, 1.0, 1.0, 1.0); st.update(2.9, 1.0, 1.0, 1.0)
-	check(st.cast == Street.focus_pick(other) and st.street.position.distance_to(st.street_base) < 0.2, "coming down into a new place brings its person (%s)" % st.cast)
+	var set_off: Vector3 = st.walk.at(float(st.walk.parts[2][2]) + 0.4)[2]   # found just as their walk begins
+	check(st.cast == Street.focus_pick(other) and st.stroll_t - float(st.walk.parts[2][2]) < 0.6, "coming down into a new place brings its person (%s), already walking" % st.cast)
+	st.stroll_t = float(st.walk.parts[2][2]) + 0.4; st.animate_focus(2.9, 0.0)
+	check(st.street.position.distance_to(st.street_base - Street.turn(Vector3(set_off.z, 0.0, -set_off.x))) < 0.05 and set_off.length() < 2.0, "at the start of their way, nothing of the last person's carried over (%.2f m)" % set_off.length())
+	# The map may come in after they have set off: the longer way is taken up when a round begins again, not never.
+	var short: float = st.walk.half; rig0.leg = 40.0
+	st.stroll_t = short * 2.0 - 0.2; st.animate_focus(1.5, 0.05)
+	check(st.walk.half == short, "nobody's walk changes while they are walking")
+	for i in 8: st.animate_focus(1.5, 0.05)
+	check(st.walk.half > short * 2.0 and st.stroll_t < 1.0 and absf(st.stroll) < 0.3, "a pavement that comes in late is still used (%.0f s where it was %.0f)" % [st.walk.half, short])
+	rig0.leg = 0.0; st.set_focus(Street.focus_pick(other))
 	# The masks fit the rigged figure: on, it sits small on the face.
 	rig0.mask_k = 1.0; st.update(1.5, 1.0, 1.0, 1.0)
 	check(st.focus_mask.scale.x > 0.1 and st.focus_mask.scale.x < 0.3, "the figure's mask is on and face-sized (%s)" % st.focus_mask.scale)
@@ -318,14 +388,20 @@ func _initialize() -> void:
 		var ped: Node3D = Street.rig_model(ri)
 		var pmi: MeshInstance3D = Street._first_mesh(ped)
 		var psk: Skeleton3D = ped.find_children("*", "Skeleton3D", true, false)[0]
-		var ok := pmi.mesh.get_surface_count() == 3 and psk.find_bone("Bip01 R Hand") >= 0
-		var hair_ok := false
+		var hair_ok: bool = pmi.mesh.get_surface_count() == 2 and Street.RIGS[ri] in ["male-adult-12", "male-adult-17"]   # shaved or under a cap: hair on the head itself
+		var ok := pmi.mesh.get_surface_count() == (2 if hair_ok else 3) and psk.find_bone("Bip01 R Hand") >= 0
 		for si in pmi.mesh.get_surface_count():
-			var m: BaseMaterial3D = pmi.get_active_material(si)
-			if m.resource_name.ends_with("opacity"):
-				hair_ok = m.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR and m.cull_mode == BaseMaterial3D.CULL_DISABLED and m.albedo_texture != null
+			var acm: Material = pmi.get_active_material(si); var m := acm as BaseMaterial3D
+			if acm.resource_name.ends_with("opacity"):
+				var hm := acm as ShaderMaterial   # hair.gdshader cuts by alpha and draws both sides
+				hair_ok = hm != null and hm.get_shader_parameter("albedo") != null and hm.shader.code.contains("cull_disabled") and hm.shader.code.contains("ALPHA_SCISSOR_THRESHOLD")
 			else:
-				ok = ok and m.albedo_texture != null and m.normal_enabled and m.normal_texture != null and m.albedo_texture.get_image().is_compressed() and m.albedo_texture.get_image().has_mipmaps()
+				# The head has its own shader (head.gdshader): the same two maps, under its names.
+				var sm := acm as ShaderMaterial; var is_head := acm.resource_name.ends_with("head")
+				var col: Texture2D = null; var nor: Texture2D = null
+				if is_head and sm != null and sm.shader.code.contains("NORMAL_MAP = texture(bumps"): col = sm.get_shader_parameter("albedo"); nor = sm.get_shader_parameter("bumps")
+				elif not is_head and m != null and m.normal_enabled: col = m.albedo_texture; nor = m.normal_texture
+				ok = ok and col != null and nor != null and col.get_image().is_compressed() and col.get_image().has_mipmaps()
 		var ph := pmi.mesh.get_aabb().size.y
 		check(ok and hair_ok and ph > 1.6 and ph < 1.95, "%s: textured (mipmapped, compressed), hair cut and two-sided, %.2f m tall" % [Street.RIGS[ri], ph])
 		ped.free()
