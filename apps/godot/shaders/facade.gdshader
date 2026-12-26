@@ -26,10 +26,11 @@ varying flat float rnd;
 varying float up_m;
 varying flat vec3 bay_x;              // the bay's own axes in the world (a MultiMesh's fragments do not know their instance)
 varying flat vec3 bay_z;
+varying flat float broad;             // how much wider than 3 m the bay is
 void vertex() {
 	mp = VERTEX; tint = COLOR;
 	if (part_kind == 7 && VERTEX.y > 3.36 && (int(UV.x) == 6 || int(UV.x) == 4) && fract(COLOR.r * 29.7) < 0.55) { VERTEX = vec3(-1.5, 3.3, -0.2); mp = VERTEX; }   // sign lamps: some shops have them, most do not
-	 bay_x = normalize(MODEL_MATRIX[0].xyz); bay_z = normalize(MODEL_MATRIX[2].xyz);
+	 bay_x = normalize(MODEL_MATRIX[0].xyz); bay_z = normalize(MODEL_MATRIX[2].xyz); broad = length(MODEL_MATRIX[0].xyz) / length(MODEL_MATRIX[1].xyz);
 	rnd = fract(sin(dot(vec2(float(INSTANCE_ID) * 0.618, COLOR.a * 97.0), vec2(12.9898, 78.233))) * 43758.5453);   // never from the bay's place in the world: that changes as the view moves, and every window with it
 	// The same sinking as building.gdshader: a building between the camera and the person goes whole.
 	float drop = 0.86;
@@ -70,6 +71,7 @@ float edge(float x, float at, float w) { return clamp((x - at) / max(w, 1e-5) + 
 // A stripe from lo to hi of every unit of x; past a unit a pixel it is its own mean.
 float stripe(float x, float lo, float hi, float w) { float f = fract(x); return mix(edge(f, lo, w) - edge(f, hi, w), hi - lo, smoothstep(0.35, 0.9, w)); }
 float hsh(float x) { return fract(sin(x) * 437.5); }
+#include "shop_rooms.gdshaderinc"
 // The other side of the street in the pane, where the reflected ray meets it: cars at the kerb, trees, then houses with shops
 // below, rows of windows and a cornice under the sky. rw: the ray in the world; dw: its change over a pixel; at: the point on
 // the wall (m along, m up); seed: the pane, each hung a hair out of true and old glass not quite flat.
@@ -191,9 +193,25 @@ void fragment() {
 			ALBEDO = mix(ALBEDO, vec3(0.13, 0.058, 0.028), 0.75 * rust) * mix(0.55, 1.0, smoothstep(0.1, 0.7, mp.y)) * (0.75 + 0.45 * blot);
 		}
 		ROUGHNESS = k == 3 ? 0.78 : 0.85; SPECULAR = 0.3;
+	if (part_kind == 6 && int(UV.x) == 5) {   // front steps (roof_part "stoop"): brownstone, or cast concrete, in blocks
+			vec3 stone = rnd < 0.62 ? vec3(0.185, 0.112, 0.076) : vec3(0.235, 0.215, 0.185); vec3 ns = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz); float top_ = smoothstep(0.6, 0.8, dot(NORMAL, ns));
+			vec2 sp = mix(vec2(mp.x + mp.z * 0.8, mp.y), mp.xz, top_); float px = length(fwidth(sp)); float stepn = floor((mp.y + 0.002) / 0.19 - 0.02);
+			float big = texture(t_plaster, sp * 0.33 + rnd * 7.0).g; float mid_ = texture(t_plaster, sp * 1.3 + 0.3).g; float fine = texture(t_plaster, sp * 5.0).g;
+			vec3 g = stone * (0.42 + 0.50 * big + 0.42 * mid_ + 0.28 * fine);
+			float nose = 0.745 + 0.29 * (0.76 - mp.y) / 0.19 - mp.z;      // metres back from the edge of this tread
+			float worn_ = smoothstep(0.75, 0.15, abs(mp.x + 1.5));         // where the feet go
+			g *= mix(1.0, mix(1.0, 0.52, smoothstep(0.10, 0.29, nose)) + 0.20 * worn_ * smoothstep(0.24, 0.10, nose), top_);   // dirt in the angle, wear in front of it
+			float h = mp.y - stepn * 0.19; float crisp = (1.0 - edge(abs(nose), 0.016, px)) * smoothstep(0.140, 0.152, h);
+			g = mix(g, stone * 1.75 + 0.05, 0.62 * crisp * (0.55 + 0.45 * mid_));                                              // the nosing, rubbed pale
+			g *= 1.0 - 0.58 * (1.0 - top_) * smoothstep(0.085, 0.148, h) * (1.0 - smoothstep(0.148, 0.153, h));               // the shadow it throws on the riser
+			float jx = abs(mp.x + 1.5 + (mod(stepn, 2.0) - 0.5) * 0.62); float joint = 1.0 - edge(jx, 0.0035, px); g *= 1.0 - 0.62 * joint;
+			float wet = smoothstep(0.52, 0.74, texture(t_plaster, vec2(sp.x * 0.9 + rnd, sp.y * 0.12)).g) * (1.0 - top_); g *= 1.0 - 0.35 * wet; g = mix(g, vec3(0.075, 0.068, 0.056), 0.55 * smoothstep(0.20, 0.0, mp.y));   // runs, and the street's splash
+			float gum = 1.0 - smoothstep(0.012, 0.016, length(fract(sp * 2.7 + rnd) - 0.5) / 2.7 + 0.03 * step(hsh(dot(floor(sp * 2.7 + rnd), vec2(3.1, 7.7))), 0.8)); g *= 1.0 - 0.5 * gum * top_;
+			ALBEDO = g; ROUGHNESS = clamp(0.96 - 0.22 * worn_ * top_ - 0.12 * crisp + 0.1 * (fine - 0.6), 0.6, 1.0); SPECULAR = 0.25;
+		}
 	} else if (part_kind == 7) {   // shop fronts (facade.gd _shop_mesh). COLOR: r the shop, g which half of its sign
 		int k = int(UV.x); float id = tint.r; vec3 q3 = fract(vec3(id * 47.3, id * 91.7, id * 13.1));
-		vec3 paint = q3.x < 0.22 ? vec3(0.018, 0.045, 0.035) : q3.x < 0.42 ? vec3(0.10, 0.018, 0.016) : q3.x < 0.6 ? vec3(0.018, 0.032, 0.075) : q3.x < 0.8 ? vec3(0.022) : vec3(0.42, 0.39, 0.32);
+		vec3 paint = q3.x < 0.22 ? vec3(0.026, 0.062, 0.048) : q3.x < 0.42 ? vec3(0.10, 0.018, 0.016) : q3.x < 0.6 ? vec3(0.028, 0.046, 0.100) : q3.x < 0.8 ? vec3(0.078, 0.080, 0.086) : vec3(0.42, 0.39, 0.32);
 		float worn = 0.85 + 0.3 * texture(t_plaster, mp.xy / 1.7).g;
 		ROUGHNESS = 0.50 + 0.34 * texture(t_plaster, mp.xy / 0.9 + id * 5.0).g; SPECULAR = 0.24;   // old gloss paint: more and the low sun bleaches every sign
 		// Shade gathers under the cornice and in the corner by the pavement; feet and rain leave dirt low down.
@@ -201,19 +219,35 @@ void fragment() {
 		worn *= tuck * mix(0.62, 1.0, smoothstep(0.0, 0.35, mp.y));
 		// Little sky reaches into the frame: darker towards the glass, on its cheeks and under its head.
 		if (k == 0 || k == 5) worn *= mix(1.0, 0.50, smoothstep(0.03, -0.12, mp.z) * step(mp.y, 2.7)) * mix(1.0, recess(NORMAL, VIEW_MATRIX), step(mp.z, 0.04)) * mix(1.0, 0.72, smoothstep(1.7, 2.6, mp.y) * step(mp.z, 0.0) * step(mp.y, 2.7));
-		if (k == 0) ALBEDO = mix(paint * worn, vec3(0.10, 0.09, 0.075), 0.35 * smoothstep(0.30, 0.0, mp.y));
+		if (k == 0) {
+			// Joinery under old gloss, or painted steel: the grain runs along each piece and stands in both its colour and its
+			// shine; the planed edges are rubbed bright, brightest where they look up. Shade never takes it all the way to black.
+			bool upright = mp.y > 0.60 && mp.y < 2.56; vec2 gv = upright ? vec2(mp.x * 7.0, mp.y * 0.35) : vec2(mp.x * 0.35, mp.y * 7.0);
+			float grain = texture(t_plaster, gv + id * 3.0).g; float fine = texture(t_plaster, gv * vec2(3.1, 3.1) + 0.37).g; float wood = q3.y < 0.4 ? 0.35 : 1.0;
+			float fade = 1.0 - smoothstep(0.010, 0.030, length(fwidth(mp.xy)));
+			vec3 nb = vec3(dot(NORMAL, normalize((VIEW_MATRIX * vec4(bay_x, 0.0)).xyz)), dot(NORMAL, normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz)), dot(NORMAL, normalize((VIEW_MATRIX * vec4(bay_z, 0.0)).xyz)));
+			float bevel = 1.0 - smoothstep(0.80, 0.93, max(abs(nb.x), max(abs(nb.y), abs(nb.z))));
+			float chips = smoothstep(0.66, 0.78, fine) * smoothstep(0.55, 0.05, mp.y) * wood;
+			ALBEDO = paint * max(worn, 0.62) * (1.0 + (0.75 * (grain - 0.65) + 0.55 * (fine - 0.65)) * wood * fade);
+			ALBEDO = mix(ALBEDO, paint * 1.35 + 0.035, bevel * (0.45 + 0.35 * nb.y)); ALBEDO = mix(ALBEDO, vec3(0.26, 0.20, 0.14), 0.6 * chips * fade);
+			ALBEDO = mix(ALBEDO, vec3(0.10, 0.09, 0.075), 0.35 * smoothstep(0.30, 0.0, mp.y));
+			ROUGHNESS = clamp(mix(0.30, 0.42, wood) + 0.55 * (1.0 - grain) * wood + 0.30 * (fine - 0.6) - 0.10 * bevel, 0.22, 0.85); SPECULAR = 0.38;
+		}
 		else if (k == 2) {
 			// One sign over the shop's two bays, or a smaller one over a single bay.
-			float half_ = tint.g; vec2 su = half_ > 0.9 ? vec2((mp.x + 3.0) / 3.0, (mp.y - 2.95) / 0.27) : vec2((mp.x + (half_ > 0.25 ? 6.0 : 3.0)) / 6.0, (mp.y - 2.95) / 0.44);
-			float ink = 0.0;
-			vec2 sq = vec2(su.x, clamp(su.y, -0.47, 0.47));   // held inside its row: a jump at the edge would dot a line there
+			// The lettering keeps its own proportions: its slot is 16 : 1, laid over the board (3 or 6 m, as wide as the bays are
+			// stretched) so the words fill it, or as high as the board is, whichever comes first.
+			float half_ = tint.g; float board = (half_ > 0.9 ? 3.0 : 6.0) * broad; float share = (floor(tint.a * 8.0) + 1.0) / 8.0;
+			float slot = min(7.2, 0.86 * board / share); vec2 su = vec2(((mp.x + (half_ > 0.25 && half_ < 0.9 ? 6.0 : 3.0)) * broad - board * 0.5) / slot + 0.5, (mp.y - 2.95) / (slot / 16.0));
+			float ink = 0.0; float on_slot = step(abs(su.x - 0.5), 0.498);
+			vec2 sq = vec2(clamp(su.x, 0.002, 0.998), clamp(su.y, -0.47, 0.47));   // held inside its row: a jump at the edge would dot a line there
 			ink = tint.b > 0.002 ? name_ink(t_names, tint.b * 256.0, sq) : textureGrad(t_albedo, vec2(sq.x, (floor(q3.y * 16.0) + 0.5 - sq.y) / 16.0), dFdx(su) * vec2(1.0, 0.0625), dFdy(su) * vec2(1.0, 0.0625)).r;
-			ink *= step(abs(su.y), 0.46) * step(0.7, dot(NORMAL, (VIEW_MATRIX * vec4(bay_z, 0.0)).xyz));
+			ink *= on_slot * step(abs(su.y), 0.46) * step(0.7, dot(NORMAL, (VIEW_MATRIX * vec4(bay_z, 0.0)).xyz));
 			vec3 face = q3.z < 0.35 ? paint * 1.2 : q3.z < 0.7 ? vec3(0.55, 0.52, 0.45) : paint.brg * 1.4 + 0.02;
 			vec3 letters = dot(face, vec3(0.33)) > 0.25 ? vec3(0.05, 0.03, 0.03) : (q3.z < 0.2 ? vec3(0.75, 0.55, 0.22) : vec3(0.85, 0.83, 0.76));
 			// A moulding round the board, lit along its top edge and dark along its foot; the letters stand off it and shade it.
-			float rim = smoothstep(half_ > 0.9 ? 0.40 : 0.36, 0.47, abs(su.y)); vec2 dq = vec2(sq.x - 0.004, clamp(su.y + 0.055, -0.47, 0.47)); float cast_ = tint.b > 0.002 ? name_ink(t_names, tint.b * 256.0, dq) : 0.0;
-			ALBEDO = mix(face * worn * (1.0 - 0.45 * cast_), face * worn * (su.y > 0.0 ? 1.45 : 0.45), rim); ALBEDO = mix(ALBEDO, letters, ink); ROUGHNESS = mix(ROUGHNESS, 0.42, ink);
+			float rim = smoothstep(0.195, 0.232, abs(mp.y - 2.95)); vec2 dq = vec2(clamp(su.x - 0.02 / slot, 0.002, 0.998), clamp(su.y + 0.024 * 16.0 / slot, -0.47, 0.47)); float cast_ = tint.b > 0.002 ? name_ink(t_names, tint.b * 256.0, dq) * on_slot : 0.0;
+			ALBEDO = mix(face * worn * (1.0 - 0.45 * cast_), face * worn * (mp.y > 2.95 ? 1.45 : 0.45), rim); ALBEDO = mix(ALBEDO, letters, ink); ROUGHNESS = mix(ROUGHNESS, 0.42, ink);
 		} else if (k == 3) {
 			vec3 cloth = q3.y < 0.3 ? vec3(0.03, 0.10, 0.06) : q3.y < 0.55 ? vec3(0.22, 0.03, 0.03) : q3.y < 0.75 ? vec3(0.03, 0.05, 0.14) : vec3(0.05);
 			ALBEDO = q3.z < 0.5 ? mix(cloth, vec3(0.62, 0.59, 0.52), step(0.5, fract(mp.x / 0.375))) : cloth; ALBEDO *= worn * 1.1; ROUGHNESS = 0.95;
@@ -222,7 +256,7 @@ void fragment() {
 		else if (k == 5) { ALBEDO = mix(vec3(0.20, 0.19, 0.18), paint * 1.6, step(0.5, q3.y)) * worn * (1.0 - 0.45 * step(0.94, max(fract(mp.x / 0.3), fract(mp.y / 0.15 + 0.5 * step(0.5, fract(mp.x / 0.6)) * 0.0)))); ROUGHNESS = 0.4; }
 		else if (k == 6) { ALBEDO = paint.g > 0.2 ? vec3(0.020, 0.040, 0.032) : paint; ROUGHNESS = 0.4; }   // enamel: over a pale front the shades are dark green
 		else if (k == 7) {   // the tall sign: the name runs up it, lit from inside
-			float side = dot(NORMAL, (VIEW_MATRIX * vec4(bay_x, 0.0)).xyz); vec2 su = vec2((mp.y - 3.6) / 2.3, (mp.z - 0.59) / 0.30 * sign(side));
+			float side = dot(NORMAL, (VIEW_MATRIX * vec4(bay_x, 0.0)).xyz); float slot = min(4.8, 2.07 * 8.0 / (floor(tint.a * 8.0) + 1.0)); vec2 su = vec2((mp.y - 4.75) / slot + 0.5, (mp.z - 0.59) / (slot / 16.0) * sign(side));
 			float ink = abs(side) > 0.7 && abs(su.y) < 0.5 && su.x > 0.0 && su.x < 1.0 ? name_ink(t_names, tint.b * 256.0, su) : 0.0;
 			vec3 glow = q3.z < 0.3 ? vec3(0.95, 0.22, 0.12) : q3.z < 0.55 ? vec3(0.95, 0.80, 0.45) : vec3(0.92, 0.92, 0.88);
 			ALBEDO = mix(paint * worn, glow, ink); EMISSION = glow * ink * 0.35;
@@ -232,66 +266,98 @@ void fragment() {
 			vec3 nx = normalize((VIEW_MATRIX * vec4(bay_x, 0.0)).xyz);
 			vec3 uy = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz); vec3 nz = normalize(cross(nx, uy));
 			vec2 slip = -vec2(dot(VIEW, nx), dot(VIEW, uy)) / max(abs(dot(VIEW, nz)), 0.06);
-			float px = length(fwidth(mp.xy));
-			vec2 p0 = vec2(mp.x + (tint.g > 0.25 && tint.g < 0.9 ? 6.0 : 3.0), mp.y); float wide = tint.g > 0.9 ? 3.0 : 6.0;
+			float px = length(fwidth(mp.xy)); int kind = int(mod(floor(tint.a * 128.0), 16.0));
+			vec2 p0 = vec2((mp.x + (tint.g > 0.25 && tint.g < 0.9 ? 6.0 : 3.0)) * broad, mp.y); float wide = (tint.g > 0.9 ? 3.0 : 6.0) * broad;
 			vec2 tm = vec2((slip.x > 0.0 ? wide : 0.0) - p0.x, (slip.y > 0.0 ? 3.0 : 0.05) - p0.y) / (slip + 1e-4 * sign(slip + 1e-6));
-			float dep = min(5.0, min(tm.x, tm.y)); vec2 hit = p0 + slip * dep;
-			vec3 wallc = mix(vec3(0.32, 0.265, 0.195), vec3(0.25, 0.16, 0.09), q3.y); vec3 room;
-			if (dep >= 4.99) {
-				room = hit.y < 2.16 ? shelves(hit, id, wallc, px) : wallc;
-			} else if (dep == tm.y && slip.y > 0.0) room = vec3(0.30, 0.235, 0.16) + vec3(1.7, 1.25, 0.75) * step(abs(fract(hit.x * 0.5) - 0.5), 0.06) * step(0.3, fract(dep));
-			else if (dep == tm.y) room = mix(vec3(0.16, 0.10, 0.06), vec3(0.22, 0.21, 0.20), step(0.5, q3.z)) * (0.85 + 0.3 * step(0.5, fract(hit.x)));
-			else {   // the side walls are stocked too
-				room = hit.y < 2.16 && dep > 0.3 ? shelves(vec2(dep, hit.y), id + 0.31, wallc, px * 2.0) : wallc * 0.8;
-			}
-			room *= mix(0.95, 0.26, smoothstep(0.0, 5.0, dep)); room += vec3(0.20, 0.115, 0.045) * exp(-2.4 * max(3.0 - hit.y, 0.0)) * step(0.3, dep);   // dim towards the back, the lamps' glow under the ceiling
+			float far_wall = kind == R_LAUNDRY ? 2.9 : kind == R_TILE ? 3.1 : kind == R_BOUTIQUE || kind == R_SALON ? 3.7 : kind == R_CAFE ? 3.4 : kind == R_DINING ? 5.2 : 4.4;
+			float dep = min(far_wall, min(tm.x, tm.y)); vec2 hit = p0 + slip * dep; float pd = px * (1.0 + 0.35 * dep);   // a pixel is bigger the further in
+			vec3 wallc = mix(vec3(0.42, 0.37, 0.30), vec3(0.33, 0.24, 0.16), q3.y); vec3 room; bool cool = kind == R_LAUNDRY || kind == R_GROCERY;
+			if (dep >= far_wall - 0.01) room = room_wall(kind, hit, id, wallc, pd);
+			else if (dep == tm.y && slip.y > 0.0) {   // the ceiling: tubes in rows in the laundry and the grocery, spots elsewhere
+				vec2 cq = vec2(fract(hit.x / 1.5) - 0.5, fract(dep / 1.15) - 0.5) * vec2(1.5, 1.15);
+				room = cool ? vec3(0.60, 0.63, 0.64) + vec3(2.3, 2.6, 2.75) * (1.0 - edge(abs(cq.y), 0.055, pd)) * (1.0 - edge(abs(cq.x), 0.62, pd)) : vec3(0.27, 0.225, 0.175) + vec3(2.6, 1.9, 1.15) * (1.0 - edge(length(cq), 0.060, pd));
+			} else if (dep == tm.y) {
+				float sq_ = mod(floor(hit.x / 0.45) + floor(dep / 0.45), 2.0); vec3 tiled = mix(vec3(0.44, 0.46, 0.46), kind == R_LAUNDRY ? vec3(0.13, 0.20, 0.27) : vec3(0.36, 0.35, 0.33), sq_);
+				room = cool || kind == R_CAFE ? mix(tiled, vec3(0.34), melt(0.45, pd)) : mix(vec3(0.19, 0.115, 0.065), vec3(0.27, 0.255, 0.24), step(0.5, q3.z)) * (0.82 + 0.3 * hsh(floor(hit.x / 0.16)));
+			} else room = room_wall(kind, vec2(dep + 0.31, hit.y), id + 0.31, wallc, pd * 1.6) * 0.82;   // the side walls are fitted out too
+			float md = mid_at(kind);
+			if (md < dep) { vec4 m = room_mid(kind, p0 + slip * md, id, px * (1.0 + 0.35 * md)); room = mix(room * mix(1.0, 0.72, step(0.5, m.a)), m.rgb, m.a); if (m.a > 0.5) dep = md; }
+			// Daylight by the window, a dip behind it, the room's own light further in: a lit shop is not a cave.
+			room *= mix(1.0, 0.62, smoothstep(0.0, 1.4, dep)) * mix(1.0, 0.82, smoothstep(2.0, 5.2, dep)) * mix(0.70, 1.0, smoothstep(0.0, 1.3, hit.y));
+			if (!cool) room += vec3(0.16, 0.095, 0.040) * exp(-2.4 * max(3.0 - hit.y, 0.0)) * step(0.3, dep);   // the lamps' glow under the ceiling
 			// What stands in the window is round: bottles, dressed figures, jars and tins, or fruit and flowers, by the sign's trade.
-			int shop = int(q3.y * 16.0); int trade = shop == 7 ? 0 : (shop == 9 || shop == 1 || shop == 5 || shop == 14) ? 1 : (shop == 0 || shop == 3 || shop == 2) ? 3 : 2;
-			float bench_y = trade == 1 ? 0.12 : 0.50; float dn = length(vec2(slip.x, 1.0));   // plan length of the ray per metre in
+			// 0 bottles, 1 mannequins, 2 jars and tins, 3 fruit, 4 vases and bowls, 5 loaves, 6 potted plants; -1 nothing round.
+			int trade = kind == R_BAR ? 0 : kind == R_BOUTIQUE ? 1 : kind == R_GROCERY ? 3 : kind == R_TEXTILE ? 4 : kind == R_CAFE ? 5 : kind == R_DINING || kind == R_SALON ? 6 : kind == R_GENERAL ? 2 : -1;
+			bool boards = kind == R_TILE || kind == R_BOOKS;   // flat things leaning on stands
+			float bench_y = trade == 1 ? 0.12 : kind == R_LAUNDRY ? -1.0 : kind == R_TILE ? 0.30 : 0.50; float dn = length(vec2(slip.x, 1.0));   // plan length of the ray per metre in
 			float t_top = (bench_y - p0.y) / min(slip.y, -1e-4);          // where the ray meets the window bench
 			if (slip.y < 0.0 && t_top > 0.0 && t_top < 1.05) { room = vec3(0.30, 0.26, 0.21) * (0.75 + 0.25 * step(0.08, fract((p0.x + slip.x * t_top) * 1.4))) * (0.55 + 0.45 * smoothstep(1.05, 0.2, t_top)); dep = t_top; }
 			else if (p0.y + slip.y * 0.04 < bench_y) { room = paint * 1.5 + 0.02; dep = 0.04; }
-			float gap = trade == 0 ? 0.13 : trade == 1 ? 0.95 : trade == 2 ? 0.21 : 0.17;
-			int rows = trade == 1 ? 1 : 3; bool got = false;
+			if (boards && dep > 0.34) {
+				vec2 bq = p0 + slip * 0.34; float bw = kind == R_TILE ? 0.66 : 0.36; float bn = floor(bq.x / bw); float br = hsh(bn * 3.3 + id * 57.0); float bh = kind == R_TILE ? 0.52 + 0.30 * br : 0.26 + 0.08 * br;
+				float bx = fract(bq.x / bw) * bw; float by = bq.y - bench_y; float on = band(bx, 0.04, bw - 0.05, px) * band(by, 0.0, bh, px) * step(0.12, br);
+				vec3 bc = kind == R_TILE ? tiles(vec2(bx, by), br + 0.21, px) : mix(cloth_of(br * 9.0), vec3(0.66, 0.62, 0.54), band(by, bh * 0.58, bh * 0.80, px) * band(bx, 0.08, bw - 0.09, px));
+				room = mix(room, bc * (1.12 - 0.25 * by / bh), on);
+			}
+			float gap = trade == 0 ? 0.13 : trade == 1 ? 1.15 : trade == 2 ? 0.21 : trade == 4 ? 0.30 : trade == 6 ? 0.62 : 0.17;
+			int rows = trade < 0 ? 0 : trade == 1 || trade == 6 ? 1 : trade == 4 ? 2 : 3; bool got = false;
 			for (int i = 0; i < rows && !got; i++) {
-				float dz = trade == 1 ? 0.45 : 0.18 + 0.27 * float(i); if (dz > dep + 0.1) break;
-				float base = bench_y + (trade == 1 ? 0.0 : 0.13 * float(i)); float hx = p0.x + slip.x * dz; float c0 = floor(hx / gap);
+				float dz = trade == 1 ? 0.52 : trade == 6 ? 0.36 : trade == 4 ? 0.24 + 0.36 * float(i) : 0.18 + 0.27 * float(i); if (dz > dep + 0.1) break;
+				float base = bench_y + (trade == 1 || trade == 6 ? 0.0 : 0.13 * float(i)); float hx = p0.x + slip.x * dz; float c0 = floor(hx / gap);
 				for (int j = -2; j <= 2 && !got; j++) {
 					float cell = c0 - float(j) * sign(slip.x); float r = fract(sin(cell * 12.9 + id * 311.0 + float(i) * 7.0) * 43758.5);
 					float cx = (cell + 0.5 + (fract(r * 7.7) - 0.5) * 0.25) * gap; if (r < 0.14 || cx < 0.12 || cx > wide - 0.12) continue;
 					float off = (cx - hx) / dn; float d = dz + (cx - hx) * slip.x / (dn * dn); float y = p0.y + slip.y * d - base; if (d < 0.03) continue;
 					float rad; float tall;
 					if (trade == 0) { tall = 0.27 + 0.06 * r; rad = mix(0.041, 0.013, smoothstep(tall * 0.58, tall * 0.74, y)); }
-					else if (trade == 1) { tall = 1.46; rad = y < 0.10 ? 0.16 : y < 0.62 ? 0.018 : y < 1.38 ? 0.13 + 0.055 * abs(sin((y - 0.98) * 3.6)) : 0.05; }   // a dress form: no head
+					else if (trade == 1) {   // a mannequin: legs, a coat or dress to its own hem, waist, shoulders, neck, head
+						float hem = 0.42 + 0.42 * fract(r * 5.7); tall = 1.80;
+						rad = y < 0.03 ? 0.17 : y < hem ? 0.062 : y < 1.06 ? mix(0.13 + 0.09 * fract(r * 9.1), 0.105, (y - hem) / (1.06 - hem)) : y < 1.46 ? mix(0.105, 0.185, smoothstep(1.06, 1.40, y)) : y < 1.52 ? mix(0.185, 0.045, (y - 1.46) / 0.06) : y < 1.58 ? 0.042 : 0.082 * sqrt(max(1.0 - pow((y - 1.69) / 0.115, 2.0), 0.0)); }
 					else if (trade == 2) { tall = 0.12 + 0.16 * fract(r * 5.3); rad = 0.055 + 0.035 * fract(r * 11.0); if (y > tall - 0.02) rad *= 0.9; }
+					else if (trade == 4) { tall = 0.16 + 0.26 * r; float v = clamp(y / tall, 0.0, 1.0); rad = (0.040 + 0.055 * fract(r * 6.1)) * (0.45 + 0.95 * sin(v * 2.5 + 0.35)); }
+					else if (trade == 5) { tall = 0.10; rad = 0.080 * sqrt(max(1.0 - pow(y / 0.10, 2.0), 0.0)); }
+					else if (trade == 6) { tall = 0.50 + 0.25 * r; rad = y < 0.17 ? 0.075 + 0.12 * y : (0.13 + 0.05 * sin(y * 37.0 + r * 20.0) + 0.025 * sin((cx - hx) * 90.0 + y * 61.0)) * smoothstep(0.17, 0.30, y) * smoothstep(tall, tall - 0.20, y); }
 					else { tall = 0.14; rad = 0.082 * sqrt(max(1.0 - pow((y - 0.07) / 0.075, 2.0), 0.0)); }
 					if (y < 0.0 || y > tall || abs(off) > rad) continue;
 					float across = off / rad; float lit = 0.35 + 0.65 * sqrt(1.0 - across * across); vec3 g;
 					if (trade == 0) { g = r < 0.45 ? vec3(0.022, 0.05, 0.022) : r < 0.7 ? vec3(0.10, 0.045, 0.012) : vec3(0.32, 0.30, 0.20); if (y > tall * 0.18 && y < tall * 0.46) g = mix(vec3(0.62, 0.58, 0.48), vec3(0.30, 0.05, 0.05), step(0.75, fract(r * 9.0))); if (y > tall * 0.88) g = vec3(0.25, 0.04, 0.05); g += 0.35 * smoothstep(0.12, 0.0, abs(across + 0.45)); }
-					else if (trade == 1) { g = y < 0.10 ? vec3(0.2) : y > 1.38 ? vec3(0.16, 0.12, 0.085) : y < 0.62 ? 0.06 + 0.3 * vec3(fract(r * 13.0), fract(r * 13.0), fract(r * 17.0)) : mix(vec3(fract(r * 23.0)) * 0.45 + 0.04, 0.05 + 0.4 * fract(vec3(r * 23.0, r * 37.0, r * 51.0)), 0.35); g *= 0.9 + 0.1 * sin(across * 9.0 + y * 6.0); }
+					else if (trade == 1) {
+						float hem = 0.42 + 0.42 * fract(r * 5.7); vec3 skin = vec3(0.58, 0.55, 0.50); vec3 coat = cloth_of(r * 7.3); vec3 under = cloth_of(r * 3.1 + 0.4);
+						g = y < 0.03 ? vec3(0.34) : y < hem || y > 1.50 ? skin : abs(across) < 0.22 && y > 0.95 ? under : coat;
+						if (y > hem && y < 1.50) { g *= 0.80 + 0.26 * sin(across * 8.0 + 5.0 * sin(y * 3.0 + r * 9.0)) * smoothstep(1.35, 0.9, y); g *= mix(1.0, 0.45, 1.0 - smoothstep(0.0, 0.022, abs(y - 1.06))); if (abs(abs(across) - 0.80) < 0.05 && y > 0.80 && y < 1.40) g *= 0.45; } }   // folds, a belt, the sleeves
 					else if (trade == 2) { g = r < 0.35 ? vec3(0.05, 0.08, 0.13) : r < 0.55 ? vec3(0.32, 0.06, 0.045) : r < 0.75 ? vec3(0.06, 0.13, 0.08) : vec3(0.36, 0.26, 0.15); if (abs(y / tall - 0.5) < 0.22) g = mix(g, vec3(0.62, 0.60, 0.54), 0.75); if (y > tall - 0.02) g = vec3(0.45, 0.43, 0.40); }
+					else if (trade == 4) { g = r < 0.25 ? vec3(0.62, 0.58, 0.50) : r < 0.5 ? vec3(0.07, 0.20, 0.25) : r < 0.75 ? vec3(0.46, 0.19, 0.09) : vec3(0.09, 0.08, 0.075); g = mix(g, g * 0.45 + 0.12, step(0.5, fract(r * 13.0)) * step(0.62, y / tall)); g += 0.30 * smoothstep(0.16, 0.0, abs(across + 0.42)); }
+					else if (trade == 5) { g = mix(vec3(0.50, 0.25, 0.08), vec3(0.68, 0.46, 0.22), smoothstep(0.4, 0.9, fract(r * 3.0))) * (0.7 + 0.5 * y / 0.10); g = mix(g, vec3(0.72, 0.56, 0.34), step(0.75, sin(across * 11.0 + y * 30.0))); }
+					else if (trade == 6) { g = y < 0.17 ? mix(vec3(0.40, 0.17, 0.085), vec3(0.55, 0.53, 0.49), step(0.5, r)) : vec3(0.055, 0.13, 0.035) * (0.55 + 0.9 * hsh(floor(across * 5.0) + 7.0 * floor(y * 26.0) + r)); }
 					else { g = r < 0.4 ? vec3(0.55, 0.10, 0.05) : r < 0.6 ? vec3(0.60, 0.30, 0.03) : r < 0.8 ? vec3(0.28, 0.40, 0.06) : vec3(0.62, 0.48, 0.10); g += 0.12 * smoothstep(0.4, 0.0, length(vec2(across + 0.35, (y - 0.1) / 0.075))); }
 					room = g * lit * mix(1.25, 0.75, d); got = true;
 				}
 			}
 			// Lamps hang in a row inside: warm globes on their cords, by ray like the goods.
 			vec3 lamp_ = vec3(0.0);
-			for (int i = 0; i < 2; i++) {
+			for (int i = 0; i < 2 && !cool; i++) {
 				float dz = 1.1 + 1.5 * float(i); if (dz > dep) break;
-				vec2 lq = p0 + slip * dz; float lx = (fract(lq.x / 1.5) - 0.5) * 1.5; float e = length(vec2(lx / length(vec2(slip.x, 1.0)), lq.y - 2.28)); float lw = px * 2.0 + 0.01;
-				lamp_ += vec3(1.0, 0.72, 0.40) * (0.95 * (1.0 - edge(e, 0.11, lw)) + 0.10 * exp(-e * 5.0)); if (abs(lx) < 0.012 && lq.y > 2.38) room *= 0.4;
+				vec2 lq = p0 + slip * dz; float lap = kind == R_TILE ? 0.75 : 1.5; float bulb = kind == R_TILE ? 0.060 : 0.11; float lx = (fract(lq.x / lap) - 0.5) * lap; float e = length(vec2(lx / length(vec2(slip.x, 1.0)), lq.y - 2.28)); float lw = px * 2.0 + 0.01;
+				lamp_ += vec3(1.0, 0.72, 0.40) * (0.95 * (1.0 - edge(e, bulb, lw)) * (0.11 / bulb) + 0.10 * exp(-e * 5.0)); if (abs(lx) < 0.012 && lq.y > 2.38) room *= 0.4;
 			}
 			vec3 rw = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
 			vec3 mir = mirrored(rw, fwidth(rw), vec2(p0.x, mp.y), id + 0.13 * floor(p0.x / 1.5));
-			// Seen straight on the glass shows the shop; the street only comes up in it at a slant, and paler than it is.
-			float fr = 0.07 + 0.62 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0); mir = mix(vec3(dot(mir, vec3(0.3, 0.59, 0.11))), mir, 0.75) * 0.68;
-			vec3 inside = room * vec3(1.08, 0.96, 0.80) * (0.44 + 0.22 * q3.x) + lamp_;
+			// Seen straight on the glass shows the shop; the more it is looked along, the more of the street is in it: sky from
+			// above, and the low sun's warmth off the houses across. It hangs in sheets, butted edge to edge, and rain has run down it.
+			float graze = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0); float fr = 0.075 + 0.74 * pow(graze, 2.7);
+			mir = mix(vec3(dot(mir, vec3(0.3, 0.59, 0.11))), mir, 0.92) * 0.84; float up_ = clamp(rw.y, -1.0, 1.0);
+			mir += graze * graze * (vec3(0.10, 0.155, 0.23) * smoothstep(0.02, 0.45, up_) + vec3(0.20, 0.115, 0.050) * exp(-14.0 * (up_ - 0.10) * (up_ - 0.10)));
+			float run_ = texture(t_plaster, vec2(p0.x * 1.9 + id * 5.0, mp.y * 0.045 + id)).g; float streak = smoothstep(0.62, 0.86, run_) * (0.45 + 0.55 * smoothstep(2.6, 0.7, mp.y));
+			fr = clamp(fr * (1.0 + 0.22 * (run_ - 0.65)), 0.0, 0.9);
+			float sx = abs(fract(mp.x / 1.5) - 0.5) * 1.5; float seam = 1.0 - edge(sx, 0.0028, px); float lip = (1.0 - edge(abs(sx - 0.006), 0.0025, px)) * (1.0 - melt(0.02, px));
+			vec3 inside = room * room_light(kind) * (0.86 + 0.20 * q3.x) + lamp_ * (kind == R_TILE ? 1.25 : 0.9);
 			// Notices taped inside the pane, a few to a shop, faded; and dust and hand marks where rain never washes.
 			vec2 nc = vec2(p0.x / 0.42, (mp.y - 1.0) / 0.5); vec2 ni = floor(nc); float nr = hsh(dot(ni, vec2(12.9, 78.2)) + id * 311.0);
 			if (nr < 0.10 && ni.y >= 0.0 && ni.y < 2.0) { vec2 e = abs(fract(nc) - vec2(0.5, 0.5)) - vec2(0.26 + nr, 0.30); float on = 1.0 - edge(max(e.x, e.y), 0.0, px / 0.45);
 				vec3 sheet = (nr < 0.05 ? vec3(0.40, 0.385, 0.34) : nr < 0.075 ? vec3(0.30, 0.08, 0.05) : vec3(0.09, 0.16, 0.24)) * (1.0 - 0.45 * stripe(fract(nc.y) * 9.0, 0.2, 0.55, px * 18.0) * step(e.x, -0.05)); inside = mix(inside, sheet * 0.55, on); fr = mix(fr, fr * 0.6, on); }
-			float dust = 0.055 * smoothstep(0.9, 0.35, mp.y) + 0.025 * smoothstep(0.55, 0.8, texture(t_plaster, mp.xy * 0.7 + id).g);
-			ALBEDO = mix(room * 0.10 * (1.0 - fr), vec3(0.24, 0.21, 0.175), dust); EMISSION = (inside * (1.0 - fr) + mir * fr) * (1.0 - dust); ROUGHNESS = 0.1; SPECULAR = 0.02;
+			float dust = 0.055 * smoothstep(0.9, 0.35, mp.y) + 0.025 * smoothstep(0.55, 0.8, texture(t_plaster, mp.xy * 0.7 + id).g) + 0.045 * streak;
+			ALBEDO = mix(room * 0.10 * (1.0 - fr), vec3(0.24, 0.21, 0.175), dust); EMISSION = (inside * (1.0 - fr) + mir * fr) * (1.0 - dust);
+			EMISSION = mix(EMISSION, vec3(0.05, 0.075, 0.07), 0.75 * seam) + vec3(0.16, 0.20, 0.19) * lip * (0.4 + graze); ROUGHNESS = 0.08 + 0.25 * streak; SPECULAR = 0.02;
 		}
 	} else {
 		ALBEDO = tx.rgb; NORMAL_MAP = texture(t_normal, UV).rgb; ROUGHNESS = 0.55;

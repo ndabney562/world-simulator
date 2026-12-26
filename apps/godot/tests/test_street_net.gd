@@ -75,7 +75,7 @@ func _initialize() -> void:
 	check(at_turn == 0, "nothing bulky stands where they turn round (%d do)" % at_turn)
 	check(shut == 0, "nobody walks through a bicycle or a planter (%d do)" % shut)
 	check(near_ > 80 and long_ >= near_ * 0.7, "passers-by on their street go the length of the block (%d of %d)" % [long_, near_])
-	check(not StreetNet.fits("planter", me - own * 20.0 + own.orthogonal() * 1.81, me, own, own.orthogonal(), 43.0) and StreetNet.fits("planter", me - own * 20.0 + own.orthogonal() * 2.3, me, own, own.orthogonal(), 43.0), "the planter walked through before has to go, one further in may stay")
+	check(not StreetNet.fits("planter", me - own * 20.0 + own.orthogonal() * 1.81, me, own, own.orthogonal(), 43.0) and StreetNet.fits("planter", me - own * 20.0 + own.orthogonal() * (Stroll.WIDE + 1.0), me, own, own.orthogonal(), 43.0), "the planter walked through before has to go, one further in may stay")
 	check(not StreetNet.fits("news", me - own * 42.0 + own.orthogonal() * 3.0, me, own, own.orthogonal(), 43.0), "no box by the far turn")
 	check(bad == 0, "nobody starts in the roadway (%d do)" % bad)
 	check(through == 0, "nobody walks through the person in view (%d do)" % through)

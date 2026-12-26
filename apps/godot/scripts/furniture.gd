@@ -11,19 +11,20 @@ static func planter_look(i: int) -> Color: return Color(fposmod(i * 0.618 + 0.1,
 static func mesh(kind: String) -> ArrayMesh:
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rng := RandomNumberGenerator.new(); rng.seed = hash(kind)
+	var tag := [1.0]   # goes in every colour's alpha: which bicycle of the rack a part belongs to, and whether it turns with the bars (bike.gdshader)
 	var box := func(at: Vector3, size: Vector3, col: Color, turn := Basis()) -> void:
-		var m := BoxMesh.new(); m.size = size; ZoomLevel.add_prim(st, m, Transform3D(turn, at), col)
+		var m := BoxMesh.new(); m.size = size; ZoomLevel.add_prim(st, m, Transform3D(turn, at), Color(col, tag[0]))
 	var tube := func(a: Vector3, b: Vector3, r: float, col: Color, sides := 6) -> void:
 		var m := CylinderMesh.new(); m.top_radius = r; m.bottom_radius = r; m.height = a.distance_to(b); m.radial_segments = sides; m.rings = 0
 		var y := (b - a).normalized(); var x := y.cross(Vector3.RIGHT if absf(y.x) < 0.9 else Vector3.BACK).normalized()
-		ZoomLevel.add_prim(st, m, Transform3D(Basis(x, y, x.cross(y)), (a + b) * 0.5), col)
+		ZoomLevel.add_prim(st, m, Transform3D(Basis(x, y, x.cross(y)), (a + b) * 0.5), Color(col, tag[0]))
 	var ring := func(at: Vector3, r0: float, r1: float, col: Color, sides := 6) -> void:   # standing upright, seen from the side
 		var m := TorusMesh.new(); m.inner_radius = r0; m.outer_radius = r1; m.rings = 28; m.ring_segments = sides
-		ZoomLevel.add_prim(st, m, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), at), col)
+		ZoomLevel.add_prim(st, m, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), at), Color(col, tag[0]))
 	var saddle := func(at: Vector3, way: float, col: Color) -> void:   # a broad back narrowing to a nose, rounded over
 		var m := SphereMesh.new(); m.radius = 0.5; m.height = 1.0; m.radial_segments = 12; m.rings = 6
-		ZoomLevel.add_prim(st, m, Transform3D(Basis.from_scale(Vector3(0.15, 0.065, 0.165)), at - Vector3(0.055 * way, 0, 0)), col)
-		ZoomLevel.add_prim(st, m, Transform3D(Basis.from_scale(Vector3(0.24, 0.05, 0.06)), at + Vector3(0.05 * way, 0.002, 0)), col)
+		ZoomLevel.add_prim(st, m, Transform3D(Basis.from_scale(Vector3(0.15, 0.065, 0.165)), at - Vector3(0.055 * way, 0, 0)), Color(col, tag[0]))
+		ZoomLevel.add_prim(st, m, Transform3D(Basis.from_scale(Vector3(0.24, 0.05, 0.06)), at + Vector3(0.05 * way, 0.002, 0)), Color(col, tag[0]))
 	var steel := Color(0.34, 0.35, 0.36); var iron := Color(0.035, 0.037, 0.04); var rubber := Color(0.025, 0.025, 0.027)
 	match kind:
 		"bike":
@@ -32,18 +33,22 @@ static func mesh(kind: String) -> ArrayMesh:
 			for x in [-1.0, 1.0]: tube.call(Vector3(x * 0.36, 0.73, 0.0), Vector3(x * 0.29, 0.865, 0.0), 0.024, steel, 8)
 			for k in 2:   # one leant on either side
 				var z := 0.13 if k == 0 else -0.13; var o := Vector3(-0.1 if k == 0 else 0.16, 0.0, z); var way := 1.0 if k == 0 else -1.0
-				var paint := Color(0.36, 0.045, 0.035) if k == 0 else Color(0.03, 0.10, 0.17)
+				var paint := Color(1, 0, 1)   # each gets its own from bike.gdshader
+				var body := (1 + k * 2) / 8.0; var front := (2 + k * 2) / 8.0
 				var p := func(x: float, y: float, dz := 0.0) -> Vector3: return o + Vector3(x * way, y, dz)
 				for x in [-0.52, 0.52]:
+					tag[0] = front if x > 0.0 else body
 					ring.call(p.call(x, 0.34), 0.31, 0.345, rubber); ring.call(p.call(x, 0.34), 0.297, 0.313, steel, 4)
 					tube.call(p.call(x, 0.34, -0.045), p.call(x, 0.34, 0.045), 0.022, steel)
 				var seat: Vector3 = p.call(-0.2, 0.83); var head: Vector3 = p.call(0.33, 0.86); var crank: Vector3 = p.call(-0.06, 0.29); var fork: Vector3 = p.call(0.36, 0.70)
-				for t in [[seat, head], [crank, fork], [crank, seat], [fork, head]]: tube.call(t[0], t[1], 0.017, paint)
+				tag[0] = body
+				for t in [[seat, head], [crank, fork], [crank, seat]]: tube.call(t[0], t[1], 0.017, paint)
 				for dz in [-0.035, 0.035]:
+					tag[0] = body
 					tube.call(p.call(-0.52, 0.34, dz), p.call(-0.19, 0.78, dz * 0.4), 0.009, paint); tube.call(p.call(-0.52, 0.34, dz), p.call(-0.06, 0.29, dz), 0.011, paint)
-					tube.call(p.call(0.52, 0.34, dz), p.call(0.36, 0.72, dz * 0.8), 0.012, paint)
-				tube.call(seat, p.call(-0.235, 0.96), 0.013, steel); saddle.call(p.call(-0.23, 0.985), float(way), iron)
-				tube.call(head, p.call(0.315, 0.99), 0.013, steel); 
+					tag[0] = front; tube.call(p.call(0.52, 0.34, dz), p.call(0.36, 0.72, dz * 0.8), 0.012, paint)
+				tag[0] = body; tube.call(seat, p.call(-0.235, 0.96), 0.013, steel); saddle.call(p.call(-0.23, 0.985), float(way), iron)
+				tag[0] = front; tube.call(fork, head, 0.017, paint); tube.call(head, p.call(0.315, 0.99), 0.013, steel)
 				# Bars that rise from the stem and sweep back to the grips, brake levers, cables down to the frame, and spokes.
 				for sd in [-1.0, 1.0]:
 					var bar := [p.call(0.36, 1.0, 0.0), p.call(0.37, 1.01, sd * 0.07), p.call(0.35, 1.055, sd * 0.15), p.call(0.30, 1.065, sd * 0.23)]
@@ -53,7 +58,9 @@ static func mesh(kind: String) -> ArrayMesh:
 					tube.call(p.call(0.32, 1.055, sd * 0.2), p.call(0.41, 0.93, sd * 0.05), 0.0035, iron); tube.call(p.call(0.41, 0.93, sd * 0.05), p.call(0.35, 0.80, sd * 0.02), 0.0035, iron)
 				tube.call(p.call(0.315, 0.985), p.call(0.365, 1.0), 0.015, steel)
 				for x in [-0.52, 0.52]:
+					tag[0] = front if x > 0.0 else body
 					for i in 14: tube.call(p.call(x, 0.34, 0.02 if i % 2 else -0.02), p.call(x + 0.3 * cos(TAU * i / 14.0), 0.34 + 0.3 * sin(TAU * i / 14.0)), 0.0018, steel, 3)
+				tag[0] = body
 				ring.call(p.call(-0.06, 0.29, 0.05), 0.075, 0.095, steel, 4)
 				tube.call(p.call(-0.06, 0.29, 0.06), p.call(0.05, 0.16, 0.06), 0.01, steel); box.call(p.call(0.05, 0.155, 0.1), Vector3(0.09, 0.02, 0.07), iron)
 		"meter":
@@ -107,6 +114,8 @@ static func mesh(kind: String) -> ArrayMesh:
 	var out := st.commit()
 	if kind == "planter":
 		var pm := ShaderMaterial.new(); pm.shader = load("res://shaders/planter.gdshader"); out.surface_set_material(0, pm); return out
+	if kind == "bike":
+		var bm := ShaderMaterial.new(); bm.shader = load("res://shaders/bike.gdshader"); out.surface_set_material(0, bm); return out
 	var m := StandardMaterial3D.new(); m.vertex_color_use_as_albedo = true; m.roughness = 0.55; m.metallic = 0.0
 	out.surface_set_material(0, m)
 	return out

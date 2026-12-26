@@ -9,6 +9,10 @@ const CYCLE := 28.0        # seconds for both streets' turns
 const LAG := 0.8           # after the light changes, before the first car moves
 const HEADWAY := 1.25      # and between one car and the next
 const GAP := 6.4           # metres from car to car in the queue
+const GREEN := 10.0       # a street's light: green this long from the start of its half, then amber, then red
+const AMBER := 3.0
+const WALK := 6.0         # the walking man shows this long, then the hand flashes until CLEAR
+const CLEAR := 12.0
 const PULL := 2.4          # m/s2 setting off
 const BRAKE := 2.8         # m/s2 coming to a stop
 const V0 := 8.0            # packed speeds: V0 .. V0 + V1 m/s
@@ -21,6 +25,14 @@ const WAY := ["motorway", "trunk", "primary", "secondary", "tertiary", "minor"]
 ## Packs a car: its place in the queue, which half of the cycle it goes in, and whether its block's ends have bars.
 static func _signal(slot: int, half: int, from_bar: bool, to_bar: bool, v: float, dist: float, paint: float) -> Color:
 	return Color((slot + 8 * half + 16 * int(from_bar) + 32 * int(to_bar)) / 256.0, 0.75 + 0.2 * clampf((v - V0) / V1, 0.0, 1.0), paint, dist / 400.0)
+
+## What a street's lamp shows at time t: 0 red, 1 amber, 2 green; and those walking beside it: 0 hand, 1 flashing hand, 2 walk (signal.gdshader has the same sums).
+static func light(half: int, t: float) -> int:
+	var s := fposmod(t - half * CYCLE * 0.5, CYCLE)
+	return 2 if s < GREEN else (1 if s < GREEN + AMBER else 0)
+static func walk(half: int, t: float) -> int:
+	var s := fposmod(t - half * CYCLE * 0.5, CYCLE)
+	return 2 if s < WALK else (1 if s < CLEAR else 0)
 
 static func signalled(cd: Color) -> bool: return cd.g > 0.7
 

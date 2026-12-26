@@ -5,6 +5,7 @@ extends ZoomLevel
 ## the street anchor (the block the hand-built street sits on) and are rebuilt on a worker thread
 ## as the focus travels. Where OpenStreetMap data has been fetched (OsmTiles), the buildings,
 ## streets, water and parks are the real ones instead, and the street stands on a real street.
+const Signals := preload("res://scripts/signals.gd")
 const RADIUS_M := 1500.0
 const TREE_R := 900.0
 const CAR_R := 1000.0
@@ -45,6 +46,8 @@ var marks: MeshInstance3D
 var lamps: MultiMeshInstance3D
 var lampmat: ShaderMaterial; var signmat: ShaderMaterial
 var corners: MeshInstance3D      # street-name signs (corner_signs.gd)
+var lights: MeshInstance3D       # traffic lights (signals.gd)
+var lightmat: ShaderMaterial
 var parked: Array[MultiMeshInstance3D] = []   # near ones finely modelled, then the rest
 var walkers: Array[MultiMeshInstance3D] = []  # one per person model, near then far
 var markmat: ShaderMaterial
@@ -153,6 +156,8 @@ func _make_streets() -> void:
 	lamps.material_override = lampmat; streets.add_child(lamps)
 	corners = MeshInstance3D.new(); signmat = ShaderMaterial.new(); signmat.shader = load("res://shaders/signpost.gdshader")
 	corners.material_override = signmat; streets.add_child(corners)
+	lights = MeshInstance3D.new(); lightmat = ShaderMaterial.new(); lightmat.shader = load("res://shaders/signal.gdshader")
+	lights.material_override = lightmat; streets.add_child(lights)
 	kit_mesh = Facade.meshes(unit_m, bmat, kit_mats)
 	for p in ["tank", "plant", "shed", "shop", "shop_door", "awning", "blade", "stoop"]: kit_mesh[p] = Facade.roof_part(p, unit_m, kit_mats)
 	for p in Facade.PARTS:
@@ -203,7 +208,11 @@ func _apply_streets(r: Dictionary) -> void:
 	var home := Terrain.at_home(r["anchor"])
 	(get_child(0) as Node3D).position.y = road_y(home) / unit_m
 	ground.set_shader_parameter("kerb", WALK_Y - road_y(home))
-	marks.mesh = null; corners.mesh = null
+	marks.mesh = null; corners.mesh = null; lights.mesh = null
+	var ls: Dictionary = r.get("signals", {})
+	if not ls.is_empty():
+		var la := []; la.resize(Mesh.ARRAY_MAX); la[Mesh.ARRAY_VERTEX] = ls["v"]; la[Mesh.ARRAY_NORMAL] = ls["n"]; la[Mesh.ARRAY_TEX_UV] = ls["uv"]; la[Mesh.ARRAY_TEX_UV2] = ls["foot"]; la[Mesh.ARRAY_COLOR] = ls["col"]
+		var lm := ArrayMesh.new(); lm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, la); lights.mesh = lm
 	var cs: Dictionary = r.get("corners", {})
 	if not cs.is_empty():
 		var ca := []; ca.resize(Mesh.ARRAY_MAX); ca[Mesh.ARRAY_VERTEX] = cs["v"]; ca[Mesh.ARRAY_NORMAL] = cs["n"]; ca[Mesh.ARRAY_TEX_UV] = cs["uv"]; ca[Mesh.ARRAY_TEX_UV2] = cs["foot"]
@@ -226,7 +235,7 @@ func _apply_streets(r: Dictionary) -> void:
 		for m in kit_mats: if m.get_shader_parameter("part_kind") == 7: m.set_shader_parameter("t_names", tn)
 	if not has: return
 	_taken = taken_by(r)
-	for p in StreetNet.PROPS: props[p].multimesh = _multimesh(kit_mesh[p], r["props"][p], func(i): return Furniture.planter_look(i) if p == "planter" else Color())
+	for p in StreetNet.PROPS: props[p].multimesh = _multimesh(kit_mesh[p], r["props"][p], func(i): return Furniture.planter_look(i) if p == "planter" or p == "bike" else Color())
 	var dark: Array[Transform3D] = []
 	for p in UNDER:
 		for t: Transform3D in r["props"][p]: dark.append(Transform3D(t.basis * Basis().scaled(Vector3(UNDER[p].x, 1.0, UNDER[p].y)), t.origin - t.basis.y * 0.153))
@@ -778,9 +787,9 @@ func update(l: float, _view_m: float, px_m: float, a: float) -> void:
 		for k in ["near_cut", "near_low", "sight", "cam_g"]: m.set_shader_parameter(k, bmat.get_shader_parameter(k))
 	tmat.set_shader_parameter("grow", tg)
 	tmat.set_shader_parameter("near_cut", smoothstep(2.0, 1.6, l))
-	for m in [lampmat, signmat]: m.set_shader_parameter("near_cut", smoothstep(2.0, 1.6, l))
+	for m in [lampmat, signmat, lightmat]: m.set_shader_parameter("near_cut", smoothstep(2.0, 1.6, l))
 	if rig and rig.cam and rig.cam.is_inside_tree():
-		for m in [tmat, lampmat, signmat]: m.set_shader_parameter("cam_xz", Vector2(rig.cam.global_position.x, rig.cam.global_position.z))
+		for m in [tmat, lampmat, signmat, lightmat]: m.set_shader_parameter("cam_xz", Vector2(rig.cam.global_position.x, rig.cam.global_position.z))
 	# Buildings between the camera and a walker on the street are left out (not while a re-centred
 	# field is being rebuilt round a moved mesh: the focus would be in the wrong frame).
 	bmat.set_shader_parameter("near_cut", smoothstep(2.95, 2.7, l) * (1.0 - rig.open_view() * rig.street_k(l)) if rig and _mesh_off == Vector3.ZERO else 0.0)
@@ -985,8 +994,9 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 	var mid := c + road_c(u); var own_hw := StreetNet.OWN_HW
 	if street and not Terrain.at_home(c):
 		var room := StreetNet.own_width(mid, u, grounds); own_hw = room.x
-		# 1.4 m in from the kerb, or up to 2.2 m where the pavement is wide enough to keep clear of the wall.
-		c -= Vector2(-u.y, u.x) * (own_hw - StreetNet.OWN_HW + clampf(room.y - 3.2, 0.0, 0.8))
+		# 1.4 m in from the kerb, or up to 2 m on a wide pavement: her way out and back (Stroll.WIDE) then runs down the middle
+		# of it, more than 2 m from the shopfronts, with room for others to pass between.
+		c -= Vector2(-u.y, u.x) * (own_hw - StreetNet.OWN_HW + clampf((room.y - 3.6) * 0.3, 0.0, 0.6))
 	# With the map in, a street is visited only on a mapped street (or at home); an in-place build
 	# (street in view, snap owed) keeps the land check until the move.
 	var out := {"anchor": c, "req": req, "osm": true, "street": street or (not snap and street_ok(c)), "snap_owed": not snap and not Terrain.at_home(c), "walk_lim": walk_lim, "road_dir": u, "road_mid": mid}
@@ -1115,6 +1125,15 @@ static func _generate_osm(c: Vector2, unit_m: float, tiles: Dictionary, need: Ar
 	var named := []
 	for g in grounds: named.append_array(g.get("names", []))
 	out["corners"] = CornerSigns.build(named, c, unit_m, WALK_Y, kerb, ll.y < -30.0) if not home else {}
+	var trod := []   # where people walk or stand, and what stands there already: no pole goes on it
+	for i in out["people_xf"].size():
+		var o: Transform3D = out["people_xf"][i]; var pc: Color = out["people_cd"][i]; var from := Vector2(-o.origin.z, o.origin.x) * unit_m
+		if from.distance_to(c) < CornerSigns.R + 70.0:
+			var to := from + Vector2(-o.basis.z.z, o.basis.z.x).normalized() * (pc.a * 100.0 if pc.g > 0.0 else 0.0); var by := Vector2(-o.basis.x.z, o.basis.x.x).normalized() * (StreetNet.WALK_BACK if pc.g > 0.0 else 0.0)
+			trod.append([from, to, 0.65]); trod.append([from + by, to + by, 0.65])
+	for k in out["props"]: for o: Transform3D in out["props"][k]: trod.append([Vector2(-o.origin.z, o.origin.x) * unit_m, Vector2(-o.origin.z, o.origin.x) * unit_m, 1.0])
+	var clear := func(g: Vector2) -> bool: return not trod.any(func(o): return Geometry2D.get_closest_point_to_segment(g, o[0], o[1]).distance_to(g) < o[2])
+	out["signals"] = Signals.build(named, c, unit_m, WALK_Y, kerb, out["road_dir"], out["corners"].get("posts", PackedVector2Array()), ll.y < -30.0, clear) if not home else {}
 	out["osm_rect"] = Vector4(c.x - RADIUS_M, c.y - RADIUS_M, 2.0 * RADIUS_M, 1.0)
 	return out
 

@@ -3,11 +3,13 @@ class_name Motion
 ## skeleton. Each clip is a run of rows: every bone's turn from the T-pose, 30 a second. The focus person and the
 ## bystanders are posed from it here; the crowd plays the same clips on the GPU (scripts/pack_godot_motion.gd).
 const DIR := "res://assets/crowd/"
+## The standing ones keep their hands by them: her "talk" and his "listen" hold the arms out from the body, which at a
+## distance, with nobody seen answering, looks like someone about to fall.
 const MEN := {"walk": ["m_walk_neutral_02", "m_walk_neutral_03", "m_walk_cool_01", "m_walk_neutral_01"],
-	"stand": ["m_gestic_talk_neutral_01", "m_gestic_listen_neutral_01", "m_idle_neutral_03", "m_cell_phone_talk_01", "m_cell_phone_textmessage", "m_idle_look_around_03"],
+	"stand": ["m_gestic_talk_neutral_01", "m_idle_neutral_03", "m_idle_neutral_03", "m_cell_phone_talk_01", "m_cell_phone_textmessage", "m_idle_look_around_03"],
 	"turn": "m_turn_left_180_to_walk", "stop": "m_walk_stop", "idle": ["m_idle_neutral_03", "m_idle_look_around_03"], "cough": "m_idle_cough_01"}
 const WOMEN := {"walk": ["f_walk_neutral_02", "f_walk_neutral_01", "f_walk_self-assured", "f_walk_stroll_01"],
-	"stand": ["f_gestic_talk_neutral_01", "f_gestic_listen_neutral_01", "f_idle_neutral_04", "f_cell_phone_talk_01", "f_cell_phone_textmessage", "f_idle_look_around_03"],
+	"stand": ["f_idle_neutral_04", "f_gestic_listen_neutral_01", "f_idle_neutral_04", "f_cell_phone_talk_01", "f_cell_phone_textmessage", "f_idle_look_around_03"],
 	"turn": "f_turn_left_180_to_walk", "stop": "f_walk_stop", "idle": ["f_idle_neutral_04", "f_idle_look_around_03"], "cough": "f_idle_cough_01"}
 static var _info := {}
 static var _rows := PackedFloat32Array()   # per row: the pelvis' offset, then a quaternion per bone

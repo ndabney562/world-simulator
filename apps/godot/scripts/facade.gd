@@ -77,7 +77,7 @@ static func build(plan: Array, c: Vector2, unit_m: float, kerb: Callable, brick:
 			var door := rng.randi() % n if since > 4 else -1   # a door every few bays, however the wall is broken up
 			if door >= 0: since = 0
 			# Shops take two bays each (the last may have one): a display window and the door, one sign over both.
-			var trade := 0.0; var cover := false; var way := 0
+			var trade := 0.0; var cover := false; var way := 0; var room := 0.0
 			var let := _let(real[bi].get(i, []), n, w, x0) if mapped and shop else []   # per bay: [shop, 0 or 1 of its two bays, alone]
 			for k in n:
 				if not let.is_empty() and front and let[k] != null:
@@ -86,14 +86,16 @@ static func build(plan: Array, c: Vector2, unit_m: float, kerb: Callable, brick:
 						trade = _trade(rng, a + d * (k * w - x0), trades, who[2]); cover = rng.randf() < 0.35; way = rng.randi() % 2
 						var sign_no := names.find([who[1], who[2]]) + 1   # 0: too far off to read, any sign does
 						way += sign_no * 2
-						if sign_no > 0 and rng.randf() < 0.5: put.call("blade", k + (0.5 if single else 1.0), 0.0, 1.0, 1.0, 0.0, Color(trade, 0.0, sign_no / 256.0, t.a))
-					var tone := Color(trade, 1.0 if single else (0.5 if second == 0 else 0.0), (way / 2) / 256.0, t.a)
+						room = pack_room(room_of(who[1], who[2]), Signs.share(who[1])) if sign_no > 0 else pack_room(ROOM_OF_SIGN[sign_of(trade)], SIGN_SHARE[sign_of(trade)])
+						if sign_no > 0 and rng.randf() < 0.5: put.call("blade", k + (0.5 if single else 1.0), 0.0, 1.0, 1.0, 0.0, Color(trade, 0.0, sign_no / 256.0, room))
+					var tone := Color(trade, 1.0 if single else (0.5 if second == 0 else 0.0), (way / 2) / 256.0, room)
 					put.call("shop_door" if single or second == way % 2 else "shop", k, 0.0, 1.0, w / 3.0, 0.0, tone)
 					if cover: put.call("awning", k, 0.0, 1.0, w / 3.0, 0.0, tone)
 				elif shop and front and not mapped:
 					if k % 2 == 0: trade = _trade(rng, a + d * (k * w - x0), trades); cover = rng.randf() < 0.45; way = rng.randi() % 2
 					var alone := k % 2 == 0 and k == n - 1
-					var tone := Color(trade, 1.0 if alone else (0.5 if k % 2 == 0 else 0.0), 0.0, t.a)   # g: which half of the sign
+					room = pack_room(ROOM_OF_SIGN[sign_of(trade)], SIGN_SHARE[sign_of(trade)])
+					var tone := Color(trade, 1.0 if alone else (0.5 if k % 2 == 0 else 0.0), 0.0, room)   # g: which half of the sign
 					put.call("shop_door" if alone or k % 2 == way else "shop", k, 0.0, 1.0, w / 3.0, 0.0, tone)
 					if cover: put.call("awning", k, 0.0, 1.0, w / 3.0, 0.0, tone)
 				else:
@@ -189,8 +191,8 @@ static func _roof_mesh(part: String) -> ArrayMesh:
 		"stoop":   # stone steps up to a front door, an iron rail on either side (x -3..0 as the bays, 0.75 high)
 			for k in 4:
 				var y := 0.76 - 0.19 * k; var z := 0.55 + 0.29 * k
-				box.call(Vector3(1.72, y - 0.04, z + 0.2), Vector3(-1.5, (y - 0.04) * 0.5, (z - 0.2) * 0.5), 4.5)
-				box.call(Vector3(1.78, 0.04, 0.34 if k > 0 else 0.78), Vector3(-1.5, y - 0.02, z + 0.025 - (0.17 if k > 0 else 0.39)), 4.5)
+				box.call(Vector3(1.72, y - 0.04, z + 0.2), Vector3(-1.5, (y - 0.04) * 0.5, (z - 0.2) * 0.5), 5.5)
+				box.call(Vector3(1.78, 0.04, 0.34 if k > 0 else 0.78), Vector3(-1.5, y - 0.02, z + 0.025 - (0.17 if k > 0 else 0.39)), 5.5)
 			for x in [-2.31, -0.69]:
 				var run := [Vector3(x, 1.62, 0.16), Vector3(x, 1.62, 0.50), Vector3(x, 1.05, 1.37), Vector3(x, 0.97, 1.46)]
 				for low_ in [0.0, 0.72]:
@@ -229,6 +231,27 @@ static func sign_of(id: float) -> int: return int(fposmod(id * 91.7, 1.0) * 16.0
 static func window_of(id: float) -> int:
 	var s := sign_of(id)
 	return 0 if s == 7 else 1 if [9, 1, 5, 14].has(s) else 3 if [0, 3, 2].has(s) else 2
+
+## The room behind a shop's glass (shop_rooms.gdshaderinc draws them), by what its name says it is, else by its trade on the map.
+enum Room {GENERAL, BAR, BOUTIQUE, TEXTILE, TILE, LAUNDRY, CAFE, GROCERY, DINING, SALON, BOOKS}
+const ROOM_WORDS := [[Room.TILE, ["tile", "ceramic", "mosaic"]], [Room.LAUNDRY, ["laund", "washat", "wash &", "cleaners"]], [Room.TEXTILE, ["kham", "textile", "fabric", "rug", "linen", "pottery", "home goods"]],
+	[Room.BOUTIQUE, ["ariari", "ariani", "boutique", "vintage", "tokio", "clothing", "apparel", "dress", "tailor", "thrift", "couture"]], [Room.SALON, ["nail", "spa", "salon", "barber", "hair", "tattoo", "beauty", "brow"]],
+	[Room.GROCERY, ["deli", "grocer", "organic", "market", "convenience", "bodega", "fruit", "flower"]], [Room.BOOKS, ["book", "gallery", "studio", "records", "comic", "library"]],
+	[Room.CAFE, ["coffee", "cafe", "café", "bakery", "bread", "espresso", "tea", "donut", "bagel", "patisserie", "abraço", "ice cream"]],
+	[Room.DINING, ["pizza", "taco", "taqueria", "burger", "burrito", "ramen", "noodle", "omakase", "sushi", "cucina", "cocina", "restaurant", "kitchen", "grill", "mala", "diner"]],
+	[Room.BAR, ["bar", "beer", "wine", "whisk", "cellar", "lounge", "tavern", "pub", "saloon", "cocktail", "lions", "grafton"]]]
+const ROOM_OF_SIGN := [Room.GROCERY, Room.LAUNDRY, Room.DINING, Room.GROCERY, Room.GENERAL, Room.SALON, Room.CAFE, Room.BAR, Room.BOOKS, Room.GENERAL, Room.BOUTIQUE, Room.TEXTILE, Room.CAFE, Room.DINING, Room.GENERAL, Room.GROCERY]
+const SIGN_SHARE := [0.32, 0.39, 0.31, 0.26, 0.28, 0.27, 0.44, 0.43, 0.17, 0.29, 0.19, 0.17, 0.13, 0.36, 0.25, 0.25]   # how much of its row each word on shop_signs.png takes up
+static func room_of(name: String, trade: int) -> int:
+	var low := name.to_lower()
+	for w in ROOM_WORDS:
+		for k: String in w[1]:
+			var i := low.find(k)   # a word begins there: "bar" is not in "Barbara", nor "tea" in "steak"
+			if i >= 0 and (i == 0 or not low[i - 1].is_valid_identifier()) and (k.length() > 3 or i + k.length() == low.length() or not low[i + k.length()].is_valid_identifier() or low[i + k.length()] == "s"): return w[0]
+	var h := absi(hash(name))
+	return [[Room.DINING, Room.BAR, Room.DINING, Room.CAFE], [Room.BOUTIQUE, Room.SALON], [Room.GENERAL, Room.BOOKS], [Room.GROCERY, Room.CAFE]][trade][h % [4, 2, 2, 2][trade]]
+## Both in one number for the instance's colour, in steps of 1/256: the room, and how much of its slot the name fills, in eighths.
+static func pack_room(room: int, share: float) -> float: return (room + 16.0 * (clampi(ceili(share * 8.0), 1, 8) - 1) + 0.5) / 128.0
 
 ## Which wall each real shop [place, name, trade] opens onto: building index -> {wall index -> [[metres along it, shop]]}.
 ## The wall is the nearest one on a street, of the house the map puts the shop in, or failing that of any house close by.

@@ -268,7 +268,7 @@ func _initialize() -> void:
 		st.animate_focus(1.5, 0.05); far_ = minf(far_, st.stroll); over_ = maxf(over_, st.stroll)
 		on = on + 0.05 if st._amp > 0.9 else 0.0; longest = maxf(longest, on)
 	st.stroll_t = round_s; st.animate_focus(1.5, 0.0)
-	check(far_ < -17.0 and far_ > -24.5 and over_ < 0.6 and longest > 9.0, "a long clear pavement is walked in one go (%.1f m, %.1f s without a stop)" % [-far_, longest])
+	check(far_ < -17.0 and far_ > -24.5 and over_ < 0.6 and longest > 9.0, "a long clear pavement is walked in one go (%.1f m, %.1f s without a stop, %.2f m behind)" % [-far_, longest, over_])
 	check(absf(st.stroll) < 0.3 and absf(st.aside) < 0.1, "and she comes back to where she was (%.2f, %.2f)" % [st.stroll, st.aside])
 	rig0.leg = 0.0; st.set_focus("r2"); st.set_focus("r0")
 	# Real steps, for everyone: a foot that bears weight stays where it was put, and both arms swing. In a walk one foot
@@ -370,7 +370,7 @@ func _initialize() -> void:
 	var set_off: Vector3 = st.walk.at(float(st.walk.parts[2][2]) + 0.4)[2]   # found just as their walk begins
 	check(st.cast == Street.focus_pick(other) and st.stroll_t - float(st.walk.parts[2][2]) < 0.6, "coming down into a new place brings its person (%s), already walking" % st.cast)
 	st.stroll_t = float(st.walk.parts[2][2]) + 0.4; st.animate_focus(2.9, 0.0)
-	check(st.street.position.distance_to(st.street_base - Street.turn(Vector3(set_off.z, 0.0, -set_off.x))) < 0.05 and set_off.length() < 2.0, "at the start of their way, nothing of the last person's carried over (%.2f m)" % set_off.length())
+	check(st.street.position.distance_to(st.street_base - Street.turn(Vector3(set_off.z, 0.0, -set_off.x))) < 0.05 and set_off.length() < Stroll.ACROSS + 1.2, "at the start of their way, nothing of the last person's carried over (%.2f m)" % set_off.length())
 	# The map may come in after they have set off: the longer way is taken up when a round begins again, not never.
 	var short: float = st.walk.half; rig0.leg = 40.0
 	st.stroll_t = short * 2.0 - 0.2; st.animate_focus(1.5, 0.05)

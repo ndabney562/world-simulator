@@ -80,9 +80,17 @@ void fragment() {
 		vec3 road = vec3(0.088, 0.088, 0.092) * mix(vec3(1.0), mix(ra, rb, 0.45), 0.75 * calm) * (0.78 + 0.44 * big);
 		float inlane = abs(e_road + 3.4);
 		road *= 1.0 + 0.16 * smoothstep(0.5, 0.0, abs(inlane - 0.75)) - 0.22 * smoothstep(0.45, 0.0, inlane) * mix(0.5, mid, calm);
-		vec2 pc = floor(dq / vec2(7.0, 2.6)); vec2 pq = fract(dq / vec2(7.0, 2.6));
-		float pt = step(0.86, g_hash(pc)) * step(0.1, pq.x) * step(pq.x, 0.35 + 0.6 * g_hash(pc + 3.0)) * step(0.08, pq.y) * step(pq.y, 0.9);
-		road *= mix(1.0, 0.66, pt * mix(0.4, 1.0, calm));
+		// Road works: about one stretch in five was dug up, each hole its own size and place, some filled darker, some worn paler
+		// than the road, inside a wandering edge that has crumbled into it. The grid they are dealt from is bent by noise as wide
+		// as a block, so no two line up.
+		vec2 pw = dq + (vec2(g_noise(q / 19.0), g_noise(q / 23.0 + 40.0)) - 0.5) * vec2(9.0, 2.4) + (vec2(g_noise(q * 2.3), g_noise(q * 2.3 + 17.0)) - 0.5) * 0.16;
+		vec2 pc = floor(pw / vec2(11.0, 3.4)); vec2 pq = (fract(pw / vec2(11.0, 3.4)) - 0.5) * vec2(11.0, 3.4);
+		vec3 ph = vec3(g_hash(pc), g_hash(pc + 3.0), g_hash(pc + 7.0)); vec2 psz = mix(vec2(0.7, 0.45), vec2(4.2, 1.35), ph.yz * ph.yz);
+		vec2 pe = abs(pq - (vec2(ph.z, ph.y) - 0.5) * (vec2(10.4, 3.0) - 2.0 * psz)) - psz; float ps = max(pe.x, pe.y) + 0.10 * (mid - 0.5);
+		float feather = 0.05 + 0.16 * g_noise(q * 0.9 + 5.0) + fw; float dug = step(0.80, ph.x);
+		float pt = dug * smoothstep(feather, -feather, ps) * (0.55 + 0.45 * big) * (0.72 + 0.28 * g_noise(q * 5.1));
+		road *= mix(1.0, ph.y < 0.70 ? mix(0.62, 0.86, ph.z) : 1.16, pt * mix(0.4, 1.0, calm));
+		road *= 1.0 - 0.30 * dug * calm * smoothstep(0.035 + fw, 0.0, abs(ps + 0.02)) * smoothstep(0.35, 0.65, g_noise(q * 1.3 + 9.0));   // tar along part of the cut
 		vec2 mc = floor(dq / vec2(31.0, 4.0)); vec2 mp = (fract(dq / vec2(31.0, 4.0)) - 0.5) * vec2(31.0, 4.0);
 		float cover = step(0.55, g_hash(mc + 9.0)) * (1.0 - smoothstep(0.33, 0.33 + fw, length(mp)));
 		road = mix(road, vec3(0.05, 0.046, 0.042) * (0.7 + 0.6 * step(0.5, fract((mp.x + mp.y) * 9.0))), cover);

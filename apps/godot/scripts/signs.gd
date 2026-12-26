@@ -11,13 +11,22 @@ static func _font(names: Array, weight: int) -> SystemFont:
 	var f := SystemFont.new(); f.font_names = PackedStringArray(names); f.font_weight = weight
 	return f
 
+static func _face(name: String) -> int: return absi(hash(name)) % FACES.size()
+static func _cased(name: String) -> String: return name.to_upper() if _face(name) % 2 == 0 and name.length() < 18 else name
+## How much of its slot's width a name takes up as sheet() writes it: a board is as wide as its shop, so whoever hangs the
+## name on one needs this to keep the letters' proportions and still fill the board.
+static func share(name: String) -> float:
+	var f := FACES[_face(name)] as Array; var line := TextLine.new()
+	var font := _font(f[0], f[1])   # held: the line is only measured when asked, and by then a passing font is gone
+	line.add_string(_cased(name), font, int(SLOT.y * 0.72))
+	return clampf(line.get_size().x / SLOT.x, 0.05, 0.92)
+
 ## names: [text, trade], one to a slot. A name keeps its type wherever it is seen.
 static func sheet(names: Array) -> Image:
 	var img := Image.create_empty(SLOT.x * 2, SLOT.y * SLOTS / 2, false, Image.FORMAT_RGBA8); img.fill(Color.BLACK)
 	var fonts := FACES.map(func(f): return _font(f[0], f[1]))
 	for i in mini(names.size(), SLOTS):
-		var t: String = names[i][0]; var pick := absi(hash(t)) % FACES.size()
-		if pick % 2 == 0 and t.length() < 18: t = t.to_upper()
+		var t := _cased(names[i][0]); var pick := _face(names[i][0])
 		write(img, Rect2i(Vector2i(i % 2, i / 2) * SLOT, SLOT), t, fonts[pick])
 	img.generate_mipmaps(); img.convert(Image.FORMAT_L8)
 	return img
