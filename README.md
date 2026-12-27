@@ -14,11 +14,10 @@
 
 ## What This Is
 
-**World Simulator** is a living 3D Earth simulation. You can explore the earlier version right in your web browser while a new one is being built.
+**World Simulator** is a living 3D Earth simulation. Opening [ndabney562.github.io/world-simulator](https://ndabney562.github.io/world-simulator/) redirects to the live browser prototype (`/prototype/`), where you can start an outbreak on the globe and zoom down to street and cellular scales while a new version is built in Godot.
 
-- **Continuous scale:** Zoom smoothly from a `63 µm` human cell to a real Bay Ridge, Brooklyn block, Planet Earth, and the `11 AU` solar system.
-- **Living people:** Residents follow daily schedules across homes, shops, schools, and transit.
-- **Click to inspect:** Tap any building or person to see real-time occupancy, activity, and neighborhood details.
+- **Continuous scale:** The live browser version zooms from the solar system down to street level, a `60 µm` cell, and a `250 nm` pathogen; the upcoming Godot build extends the same unbroken zoom from the cosmic web down to an atom.
+- **Live browser prototype:** Seed an outbreak, deploy aid, or trigger a disaster anywhere on Earth, then zoom down to street and cellular views; building- and resident-level schedule inspection lives in the Rust vertical-slice core.
 
 ## Visual Preview
 
@@ -51,15 +50,9 @@
 
 ## Overview
 
-The Vertical Slice simulates Bay Ridge block 6049 with 16 featured buildings, 36 households, and up to 120 residents (77 residents at seed `71449`), complete with schedules, L1 needs and navigation, camera LOD, calendar/sun rendering, tap-to-inspect vitals, finite illness, baseline/delta persistence, and format-5 saves. Save in the browser or download a backup before leaving.
+The live browser prototype (`web/prototype/`) is a global multi-scale outbreak and intervention sandbox—cast Outbreak, Disaster, or Aid from orbit, Smite/Bless/Infect/Panic/Calm at street level, or fight pathogens at cellular scale—built on top of the earlier Rust Bay Ridge vertical-slice core (`core/`).
 
-Five god powers run through the authoritative Rust simulation core and surface in the game HUD with faith tracking, faith halos, daily goals, and procedural audio:
-
-- **Curse** — infects a resident with a reversible illness episode.
-- **Bless** — heals an active illness or relieves all four need deficits.
-- **Storm** — triggers a reversible block-wide weather episode.
-- **Gathering** — draws residents to a featured residential building (gains 2x reach at Faith +50).
-- **Whisper (Inspire / Dread)** — nudges resident sentiment and unlocks **Miracle Ripple** at Faith +25.
+The underlying Rust vertical-slice core (`core/`) models Bay Ridge block 6049 with 16 featured buildings, 36 households, and up to 120 residents (77 residents at seed `71449`), complete with schedules, L1 needs and navigation, camera LOD, calendar/sun rendering, tap-to-inspect vitals, finite illness, baseline/delta persistence, and format-6 saves. Five god powers (**Curse**, **Bless**, **Storm**, **Gathering**, and **Whisper**) live in that vertical-slice core with faith halos and daily goals.
 
 | Street view | Building inspection | Resident inspection |
 |---|---|---|
@@ -67,7 +60,7 @@ Five god powers run through the authoritative Rust simulation core and surface i
 
 ## Architecture
 
-Rust owns authoritative world state, determinism, and format-5 persistence. The web front end (`web/prototype/`, CesiumJS and three.js) renders, handles camera and input, and loads the Rust simulation through WebAssembly (`ws-wasm`). The earlier Unity client and its C bridge (`ws-ffi`) were removed ([ADR 0044](docs/adr/0044-web-front-end-and-wasm-sim.md)).
+Active development is in the Godot 4.8 client (`apps/godot/`). The earlier browser prototype (`web/prototype/`, CesiumJS and three.js) loads the Rust simulation core (`core/`) through WebAssembly (`ws-wasm`) and autosaves to `localStorage` so you can resume your last run. The Rust core uses deterministic versioned persistence (format 6 as of GP-004). The earlier Unity client and its C bridge (`ws-ffi`) were removed ([ADR 0044](docs/adr/0044-web-front-end-and-wasm-sim.md)).
 
 ## Status and verification
 
