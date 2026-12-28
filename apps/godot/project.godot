@@ -17,4 +17,35 @@ window/handheld/orientation=1
 renderer/rendering_method="mobile"
 textures/vram_compression/import_etc2_astc=true
 anti_aliasing/quality/msaa_3d=2
+lights_and_shadows/directional_shadow/size=4096
+lights_and_shadows/directional_shadow/size.mobile=4096
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality.mobile=2
 environment/defaults/default_clear_color=Color(0, 0, 0, 1)
+
+[threading]
+
+worker_pool/low_priority_thread_ratio=0.5
+
+[shader_globals]
+
+earth_alpha={
+"type": "float",
+"value": 0.0
+}
+earth_unit={
+"type": "float",
+"value": 1.0
+}
+earth_focus={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 1)
+}
+earth_flat={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+earth_sick={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}

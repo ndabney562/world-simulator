@@ -1,8 +1,10 @@
 extends SceneTree
 
+# Members, not locals: a lambda only gets a copy of a local number, so failures were never counted.
+var passed := 0
+var failed := 0
+
 func _init() -> void:
-	var passed := 0
-	var failed := 0
 	var check := func(cond: bool, msg: String) -> void:
 		if cond:
 			print("  ok   " + msg)

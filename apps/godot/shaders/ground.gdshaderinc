@@ -61,7 +61,7 @@ vec4 g_ground_m(vec2 p, float fw, out vec2 surf) {
 	vec3 urban = mix(block, asphalt, road);
 	vec3 urban_far = vec3(0.095, 0.090, 0.082) * (0.75 + 0.5 * g_fbm(p / 2500.0));
 	urban = mix(urban, urban_far, smoothstep(6.0, 70.0, fw));
-	vec3 park = vec3(0.022, 0.055, 0.018) * (0.8 + 0.5 * g_fbm(p / 35.0));
+	vec3 park = vec3(0.040, 0.056, 0.022) * (0.8 + 0.5 * g_fbm(p / 35.0));
 	// Infected blocks: a growing, patchy share of blocks near the focus get a red roof tint.
 	float reach = 1.0 - smoothstep(0.0, 1.0, length(p - g_ob) / (300.0 + 200000.0 * g_outbreak + 7.0e6 * g_outbreak * g_outbreak));
 	float sick = step(g_hash(gcell + 3.7), 0.4 * reach) * step(0.0005, g_outbreak) * (1.0 - road);
@@ -98,12 +98,13 @@ vec4 g_ground_m(vec2 p, float fw, out vec2 surf) {
 	if (ow > 0.0) {
 		vec4 om4 = texture(g_osm, ou); vec3 om = om4.rgb;
 		vec3 lot = vec3(0.12, 0.112, 0.10) * (0.85 + 0.3 * g_fbm(p / 40.0));    // yards, courts and pavements
+		lot = mix(lot, park * 1.25 + vec3(0.012, 0.008, 0.004), smoothstep(0.30, 0.46, g_fbm(p / 23.0 + 9.0)) * 0.85 * (1.0 - smoothstep(6.0, 30.0, fw)));   // yards and lawns between the houses
 		vec3 real = mix(lot, park, om.g);
 		real = mix(real, asphalt * 1.6, om.r);
 		real = mix(real, urban_far, smoothstep(40.0, 160.0, fw) * 0.5);
 		// The outbreak and protection show on the real place too (on lots and parks, not streets).
 		float osick = mix(step(g_hash(gcell + 3.7), 0.4 * reach) * step(0.0005, g_outbreak), sick_avg, smoothstep(30.0, 400.0, fw));
-		real = mix(real, mix(vec3(0.42, 0.035, 0.02), vec3(0.06, 0.22, 0.62), prot), osick * 0.6 * (1.0 - om.r));
+		real = mix(real, mix(vec3(0.42, 0.035, 0.02), vec3(0.06, 0.22, 0.62), prot), osick * 0.25 * (1.0 - om.r));
 		ground = mix(ground, real, ow * om4.a);   // an empty tile keeps the generated ground
 		surf = mix(surf, vec2(om.r, 0.0), ow * om4.a);
 		land = mix(land, land * (1.0 - om4.a) + max(om4.a - om.b, 0.0), ow);   // covered part from the map (a - water), the rest keeps the coast

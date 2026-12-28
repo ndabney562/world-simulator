@@ -1,0 +1,35 @@
+extends Node3D
+const P := {"everest":[35.4e3*0.9754, 14000.0], "canyon":[31.6e3, 9000.0]}
+func _ready():
+	var env := Environment.new(); env.background_mode = Environment.BG_SKY
+	env.sky = Sky.new(); env.sky.sky_material = ProceduralSkyMaterial.new()
+	env.sky.sky_material.sky_top_color = Color(0.16,0.33,0.62); env.sky.sky_material.sky_horizon_color = Color(0.68,0.78,0.88)
+	env.sky.sky_material.ground_horizon_color = Color(0.68,0.78,0.88); env.sky.sky_material.ground_bottom_color = Color(0.5,0.6,0.7)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; env.ambient_light_energy = 0.7
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.fog_enabled = true; env.fog_light_color = Color(0.68,0.78,0.88); env.fog_density = 0.000022; env.fog_sky_affect = 0.0
+	var we := WorldEnvironment.new(); we.environment = env; add_child(we)
+	var sun := DirectionalLight3D.new(); sun.rotation_degrees = Vector3(-32, 125, 0); sun.light_energy = 1.7; sun.light_color = Color(1,0.95,0.86)
+	sun.shadow_enabled = true; sun.directional_shadow_max_distance = 30000.0; add_child(sun)
+	var cam := Camera3D.new(); cam.near = 5.0; cam.far = 90000.0; cam.fov = 50; add_child(cam); cam.make_current()
+	for n in P:
+		var a := Image.load_from_file("res://%s_h.png" % n); a.convert(Image.FORMAT_RGB8)
+		var b := a.get_data(); var f := PackedFloat32Array(); f.resize(1024*1024)
+		for i in 1024*1024: f[i] = b[i*3]*256.0 + b[i*3+1] + b[i*3+2]/256.0 - 32768.0
+		var hi := Image.create_from_data(1024,1024,false,Image.FORMAT_RF,f.to_byte_array())
+		var im := Image.load_from_file("res://%s.jpg" % n); im.generate_mipmaps()
+		var w: float = P[n][0]; var c: float = f[512*1024+512]
+		print(n, " centre height m ", c)
+		var m := ShaderMaterial.new(); m.shader = load("res://g.gdshader")
+		m.set_shader_parameter("h", ImageTexture.create_from_image(hi)); m.set_shader_parameter("img", ImageTexture.create_from_image(im))
+		m.set_shader_parameter("w", w); m.set_shader_parameter("h0", c)
+		var pm := PlaneMesh.new(); pm.size = Vector2(w,w); pm.subdivide_width = 1022; pm.subdivide_depth = 1022; pm.material = m
+		var mi := MeshInstance3D.new(); mi.mesh = pm; mi.extra_cull_margin = 9000.0; add_child(mi)
+		var k := 0
+		for v in [Vector3(0,0.9,0.5)*P[n][1], Vector3(-0.35,0.28,0.6)*P[n][1], Vector3(-0.12,0.10,0.3)*P[n][1]]:
+			cam.look_at_from_position(v, Vector3(0,-300,0))
+			for i in 6: await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("res://%s_%d.png" % [n,k]); k += 1
+		print("tris ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)); mi.free()
+	get_tree().quit()

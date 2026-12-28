@@ -1,0 +1,46 @@
+{
+ "female-adult-01": {
+  "low": 0.0698,
+  "top": 0.2265
+ },
+ "female-adult-03": {
+  "low": 0.0127,
+  "top": 0.0867
+ },
+ "female-adult-05": {
+  "low": 0.0624,
+  "top": 0.396
+ },
+ "male-adult-01": {
+  "low": 0.227,
+  "top": 0.3604
+ },
+ "male-adult-03": {
+  "low": 0.0096,
+  "top": 0.0617
+ },
+ "male-adult-04": {
+  "low": 0.0328,
+  "top": 0.0261
+ },
+ "male-adult-12": {
+  "low": 0.1472,
+  "top": 0.0576
+ },
+ "male-adult-17": {
+  "low": 0.0334,
+  "top": 0.1416
+ },
+ "female-adult-08": {
+  "low": 0.0477,
+  "top": 0.1871
+ },
+ "female-adult-15": {
+  "low": 0.0078,
+  "top": 0.066
+ },
+ "female-adult-17": {
+  "low": 0.2577,
+  "top": 0.239
+ }
+}

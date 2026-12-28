@@ -5,7 +5,7 @@
 
 const STYLES := {
 	"brick": {   # North-east America: brick and brownstone row houses (the street model's own)
-		"walls": [Color(0.30, 0.09, 0.05), Color(0.34, 0.21, 0.16), Color(0.42, 0.29, 0.18), Color(0.55, 0.50, 0.42), Color(0.22, 0.08, 0.05), Color(0.36, 0.13, 0.07)],
+		"walls": [Color(0.30, 0.09, 0.05), Color(0.25, 0.150, 0.105), Color(0.42, 0.29, 0.18), Color(0.55, 0.50, 0.42), Color(0.22, 0.08, 0.05), Color(0.36, 0.13, 0.07)],
 		"h": Vector2(8.5, 12.5), "tall": 0.12, "tall_h": Vector2(16.0, 38.0),
 		"roof": Color(0.10, 0.10, 0.10), "roof_k": 0.0, "barn": Color(0.30, 0.05, 0.03), "house": Color(0.62, 0.60, 0.55)},
 	"stucco_west": {   # Western North America: low stucco, flat and tiled roofs

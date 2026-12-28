@@ -57,3 +57,4 @@ One file per decision: `NNNN-short-title.md`, with Status (Proposed / Accepted /
 | [0051](0051-deep-scales-and-interactive-discovery.md) | Deep sub-cellular/quantum scales, box-free interactive discovery & unified web architecture | Accepted |
 | [0052](0052-depth-locked-environments.md) | Depth-locked environments & explicit-intent navigation | Accepted |
 | [0053](0053-godot-front-end-slice.md) | Godot front end: one deep slice (Planet, Street, Cell; one outbreak) | Accepted |
+| [0054](0054-real-ground-from-open-tiles.md) | Real ground from open satellite photos and heights | Accepted |

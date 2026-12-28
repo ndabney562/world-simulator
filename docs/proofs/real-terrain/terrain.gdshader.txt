@@ -1,0 +1,13 @@
+shader_type spatial;
+render_mode cull_disabled;
+uniform sampler2D h : filter_linear, repeat_disable;
+uniform sampler2D img : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform float w; uniform float h0;
+void vertex(){ VERTEX.y = texture(h, UV).r - h0; }
+void fragment(){
+	float e = 1.0/1024.0;
+	float dx = texture(h,UV+vec2(e,0)).r - texture(h,UV-vec2(e,0)).r;
+	float dz = texture(h,UV+vec2(0,e)).r - texture(h,UV-vec2(0,e)).r;
+	NORMAL = normalize((VIEW_MATRIX*vec4(normalize(vec3(-dx, 2.0*e*w, -dz)),0.0)).xyz);
+	ALBEDO = texture(img,UV).rgb; ROUGHNESS = 0.95; SPECULAR = 0.2;
+}

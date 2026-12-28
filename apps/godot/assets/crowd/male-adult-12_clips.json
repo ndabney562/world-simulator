@@ -1,0 +1,58 @@
+{
+ "head_y": 1.58705759048462,
+ "m_cell_phone_talk_01": {
+  "frames": 252.0,
+  "row": 646,
+  "stride": 0.0167
+ },
+ "m_cell_phone_textmessage": {
+  "frames": 150.0,
+  "row": 899,
+  "stride": 0.007
+ },
+ "m_gestic_listen_neutral_01": {
+  "frames": 150.0,
+  "row": 302,
+  "stride": 0.0209
+ },
+ "m_gestic_talk_neutral_01": {
+  "frames": 159.0,
+  "row": 142,
+  "stride": 0.0066
+ },
+ "m_idle_cough_01": {
+  "frames": 107.0,
+  "row": 1201,
+  "stride": 0.0003
+ },
+ "m_idle_look_around_03": {
+  "frames": 150.0,
+  "row": 1050,
+  "stride": 0.0136
+ },
+ "m_idle_neutral_03": {
+  "frames": 192.0,
+  "row": 453,
+  "stride": 0.0106
+ },
+ "m_walk_cool_01": {
+  "frames": 38.0,
+  "row": 66,
+  "stride": 1.3275
+ },
+ "m_walk_neutral_01": {
+  "frames": 36.0,
+  "row": 105,
+  "stride": 1.214
+ },
+ "m_walk_neutral_02": {
+  "frames": 32.0,
+  "row": 0,
+  "stride": 1.4383
+ },
+ "m_walk_neutral_03": {
+  "frames": 32.0,
+  "row": 33,
+  "stride": 1.4959
+ }
+}

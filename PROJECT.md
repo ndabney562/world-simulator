@@ -42,11 +42,11 @@ Noah, 2026-12-14: "I don't like that you've prioritized 12 cities so heavily in 
 
 ### Godot slice (ADR 0053, Noah 2026-12-20)
 
-Noah rated the app 2/10 and said yes to Asks #11: one deep Godot slice, web paused, nothing added until he rates it 8/10 on his iPhone 16 Pro.
+Noah rated the app 2/10 and said yes to Asks #11: one deep Godot slice, web paused, nothing added until he scores one small scene 9.5/10 (raised from 8/10 on 2026-12-21).
 
 - [x] One unbroken zoom from the whole Earth to one virus on a skin cell (`apps/godot/`)
 - [x] One outbreak, started by one tap, visible at planet, city, street and cell
 - [x] 60 fps median on the Mac, recording sent to Noah
 - [ ] iOS export running on Noah's iPhone 16 Pro
-- [ ] Noah rates the slice 8/10
+- [ ] Noah rates one small scene 9.5/10
 
