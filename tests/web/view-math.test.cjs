@@ -49,3 +49,60 @@ test('earthZoomCeiling: wheel zoom stops where the view is exactly Earth maxL wi
   assert.ok(h < 1.92e9, 'tighter than the old Space hand-off distance');
   assert.equal(earthZoomCeiling(8.15, fov, 0.46, 5e7), Math.min(5e7, heightForWidth(10 ** 8.15, fov, 0.46)), 'hard max still caps');
 });
+
+test('guardCameraRotate: ignores zero/degenerate axis from Cesium zoom3D so camera never turns NaN', async () => {
+  const {guardCameraRotate} = await load();
+  const calls = [];
+  const cam = {
+    position: {x: 11500000, y: 0, z: 0},
+    rotate(axis, angle) {
+      // Mirrors Cesium Quaternion.fromAxisAngle normalizing axis -> NaN on zero vector
+      const mag = Math.hypot(axis.x, axis.y, axis.z);
+      if (mag === 0) {
+        this.position = {x: NaN, y: NaN, z: NaN};
+      }
+      calls.push({axis, angle});
+    },
+  };
+  guardCameraRotate(cam);
+  // Exact degenerate call observed in headless Chrome on 1 wheel tick at Planet Earth center
+  cam.rotate({x: 0, y: 0, z: 0}, 1.622174474281723e-9);
+  cam.rotate({x: 1e-12, y: 0, z: 0}, 0.01);
+  cam.rotate({x: NaN, y: 0, z: 1}, 0.01);
+  cam.rotate({x: 0, y: 0, z: 1}, NaN);
+  cam.rotate({x: 0, y: 0, z: 1}, 0);
+  cam.rotate(null, 0.01);
+  assert.equal(calls.length, 0, 'degenerate rotate calls must be dropped');
+  assert.ok(Number.isFinite(cam.position.x), 'camera position must stay finite');
+
+  // Valid rotations still pass through (including omitted angle using Cesium default)
+  cam.rotate({x: 0, y: 0, z: 1}, 0.05);
+  cam.rotate({x: 0, y: 1, z: 0});
+  assert.equal(calls.length, 2, 'valid rotate calls must pass through');
+  assert.equal(calls[0].angle, 0.05);
+  assert.equal(calls[1].angle, undefined);
+});
+
+test('streetTilesetSettings: keeps skipLevelOfDetail enabled at street level so tiles do not stall on blank globe', async () => {
+  const {streetTilesetSettings} = await load();
+  for (const state of [
+    {heightM: 11500000, following: false, phone: false},
+    {heightM: 220, following: false, phone: false},
+    {heightM: 80, following: true, phone: false},
+    {heightM: 220, following: false, phone: true},
+  ]) {
+    const cfg = streetTilesetSettings(state);
+    assert.equal(cfg.skipLevelOfDetail, true, `skipLevelOfDetail must stay true at height=${state.heightM}`);
+    assert.equal(cfg.preferLeaves, false, `preferLeaves must stay false at height=${state.heightM}`);
+    assert.ok(Number.isFinite(cfg.maximumScreenSpaceError) && cfg.maximumScreenSpaceError >= 4, 'SSE stays finite and streaming-friendly');
+  }
+});
+
+test('app.js wires guardCameraRotate and streetTilesetSettings', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const src = fs.readFileSync(path.join(__dirname, '../../web/prototype/app.js'), 'utf8');
+  assert.match(src, /guardCameraRotate\s*\(\s*ccam\s*\)/, 'app.js must guard ccam.rotate');
+  assert.match(src, /streetTilesetSettings\s*\(/, 'app.js must use streetTilesetSettings');
+  assert.doesNotMatch(src, /tileset\.skipLevelOfDetail\s*=\s*!low/, 'app.js must not disable skipLevelOfDetail at street level');
+});
