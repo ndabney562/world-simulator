@@ -23,7 +23,7 @@ import {BIO_SYSTEMS} from './bio-systems-rules.js';
 import {MATTER_TYPES} from './matter-rules.js';
 import {PATHOGEN_INFO, stopLFor} from './pathogen-rules.js';
 import {nearestStop, RAIL_DRAG_PX} from './hud-rules.js';
-import {horizontalFov, heightForWidth, earthZoomCeiling, collisionQueryDue} from './view-math.js';
+import {horizontalFov, heightForWidth, earthZoomCeiling, collisionQueryDue, guardCameraRotate, streetTilesetSettings} from './view-math.js';
 import {AREAS} from './streets-rules.js';
 
 const C = globalThis.Cesium;
@@ -123,6 +123,7 @@ const viewer = new C.Viewer('earth', {
   contextOptions: {webgl: {alpha: false}},
 });
 const scene = viewer.scene, ccam = viewer.camera;
+guardCameraRotate(ccam);
 viewer.useBrowserRecommendedResolution = false;
 viewer.resolutionScale = PHONE ? 1.25 : Math.min(1.0, 1.15 / Math.max(1, devicePixelRatio || 1));
 scene.msaaSamples = 1;
@@ -971,16 +972,14 @@ function frame(t) {
   fx?.frame(rawDt, space.active ? 'space' : micro?.active ? 'micro' : 'earth');
   if (tileset && !space.active && !micro?.active) {
     const hNow = Math.min(centreDist, ccam.positionCartographic?.height ?? 1e7);
-    const ultraClose = hNow < 140 || !!micro?.following;
-    const low = ultraClose || hNow < 650;
-    const wantTier = ultraClose ? 2 : low ? 1 : 0;
-    if (wantTier !== streetSharp) {
-      streetSharp = wantTier;
-      tileset.dynamicScreenSpaceError = true;
-      tileset.skipLevelOfDetail = !low;
-      tileset.preferLeaves = low;
-      tileset.cullRequestsWhileMoving = true;
-      tileset.maximumScreenSpaceError = ultraClose ? (PHONE ? 2.0 : 1.8) : low ? (PHONE ? 4.5 : 4.0) : (PHONE ? 12 : 9);
+    const tsCfg = streetTilesetSettings({heightM: hNow, following: !!micro?.following, phone: PHONE});
+    if (tsCfg.tier !== streetSharp) {
+      streetSharp = tsCfg.tier;
+      tileset.dynamicScreenSpaceError = tsCfg.dynamicScreenSpaceError;
+      tileset.skipLevelOfDetail = tsCfg.skipLevelOfDetail;
+      tileset.preferLeaves = tsCfg.preferLeaves;
+      tileset.cullRequestsWhileMoving = tsCfg.cullRequestsWhileMoving;
+      tileset.maximumScreenSpaceError = tsCfg.maximumScreenSpaceError;
     }
   }
   if (keysHeld.size && (space.active || micro?.active)) {
