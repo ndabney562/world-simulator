@@ -43,6 +43,7 @@ LAYERS = {
     "ws-procgen": 2,
     "ws-agents": 2,
     "ws-life": 2,
+    "ws-exo": 2,
     "ws-physics": 2,
     "ws-lod": 2,
     "ws-interventions": 2,
