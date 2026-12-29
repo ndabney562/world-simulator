@@ -103,6 +103,7 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
   const labelColl = scene.primitives.add(new C.LabelCollection());
   const labels = Array.from({length: MAX_LABELS}, () => Object.assign(labelColl.add({show: false, text: ' ', font: '600 13px -apple-system, system-ui, sans-serif',
     fillColor: C.Color.WHITE, style: C.LabelStyle.FILL, showBackground: true, backgroundColor: LABEL_BG, backgroundPadding: new C.Cartesian2(8, 5), pixelOffset: new C.Cartesian2(0, -18),
+    horizontalOrigin: C.HorizontalOrigin.CENTER, verticalOrigin: C.VerticalOrigin.CENTER,
     disableDepthTestDistance: Number.POSITIVE_INFINITY}), {id: 0}));
   function placeLabel(p) {
     const name = shortName(p.id);
@@ -192,7 +193,11 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
     ui.speed.title = `${SPEED_LABELS[state.rate]} (tap to change)`;
     ui.speed.classList.toggle('paused', state.rate === 0);
   }
-  ui.speed.addEventListener('click', () => { state.rate = (state.rate + 1) % DAY_RATES.length; showSpeed(); });
+  ui.speed.addEventListener('click', () => {
+    state.rate = (state.rate + 1) % DAY_RATES.length;
+    if (state.rate > 0 && (state.snap.infected > 0 || state.snap.disasters > 0)) state.started = true;
+    showSpeed();
+  });
   showSpeed();
 
   // A cast lands on the real place nearest the tap (Rust decides; on open ocean the nearest coast or island).

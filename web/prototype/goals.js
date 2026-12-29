@@ -103,6 +103,7 @@ export function initGoals({sim, plague}) {
     panel.hidden = false;
     setBadge(side);
     if (side === 'order') plague.start?.();
+    globalThis.worldSim?.funCrisis?.syncBeacons?.();
     toast(SIDES[side].goal, 4000);
     update();
   }
@@ -128,6 +129,8 @@ export function initGoals({sim, plague}) {
     delete document.body.dataset.campaign;
     panel.hidden = true;
     paintPowers(null);
+    globalThis.worldSim?.funCrisis?.reanchorClock?.();
+    globalThis.worldSim?.funCrisis?.syncBeacons?.();
   }
   function replay(side) {
     if (plague.reset) { plague.reset(); begin(side); return; }
