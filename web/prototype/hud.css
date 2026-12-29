@@ -1628,10 +1628,10 @@ body.hud .goals-secondary { background: rgba(255, 255, 255, 0.06); color: var(--
   outline-offset: 2px;
 }
 
-/* Deduplicate bottom Aid/Quarantine/Vaccine controls & reduce mobile chrome crowding when Crisis card is open */
-body.fun-crisis-open #powers button[data-power="aid"],
-body.fun-crisis-open #powers button[data-verb="vaccine"],
-body.fun-crisis-open #powers button[data-verb="quarantine"] {
+/* Deduplicate bottom Aid/Quarantine/Vaccine controls while Crisis action buttons are active */
+body.fun-crisis-actions-open #powers button[data-power="aid"],
+body.fun-crisis-actions-open #powers button[data-verb="vaccine"],
+body.fun-crisis-actions-open #powers button[data-verb="quarantine"] {
   display: none !important;
 }
 @media (max-width: 600px) {

@@ -97,6 +97,7 @@ export function initGoals({sim, plague}) {
     const w = document.getElementById('welcome'); if (w) w.hidden = true;
     const g = document.getElementById('gameover'); if (g) g.hidden = true;
     store('worldsim.welcomed', '1');
+    if (!state.side && !sim.goals() && (plague.snapshot?.infected ?? 0) > 0) plague.reset?.();
     if (!sim.campaignStart(side)) return;
     state.side = side; state.ended = false; state.lastEvent = sim.snapshot().eventCount;
     document.body.dataset.campaign = side;
@@ -129,8 +130,7 @@ export function initGoals({sim, plague}) {
     delete document.body.dataset.campaign;
     panel.hidden = true;
     paintPowers(null);
-    globalThis.worldSim?.funCrisis?.reanchorClock?.();
-    globalThis.worldSim?.funCrisis?.syncBeacons?.();
+    globalThis.worldSim?.funCrisis?.syncToSandbox?.();
   }
   function replay(side) {
     if (plague.reset) { plague.reset(); begin(side); return; }

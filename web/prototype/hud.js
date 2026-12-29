@@ -458,6 +458,7 @@ export function initHud(world = globalThis.worldSim) {
     fcToggle.textContent = collapseBody ? '▸' : '▾';
     funCard.classList.toggle('compact', collapseBody);
     document.body.classList.toggle('fun-crisis-open', !inCampaign && !collapseBody && !inSubView);
+    document.body.classList.toggle('fun-crisis-actions-open', !inCampaign && !collapseBody && !inSubView && !ended);
     if (inCampaign) {
       ctrl?.syncBeacons?.();
       return;
@@ -637,8 +638,7 @@ export function initHud(world = globalThis.worldSim) {
       closeMenu();
       if (m === 'explore') {
         w?.goals?.explore?.();
-        w?.funCrisis?.reanchorClock?.();
-        w?.funCrisis?.syncBeacons?.();
+        w?.funCrisis?.syncToSandbox?.();
         update();
         toast('Free Sandbox active');
       } else {

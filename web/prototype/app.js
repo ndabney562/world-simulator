@@ -981,10 +981,7 @@ function frame(t) {
     if (inCampaignNow !== wasInCampaign) {
       wasInCampaign = inCampaignNow;
       if (inCampaignNow) funCrisis?.syncBeacons?.();
-      else {
-        lastCrisisDay = curDay; // re-anchor clock on Sandbox return so elapsed campaign days never instant-kill Crisis
-        funCrisis?.syncBeacons?.();
-      }
+      else funCrisis?.syncToSandbox?.();
     }
     if (funCrisis && !inCampaignNow && curDay - lastCrisisDay >= CRISIS_DAYS_PER_TICK) {
       const steps = Math.min(Math.floor((curDay - lastCrisisDay) / CRISIS_DAYS_PER_TICK), 4);
@@ -1367,7 +1364,22 @@ loadSim(undefined, 20261213).then(sim => {
     if (res.applied) triggerCrisisVisual(actionId, funCrisis.viewModel());
     return res;
   };
+  function syncCrisisToSandbox() {
+    lastCrisisDay = plague.snapshot?.day ?? 0;
+    const vm = funCrisis?.viewModel?.();
+    if (vm && vm.status === 'active' && !sim.goals()) {
+      const hub = activeCrisisHub();
+      const pid = sim.nearestPlace(hub.lat, hub.lon);
+      const p = pid >= 1 ? plague.snapshot?.place(pid) : null;
+      if (!p || p.infected === 0) {
+        sim.castOutbreak(hub.lat, hub.lon);
+        plague.refresh();
+      }
+    }
+    syncCrisisBeacons(vm);
+  }
   funCrisis.startOpeningOutbreak = startOpeningOutbreak;
+  funCrisis.syncToSandbox = syncCrisisToSandbox;
   funCrisis.syncBeacons = () => syncCrisisBeacons(funCrisis.viewModel());
   funCrisis.applyOcclusion = applyCrisisOcclusion;
   funCrisis.reanchorClock = () => { lastCrisisDay = plague.snapshot?.day ?? 0; };
@@ -1446,6 +1458,7 @@ function onCast(power, lat, lon, cityId) {
   document.body.classList.remove('first-run');
   fx?.cast(power, lat, lon, cityId, plague.snapshot);
   if ((power === 'outbreak' || power === 'disaster') && !globalThis.worldSim?.sim?.goals?.()) {
+    if (plague?.paused) plague.setRate(1);
     funCrisis?.applyWorldShock?.(power);
   }
   if (space.active || ccam.positionCartographic.height > 2.5e6) return;

@@ -162,8 +162,15 @@ async function runViewport(browser, baseUrl, { label, phone }) {
     worldSim.hud.update();
   });
   await page.waitForTimeout(250);
-  const afterReturn = await page.evaluate(() => worldSim.funCrisis.viewModel().status);
-  check(afterReturn === 'active', `${label}: returning from Day-24 Order to Sandbox does not instant-defeat Crisis (${afterReturn})`);
+  const afterReturn = await page.evaluate(() => {
+    const pid = worldSim.sim.nearestPlace(38.72, -9.14);
+    return {
+      status: worldSim.funCrisis.viewModel().status,
+      lisbonInf: worldSim.plague.snapshot.place(pid)?.infected ?? 0,
+    };
+  });
+  check(afterReturn.status === 'active' && afterReturn.lisbonInf > 0,
+    `${label}: returning from Day-24 Order to Sandbox keeps Crisis active and Lisbon live (${JSON.stringify(afterReturn)})`);
 
   // Disorder campaign casts must NOT corrupt or instant-defeat hidden Sandbox Crisis
   await page.evaluate(() => {
@@ -178,9 +185,17 @@ async function runViewport(browser, baseUrl, { label, phone }) {
     worldSim.hud.update();
   });
   await page.waitForTimeout(200);
-  const afterDisorder = await page.evaluate(() => worldSim.funCrisis.viewModel());
-  check(afterDisorder.status === 'active' && afterDisorder.infectedCities === 1,
-    `${label}: Disorder campaign casts do not corrupt Sandbox Crisis (status=${afterDisorder.status}, inf=${afterDisorder.infectedCities})`);
+  const afterDisorder = await page.evaluate(() => {
+    const pid = worldSim.sim.nearestPlace(38.72, -9.14);
+    const vm = worldSim.funCrisis.viewModel();
+    return {
+      status: vm.status,
+      infectedCities: vm.infectedCities,
+      lisbonInf: worldSim.plague.snapshot.place(pid)?.infected ?? 0,
+    };
+  });
+  check(afterDisorder.status === 'active' && afterDisorder.infectedCities === 1 && afterDisorder.lisbonInf > 0,
+    `${label}: Disorder campaign casts do not corrupt Sandbox Crisis and restore Lisbon on return (${JSON.stringify(afterDisorder)})`);
 
   // Menu -> "Start fresh world" keeps Earth & Crisis synchronized (live Lisbon outbreak, never Stable-0 phantom!)
   await page.evaluate(() => document.getElementById('menu-reset')?.click());
@@ -290,9 +305,10 @@ async function runViewport(browser, baseUrl, { label, phone }) {
     badge: document.getElementById('fun-crisis-badge')?.textContent || '',
     paused: worldSim.plague.paused,
     outcomeVisible: !(document.getElementById('fun-crisis-outcome')?.hidden ?? true),
+    aidVisible: getComputedStyle(document.querySelector('#powers button[data-power="aid"]')).display !== 'none',
   }));
-  check(defeat.badge === 'DEFEAT' && defeat.paused && defeat.outcomeVisible,
-    `${label}: Defeat shows DEFEAT banner and pauses clock (${JSON.stringify(defeat)})`);
+  check(defeat.badge === 'DEFEAT' && defeat.paused && defeat.outcomeVisible && defeat.aidVisible,
+    `${label}: Defeat shows DEFEAT banner, pauses clock, and restores dock Aid (${JSON.stringify(defeat)})`);
   await page.locator('#fun-crisis-retry').click();
   await page.waitForTimeout(200);
 
