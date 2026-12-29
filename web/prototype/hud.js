@@ -638,7 +638,6 @@ export function initHud(world = globalThis.worldSim) {
       closeMenu();
       if (m === 'explore') {
         w?.goals?.explore?.();
-        w?.funCrisis?.syncToSandbox?.();
         update();
         toast('Free Sandbox active');
       } else {

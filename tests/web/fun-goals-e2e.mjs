@@ -144,7 +144,33 @@ async function runViewport(browser, baseUrl, { label, phone }) {
   check(spreadAfterDoubleTap === afterQ.spreadRate, `${label}: double-tap on cooldown does not mutate spreadRate (${spreadAfterDoubleTap})`);
   await page.screenshot({ path: path.join(out, `fun-2-action-${label}.png`) });
 
-  // 3. Campaign compatibility: Order hides Crisis card + 3D beacons & restores Aid; returning after 24 days never instant-kills Crisis!
+  // 3. Campaign round-trip preserves exact Sandbox progress (including cured Lisbon + active Las Palmas),
+  //    and picking Free Sandbox while already in Sandbox never re-infects a cured Lisbon!
+  await page.evaluate(() => {
+    worldSim.funCrisis.tick({ infectedDelta: 0, curedDelta: 1 });
+    worldSim.goals.explore(); // already in Sandbox -> must NOT re-infect cured Lisbon!
+    worldSim.hud.update();
+  });
+  await page.waitForTimeout(150);
+  const afterSameModeExplore = await page.evaluate(() => {
+    const lisbonId = worldSim.sim.nearestPlace(38.72, -9.14);
+    const palmasId = worldSim.sim.nearestPlace(28.12, -15.44);
+    const vm = worldSim.funCrisis.viewModel();
+    return {
+      curedRegions: vm.curedRegions,
+      ap: vm.ap,
+      lisbonInf: worldSim.plague.snapshot.place(lisbonId)?.infected ?? 0,
+      palmasInf: worldSim.plague.snapshot.place(palmasId)?.infected ?? 0,
+    };
+  });
+  check(
+    afterSameModeExplore.curedRegions === 1
+      && afterSameModeExplore.lisbonInf === 0
+      && afterSameModeExplore.palmasInf > 0,
+    `${label}: picking explore while in Sandbox keeps cured Lisbon cured (${JSON.stringify(afterSameModeExplore)})`
+  );
+
+  // Order hides Crisis card + 3D beacons & restores Aid; returning after 24 days restores exact Sandbox snapshot!
   await page.evaluate(() => { worldSim.goals.replay('order'); worldSim.hud.update(); });
   await page.waitForTimeout(150);
   const inOrder = await page.evaluate(() => ({
@@ -163,17 +189,29 @@ async function runViewport(browser, baseUrl, { label, phone }) {
   });
   await page.waitForTimeout(250);
   const afterReturn = await page.evaluate(() => {
-    const pid = worldSim.sim.nearestPlace(38.72, -9.14);
+    const lisbonId = worldSim.sim.nearestPlace(38.72, -9.14);
+    const palmasId = worldSim.sim.nearestPlace(28.12, -15.44);
+    const vm = worldSim.funCrisis.viewModel();
     return {
-      status: worldSim.funCrisis.viewModel().status,
-      lisbonInf: worldSim.plague.snapshot.place(pid)?.infected ?? 0,
+      status: vm.status,
+      curedRegions: vm.curedRegions,
+      ap: vm.ap,
+      lisbonInf: worldSim.plague.snapshot.place(lisbonId)?.infected ?? 0,
+      palmasInf: worldSim.plague.snapshot.place(palmasId)?.infected ?? 0,
     };
   });
-  check(afterReturn.status === 'active' && afterReturn.lisbonInf > 0,
-    `${label}: returning from Day-24 Order to Sandbox keeps Crisis active and Lisbon live (${JSON.stringify(afterReturn)})`);
+  check(
+    afterReturn.status === 'active'
+      && afterReturn.curedRegions === 1
+      && afterReturn.ap === afterSameModeExplore.ap
+      && afterReturn.lisbonInf === 0
+      && afterReturn.palmasInf > 0,
+    `${label}: returning from Day-24 Order restores exact Sandbox snapshot without losing cures (${JSON.stringify(afterReturn)})`
+  );
 
-  // Disorder campaign casts must NOT corrupt or instant-defeat hidden Sandbox Crisis
+  // Disorder campaign casts must NOT corrupt Sandbox Crisis; invalid begin() must NOT wipe Sandbox!
   await page.evaluate(() => {
+    worldSim.goals.begin('bogus');
     worldSim.goals.replay('disorder');
     for (let i = 0; i < 6; i++) {
       worldSim.plague.arm('outbreak');
@@ -186,16 +224,25 @@ async function runViewport(browser, baseUrl, { label, phone }) {
   });
   await page.waitForTimeout(200);
   const afterDisorder = await page.evaluate(() => {
-    const pid = worldSim.sim.nearestPlace(38.72, -9.14);
+    const lisbonId = worldSim.sim.nearestPlace(38.72, -9.14);
+    const palmasId = worldSim.sim.nearestPlace(28.12, -15.44);
     const vm = worldSim.funCrisis.viewModel();
     return {
       status: vm.status,
+      curedRegions: vm.curedRegions,
       infectedCities: vm.infectedCities,
-      lisbonInf: worldSim.plague.snapshot.place(pid)?.infected ?? 0,
+      lisbonInf: worldSim.plague.snapshot.place(lisbonId)?.infected ?? 0,
+      palmasInf: worldSim.plague.snapshot.place(palmasId)?.infected ?? 0,
     };
   });
-  check(afterDisorder.status === 'active' && afterDisorder.infectedCities === 1 && afterDisorder.lisbonInf > 0,
-    `${label}: Disorder campaign casts do not corrupt Sandbox Crisis and restore Lisbon on return (${JSON.stringify(afterDisorder)})`);
+  check(
+    afterDisorder.status === 'active'
+      && afterDisorder.curedRegions === 1
+      && afterDisorder.infectedCities === 1
+      && afterDisorder.lisbonInf === 0
+      && afterDisorder.palmasInf > 0,
+    `${label}: Disorder campaign casts do not corrupt Sandbox Crisis and restore saved Sandbox (${JSON.stringify(afterDisorder)})`
+  );
 
   // Menu -> "Start fresh world" keeps Earth & Crisis synchronized (live Lisbon outbreak, never Stable-0 phantom!)
   await page.evaluate(() => document.getElementById('menu-reset')?.click());

@@ -195,6 +195,33 @@ export function createCrisisController({
     return state;
   }
 
+  function exportState() {
+    return {
+      state: {
+        ...state,
+        cooldowns: { ...state.cooldowns },
+        lastEffect: state.lastEffect ? { ...state.lastEffect } : null,
+      },
+      ap,
+      apRegenIn,
+      lastEvent: lastEvent ? { ...lastEvent } : null,
+    };
+  }
+
+  function restoreState(snap) {
+    if (!snap || !snap.state) return false;
+    state = {
+      ...snap.state,
+      cooldowns: { ...snap.state.cooldowns },
+      lastEffect: snap.state.lastEffect ? { ...snap.state.lastEffect } : null,
+    };
+    ap = snap.ap;
+    apRegenIn = snap.apRegenIn;
+    lastEvent = snap.lastEvent ? { ...snap.lastEvent } : null;
+    notify();
+    return true;
+  }
+
   function jumpTo(scaleKey) {
     const target = resolveScaleJump(scaleKey);
     if (!target) return null;
@@ -208,6 +235,8 @@ export function createCrisisController({
     tick,
     applyWorldShock,
     retry,
+    exportState,
+    restoreState,
     jumpTo,
     viewModel,
   };

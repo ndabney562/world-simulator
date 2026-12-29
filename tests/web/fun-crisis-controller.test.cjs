@@ -186,3 +186,23 @@ test('crisis balance: no Day-0 AFK auto-win, Hospital-only spam loses, active co
   assert.equal(smart.status, 'won', `Active Quarantine + Alert + Cure play should win, got ${smart.status} at tick ${smart.tick} (cured=${smart.curedRegions}, inf=${smart.infectedCities})`);
   assert.ok(smart.tick >= 8 && smart.tick <= 35, `Expected multi-surge tactical length (8..35 ticks), got ${smart.tick}`);
 });
+
+test('crisis controller exportState / restoreState preserves mid-crisis snapshot across retry', async () => {
+  const { createCrisisController } = await import(urlOf('web/prototype/fun-crisis-controller.js'));
+  const ctrl = createCrisisController({ totalCities: 12, targetCuredRegions: 3 });
+  ctrl.triggerAction('field_hospital');
+  ctrl.triggerAction('quarantine');
+  ctrl.tick({ infectedDelta: 0, curedDelta: 1 });
+  const snap = ctrl.exportState();
+
+  ctrl.retry();
+  assert.equal(ctrl.viewModel().curedRegions, 0);
+  assert.equal(ctrl.viewModel().ap, 2);
+
+  assert.equal(ctrl.restoreState(snap), true);
+  const vm = ctrl.viewModel();
+  assert.equal(vm.curedRegions, 1);
+  assert.equal(vm.ap, 0);
+  assert.equal(vm.actions.find(a => a.id === 'quarantine').ready, false);
+  assert.equal(ctrl.restoreState(null), false);
+});
