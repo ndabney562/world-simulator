@@ -1,13 +1,16 @@
-# Data-source register
+# Registered External Data Sources (`docs/data/`)
 
-Every external dataset the project uses is registered here with its licence, attribution text, and version (decision D-22, [21-decisions-now-vs-later.md](../architecture/21-decisions-now-vs-later.md); rule 7 of [17-repository-structure.md](../architecture/17-repository-structure.md) §18.2). Free, openly licensed sources only ([ADR 0007](../adr/0007-zero-cost-policy.md)). Google data is never simulation input ([ADR 0008](../adr/0008-visual-backdrop-providers.md)).
+Every external data source or reference dataset used by World Simulator is registered here per [`docs/process/human-approval-gates.md`](../process/human-approval-gates.md) before any code consumes it.
 
-| Source | Publisher | Licence | Version used | Used by |
-|---|---|---|---|---|
-| [NYC Building Footprints](nyc-building-footprints.md) | NYC Office of Technology and Innovation | NYC Open Data, no restrictions on use | Snapshot retrieved 2026-10-18 (dataset updated 2026-10-11) | [Block 6049 extract](../../data/vertical-slice/bay-ridge-block-6049/README.md) |
-| [NYC PLUTO](nyc-pluto.md) | NYC Department of City Planning | NYC Open Data, no restrictions on use | 26v2, retrieved 2026-10-18 | [Block 6049 extract](../../data/vertical-slice/bay-ridge-block-6049/README.md) |
-| [OpenStreetMap vector tiles](openstreetmap-openfreemap.md) | OpenStreetMap contributors, via OpenMapTiles and OpenFreeMap | ODbL 1.0 (data), CC-BY 4.0 (schema) | Live planet build named by the TileJSON; fixture `20261214_190122_pt`, retrieved 2026-12-21 | [Godot city scale](../../apps/godot/README.md) |
+## Standing Rules for All Registered Sources
+1. **Cost:** `$0.00` only (no paid tiers, API keys, or credit cards without separate approval).
+2. **Fixture-first & outage-resilient:** Each feature ships with a versioned, dated local fixture checked into the repo so gameplay works immediately even when external providers are unreachable after page load.
+3. **Provenance labeling:** UI and docs explicitly label every shown number as **Measured**, **Inferred/Modeled**, or **Hypothetical**.
 
-## Adding a source
+## Approved Sources
 
-Add one page per source with: publisher, dataset URL and ID, licence and the text it requires, attribution text to show in the app's credits, version or retrieval date, the fields used and their units, known accuracy limits, and which extracts use it. Add a row above. A source whose licence is unclear is not used until the licence is confirmed.
+| Source | Used By | License / Terms | Cost | Approval | Integration Policy |
+|---|---|---|---|---|---|
+| **Open-Meteo Weather API** (`https://api.open-meteo.com/`) | Slice 2 (#1 Weather Butterfly-Effect Forker) | CC BY 4.0 (non-commercial free tier, attribution displayed on screen) | `$0.00` | Noah Dabney, 2026-12-29 (`2A` / "I agree") | Bundled dated global snapshot first (`Modeled from <date> Snapshot`); optional post-load single-batch (`12×6`) live refresh with silent fallback to bundled fixture. |
+| **NASA Exoplanet Archive** (`https://exoplanetarchive.ipac.caltech.edu/`) | Slice 1b (#5 Exoplanet Allometric Biomechanics) | Public Domain (NASA / Caltech IPAC, attribution displayed) | `$0.00` | Noah Dabney, 2026-12-29 (`2A` / "I agree") | Bundled curated versioned table first (separating measured gravity/radius/star class from modeled atmosphere defaults); optional post-load TAP search fallback. |
+| **NOAA ETOPO 2022 Global Relief** (`https://www.ncei.noaa.gov/products/etopo-global-relief-model`) | Slice 2b (#1 Weather Mountain Barrier / base terrain) | Public Domain (NOAA NCEI, attribution displayed) | `$0.00` | Noah Dabney, 2026-12-29 (`2A` / "I agree") | Pre-downsampled coarse static `96 × 48` elevation grid checked in as a versioned fixture (no runtime API calls). |
