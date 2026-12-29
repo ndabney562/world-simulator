@@ -1638,9 +1638,6 @@ body.fun-crisis-actions-open #powers button[data-verb="quarantine"] {
   body.fun-crisis-open #ruler-thumb::after {
     display: none !important;
   }
-  body.fun-crisis-open #nav-controls {
-    display: none !important;
-  }
   body.hud.host-open #ruler {
     bottom: calc(272px + env(safe-area-inset-bottom, 0px));
   }

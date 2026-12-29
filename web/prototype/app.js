@@ -1421,13 +1421,7 @@ loadSim(undefined, 20261213).then(sim => {
         return true;
       }
     }
-    if (!keepWorld && !sim.goals()) {
-      crisisSuspended = false;
-      plague.reset();
-      startOpeningOutbreak();
-      globalThis.worldSim?.hud?.syncFunCrisis?.();
-      return false;
-    }
+    // Keep the current world intact with Crisis suspended when keepWorld is requested or no sandbox was stashed.
     crisisSuspended = true;
     lastCrisisDay = plague.snapshot?.day ?? 0;
     syncCrisisBeacons(funCrisis?.viewModel?.());
@@ -1518,11 +1512,11 @@ document.getElementById('gameover-look').addEventListener('click', () => { gameo
 function onCast(power, lat, lon, cityId) {
   document.body.classList.remove('first-run');
   fx?.cast(power, lat, lon, cityId, plague.snapshot);
-  if ((power === 'outbreak' || power === 'disaster') && !globalThis.worldSim?.sim?.goals?.() && !funCrisis?.isSuspended?.()) {
+  if (!globalThis.worldSim?.sim?.goals?.() && !funCrisis?.isSuspended?.()) {
     const vm = funCrisis?.viewModel?.();
     if (vm?.status === 'active') {
       if (plague?.paused && (plague.snapshot?.day ?? 0) === 0 && !vm.lastEffect) plague.setRate(1);
-      funCrisis.applyWorldShock(power);
+      if (power === 'outbreak' || power === 'disaster') funCrisis.applyWorldShock(power);
     }
   }
   if (space.active || ccam.positionCartographic.height > 2.5e6) return;

@@ -103,9 +103,10 @@ async function runViewport(browser, baseUrl, { label, phone }) {
     `${label}: opening crisis is live at Day 0 without burning turns (day=${opening.day}, sick=${opening.inf}, cities=${opening.vm.infectedCities})`);
 
   const ovEarth = await boxOverlaps(page, [
-    '#search-bar', '#status', '#fun-crisis-card', '#discover-whisper', '#powers', '#readout', '#ruler', '#toast',
+    '#search-bar', '#status', '#nav-controls', '#fun-crisis-card', '#discover-whisper', '#powers', '#readout', '#ruler', '#toast',
   ]);
-  check(ovEarth.length === 0, `${label}: zero Earth HUD overlaps (${ovEarth.join(', ') || 'clean'})`);
+  check(ovEarth.length === 0, `${label}: zero Earth HUD overlaps including #nav-controls (${ovEarth.join(', ') || 'clean'})`);
+  check(await page.locator('#nav-controls').isVisible(), `${label}: #nav-controls stays visible and reachable on Earth`);
   await page.screenshot({ path: path.join(out, `fun-1-initial-${label}.png`) });
 
   // 2. Hospital (cure action) starts clock, keeps Earth actively infected (no Stable-0 desync!), then Quarantine spends 2nd AP
@@ -434,6 +435,35 @@ async function runViewport(browser, baseUrl, { label, phone }) {
   await ctx.close();
 }
 
+async function runCampaignToSandboxCheck(browser, baseUrl) {
+  const ctx = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  const u = new URL(baseUrl);
+  u.searchParams.set('side', 'order');
+  await page.goto(u.href, { waitUntil: 'load' });
+  await page.waitForFunction(() => globalThis.worldSim && worldSim.plague && worldSim.hud && worldSim.goals?.side === 'order', null, { timeout: 60000 });
+  await page.evaluate(() => {
+    worldSim.sim.step(40);
+    worldSim.plague.refresh();
+    worldSim.goals.explore();
+    worldSim.hud.update();
+  });
+  await page.waitForTimeout(200);
+  const res = await page.evaluate(() => ({
+    day: worldSim.plague.snapshot.day,
+    suspended: worldSim.funCrisis.isSuspended(),
+    cardHidden: document.getElementById('fun-crisis-card')?.hidden ?? false,
+    beacons: worldSim.funCrisis.visibleBeacons(),
+  }));
+  check(
+    res.day >= 40 && res.suspended && res.cardHidden && res.beacons === 0 && errors.length === 0,
+    `direct ?side=order -> Free Sandbox keeps Day-40 world without wiping (${JSON.stringify(res)})`
+  );
+  await ctx.close();
+}
+
 const srv = await serve();
 const url = `http://127.0.0.1:${srv.address().port}/prototype/index.html`;
 let browser;
@@ -443,6 +473,7 @@ try {
   });
   await runViewport(browser, url, { label: 'iphone', phone: true });
   await runViewport(browser, url, { label: 'desktop', phone: false });
+  await runCampaignToSandboxCheck(browser, url);
 } finally {
   if (browser) await browser.close();
   srv.close();
