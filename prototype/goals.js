@@ -66,7 +66,7 @@ export function initGoals({sim, plague}) {
       el('div', {class: 'goals-actions'},
         el('button', {type: 'button', class: 'goals-primary', id: 'goals-replay', onclick: () => replay(state.side)}, 'Play again'),
         el('button', {type: 'button', class: 'goals-secondary', id: 'goals-switch', onclick: () => replay(state.side === 'order' ? 'disorder' : 'order')}, 'Switch side'),
-        el('button', {type: 'button', class: 'goals-link', id: 'goals-look', onclick: () => { end.hidden = true; explore(); }}, 'Continue in free sandbox'))));
+        el('button', {type: 'button', class: 'goals-link', id: 'goals-look', onclick: () => { end.hidden = true; explore({keepWorld: true}); }}, 'Continue in free sandbox'))));
   document.body.append(picker, end);
 
   // ---- power buttons: cost badges, hidden for the other side, greyed out when short ----
@@ -93,16 +93,27 @@ export function initGoals({sim, plague}) {
     badge.innerHTML = `<span class="goals-badge-ico" aria-hidden="true">${iconHtml(side, SIDES[side].icon)}</span>${SIDES[side].name}`;
   }
   function begin(side) {
+    if (!SIDES[side]) return;
     picker.hidden = true; end.hidden = true;
     const w = document.getElementById('welcome'); if (w) w.hidden = true;
     const g = document.getElementById('gameover'); if (g) g.hidden = true;
     store('worldsim.welcomed', '1');
-    if (!sim.campaignStart(side)) return;
+    const fromSandbox = !state.side && !sim.goals();
+    if (fromSandbox) {
+      globalThis.worldSim?.funCrisis?.stashSandbox?.();
+      if ((plague.snapshot?.infected ?? 0) > 0) plague.reset?.();
+    }
+    if (!sim.campaignStart(side)) {
+      if (fromSandbox) globalThis.worldSim?.funCrisis?.restoreSandbox?.();
+      return;
+    }
     state.side = side; state.ended = false; state.lastEvent = sim.snapshot().eventCount;
     document.body.dataset.campaign = side;
     panel.hidden = false;
     setBadge(side);
+    plague.setRate?.(1);
     if (side === 'order') plague.start?.();
+    globalThis.worldSim?.funCrisis?.syncBeacons?.();
     toast(SIDES[side].goal, 4000);
     update();
   }
@@ -119,18 +130,27 @@ export function initGoals({sim, plague}) {
     if (g.side === 'order') plague.start?.(true);
     update();
   }
-  function explore() {
+  function explore({keepWorld = false} = {}) {
     picker.hidden = true;
     const w = document.getElementById('welcome'); if (w) w.hidden = true;
     store('worldsim.welcomed', '1');
-    sim.campaignEnd();
+    const leavingCampaign = !!(state.side || sim.goals());
+    if (leavingCampaign) sim.campaignEnd();
     state.side = null; state.goals = null;
     delete document.body.dataset.campaign;
     panel.hidden = true;
     paintPowers(null);
+    if (leavingCampaign) globalThis.worldSim?.funCrisis?.restoreSandbox?.({keepWorld});
+    else globalThis.worldSim?.funCrisis?.syncBeacons?.();
   }
   function replay(side) {
-    if (plague.reset) { plague.reset(); begin(side); return; }
+    if (!SIDES[side]) return;
+    if (plague.reset) {
+      if (!state.side && !sim.goals()) globalThis.worldSim?.funCrisis?.stashSandbox?.();
+      plague.reset();
+      begin(side);
+      return;
+    }
     const u = new URL(location.href); u.searchParams.set('side', side); location.href = u.href;
   }
 

@@ -103,6 +103,7 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
   const labelColl = scene.primitives.add(new C.LabelCollection());
   const labels = Array.from({length: MAX_LABELS}, () => Object.assign(labelColl.add({show: false, text: ' ', font: '600 13px -apple-system, system-ui, sans-serif',
     fillColor: C.Color.WHITE, style: C.LabelStyle.FILL, showBackground: true, backgroundColor: LABEL_BG, backgroundPadding: new C.Cartesian2(8, 5), pixelOffset: new C.Cartesian2(0, -18),
+    horizontalOrigin: C.HorizontalOrigin.CENTER, verticalOrigin: C.VerticalOrigin.CENTER,
     disableDepthTestDistance: Number.POSITIVE_INFINITY}), {id: 0}));
   function placeLabel(p) {
     const name = shortName(p.id);
@@ -192,7 +193,11 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
     ui.speed.title = `${SPEED_LABELS[state.rate]} (tap to change)`;
     ui.speed.classList.toggle('paused', state.rate === 0);
   }
-  ui.speed.addEventListener('click', () => { state.rate = (state.rate + 1) % DAY_RATES.length; showSpeed(); });
+  ui.speed.addEventListener('click', () => {
+    state.rate = (state.rate + 1) % DAY_RATES.length;
+    if (state.rate > 0 && (state.snap.infected > 0 || state.snap.disasters > 0)) state.started = true;
+    showSpeed();
+  });
   showSpeed();
 
   // A cast lands on the real place nearest the tap (Rust decides; on open ocean the nearest coast or island).
@@ -302,7 +307,7 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
     Object.assign(state, {casts: [], started: false, acc: 0, collapsed: false});
     ui.feed.innerHTML = '';
     refresh();
-    for (const f of resetHooks) f();
+    for (const f of resetHooks) f('reset');
   }
   // Continue a saved game (ADR 0047): Rust replays the save; the layer redraws from the new state.
   // Returns sim.load's {ok} or {error}; a refused load leaves the running world as it was.
@@ -331,7 +336,7 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
       if (topDis >= 0) markCast('disaster', T.lat[topDis], T.lon[topDis], topDis + 1, 0);
     }
     refresh();
-    for (const f of resetHooks) f();
+    for (const f of resetHooks) f('resume');
     return r;
   }
   // Layers that keep their own copy of the world (streets.js) start over with it.
