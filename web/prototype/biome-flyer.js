@@ -26,7 +26,7 @@ function mixRgb(a, b, t) {
   return `rgb(${r}, ${g}, ${bl})`;
 }
 
-export function initBiomeFlyer({ container = document.body, evalFlyer, sfx = null, onClose = null } = {}) {
+export function initBiomeFlyer({ container = document.body, evalFlyer, plague = null, sfx = null, onClose = null } = {}) {
   const panel = document.createElement('section');
   panel.id = 'biome-flyer-panel';
   panel.setAttribute('aria-label', 'Biome Flyer Challenge');
@@ -141,7 +141,9 @@ export function initBiomeFlyer({ container = document.body, evalFlyer, sfx = nul
 
   let state = createFlyerChallengeState(evalFlyer);
   let isOpen = false;
+  let savedPlagueRate = null;
   let paused = false;
+  plague?.onReset?.(() => { savedPlagueRate = null; });
   let rafId = 0;
   let lastTs = 0;
   let simTime = 0;
@@ -533,6 +535,13 @@ export function initBiomeFlyer({ container = document.body, evalFlyer, sfx = nul
   function open() {
     if (isOpen) return;
     isOpen = true;
+    // Freeze the running world outbreak while the modal lab hides the crisis UI.
+    if (plague && !plague.paused) {
+      savedPlagueRate = plague.rate;
+      plague.setRate(0);
+    } else {
+      savedPlagueRate = null;
+    }
     panel.hidden = false;
     document.body.classList.add('biome-flyer-open');
     lastTs = 0;
@@ -546,6 +555,12 @@ export function initBiomeFlyer({ container = document.body, evalFlyer, sfx = nul
     panel.hidden = true;
     document.body.classList.remove('biome-flyer-open');
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    // Restore the exact pre-open speed on every close path without resuming a manually paused sim.
+    if (savedPlagueRate !== null && plague) {
+      const rate = savedPlagueRate;
+      savedPlagueRate = null;
+      plague.setRate(rate);
+    }
     if (notify && typeof onClose === 'function') onClose();
   }
 

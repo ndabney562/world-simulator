@@ -177,11 +177,37 @@ async function runViewport(browser, baseUrl, { label, phone }) {
     `${label}: Retry restores exact starting failure state (${JSON.stringify(retried)})`
   );
 
-  // 5. Close button returns cleanly to Earth Crisis Card
+  // 5. Close button returns cleanly to Earth Crisis Card and restores world rate
   await page.locator('#flyer-close').click();
   await page.waitForTimeout(200);
   check(await panel.isHidden() && await page.locator('#fun-crisis-card').isVisible(),
     `${label}: closing Biome Flyer restores Earth Crisis HUD cleanly`);
+
+  // 5b. Pause running outbreak while Biome Flyer is open, restore exact rate on close (and keep manual pause paused)
+  await page.evaluate(() => { worldSim.plague.setRate(1); worldSim.plague.start(true); });
+  await biomeBtn.click();
+  await page.waitForTimeout(100);
+  const pausedInLab = await page.evaluate(() => ({ paused: worldSim.plague.paused, rate: worldSim.plague.rate }));
+  await page.locator('#flyer-close').click();
+  await page.waitForTimeout(100);
+  const restoredRate = await page.evaluate(() => ({ paused: worldSim.plague.paused, rate: worldSim.plague.rate }));
+  check(pausedInLab.paused && !restoredRate.paused && restoredRate.rate === 1,
+    `${label}: Biome pauses running outbreak and restores exact speed on close (${JSON.stringify({ pausedInLab, restoredRate })})`);
+
+  await page.evaluate(() => worldSim.plague.setRate(0));
+  await biomeBtn.click();
+  await page.waitForTimeout(100);
+  await page.evaluate(() => worldSim.biomeFlyer.close({ notify: false }));
+  const stayedPaused = await page.evaluate(() => ({ paused: worldSim.plague.paused, rate: worldSim.plague.rate }));
+  check(stayedPaused.paused && stayedPaused.rate === 0,
+    `${label}: closing with notify:false never resumes a manually paused outbreak (${JSON.stringify(stayedPaused)})`);
+
+  // 5c. Opening pause respects a manual pause once day advances past Day 0
+  await page.evaluate(() => { worldSim.plague.reset(); worldSim.funCrisis.startOpeningOutbreak(); worldSim.sim.step(5); worldSim.plague.refresh(); worldSim.plague.setRate(0); });
+  await page.locator('[data-fun-action="public_alert"]').click();
+  const respectedPause = await page.evaluate(() => ({ paused: worldSim.plague.paused, day: worldSim.plague.snapshot.day }));
+  check(respectedPause.paused && respectedPause.day >= 5,
+    `${label}: mid-crisis manual pause at Day 5 stays paused on first crisis action (${JSON.stringify(respectedPause)})`);
 
   // 6. Pause/Play animation button works without aria-pressed
   await biomeBtn.click();

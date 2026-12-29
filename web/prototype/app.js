@@ -1202,6 +1202,9 @@ loadSim(undefined, 20261213).then(sim => {
     return CRISIS_HUBS[idx] || CRISIS_HUBS[0];
   }
   let openingPause = false;
+  document.getElementById('speed')?.addEventListener('click', e => {
+    if (e.isTrusted) openingPause = false;
+  });
   function startOpeningOutbreak({initial = false} = {}) {
     if (initial) {
       const askedSide = new URLSearchParams(location.search).get('side');
@@ -1223,7 +1226,7 @@ loadSim(undefined, 20261213).then(sim => {
   function triggerCrisisVisual(actionId, vm) {
     const hub = activeCrisisHub();
     // Auto-start only on the Day-0 opening pause; respect any mid-crisis manual pause.
-    if (openingPause && plague.paused) {
+    if (openingPause && plague.paused && (plague.snapshot?.day ?? 0) === 0 && (vm?.tick ?? 0) === 0) {
       plague.setRate(1);
       plague.start(true);
     }
@@ -1465,6 +1468,7 @@ loadSim(undefined, 20261213).then(sim => {
   });
   const biomeFlyer = initBiomeFlyer({
     evalFlyer: (g, rho) => sim.exo.eval(g, rho),
+    plague,
     sfx,
     onClose: () => { globalThis.worldSim?.hud?.update?.(); },
   });
