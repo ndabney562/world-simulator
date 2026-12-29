@@ -24,9 +24,16 @@ test('ADR 0054 fun-goals: all 4 world actions apply clamped deltas and enforce e
   state = q1.state;
   assert.equal(state.spreadRate, 0.65);
   assert.equal(state.trust, 0.67);
+  assert.equal(state.lastEffect.actionId, 'quarantine');
   assert.equal(state.lastEffect.spreadDelta, -0.35);
+  assert.equal(state.lastEffect.trustDelta, -0.08);
+  assert.equal(canTriggerAction(state, 'quarantine'), false);
 
-  // Blocked during ticks 1..3, available after tick 4
+  const blocked = applyWorldAction(state, 'quarantine');
+  assert.equal(blocked.applied, false);
+  assert.equal(blocked.reason, 'on_cooldown_or_invalid');
+  assert.equal(blocked.state, state);
+
   for (let i = 0; i < 3; i++) {
     state = stepCrisisTick(state, { infectedDelta: 0, curedDelta: 0 });
     assert.equal(canTriggerAction(state, 'quarantine'), false);
@@ -34,26 +41,66 @@ test('ADR 0054 fun-goals: all 4 world actions apply clamped deltas and enforce e
   state = stepCrisisTick(state, { infectedDelta: 0, curedDelta: 0 });
   assert.equal(canTriggerAction(state, 'quarantine'), true);
 
-  // 2. Vaccine Airlift, 3. Field Hospital, 4. Public Alert
+  // 2. Vaccine Airlift (cooldown 6), 3. Field Hospital (cooldown 5), 4. Public Alert (cooldown 3)
   const v = applyWorldAction(state, 'vaccine_airlift');
   assert.equal(v.applied, true);
   state = v.state;
+  assert.equal(state.lastEffect.actionId, 'vaccine_airlift');
+  assert.equal(state.lastEffect.recoveryDelta, 0.3);
+  assert.equal(state.cooldowns.vaccine_airlift, 6);
+  assert.equal(applyWorldAction(state, 'vaccine_airlift').applied, false);
+
   const f = applyWorldAction(state, 'field_hospital');
   assert.equal(f.applied, true);
   state = f.state;
+  assert.equal(state.lastEffect.actionId, 'field_hospital');
+  assert.equal(state.lastEffect.recoveryDelta, 0.25);
+  assert.equal(state.cooldowns.field_hospital, 5);
+  assert.equal(applyWorldAction(state, 'field_hospital').applied, false);
+
   const p = applyWorldAction(state, 'public_alert');
   assert.equal(p.applied, true);
   state = p.state;
+  assert.equal(state.lastEffect.actionId, 'public_alert');
+  assert.equal(state.lastEffect.spreadDelta, -0.2);
+  assert.equal(state.cooldowns.public_alert, 3);
+  assert.equal(applyWorldAction(state, 'public_alert').applied, false);
 
-  // Clamping: another quarantine clamps spreadRate at 0.1 and reports actual clamped delta
+  // Clamps: spreadRate floors at 0.1, recoveryRate caps at 2.0, trust caps at 1.0
   const q2 = applyWorldAction(state, 'quarantine');
   assert.equal(q2.applied, true);
   assert.equal(q2.state.spreadRate, 0.1);
   assert.equal(q2.state.lastEffect.spreadDelta, -0.15);
+
+  let highState = createCrisisState({ totalCities: 12, targetCuredRegions: 3 });
+  highState.recoveryRate = 1.9;
+  highState.trust = 0.95;
+  const vClamp = applyWorldAction(highState, 'vaccine_airlift');
+  assert.equal(vClamp.applied, true);
+  assert.equal(vClamp.state.recoveryRate, 2.0);
+  assert.equal(vClamp.state.trust, 1.0);
+  assert.equal(vClamp.state.lastEffect.recoveryDelta, 0.1);
+  assert.equal(vClamp.state.lastEffect.trustDelta, 0.05);
 });
 
-test('ADR 0054 fun-goals: rate-driven ticks reflect world actions and terminal states stay immutable', async () => {
+test('ADR 0054 fun-goals: exact win/loss boundaries, rate-driven ticks, and immutable terminal states', async () => {
   const { createCrisisState, stepCrisisTick, applyWorldAction } = await import(urlOf('web/prototype/fun-goals.js'));
+
+  // Exact win boundary: 2 cured stays active, 3 cured wins
+  let winBoundary = createCrisisState({ totalCities: 10, targetCuredRegions: 3 });
+  winBoundary = stepCrisisTick(winBoundary, { infectedDelta: 0, curedDelta: 2 });
+  assert.equal(winBoundary.status, 'active');
+  winBoundary = stepCrisisTick(winBoundary, { infectedDelta: 0, curedDelta: 1 });
+  assert.equal(winBoundary.status, 'won');
+
+  // Exact loss boundary: 4 of 10 infected stays active, 5 of 10 (50%) loses
+  let lossBoundary = createCrisisState({ totalCities: 10, targetCuredRegions: 3 });
+  lossBoundary = stepCrisisTick(lossBoundary, { infectedDelta: 3, curedDelta: 0 });
+  assert.equal(lossBoundary.infectedCities, 4);
+  assert.equal(lossBoundary.status, 'active');
+  lossBoundary = stepCrisisTick(lossBoundary, { infectedDelta: 1, curedDelta: 0 });
+  assert.equal(lossBoundary.infectedCities, 5);
+  assert.equal(lossBoundary.status, 'lost');
 
   // Untreated crisis loses from rate-driven spread
   let untreated = createCrisisState({ totalCities: 10, targetCuredRegions: 3 });
@@ -61,7 +108,6 @@ test('ADR 0054 fun-goals: rate-driven ticks reflect world actions and terminal s
     untreated = stepCrisisTick(untreated);
   }
   assert.equal(untreated.status, 'lost');
-  // Terminal state ignores subsequent ticks
   const afterLoss = stepCrisisTick(untreated, { curedDelta: 3, infectedDelta: -2 });
   assert.deepEqual(afterLoss, untreated);
   assert.equal(applyWorldAction(untreated, 'public_alert').applied, false);
