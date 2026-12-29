@@ -1,6 +1,6 @@
 # ADR 0053 — Godot front end: one deep slice
 
-- Status: Accepted
+- Status: Accepted (web freeze superseded by ADR 0054)
 - Date: 2026-12-20
 
 ## Context
