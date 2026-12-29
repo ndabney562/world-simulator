@@ -15,6 +15,7 @@ pub mod save;
 pub mod streets;
 
 use save::{LoadFailure, Op, Save};
+use ws_exo::{REFERENCE_FLYER, evaluate_flyer};
 use ws_sim::SimTime;
 use ws_sim::campaign::{Campaign, MAX_POINTS, Power, Side};
 use ws_sim::pathogen::Pathogen;
@@ -46,6 +47,10 @@ pub const OUTBREAK_DAYS: u32 = 120;
 /// days to next point, cure permille, day limit, days played, next hazard day (Order),
 /// days to eradication (Disorder, -1 when not counting down), outbreak cost, disaster cost, aid cost.
 pub const CAMPAIGN_LEN: usize = 13;
+/// Length of the exoplanet flyer evaluation buffer written by [`Session::write_exo_eval`]:
+/// verdict tag (0 airborne, 1 power_exceeded, 2 stall_exceeded, 3 both_exceeded),
+/// `v_min_ms`, `p_req_w`, `wing_loading_nm2`, `g_clamped`, `rho_clamped`.
+pub const EXO_LEN: usize = 6;
 /// [`Session::campaign_cast`] refusal: no campaign is running.
 pub const CAST_NO_CAMPAIGN: i32 = -4;
 /// [`Session::campaign_cast`] refusal: unknown power tag.
@@ -67,6 +72,8 @@ pub struct Session {
     load_buf: Vec<u8>,
     /// Static place table written by [`Session::write_places`].
     places_buf: Vec<f64>,
+    /// Last exoplanet Biome Flyer evaluation snapshot written by [`Session::write_exo_eval`].
+    exo_buf: [f64; EXO_LEN],
 }
 
 impl Session {
@@ -84,6 +91,7 @@ impl Session {
             save_buf: Vec::new(),
             load_buf: Vec::new(),
             places_buf: Vec::new(),
+            exo_buf: [0.0; EXO_LEN],
         }
     }
 
@@ -285,6 +293,21 @@ impl Session {
             ]);
         }
         &self.places_buf
+    }
+
+    /// Evaluates the Slice 1a calibrated reference flyer at `(g_earth, rho_air)` and stores
+    /// `[verdict_tag, v_min_ms, p_req_w, wing_loading_nm2, g_clamped, rho_clamped]` in `exo_buf`.
+    pub fn write_exo_eval(&mut self, g_earth: f64, rho_air: f64) -> &[f64] {
+        let out = evaluate_flyer(REFERENCE_FLYER, g_earth, rho_air);
+        self.exo_buf = [
+            f64::from(out.verdict as u8),
+            out.v_min_ms,
+            out.p_req_w,
+            out.wing_loading_nm2,
+            out.g_clamped,
+            out.rho_clamped,
+        ];
+        &self.exo_buf
     }
 
     /// Writes the name of country index `index` as UTF-8; returns its length, or 0 when unknown.
@@ -659,6 +682,19 @@ pub extern "C" fn ws_load() -> i32 {
     })
 }
 
+/// Evaluates the Slice 1a calibrated Biome Flyer at `(g_earth, rho_air)` and writes
+/// [`EXO_LEN`] `f64` values readable at [`ws_exo_ptr`].
+#[unsafe(no_mangle)]
+pub extern "C" fn ws_exo_eval(g_earth: f64, rho_air: f64) -> u32 {
+    with(|s| s.write_exo_eval(g_earth, rho_air).len() as u32)
+}
+
+/// Address of the Biome Flyer evaluation buffer written by the last [`ws_exo_eval`].
+#[unsafe(no_mangle)]
+pub extern "C" fn ws_exo_ptr() -> *const f64 {
+    with(|s| s.exo_buf.as_ptr())
+}
+
 /// Low 32 bits of the deterministic state hash.
 #[unsafe(no_mangle)]
 pub extern "C" fn ws_hash_lo() -> u32 {
@@ -1003,5 +1039,24 @@ mod tests {
         assert_eq!(s.write_place_name(paris), "Paris".len());
         assert_eq!(s.write_place_name(99_999), 0);
         assert_eq!(s.write_place_name(0), 0);
+    }
+
+    #[test]
+    fn exo_eval_writes_expected_buffer_and_clamps_invalid_inputs() {
+        let mut s = Session::new(1);
+        let earth = s.write_exo_eval(1.0, 1.225);
+        assert_eq!(earth.len(), EXO_LEN);
+        assert_eq!(earth[0], 0.0);
+        assert!((earth[2] - 20.0).abs() < 1e-9);
+        assert!((earth[1] - 7.5618).abs() < 1e-3);
+
+        let high_g = s.write_exo_eval(2.0, 1.225);
+        assert_eq!(high_g[0], 1.0);
+        assert!((high_g[2] - 56.5685).abs() < 1e-3);
+
+        let bad = s.write_exo_eval(f64::NAN, -1.0);
+        assert!(bad.iter().all(|v| v.is_finite()));
+        assert_eq!(bad[4], 2.0);
+        assert_eq!(bad[5], 0.05);
     }
 }

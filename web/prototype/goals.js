@@ -100,8 +100,11 @@ export function initGoals({sim, plague}) {
     store('worldsim.welcomed', '1');
     const fromSandbox = !state.side && !sim.goals();
     if (fromSandbox) {
-      globalThis.worldSim?.funCrisis?.stashSandbox?.();
-      if ((plague.snapshot?.infected ?? 0) > 0) plague.reset?.();
+      const stashed = !!globalThis.worldSim?.funCrisis?.stashSandbox?.();
+      const snap = plague.snapshot;
+      if (stashed || (snap?.day ?? 0) > 0 || (snap?.infected ?? 0) > 0 || (snap?.dead ?? 0) > 0 || (snap?.disasters ?? 0) > 0) {
+        plague.reset?.();
+      }
     }
     if (!sim.campaignStart(side)) {
       if (fromSandbox) globalThis.worldSim?.funCrisis?.restoreSandbox?.();

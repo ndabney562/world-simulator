@@ -4,6 +4,7 @@
 // the same Earth-fixed position, so the Earth dot, Moon and Sun sit where Cesium drew them.
 import * as THREE from 'three';
 import {loadSim} from './sim.js';
+import {initBiomeFlyer} from './biome-flyer.js';
 import {initPlague, spaceLayer} from './plague.js';
 import {initStreets} from './streets.js';
 import {initStreetBlock} from './street-block.js';
@@ -1200,6 +1201,10 @@ loadSim(undefined, 20261213).then(sim => {
     const idx = Math.min(vm?.curedRegions ?? 0, CRISIS_HUBS.length - 1);
     return CRISIS_HUBS[idx] || CRISIS_HUBS[0];
   }
+  let openingPause = false;
+  document.getElementById('speed')?.addEventListener('click', e => {
+    if (e.isTrusted) openingPause = false;
+  });
   function startOpeningOutbreak({initial = false} = {}) {
     if (initial) {
       const askedSide = new URLSearchParams(location.search).get('side');
@@ -1208,6 +1213,7 @@ loadSim(undefined, 20261213).then(sim => {
     if (sim.goals()) return;
     savedSandbox = null;
     crisisSuspended = false;
+    openingPause = true;
     const hub = CRISIS_HUBS[0];
     if ((plague.snapshot?.infected ?? 0) === 0) {
       sim.castOutbreak(hub.lat, hub.lon);
@@ -1219,8 +1225,12 @@ loadSim(undefined, 20261213).then(sim => {
   }
   function triggerCrisisVisual(actionId, vm) {
     const hub = activeCrisisHub();
-    if (plague.paused) plague.setRate(1);
-    plague.start(true);
+    // Auto-start only on the Day-0 opening pause; respect any mid-crisis manual pause.
+    if (openingPause && plague.paused && (plague.snapshot?.day ?? 0) === 0 && (vm?.tick ?? 0) === 0) {
+      plague.setRate(1);
+      plague.start(true);
+    }
+    openingPause = false;
     // Mid-crisis actions show live FX/SFX without wiping Earth's Rust outbreak to 0;
     // sim.aid() fires only when a region is actually cured in onRender.
     if (actionId === 'vaccine_airlift' || actionId === 'field_hospital') {
@@ -1273,12 +1283,15 @@ loadSim(undefined, 20261213).then(sim => {
         activeDepthLayer = 'earth';
         if (micro?.active) { micro.exit(true); syncEarthZoomBound(); requestAnimationFrame(syncEarthZoomBound); }
         if (space.active) exitSpace();
-        const cp = ccam.positionCartographic;
+        const centerPx = new C.Cartesian2(viewer.canvas.clientWidth / 2, viewer.canvas.clientHeight / 2);
+        const picked = !fromMicro && !fromSpace ? ccam.pickEllipsoid(centerPx, C.Ellipsoid.WGS84) : null;
+        const cp = picked ? C.Cartographic.fromCartesian(picked) : ccam.positionCartographic;
+        const camH = ccam.positionCartographic?.height ?? 1e7;
         const curLat = cp ? C.Math.toDegrees(cp.latitude) : OPENING_VIEW.lat;
         const curLon = cp ? C.Math.toDegrees(cp.longitude) : OPENING_VIEW.lon;
         const nearId = sim.nearestPlace(curLat, curLon);
         const nearP = nearId >= 1 ? plague.snapshot?.place(nearId) : null;
-        const onLand = !fromMicro && !fromSpace && (cp?.height ?? 1e7) < 1.5e6 && nearP
+        const onLand = !fromMicro && !fromSpace && camH < 1.5e6 && nearP
           && Math.hypot(nearP.lat - curLat, (nearP.lon - curLon) * Math.cos(curLat * Math.PI / 180)) < 0.45;
         const hub = activeCrisisHub();
         const tLat = onLand ? curLat : hub.lat;
@@ -1287,7 +1300,7 @@ loadSim(undefined, 20261213).then(sim => {
         const h = target.id === 'street'
           ? 180
           : Math.max(target.id === 'city' ? 1200 : 8e4, heightForWidth(width, ccam.frustum.fov, ccam.frustum.aspectRatio));
-        const pitch = C.Math.toRadians(target.id === 'region' ? -82 : target.id === 'city' ? -52 : -36);
+        const pitch = C.Math.toRadians(target.id === 'region' ? -90 : target.id === 'city' ? -52 : -36);
         const backDeg = target.id === 'region' ? 0 : (h / Math.tan(-pitch)) / R_EARTH * (180 / Math.PI);
         const dest = C.Cartesian3.fromDegrees(tLon, tLat - backDeg, h);
         const ori = {heading: 0, pitch, roll: 0};
@@ -1453,8 +1466,14 @@ loadSim(undefined, 20261213).then(sim => {
     funCrisis?.retry();
     syncCrisisBeacons(funCrisis?.viewModel?.());
   });
+  const biomeFlyer = initBiomeFlyer({
+    evalFlyer: (g, rho) => sim.exo.eval(g, rho),
+    plague,
+    sfx,
+    onClose: () => { globalThis.worldSim?.hud?.update?.(); },
+  });
   globalThis.worldSim = {
-    globeLook, spaceLook: look, spacePose, collision, sim, plague, streets, streetBlock, micro, fx, sfx, funCrisis,
+    globeLook, spaceLook: look, spacePose, collision, sim, plague, streets, streetBlock, micro, fx, sfx, funCrisis, biomeFlyer,
     get figure() { return figure; }, space, flyToL, enterSpace, exitSpace, focusSpaceObject, recenter,
     traversalState, setNavMode, toggleNavMode, get navMode() { return navMode; },
     depthLayer: () => syncDepthLayer(),

@@ -107,6 +107,23 @@ export function nearestPlace(table, lat, lon) {
   return best < 0 ? null : {id: best + 1, km: 6371 * 2 * Math.atan2(Math.sqrt(bd), Math.sqrt(1 - bd))};
 }
 
+// Exoplanet Biome Flyer (Slice 1a): mirrors EXO_LEN and FlyerVerdict in core/crates/ws-wasm/src/lib.rs.
+export const EXO_LEN = 6;
+export const EXO_VERDICTS = ['airborne', 'power_exceeded', 'stall_exceeded', 'both_exceeded'];
+export function parseExoSnapshot(a) {
+  if (!a || a.length < EXO_LEN) return null;
+  const verdict = EXO_VERDICTS[a[0]] ?? 'both_exceeded';
+  return {
+    verdict,
+    airborne: verdict === 'airborne',
+    vMinMs: a[1],
+    pReqW: a[2],
+    wingLoadingNm2: a[3],
+    gClamped: a[4],
+    rhoClamped: a[5],
+  };
+}
+
 // bytes: an ArrayBuffer / Uint8Array of ws_wasm.wasm (Node tests), or omitted to fetch it.
 export async function loadSim(bytes, seed = 1) {
   const src = bytes ?? await (await fetch(new URL('./sim/ws_wasm.wasm', import.meta.url))).arrayBuffer();
@@ -185,6 +202,13 @@ export async function loadSim(bytes, seed = 1) {
       // Unparsed view into wasm memory (valid until the next call), for the per-frame draw.
       view() { const n = x.ws_micro_snapshot(); return new Float64Array(mem(), x.ws_micro_snapshot_ptr(), n); },
       hash: () => (BigInt(x.ws_micro_hash_hi() >>> 0) << 32n) | BigInt(x.ws_micro_hash_lo() >>> 0),
+    },
+    // Slice 1a calibrated Biome Flyer solver (core/crates/ws-exo).
+    exo: {
+      eval(gEarth, rhoAir) {
+        const n = x.ws_exo_eval(Number(gEarth), Number(rhoAir));
+        return parseExoSnapshot(new Float64Array(mem(), x.ws_exo_ptr(), n));
+      },
     },
     // i32 exports arrive signed: make both halves unsigned before joining them into the u64.
     hash: () => (BigInt(x.ws_hash_hi() >>> 0) << 32n) | BigInt(x.ws_hash_lo() >>> 0),
