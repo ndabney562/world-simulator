@@ -59,6 +59,8 @@ export function createCrisisState({ totalCities = 12, targetCuredRegions = 3 } =
     spreadRate: 1.0,
     recoveryRate: 0.2,
     trust: 0.75,
+    spreadProgress: 0,
+    cureProgress: 0,
     cooldowns: {
       quarantine: 0,
       vaccine_airlift: 0,
@@ -81,11 +83,15 @@ export function applyWorldAction(state, actionId) {
     return { applied: false, reason: state?.status !== 'active' ? 'crisis_ended' : 'on_cooldown_or_invalid', state };
   }
   const action = WORLD_ACTIONS[actionId];
+  const nextSpread = Math.max(0.1, Number((state.spreadRate + action.spreadDelta).toFixed(3)));
+  const nextRecovery = Math.min(2.0, Math.max(0.0, Number((state.recoveryRate + action.recoveryDelta).toFixed(3))));
+  const nextTrust = Math.min(1.0, Math.max(0.0, Number((state.trust + action.trustDelta).toFixed(3))));
+
   const next = {
     ...state,
-    spreadRate: Math.max(0.1, Number((state.spreadRate + action.spreadDelta).toFixed(3))),
-    recoveryRate: Math.min(2.0, Math.max(0.0, Number((state.recoveryRate + action.recoveryDelta).toFixed(3)))),
-    trust: Math.min(1.0, Math.max(0.0, Number((state.trust + action.trustDelta).toFixed(3)))),
+    spreadRate: nextSpread,
+    recoveryRate: nextRecovery,
+    trust: nextTrust,
     cooldowns: {
       ...state.cooldowns,
       [actionId]: action.cooldownTicks,
@@ -94,9 +100,9 @@ export function applyWorldAction(state, actionId) {
       actionId,
       label: action.label,
       summary: action.summary,
-      spreadDelta: action.spreadDelta,
-      recoveryDelta: action.recoveryDelta,
-      trustDelta: action.trustDelta,
+      spreadDelta: Number((nextSpread - state.spreadRate).toFixed(3)),
+      recoveryDelta: Number((nextRecovery - state.recoveryRate).toFixed(3)),
+      trustDelta: Number((nextTrust - state.trust).toFixed(3)),
     },
   };
   return { applied: true, reason: null, state: next };
@@ -109,14 +115,30 @@ export function evaluateCrisisOutcome(state) {
   return 'active';
 }
 
-export function stepCrisisTick(state, { infectedDelta = 0, curedDelta = 0 } = {}) {
+export function stepCrisisTick(state, overrides = {}) {
+  if (!state || state.status !== 'active') return state;
+
   const nextCooldowns = {};
   for (const key of Object.keys(state.cooldowns)) {
     nextCooldowns[key] = Math.max(0, state.cooldowns[key] - 1);
   }
+
+  let spreadProgress = (state.spreadProgress ?? 0) + state.spreadRate * (1.2 - 0.3 * state.trust) * 0.35;
+  let cureProgress = (state.cureProgress ?? 0) + state.recoveryRate * (0.7 + 0.5 * state.trust) * 0.45;
+
+  const autoInfected = Math.floor(spreadProgress);
+  spreadProgress = Number((spreadProgress - autoInfected).toFixed(4));
+  const autoCured = Math.floor(cureProgress);
+  cureProgress = Number((cureProgress - autoCured).toFixed(4));
+
+  const infectedDelta = overrides.infectedDelta !== undefined ? overrides.infectedDelta : autoInfected;
+  const curedDelta = overrides.curedDelta !== undefined ? overrides.curedDelta : autoCured;
+
   const next = {
     ...state,
     tick: state.tick + 1,
+    spreadProgress,
+    cureProgress,
     infectedCities: Math.max(0, Math.min(state.totalCities, state.infectedCities + infectedDelta)),
     curedRegions: Math.max(0, state.curedRegions + curedDelta),
     cooldowns: nextCooldowns,
@@ -126,5 +148,7 @@ export function stepCrisisTick(state, { infectedDelta = 0, curedDelta = 0 } = {}
 }
 
 export function resolveScaleJump(scaleKey) {
-  return SCALE_JUMP_TARGETS[scaleKey] ?? null;
+  return Object.prototype.hasOwnProperty.call(SCALE_JUMP_TARGETS, scaleKey)
+    ? SCALE_JUMP_TARGETS[scaleKey]
+    : null;
 }
