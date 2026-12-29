@@ -23,6 +23,7 @@ import {BIO_SYSTEMS} from './bio-systems-rules.js';
 import {MATTER_TYPES} from './matter-rules.js';
 import {PATHOGEN_INFO, stopLFor} from './pathogen-rules.js';
 import {nearestStop, RAIL_DRAG_PX} from './hud-rules.js';
+import {createCrisisController, CRISIS_DAYS_PER_TICK} from './fun-crisis-controller.js';
 import {horizontalFov, heightForWidth, earthZoomCeiling, collisionQueryDue, guardCameraRotate, streetTilesetSettings} from './view-math.js';
 import {AREAS} from './streets-rules.js';
 
@@ -779,6 +780,7 @@ function enterLayer(layerId, opts = {}) {
     return true;
   }
   if (layerId === 'earth') {
+    const fromMicro = !!micro?.active;
     activeDepthLayer = 'earth';
     if (micro?.active) { micro.exit(true); syncEarthZoomBound(); requestAnimationFrame(syncEarthZoomBound); } // a rotate while in Body must not leave Earth past maxL (ADR 0052)
     if (space.active) {
@@ -789,7 +791,11 @@ function enterLayer(layerId, opts = {}) {
       syncHudTruth();
       return true;
     }
-    if (Number.isFinite(opts.L)) flyToL(clampLForLayer('earth', opts.L), !!opts.instant);
+    if (Number.isFinite(opts.L)) {
+      const targetL = clampLForLayer('earth', opts.L);
+      flyToL(targetL, !!opts.instant || fromMicro);
+      updateReadout(targetL);
+    }
     syncHudTruth();
     return true;
   }
@@ -805,7 +811,7 @@ function enterLayer(layerId, opts = {}) {
   if (layerId === 'body' && (prevLayer !== 'body' || opts.resetFraming)) micro.resetBodyFraming?.(); // a same-layer zoom keeps the organ the player framed
   const targetL = clampLForLayer(layerId, opts.L ?? layer.entryL);
   const snap = opts.instant ?? (prevLayer !== layerId);
-  micro.goDown(targetL, snap);
+  micro.goDown(targetL, snap, opts.microOverride || null);
   micro.syncHostCard?.();
   updateReadout(micro.active ? micro.state.L : targetL);
   syncHudTruth();
@@ -968,7 +974,25 @@ function drawLabels(L, camPos) {
 let lastT = performance.now(), streetSharp = -1, lastMicroStreetAt = 0;
 function frame(t) {
   const rawDt = Math.min(0.5, (t - lastT) / 1000), dt = Math.min(0.05, rawDt); lastT = t;
-  if (plague) plague.tick(fx?.hold()); // a hit-stop holds the sim clock for a beat
+  if (plague) {
+    plague.tick(fx?.hold()); // a hit-stop holds the sim clock for a beat
+    const curDay = plague.snapshot?.day ?? 0;
+    const inCampaignNow = !!globalThis.worldSim?.sim?.goals?.();
+    if (inCampaignNow !== wasInCampaign) {
+      wasInCampaign = inCampaignNow;
+      if (inCampaignNow) funCrisis?.syncBeacons?.();
+      else if (funCrisis?.hasStashedSandbox?.()) funCrisis.restoreSandbox();
+      else {
+        lastCrisisDay = curDay;
+        funCrisis?.syncBeacons?.();
+      }
+    }
+    if (funCrisis && !inCampaignNow && !funCrisis.isSuspended?.() && curDay - lastCrisisDay >= CRISIS_DAYS_PER_TICK) {
+      const steps = Math.min(Math.floor((curDay - lastCrisisDay) / CRISIS_DAYS_PER_TICK), 4);
+      lastCrisisDay += steps * CRISIS_DAYS_PER_TICK;
+      for (let i = 0; i < steps; i++) funCrisis.tick();
+    }
+  }
   fx?.frame(rawDt, space.active ? 'space' : micro?.active ? 'micro' : 'earth');
   if (tileset && !space.active && !micro?.active) {
     const hNow = Math.min(centreDist, ccam.positionCartographic?.height ?? 1e7);
@@ -1053,6 +1077,7 @@ function frame(t) {
     if (streets) streets.update(); // first, so the camera follows where the person is this frame
     syncStreetCamera();
     streetBlock?.update(streets?.areaId || 0, ccam.positionCartographic?.height ?? Infinity);
+    funCrisis?.applyOcclusion?.();
     const personL = micro ? micro.personFrame(rawDt) : null;
     figure?.frame(micro ? micro.person : -1, true, plague?.paused ? 0 : rawDt);
     updateReadout(personL ?? Math.min(DEPTH_LAYERS.earth.maxL, Math.max(EARTH_MIN_L, Math.log10(earthVisibleWidth(t)))));
@@ -1061,7 +1086,7 @@ function frame(t) {
   requestAnimationFrame(frame);
 }
 // ---------- plague layer (Rust planet sim via WebAssembly) ----------
-let plague = null, streets = null, streetBlock = null, micro = null, figure = null, fx = null;
+let plague = null, streets = null, streetBlock = null, micro = null, figure = null, fx = null, funCrisis = null, lastCrisisDay = 0, wasInCampaign = false;
 const spaceFrameHooks = [];
 const sfx = initSfx({button: muteButton()}); // synthesized sound (ADR 0049): starts on the first tap
 const plagueSpace = spaceLayer(THREE, sscene, C);
@@ -1092,9 +1117,344 @@ loadSim(undefined, 20261213).then(sim => {
   const spacePose = () => { const dist = distForL(space.L), c = zoomCentre(space.L).add(space.aim).add(space.pan); return {p: c.clone().addScaledVector(space.dir, -dist).toArray(), d: space.dir.toArray()}; };
   // Every cast reacts (ADR 0049 item 2): impact, mark, shake, hit-stop, sound, numbers, spread.
   fx = initFx({C, viewer, sfx, streets, plague, phone: PHONE});
-  plague.onReset(() => fx.clear());
+  const CRISIS_HUBS = [
+    {name: 'Lisbon', lat: 38.72, lon: -9.14},
+    {name: 'Las Palmas', lat: 28.12, lon: -15.44},
+    {name: 'London', lat: 51.51, lon: -0.13},
+    {name: 'Azores', lat: 37.74, lon: -25.67},
+    {name: 'Dublin', lat: 53.35, lon: -6.26},
+    {name: 'Dakar', lat: 14.72, lon: -17.47},
+  ];
+  const crisisPoints = viewer.scene.primitives.add(new C.PointPrimitiveCollection());
+  const crisisLabels = viewer.scene.primitives.add(new C.LabelCollection());
+  const crisisSlots = CRISIS_HUBS.map(h => {
+    const pos = C.Cartesian3.fromDegrees(h.lon, h.lat, 8000);
+    return {
+      hub: h,
+      pos,
+      wantDot: false,
+      wantLbl: false,
+      dot: crisisPoints.add({
+        show: false, position: pos, pixelSize: 13, color: C.Color.fromCssColorString('#f43f5e'),
+        outlineColor: C.Color.WHITE, outlineWidth: 2, disableDepthTestDistance: Number.POSITIVE_INFINITY,
+      }),
+      lbl: crisisLabels.add({
+        show: false, position: pos, text: `${h.name} · Cured`,
+        font: '600 13px -apple-system, system-ui, sans-serif', style: C.LabelStyle.FILL,
+        fillColor: C.Color.fromCssColorString('#a7f3d0'), showBackground: true,
+        backgroundColor: C.Color.fromCssColorString('rgba(6,44,32,0.92)'),
+        backgroundPadding: new C.Cartesian2(8, 5), pixelOffset: new C.Cartesian2(0, 22),
+        horizontalOrigin: C.HorizontalOrigin.CENTER, verticalOrigin: C.VerticalOrigin.CENTER,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+      }),
+    };
+  });
+  const COL_CURED = C.Color.fromCssColorString('#34d399');
+  const COL_CURED_TXT = C.Color.fromCssColorString('#a7f3d0');
+  const COL_CURED_BG = C.Color.fromCssColorString('rgba(6,44,32,0.92)');
+  const COL_CRISIS = C.Color.fromCssColorString('#f43f5e');
+  const COL_CRISIS_OUT = C.Color.fromCssColorString('#fde68a');
+  const COL_CRISIS_TXT = C.Color.fromCssColorString('#fecdd3');
+  const COL_CRISIS_BG = C.Color.fromCssColorString('rgba(68,12,24,0.92)');
+  let savedSandbox = null;
+  let restoringSandbox = false;
+  let crisisSuspended = false;
+  function applyCrisisOcclusion() {
+    const inCamp = !!sim.goals();
+    const h = viewer.camera.positionCartographic?.height ?? 1e7;
+    const hideAll = inCamp || crisisSuspended || h < 1.5e5;
+    const occ = hideAll ? null : new C.EllipsoidalOccluder(C.Ellipsoid.WGS84, viewer.camera.positionWC);
+    for (const s of crisisSlots) {
+      const vis = !hideAll && occ.isPointVisible(s.pos);
+      s.dot.show = vis && s.wantDot;
+      s.lbl.show = vis && s.wantLbl;
+    }
+  }
+  viewer.scene.preRender.addEventListener(applyCrisisOcclusion);
+  function syncCrisisBeacons(vm) {
+    const active = !!vm && !sim.goals() && !crisisSuspended;
+    const curedN = active ? Math.min(vm.curedRegions, crisisSlots.length) : 0;
+    const infN = active && vm.status !== 'won' ? Math.min(vm.infectedCities, crisisSlots.length - curedN) : 0;
+    const hasPlagueLabel = (plague.snapshot?.infected ?? 0) > 0;
+    for (let i = 0; i < crisisSlots.length; i++) {
+      const s = crisisSlots[i];
+      if (i < curedN) {
+        s.wantDot = true; s.dot.pixelSize = 13; s.dot.color = COL_CURED; s.dot.outlineColor = C.Color.WHITE;
+        s.wantLbl = true; s.lbl.text = `${s.hub.name} · Cured`; s.lbl.fillColor = COL_CURED_TXT; s.lbl.backgroundColor = COL_CURED_BG;
+      } else if (i < curedN + infN) {
+        s.wantDot = true; s.dot.pixelSize = 14; s.dot.color = COL_CRISIS; s.dot.outlineColor = COL_CRISIS_OUT;
+        // Primary infected hub already carries plague.js's centered "<City> · N sick" badge: never stack a duplicate label.
+        const showSecondaryLbl = i > curedN || !hasPlagueLabel;
+        s.wantLbl = showSecondaryLbl;
+        if (showSecondaryLbl) {
+          s.lbl.text = `${s.hub.name} · Crisis`; s.lbl.fillColor = COL_CRISIS_TXT; s.lbl.backgroundColor = COL_CRISIS_BG;
+        }
+      } else {
+        s.wantDot = false; s.wantLbl = false;
+      }
+    }
+    applyCrisisOcclusion();
+  }
+  function activeCrisisHub() {
+    const vm = funCrisis?.viewModel?.();
+    const idx = Math.min(vm?.curedRegions ?? 0, CRISIS_HUBS.length - 1);
+    return CRISIS_HUBS[idx] || CRISIS_HUBS[0];
+  }
+  function startOpeningOutbreak({initial = false} = {}) {
+    if (initial) {
+      const askedSide = new URLSearchParams(location.search).get('side');
+      if (askedSide && askedSide !== 'explore') return;
+    }
+    if (sim.goals()) return;
+    savedSandbox = null;
+    crisisSuspended = false;
+    const hub = CRISIS_HUBS[0];
+    if ((plague.snapshot?.infected ?? 0) === 0) {
+      sim.castOutbreak(hub.lat, hub.lon);
+    }
+    // Hold clock at Day 0 until the player makes their first move so load time never burns crisis days.
+    plague.setRate(0);
+    plague.refresh();
+    syncCrisisBeacons(funCrisis?.viewModel?.());
+  }
+  function triggerCrisisVisual(actionId, vm) {
+    const hub = activeCrisisHub();
+    if (plague.paused) plague.setRate(1);
+    plague.start(true);
+    // Mid-crisis actions show live FX/SFX without wiping Earth's Rust outbreak to 0;
+    // sim.aid() fires only when a region is actually cured in onRender.
+    if (actionId === 'vaccine_airlift' || actionId === 'field_hospital') {
+      fx.spawn('aid', hub.lat, hub.lon);
+      sfx.cast?.('aid');
+    } else {
+      fx.spawnQuarantine?.(hub.lat, hub.lon);
+      sfx.cast?.('calm');
+    }
+    plague.refresh();
+    syncCrisisBeacons(vm);
+  }
+  let prevCrisisStatus = 'active', prevCuredRegions = 0, prevInfectedCities = 1, lastSurgeTick = -1, endedSimDay = null;
+  funCrisis = createCrisisController({
+    onJump: target => {
+      if (!target) return;
+      if (target.id === 'planet') {
+        const fromMicro = !!micro?.active;
+        const lowEarth = (ccam.positionCartographic?.height ?? 1e7) < 2e6;
+        activeDepthLayer = 'earth';
+        if (micro?.active) { micro.exit(true); syncEarthZoomBound(); requestAnimationFrame(syncEarthZoomBound); }
+        if (space.active) exitSpace();
+        const heroH = PHONE ? 10.5e6 : OPENING_VIEW.height;
+        const heroL = PHONE ? 6.82 : 7.08;
+        const dest = C.Cartesian3.fromDegrees(OPENING_VIEW.lon, OPENING_VIEW.lat, heroH);
+        const ori = {heading: 0, pitch: -Math.PI / 2, roll: 0};
+        ccam.cancelFlight?.();
+        if (fromMicro || lowEarth) ccam.setView({destination: dest, orientation: ori});
+        else ccam.flyTo({destination: dest, orientation: ori, duration: 0.75});
+        streets?.update?.();
+        updateReadout(heroL);
+        syncHudTruth();
+        return;
+      }
+      if (target.id === 'cell') {
+        const vm = funCrisis?.viewModel?.();
+        const infectedHost = vm && vm.status !== 'won';
+        const hub = activeCrisisHub();
+        const cityId = sim.nearestPlace(hub.lat, hub.lon);
+        enterLayer(target.depthLayer, {
+          L: target.targetL,
+          instant: false,
+          microOverride: {city: cityId, health: infectedHost ? 1 : 0, manualHealth: infectedHost},
+        });
+        return;
+      }
+      if (target.id === 'region' || target.id === 'city' || target.id === 'street') {
+        const fromMicro = !!micro?.active;
+        const fromSpace = !!space.active;
+        activeDepthLayer = 'earth';
+        if (micro?.active) { micro.exit(true); syncEarthZoomBound(); requestAnimationFrame(syncEarthZoomBound); }
+        if (space.active) exitSpace();
+        const cp = ccam.positionCartographic;
+        const curLat = cp ? C.Math.toDegrees(cp.latitude) : OPENING_VIEW.lat;
+        const curLon = cp ? C.Math.toDegrees(cp.longitude) : OPENING_VIEW.lon;
+        const nearId = sim.nearestPlace(curLat, curLon);
+        const nearP = nearId >= 1 ? plague.snapshot?.place(nearId) : null;
+        const onLand = !fromMicro && !fromSpace && (cp?.height ?? 1e7) < 1.5e6 && nearP
+          && Math.hypot(nearP.lat - curLat, (nearP.lon - curLon) * Math.cos(curLat * Math.PI / 180)) < 0.45;
+        const hub = activeCrisisHub();
+        const tLat = onLand ? curLat : hub.lat;
+        const tLon = onLand ? curLon : hub.lon;
+        const width = 10 ** target.targetL;
+        const h = target.id === 'street'
+          ? 180
+          : Math.max(target.id === 'city' ? 1200 : 8e4, heightForWidth(width, ccam.frustum.fov, ccam.frustum.aspectRatio));
+        const pitch = C.Math.toRadians(target.id === 'region' ? -82 : target.id === 'city' ? -52 : -36);
+        const backDeg = target.id === 'region' ? 0 : (h / Math.tan(-pitch)) / R_EARTH * (180 / Math.PI);
+        const dest = C.Cartesian3.fromDegrees(tLon, tLat - backDeg, h);
+        const ori = {heading: 0, pitch, roll: 0};
+        const bigHop = fromMicro || fromSpace || !onLand || Math.abs(currentL - target.targetL) > 1.8;
+        ccam.cancelFlight?.();
+        if (bigHop) ccam.setView({destination: dest, orientation: ori});
+        else ccam.flyTo({destination: dest, orientation: ori, duration: 0.75});
+        streets?.update?.();
+        updateReadout(target.targetL);
+        syncHudTruth();
+        return;
+      }
+      enterLayer(target.depthLayer, {L: target.targetL, instant: false});
+    },
+    onRender: vm => {
+      let dirtyPlague = false;
+      if (!sim.goals() && !crisisSuspended) {
+        // Real region cure -> heal that hub in Rust, and keep next active hub live if crisis continues
+        if (vm.curedRegions > prevCuredRegions && vm.status === 'active') {
+          for (let i = prevCuredRegions; i < Math.min(vm.curedRegions, CRISIS_HUBS.length); i++) {
+            sim.aid(CRISIS_HUBS[i].lat, CRISIS_HUBS[i].lon);
+            fx.spawn('aid', CRISIS_HUBS[i].lat, CRISIS_HUBS[i].lon);
+          }
+          const nextHub = CRISIS_HUBS[Math.min(vm.curedRegions, CRISIS_HUBS.length - 1)];
+          if (nextHub) sim.castOutbreak(nextHub.lat, nextHub.lon);
+          dirtyPlague = true;
+        }
+        // New infected city -> seed a real Rust outbreak on the newly affected hub
+        if (vm.infectedCities > prevInfectedCities && vm.status === 'active') {
+          const curedN = Math.min(vm.curedRegions, CRISIS_HUBS.length);
+          for (let i = prevInfectedCities; i < vm.infectedCities; i++) {
+            const hub = CRISIS_HUBS[curedN + i];
+            if (hub) sim.castOutbreak(hub.lat, hub.lon);
+          }
+          dirtyPlague = true;
+        }
+        // Variant Surge -> real outbreak pulse + Rust outbreak seed on active hub (never spawnQuarantine)
+        if (vm.lastEvent?.kind === 'surge' && vm.lastEvent.tick !== lastSurgeTick) {
+          lastSurgeTick = vm.lastEvent.tick;
+          const hub = activeCrisisHub();
+          sim.castOutbreak(hub.lat, hub.lon);
+          fx.spawn('outbreak', hub.lat, hub.lon);
+          sfx.cast?.('outbreak');
+          dirtyPlague = true;
+        }
+        if (vm.status === 'won' && prevCrisisStatus !== 'won') {
+          endedSimDay = plague.snapshot?.day ?? 0;
+          const snap = plague.snapshot;
+          if (snap) {
+            for (let id = 1; id <= snap.placeCount; id++) {
+              const p = snap.place(id);
+              if (p && p.infected > 0) sim.aid(p.lat, p.lon);
+            }
+          }
+          for (const h of CRISIS_HUBS.slice(0, 3)) {
+            sim.aid(h.lat, h.lon);
+            fx.spawn('aid', h.lat, h.lon);
+          }
+          plague.setRate(0);
+          sfx.cast?.('aid');
+          dirtyPlague = true;
+        } else if (vm.status === 'lost' && prevCrisisStatus !== 'lost') {
+          endedSimDay = plague.snapshot?.day ?? 0;
+          const curedN = Math.min(vm.curedRegions, CRISIS_HUBS.length);
+          for (let i = curedN; i < CRISIS_HUBS.length; i++) {
+            sim.castOutbreak(CRISIS_HUBS[i].lat, CRISIS_HUBS[i].lon);
+          }
+          plague.setRate(0);
+          sfx.cast?.('outbreak');
+          dirtyPlague = true;
+        }
+      }
+      if (dirtyPlague) plague.refresh();
+      syncCrisisBeacons(vm);
+      prevCrisisStatus = vm.status;
+      prevCuredRegions = vm.curedRegions;
+      prevInfectedCities = vm.infectedCities;
+      globalThis.worldSim?.hud?.syncFunCrisis?.();
+    },
+  });
+  funCrisis.applyActionWithFx = actionId => {
+    const res = funCrisis.triggerAction(actionId);
+    if (res.applied) triggerCrisisVisual(actionId, funCrisis.viewModel());
+    return res;
+  };
+  function stashSandbox() {
+    if (savedSandbox || sim.goals()) return false;
+    const vm = funCrisis?.viewModel?.();
+    const hasSandboxWorld = (plague.snapshot?.day ?? 0) > 0
+      || (plague.snapshot?.infected ?? 0) > 0
+      || (plague.snapshot?.dead ?? 0) > 0
+      || (vm?.tick ?? 0) > 0
+      || (vm?.curedRegions ?? 0) > 0
+      || (vm && vm.status !== 'active');
+    if (!hasSandboxWorld) return false;
+    savedSandbox = {
+      bytes: sim.save(),
+      casts: plague.casts,
+      crisis: funCrisis.exportState(),
+      crisisSuspended,
+      lastCrisisDay,
+      prevCrisisStatus,
+      prevCuredRegions,
+      prevInfectedCities,
+      lastSurgeTick,
+      endedSimDay,
+      rate: plague.rate,
+    };
+    return true;
+  }
+  function restoreSandbox({keepWorld = false} = {}) {
+    const snap = savedSandbox;
+    savedSandbox = null;
+    wasInCampaign = !!sim.goals();
+    if (!keepWorld && snap) {
+      restoringSandbox = true;
+      const loaded = plague.resume(snap.bytes, snap.casts);
+      restoringSandbox = false;
+      if (!loaded?.error) {
+        crisisSuspended = !!snap.crisisSuspended;
+        lastCrisisDay = snap.lastCrisisDay;
+        prevCrisisStatus = snap.prevCrisisStatus;
+        prevCuredRegions = snap.prevCuredRegions;
+        prevInfectedCities = snap.prevInfectedCities;
+        lastSurgeTick = snap.lastSurgeTick;
+        endedSimDay = snap.endedSimDay;
+        plague.setRate(snap.rate);
+        funCrisis.restoreState(snap.crisis);
+        syncCrisisBeacons(funCrisis.viewModel());
+        globalThis.worldSim?.hud?.syncFunCrisis?.();
+        return true;
+      }
+    }
+    // Keep the current world intact with Crisis suspended when keepWorld is requested or no sandbox was stashed.
+    crisisSuspended = true;
+    lastCrisisDay = plague.snapshot?.day ?? 0;
+    syncCrisisBeacons(funCrisis?.viewModel?.());
+    globalThis.worldSim?.hud?.syncFunCrisis?.();
+    return false;
+  }
+  funCrisis.startOpeningOutbreak = startOpeningOutbreak;
+  funCrisis.stashSandbox = stashSandbox;
+  funCrisis.restoreSandbox = restoreSandbox;
+  funCrisis.hasStashedSandbox = () => !!savedSandbox;
+  funCrisis.isSuspended = () => crisisSuspended;
+  funCrisis.syncBeacons = () => syncCrisisBeacons(funCrisis.viewModel());
+  funCrisis.applyOcclusion = applyCrisisOcclusion;
+  funCrisis.reanchorClock = () => { lastCrisisDay = plague.snapshot?.day ?? 0; };
+  funCrisis.visibleBeacons = () => crisisSlots.filter(s => s.dot.show || s.lbl.show).length;
+  funCrisis.endedSimDay = () => endedSimDay;
+  funCrisis.daysSinceLastTick = () => Math.max(0, (plague.snapshot?.day ?? 0) - lastCrisisDay);
+  startOpeningOutbreak({initial: true});
+  plague.onReset(reason => {
+    fx.clear();
+    if (restoringSandbox) return;
+    lastCrisisDay = plague.snapshot?.day ?? 0;
+    prevCrisisStatus = 'active';
+    prevCuredRegions = 0;
+    prevInfectedCities = 1;
+    lastSurgeTick = -1;
+    endedSimDay = null;
+    crisisSuspended = reason === 'resume';
+    funCrisis?.retry();
+    syncCrisisBeacons(funCrisis?.viewModel?.());
+  });
   globalThis.worldSim = {
-    globeLook, spaceLook: look, spacePose, collision, sim, plague, streets, streetBlock, micro, fx, sfx,
+    globeLook, spaceLook: look, spacePose, collision, sim, plague, streets, streetBlock, micro, fx, sfx, funCrisis,
     get figure() { return figure; }, space, flyToL, enterSpace, exitSpace, focusSpaceObject, recenter,
     traversalState, setNavMode, toggleNavMode, get navMode() { return navMode; },
     depthLayer: () => syncDepthLayer(),
@@ -1140,13 +1500,25 @@ function onCollapse(s) {
   document.getElementById('gameover-text').textContent = `Day ${s.day}: ${fmtN(s.dead)} people died. The outbreak reached ${fmtN(s.placesReached)} places in ${s.countriesReached} countries on ${s.continentsReached} continents.`;
   gameover.hidden = false; document.getElementById('gameover-again').focus();
 }
-document.getElementById('gameover-again').addEventListener('click', () => { gameover.hidden = true; plague.reset(); toast('New world. Pick a power below.'); });
+document.getElementById('gameover-again').addEventListener('click', () => {
+  gameover.hidden = true;
+  plague.reset();
+  if (!globalThis.worldSim?.sim?.goals?.()) funCrisis?.startOpeningOutbreak?.();
+  toast('New world ready.');
+});
 document.getElementById('gameover-look').addEventListener('click', () => { gameover.hidden = true; });
 
 // After a cast from close in, pull back so the player sees it spread instead of a red street.
 function onCast(power, lat, lon, cityId) {
   document.body.classList.remove('first-run');
   fx?.cast(power, lat, lon, cityId, plague.snapshot);
+  if (!globalThis.worldSim?.sim?.goals?.() && !funCrisis?.isSuspended?.()) {
+    const vm = funCrisis?.viewModel?.();
+    if (vm?.status === 'active') {
+      if (plague?.paused && (plague.snapshot?.day ?? 0) === 0 && !vm.lastEffect) plague.setRate(1);
+      if (power === 'outbreak' || power === 'disaster') funCrisis.applyWorldShock(power);
+    }
+  }
   if (space.active || ccam.positionCartographic.height > 2.5e6) return;
   const nearStreet = streets?.active && streets.area && (streets.area.id === cityId
     || (streets.area.lat != null && C.Cartesian3.distance(C.Cartesian3.fromDegrees(streets.area.lon, streets.area.lat, 0), C.Cartesian3.fromDegrees(lon, lat, 0)) < 30000));

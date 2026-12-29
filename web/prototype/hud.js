@@ -7,6 +7,8 @@ import {nextStep} from './hud-rules.js';
 import {iconHtml} from './icons.js';
 import {BIO_SYSTEM_ORDER, BIO_SYSTEMS} from './bio-systems-rules.js';
 import {NON_HUMAN_MATTER_IDS, MATTER_TYPES} from './matter-rules.js';
+import {SCALE_JUMP_TARGETS, WORLD_ACTIONS} from './fun-goals.js';
+import {ACTION_ORDER, SCALE_ORDER} from './fun-crisis-controller.js';
 
 const narrow = () => matchMedia('(max-width:600px)').matches;
 
@@ -293,6 +295,267 @@ export function initHud(world = globalThis.worldSim) {
     quickRow.hidden = true;
     input.blur();
   };
+
+  // ---- ADR 0054 Fun-First Crisis Bar + Persistent 1-Tap Scale Strip ----
+  const installToolbarKeys = toolbar => {
+    if ('focusGroup' in HTMLElement.prototype) return;
+    const items = () => [...toolbar.querySelectorAll('button')];
+    const init = () => items().forEach((b, i) => { b.tabIndex = i === 0 ? 0 : -1; });
+    init();
+    toolbar.addEventListener('focusin', ({target}) => {
+      const list = items();
+      if (list.includes(target)) list.forEach(b => { b.tabIndex = b === target ? 0 : -1; });
+    });
+    toolbar.addEventListener('keydown', e => {
+      const list = items();
+      if (!list.length) return;
+      const rtl = getComputedStyle(toolbar).direction === 'rtl';
+      const idx = list.indexOf(document.activeElement);
+      if (idx < 0) return;
+      let nextIdx = -1;
+      if (e.key === 'ArrowRight') nextIdx = (idx + (rtl ? -1 : 1) + list.length) % list.length;
+      else if (e.key === 'ArrowLeft') nextIdx = (idx + (rtl ? 1 : -1) + list.length) % list.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = list.length - 1;
+      if (nextIdx >= 0) {
+        e.preventDefault();
+        list.forEach((b, i) => { b.tabIndex = i === nextIdx ? 0 : -1; });
+        list[nextIdx].focus();
+      }
+    });
+  };
+
+  const funCard = Object.assign(document.createElement('section'), {
+    id: 'fun-crisis-card', className: 'glass',
+  });
+  funCard.setAttribute('aria-label', 'Crisis response and scale jumps');
+  funCard.innerHTML = `
+    <div class="fc-head">
+      <span id="fun-crisis-badge" class="fc-title">CRISIS</span>
+      <span id="fun-crisis-goal" class="fc-goal">Cured 0/3 · Infected 1/6</span>
+      <span id="fun-crisis-ap" class="fc-ap" title="Response Action Points">AP ●●</span>
+      <button id="fun-crisis-toggle" class="fc-toggle" type="button" aria-expanded="true" aria-label="Toggle crisis actions">▾</button>
+    </div>
+    <div id="fun-crisis-body" class="fc-body">
+      <div class="fc-gauges" aria-label="Crisis metrics">
+        <div class="fc-gauge"><span class="fc-g-lbl">Spread</span><span class="fc-g-bar"><i id="fc-bar-spread" class="g-red"></i></span><b id="fc-val-spread">1.00×</b></div>
+        <div class="fc-gauge"><span class="fc-g-lbl">Cure</span><span class="fc-g-bar"><i id="fc-bar-cure" class="g-green"></i></span><b id="fc-val-cure">0.20×</b></div>
+        <div class="fc-gauge"><span class="fc-g-lbl">Trust</span><span class="fc-g-bar"><i id="fc-bar-trust" class="g-cyan"></i></span><b id="fc-val-trust">75%</b></div>
+      </div>
+      <div id="fun-crisis-actions" class="fc-actions" role="toolbar" focusgroup="toolbar wrap" aria-label="Crisis world actions"></div>
+      <p id="fun-crisis-effect" class="fc-effect" role="status">Spend Response AP to contain Lisbon and cure 3 regions.</p>
+      <div id="fun-crisis-outcome" class="fc-outcome" role="status" hidden>
+        <div class="fc-out-copy">
+          <strong id="fun-crisis-outcome-text"></strong>
+          <small id="fun-crisis-outcome-meta"></small>
+        </div>
+        <button id="fun-crisis-retry" type="button" class="fc-retry">Play Again</button>
+      </div>
+    </div>
+    <div id="fun-scale-bar" class="fc-scales" role="toolbar" focusgroup="toolbar wrap" aria-label="Jump to scale"></div>
+  `;
+  const fcBadge = funCard.querySelector('#fun-crisis-badge');
+  const fcAp = funCard.querySelector('#fun-crisis-ap');
+  const fcActions = funCard.querySelector('#fun-crisis-actions');
+  const fcScales = funCard.querySelector('#fun-scale-bar');
+  const fcGoal = funCard.querySelector('#fun-crisis-goal');
+  const fcEffect = funCard.querySelector('#fun-crisis-effect');
+  const fcOutcome = funCard.querySelector('#fun-crisis-outcome');
+  const fcOutcomeText = funCard.querySelector('#fun-crisis-outcome-text');
+  const fcOutcomeMeta = funCard.querySelector('#fun-crisis-outcome-meta');
+  const fcRetry = funCard.querySelector('#fun-crisis-retry');
+  const fcToggle = funCard.querySelector('#fun-crisis-toggle');
+  const fcBody = funCard.querySelector('#fun-crisis-body');
+  const fcBarSpread = funCard.querySelector('#fc-bar-spread');
+  const fcBarCure = funCard.querySelector('#fc-bar-cure');
+  const fcBarTrust = funCard.querySelector('#fc-bar-trust');
+  const fcValSpread = funCard.querySelector('#fc-val-spread');
+  const fcValCure = funCard.querySelector('#fc-val-cure');
+  const fcValTrust = funCard.querySelector('#fc-val-trust');
+
+  const SHORT_LABELS = {
+    quarantine: {title: 'Quarantine', cost: '1 AP', sub: '−0.35 Spread · −8% Trust'},
+    vaccine_airlift: {title: 'Vaccine', cost: '2 AP', sub: '+0.38 Cure · +12% Trust'},
+    field_hospital: {title: 'Hospital', cost: '1 AP', sub: '+0.25 Cure · +6% Trust'},
+    public_alert: {title: 'Alert', cost: '1 AP', sub: '−0.20 Spread · +5% Trust'},
+  };
+  const fcActionBtns = new Map();
+  for (const id of ACTION_ORDER) {
+    const meta = WORLD_ACTIONS[id];
+    const lbl = SHORT_LABELS[id] || {title: meta.label, cost: '1 AP', sub: ''};
+    const btn = Object.assign(document.createElement('button'), {
+      type: 'button', className: 'fc-act',
+    });
+    btn.dataset.funAction = id;
+    btn.title = `${meta.label} (${lbl.cost}): ${meta.summary}`;
+    btn.setAttribute('aria-disabled', 'false');
+    btn.innerHTML = `<span class="fc-act-top"><span class="fc-act-lbl">${lbl.title}</span><span class="fc-act-cost">${lbl.cost}</span></span><span class="fc-act-sub">${lbl.sub}</span><span class="fc-act-cd" hidden></span>`;
+    btn.addEventListener('click', () => {
+      if (btn.getAttribute('aria-disabled') === 'true') return;
+      const w = globalThis.worldSim || world;
+      const ctrl = w?.funCrisis;
+      if (!ctrl) return;
+      const res = ctrl.applyActionWithFx ? ctrl.applyActionWithFx(id) : ctrl.triggerAction(id);
+      if (res.applied) {
+        w?.sfx?.start?.();
+        syncFunCrisis();
+      }
+    });
+    fcActions.append(btn);
+    fcActionBtns.set(id, btn);
+  }
+
+  const fcScaleBtns = new Map();
+  for (const key of SCALE_ORDER) {
+    const t = SCALE_JUMP_TARGETS[key];
+    const btn = Object.assign(document.createElement('button'), {
+      type: 'button', className: 'fc-scale', textContent: t.label,
+    });
+    btn.dataset.funScale = key;
+    btn.addEventListener('click', e => {
+      closeSearch();
+      closeScalePop();
+      if (e.detail > 0) btn.blur(); // clear lingering pointer focus while preserving keyboard :focus-visible
+      const w = globalThis.worldSim || world;
+      if (w?.funCrisis) w.funCrisis.jumpTo(key);
+      else if (w?.enterLayer) w.enterLayer(t.depthLayer, {L: t.targetL, instant: false});
+      else if (w?.flyToL) w.flyToL(t.targetL);
+      update();
+    });
+    fcScales.append(btn);
+    fcScaleBtns.set(key, btn);
+  }
+  installToolbarKeys(fcActions);
+  installToolbarKeys(fcScales);
+
+  let fcCollapsedManual = false;
+  fcToggle.addEventListener('click', () => {
+    fcCollapsedManual = !fcCollapsedManual;
+    syncFunCrisis();
+    update();
+  });
+  fcRetry.addEventListener('click', () => {
+    const w = globalThis.worldSim || world;
+    fcCollapsedManual = false;
+    w?.plague?.reset?.();
+    w?.funCrisis?.startOpeningOutbreak?.();
+    syncFunCrisis();
+  });
+  document.body.append(funCard);
+
+  function syncFunCrisis() {
+    const w = globalThis.worldSim || world;
+    const ctrl = w?.funCrisis;
+    const vm = ctrl?.viewModel?.();
+    const inCampaign = !!(w?.goals?.side || document.body.dataset.campaign);
+    const suspended = !!ctrl?.isSuspended?.();
+    const hideCard = inCampaign || suspended;
+    funCard.hidden = hideCard;
+    const inSubView = document.body.classList.contains('micro') || document.body.classList.contains('space');
+    const ended = !!vm && vm.status !== 'active';
+    const collapseBody = inSubView || (fcCollapsedManual && !ended);
+    fcBody.hidden = collapseBody;
+    fcToggle.hidden = inSubView || ended;
+    fcToggle.setAttribute('aria-expanded', String(!collapseBody));
+    fcToggle.textContent = collapseBody ? '▸' : '▾';
+    funCard.classList.toggle('compact', collapseBody);
+    document.body.classList.toggle('fun-crisis-open', !hideCard && !collapseBody && !inSubView);
+    document.body.classList.toggle('fun-crisis-actions-open', !hideCard && !collapseBody && !inSubView && !ended);
+    if (hideCard) {
+      ctrl?.syncBeacons?.();
+      return;
+    }
+
+    if (vm) {
+      const shownCured = Math.min(vm.curedRegions, vm.targetCuredRegions);
+      const shownInf = Math.min(vm.infectedCities, vm.lossThreshold);
+      const dpt = vm.daysPerTick || 2;
+      const elapsed = ctrl?.daysSinceLastTick?.() ?? 0;
+      fcBadge.dataset.status = vm.status;
+      fcBadge.textContent = vm.status === 'won' ? 'VICTORY' : vm.status === 'lost' ? 'DEFEAT' : 'CRISIS';
+      const subViewName = document.body.classList.contains('space') ? 'Space' : 'Cell';
+      fcGoal.textContent = inSubView
+        ? `${subViewName} · ${shownCured}/${vm.targetCuredRegions} cured · Tap Planet`
+        : vm.status === 'won'
+          ? `${shownCured}/${vm.targetCuredRegions} regions saved`
+          : vm.status === 'lost'
+            ? `${shownInf}/${vm.lossThreshold} cities overwhelmed`
+            : `${shownCured}/${vm.targetCuredRegions} cured · ${shownInf}/${vm.lossThreshold} sick`;
+
+      fcAp.hidden = inSubView || ended;
+      if (!fcAp.hidden) {
+        const pips = '●'.repeat(vm.ap) + '○'.repeat(Math.max(0, vm.maxAp - vm.ap));
+        const regenDays = Math.max(1, vm.apRegenIn * dpt - elapsed);
+        fcAp.textContent = vm.ap < vm.maxAp ? `AP ${pips} · ${regenDays}d` : `AP ${pips}`;
+      }
+
+      // Live visual gauges for Spread, Cure, and Trust
+      const spreadPct = Math.min(100, Math.max(5, Math.round((vm.spreadRate / 1.5) * 100)));
+      const curePct = Math.min(100, Math.max(5, Math.round((vm.recoveryRate / 1.5) * 100)));
+      const trustPct = Math.min(100, Math.max(0, Math.round(vm.trust * 100)));
+      fcBarSpread.style.width = `${spreadPct}%`;
+      fcBarCure.style.width = `${curePct}%`;
+      fcBarTrust.style.width = `${trustPct}%`;
+      fcValSpread.textContent = `${vm.spreadRate.toFixed(2)}×`;
+      fcValSpread.classList.toggle('warn', !!vm.spreadOverloaded);
+      fcValCure.textContent = `${vm.recoveryRate.toFixed(2)}×`;
+      fcValTrust.textContent = `${trustPct}%`;
+
+      fcActions.hidden = ended;
+      fcEffect.hidden = ended;
+      for (const a of vm.actions) {
+        const b = fcActionBtns.get(a.id);
+        if (!b) continue;
+        b.setAttribute('aria-disabled', String(!a.ready));
+        const sub = b.querySelector('.fc-act-sub');
+        const cd = b.querySelector('.fc-act-cd');
+        const cdDays = a.cooldown > 0 ? Math.max(1, a.cooldown * dpt - elapsed) : 0;
+        const blockedMsg = cdDays > 0 ? `${cdDays}d wait` : a.insufficientAp ? `Need ${a.cost} AP` : '';
+        if (cd) {
+          cd.hidden = !blockedMsg;
+          cd.textContent = blockedMsg;
+        }
+        if (sub) sub.hidden = !!blockedMsg;
+      }
+      if (!ended) {
+        const alertMsg = vm.lastEvent?.message || (vm.spreadOverloaded ? 'Spread overloaded! Use Quarantine or Alert so cures hold.' : '');
+        fcEffect.classList.toggle('alert', !!alertMsg);
+        if (alertMsg) {
+          fcEffect.textContent = alertMsg;
+        } else if (vm.lastEffect) {
+          const parts = [];
+          if (vm.lastEffect.spreadDelta) parts.push(`Spread ${vm.lastEffect.spreadDelta > 0 ? '+' : ''}${vm.lastEffect.spreadDelta}`);
+          if (vm.lastEffect.recoveryDelta) parts.push(`Cure ${vm.lastEffect.recoveryDelta > 0 ? '+' : ''}${vm.lastEffect.recoveryDelta}`);
+          if (vm.lastEffect.trustDelta) parts.push(`Trust ${vm.lastEffect.trustDelta > 0 ? '+' : ''}${Math.round(vm.lastEffect.trustDelta * 100)}%`);
+          fcEffect.textContent = `${vm.lastEffect.label} · ${parts.join(' · ') || vm.lastEffect.summary}`;
+        } else {
+          fcEffect.textContent = 'Pick your first response to start the clock and save 3 regions.';
+        }
+      }
+      fcOutcome.hidden = !ended;
+      fcOutcome.dataset.status = vm.status;
+      if (ended) {
+        const simDay = ctrl?.endedSimDay?.() ?? (w?.plague?.snapshot?.day ?? 0);
+        fcOutcomeText.textContent = vm.status === 'won'
+          ? `Victory! ${shownCured}/${vm.targetCuredRegions} regions cured.`
+          : `Outbreak overwhelmed ${shownInf}/${vm.lossThreshold} cities.`;
+        fcOutcomeMeta.textContent = `Trust ${trustPct}% · Cure ${vm.recoveryRate.toFixed(2)}× · Day ${simDay}`;
+      }
+    }
+    const curL = parseFloat(readout.dataset.l || '7.1');
+    const curLayer = readout.dataset.layer || 'earth';
+    let activeKey = 'planet';
+    if (curLayer === 'cellular' || curLayer === 'quantum' || curLayer === 'body') activeKey = 'cell';
+    else if (curL <= 2.1) activeKey = 'street';
+    else if (curL <= 4.1) activeKey = 'city';
+    else if (curL <= 6.2) activeKey = 'region';
+    for (const [k, b] of fcScaleBtns) {
+      const on = k === activeKey;
+      b.classList.toggle('active', on);
+      if (on) b.setAttribute('aria-current', 'true');
+      else b.removeAttribute('aria-current');
+    }
+  }
   open.addEventListener('click', () => { if (bar.classList.contains('open')) closeSearch(); else openSearch(); });
   input.addEventListener('focus', () => { quickRow.hidden = false; });
   input.addEventListener('blur', () => setTimeout(() => { bar.classList.remove('open'); quickRow.hidden = true; }, 160));
@@ -377,9 +640,12 @@ export function initHud(world = globalThis.worldSim) {
       closeMenu();
       if (m === 'explore') {
         w?.goals?.explore?.();
+        update();
         toast('Free Sandbox active');
       } else {
         w?.goals?.replay?.(m);
+        w?.funCrisis?.syncBeacons?.();
+        update();
       }
     });
   }
@@ -389,6 +655,8 @@ export function initHud(world = globalThis.worldSim) {
     if (w?.goals?.side) w.goals.replay(w.goals.side);
     else {
       w?.plague?.reset?.();
+      w?.funCrisis?.startOpeningOutbreak?.();
+      syncFunCrisis();
       toast('Fresh world ready');
     }
   });
@@ -566,10 +834,16 @@ export function initHud(world = globalThis.worldSim) {
         if (on && changed) item.b.scrollIntoView?.({inline: 'center', block: 'nearest'});
       }
     }
-    let maxTopBot = 0;
+    let maxPreCrisis = Math.ceil(st.getBoundingClientRect().bottom);
     for (const el of [navControls, bioBar, $('streets-banner')]) {
       if (!shown(el)) continue;
-      maxTopBot = Math.max(maxTopBot, Math.ceil(el.getBoundingClientRect().bottom));
+      maxPreCrisis = Math.max(maxPreCrisis, Math.ceil(el.getBoundingClientRect().bottom));
+    }
+    document.documentElement.style.setProperty('--crisis-top', `${maxPreCrisis + 8}px`);
+    syncFunCrisis();
+    let maxTopBot = maxPreCrisis;
+    if (shown(funCard)) {
+      maxTopBot = Math.max(maxTopBot, Math.ceil(funCard.getBoundingClientRect().bottom));
     }
     const toastTop = maxTopBot > 0 ? `${maxTopBot + 8}px` : '';
     if (toastTop !== lastToastTop) {
@@ -585,7 +859,7 @@ export function initHud(world = globalThis.worldSim) {
   const mo = new MutationObserver(() => update());
   mo.observe(document.body, {attributes: true, attributeFilter: ['class']});
   for (const el of slot) if (el) mo.observe(el, {attributes: true, attributeFilter: ['hidden', 'data-health']});
-  return {update, setOpen, openMenu, closeMenu, openScalePop, closeScalePop, get state() { return last; }, get next() { return next.hidden ? '' : next.textContent; }};
+  return {update, syncFunCrisis, setOpen, openMenu, closeMenu, openScalePop, closeScalePop, get state() { return last; }, get next() { return next.hidden ? '' : next.textContent; }};
 }
 
 if (typeof document !== 'undefined') {

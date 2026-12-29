@@ -1022,7 +1022,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
   viewer.scene.canvas.addEventListener('pointerdown', grab, true);
   viewer.scene.canvas.addEventListener('wheel', grab, {capture: true, passive: true});
 
-  function goDown(L, instant) {
+  function goDown(L, instant, overrideArg = null) {
     L = Math.max(DEEP_MIN_L, L);
     cancelDescent();
     // Human scale (L >= -0.15) stays natively inside the real 3D Cesium street following a walking 3D human.
@@ -1065,7 +1065,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
       if (instant) M.L = L;
       return;
     }
-    const override = pickStreetOverride();
+    const override = overrideArg || pickStreetOverride();
     enterVirtual(L, instant, false, override);
   }
 
@@ -1104,7 +1104,7 @@ export function initMicro({THREE, renderer, C, viewer, sim, streets, plague, toa
     Object.assign(V, {
       id: override?.resident ?? pick.resident,
       health: override?.health ?? pick.health,
-      manualHealth: false,
+      manualHealth: !!override?.manualHealth,
       female: override?.female ?? pick.female,
       city: id,
       name: cityName(id),

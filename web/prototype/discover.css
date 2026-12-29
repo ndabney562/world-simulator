@@ -9,7 +9,7 @@
   text-align: center;
   pointer-events: none;
   z-index: 18;
-  transition: opacity 0.28s ease, bottom 0.25s ease;
+  transition: opacity 0.28s ease;
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.92), 0 0 2px rgba(0, 0, 0, 0.95);
 }
 
@@ -79,12 +79,12 @@ body.host-open.sv-open #discover-whisper {
 @media (max-width: 640px) {
   #discover-whisper,
   body.sv-open #discover-whisper {
-    width: calc(100vw - 56px);
+    width: calc(100vw - 76px);
     bottom: calc(100px + env(safe-area-inset-bottom, 0px));
   }
   body.host-open #discover-whisper,
   body.host-open.sv-open #discover-whisper {
-    bottom: calc(152px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(188px + env(safe-area-inset-bottom, 0px));
   }
   #discover-whisper .dw-head {
     display: flex;
