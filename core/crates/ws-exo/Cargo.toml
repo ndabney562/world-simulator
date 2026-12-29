@@ -1,0 +1,15 @@
+[package]
+name = "ws-exo"
+version = "0.1.0"
+description = "Deterministic exoplanet allometric biomechanics solver (Slice 1a: calibrated Biome Flyer)."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Pure-Rust port of musl libm (MIT), matching ws-math so WASM and native stay
+# bit-identical across platforms (Tier 1, ADR 0015).
+libm = "0.2.16"
+
+[lints]
+workspace = true

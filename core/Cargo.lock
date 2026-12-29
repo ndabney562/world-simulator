@@ -760,6 +760,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ws-exo"
+version = "0.1.0"
+dependencies = [
+ "libm",
+]
+
+[[package]]
 name = "ws-life"
 version = "0.1.0"
 dependencies = [
@@ -826,6 +833,7 @@ dependencies = [
 name = "ws-wasm"
 version = "0.1.0"
 dependencies = [
+ "ws-exo",
  "ws-sim",
 ]
 

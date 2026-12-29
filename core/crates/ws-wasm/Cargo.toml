@@ -10,6 +10,7 @@ publish.workspace = true
 crate-type = ["rlib", "cdylib"]
 
 [dependencies]
+ws-exo = { path = "../ws-exo" }
 ws-sim = { path = "../ws-sim" }
 
 [lints]

@@ -286,6 +286,7 @@ export function initHud(world = globalThis.worldSim) {
 
   const openSearch = () => {
     closeScalePop();
+    (globalThis.worldSim || world)?.biomeFlyer?.close?.({notify: false});
     bar.classList.add('open');
     quickRow.hidden = false;
     input.focus();
@@ -417,6 +418,7 @@ export function initHud(world = globalThis.worldSim) {
       closeScalePop();
       if (e.detail > 0) btn.blur(); // clear lingering pointer focus while preserving keyboard :focus-visible
       const w = globalThis.worldSim || world;
+      if (w?.biomeFlyer?.isOpen) w.biomeFlyer.close({notify: false});
       if (w?.funCrisis) w.funCrisis.jumpTo(key);
       else if (w?.enterLayer) w.enterLayer(t.depthLayer, {L: t.targetL, instant: false});
       else if (w?.flyToL) w.flyToL(t.targetL);
@@ -425,6 +427,21 @@ export function initHud(world = globalThis.worldSim) {
     fcScales.append(btn);
     fcScaleBtns.set(key, btn);
   }
+  const biomeBtn = Object.assign(document.createElement('button'), {
+    type: 'button', className: 'fc-scale', textContent: 'Biome',
+  });
+  biomeBtn.dataset.funScale = 'biome';
+  biomeBtn.setAttribute('aria-label', 'Open Biome Flyer Challenge');
+  biomeBtn.addEventListener('click', e => {
+    closeSearch();
+    closeScalePop();
+    if (e.detail > 0) biomeBtn.blur();
+    const w = globalThis.worldSim || world;
+    w?.biomeFlyer?.open?.();
+    update();
+  });
+  fcScales.append(biomeBtn);
+  fcScaleBtns.set('biome', biomeBtn);
   installToolbarKeys(fcActions);
   installToolbarKeys(fcScales);
 
@@ -545,7 +562,8 @@ export function initHud(world = globalThis.worldSim) {
     const curL = parseFloat(readout.dataset.l || '7.1');
     const curLayer = readout.dataset.layer || 'earth';
     let activeKey = 'planet';
-    if (curLayer === 'cellular' || curLayer === 'quantum' || curLayer === 'body') activeKey = 'cell';
+    if (w?.biomeFlyer?.isOpen) activeKey = 'biome';
+    else if (curLayer === 'cellular' || curLayer === 'quantum' || curLayer === 'body') activeKey = 'cell';
     else if (curL <= 2.1) activeKey = 'street';
     else if (curL <= 4.1) activeKey = 'city';
     else if (curL <= 6.2) activeKey = 'region';
@@ -613,6 +631,7 @@ export function initHud(world = globalThis.worldSim) {
 
   function openMenu() {
     closeScalePop();
+    (globalThis.worldSim || world)?.biomeFlyer?.close?.({notify: false});
     const w = $('welcome');
     if (w) w.hidden = true;
     syncMenu();
