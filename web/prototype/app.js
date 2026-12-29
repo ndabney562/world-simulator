@@ -987,7 +987,7 @@ function frame(t) {
         funCrisis?.syncBeacons?.();
       }
     }
-    if (funCrisis && !inCampaignNow && curDay - lastCrisisDay >= CRISIS_DAYS_PER_TICK) {
+    if (funCrisis && !inCampaignNow && !funCrisis.isSuspended?.() && curDay - lastCrisisDay >= CRISIS_DAYS_PER_TICK) {
       const steps = Math.min(Math.floor((curDay - lastCrisisDay) / CRISIS_DAYS_PER_TICK), 4);
       lastCrisisDay += steps * CRISIS_DAYS_PER_TICK;
       for (let i = 0; i < steps; i++) funCrisis.tick();
@@ -1156,10 +1156,13 @@ loadSim(undefined, 20261213).then(sim => {
   const COL_CRISIS_OUT = C.Color.fromCssColorString('#fde68a');
   const COL_CRISIS_TXT = C.Color.fromCssColorString('#fecdd3');
   const COL_CRISIS_BG = C.Color.fromCssColorString('rgba(68,12,24,0.92)');
+  let savedSandbox = null;
+  let restoringSandbox = false;
+  let crisisSuspended = false;
   function applyCrisisOcclusion() {
     const inCamp = !!sim.goals();
     const h = viewer.camera.positionCartographic?.height ?? 1e7;
-    const hideAll = inCamp || h < 1.5e5;
+    const hideAll = inCamp || crisisSuspended || h < 1.5e5;
     const occ = hideAll ? null : new C.EllipsoidalOccluder(C.Ellipsoid.WGS84, viewer.camera.positionWC);
     for (const s of crisisSlots) {
       const vis = !hideAll && occ.isPointVisible(s.pos);
@@ -1169,7 +1172,7 @@ loadSim(undefined, 20261213).then(sim => {
   }
   viewer.scene.preRender.addEventListener(applyCrisisOcclusion);
   function syncCrisisBeacons(vm) {
-    const active = !!vm && !sim.goals();
+    const active = !!vm && !sim.goals() && !crisisSuspended;
     const curedN = active ? Math.min(vm.curedRegions, crisisSlots.length) : 0;
     const infN = active && vm.status !== 'won' ? Math.min(vm.infectedCities, crisisSlots.length - curedN) : 0;
     const hasPlagueLabel = (plague.snapshot?.infected ?? 0) > 0;
@@ -1197,8 +1200,6 @@ loadSim(undefined, 20261213).then(sim => {
     const idx = Math.min(vm?.curedRegions ?? 0, CRISIS_HUBS.length - 1);
     return CRISIS_HUBS[idx] || CRISIS_HUBS[0];
   }
-  let savedSandbox = null;
-  let restoringSandbox = false;
   function startOpeningOutbreak({initial = false} = {}) {
     if (initial) {
       const askedSide = new URLSearchParams(location.search).get('side');
@@ -1206,6 +1207,7 @@ loadSim(undefined, 20261213).then(sim => {
     }
     if (sim.goals()) return;
     savedSandbox = null;
+    crisisSuspended = false;
     const hub = CRISIS_HUBS[0];
     if ((plague.snapshot?.infected ?? 0) === 0) {
       sim.castOutbreak(hub.lat, hub.lon);
@@ -1302,7 +1304,7 @@ loadSim(undefined, 20261213).then(sim => {
     },
     onRender: vm => {
       let dirtyPlague = false;
-      if (!sim.goals()) {
+      if (!sim.goals() && !crisisSuspended) {
         // Real region cure -> heal that hub in Rust, and keep next active hub live if crisis continues
         if (vm.curedRegions > prevCuredRegions && vm.status === 'active') {
           for (let i = prevCuredRegions; i < Math.min(vm.curedRegions, CRISIS_HUBS.length); i++) {
@@ -1385,6 +1387,7 @@ loadSim(undefined, 20261213).then(sim => {
       bytes: sim.save(),
       casts: plague.casts,
       crisis: funCrisis.exportState(),
+      crisisSuspended,
       lastCrisisDay,
       prevCrisisStatus,
       prevCuredRegions,
@@ -1404,6 +1407,7 @@ loadSim(undefined, 20261213).then(sim => {
       const loaded = plague.resume(snap.bytes, snap.casts);
       restoringSandbox = false;
       if (!loaded?.error) {
+        crisisSuspended = !!snap.crisisSuspended;
         lastCrisisDay = snap.lastCrisisDay;
         prevCrisisStatus = snap.prevCrisisStatus;
         prevCuredRegions = snap.prevCuredRegions;
@@ -1413,22 +1417,28 @@ loadSim(undefined, 20261213).then(sim => {
         plague.setRate(snap.rate);
         funCrisis.restoreState(snap.crisis);
         syncCrisisBeacons(funCrisis.viewModel());
+        globalThis.worldSim?.hud?.syncFunCrisis?.();
         return true;
       }
     }
     if (!keepWorld && !sim.goals()) {
+      crisisSuspended = false;
       plague.reset();
       startOpeningOutbreak();
+      globalThis.worldSim?.hud?.syncFunCrisis?.();
       return false;
     }
+    crisisSuspended = true;
     lastCrisisDay = plague.snapshot?.day ?? 0;
     syncCrisisBeacons(funCrisis?.viewModel?.());
+    globalThis.worldSim?.hud?.syncFunCrisis?.();
     return false;
   }
   funCrisis.startOpeningOutbreak = startOpeningOutbreak;
   funCrisis.stashSandbox = stashSandbox;
   funCrisis.restoreSandbox = restoreSandbox;
   funCrisis.hasStashedSandbox = () => !!savedSandbox;
+  funCrisis.isSuspended = () => crisisSuspended;
   funCrisis.syncBeacons = () => syncCrisisBeacons(funCrisis.viewModel());
   funCrisis.applyOcclusion = applyCrisisOcclusion;
   funCrisis.reanchorClock = () => { lastCrisisDay = plague.snapshot?.day ?? 0; };
@@ -1436,15 +1446,16 @@ loadSim(undefined, 20261213).then(sim => {
   funCrisis.endedSimDay = () => endedSimDay;
   funCrisis.daysSinceLastTick = () => Math.max(0, (plague.snapshot?.day ?? 0) - lastCrisisDay);
   startOpeningOutbreak({initial: true});
-  plague.onReset(() => {
+  plague.onReset(reason => {
     fx.clear();
     if (restoringSandbox) return;
-    lastCrisisDay = 0;
+    lastCrisisDay = plague.snapshot?.day ?? 0;
     prevCrisisStatus = 'active';
     prevCuredRegions = 0;
     prevInfectedCities = 1;
     lastSurgeTick = -1;
     endedSimDay = null;
+    crisisSuspended = reason === 'resume';
     funCrisis?.retry();
     syncCrisisBeacons(funCrisis?.viewModel?.());
   });
@@ -1507,7 +1518,7 @@ document.getElementById('gameover-look').addEventListener('click', () => { gameo
 function onCast(power, lat, lon, cityId) {
   document.body.classList.remove('first-run');
   fx?.cast(power, lat, lon, cityId, plague.snapshot);
-  if ((power === 'outbreak' || power === 'disaster') && !globalThis.worldSim?.sim?.goals?.()) {
+  if ((power === 'outbreak' || power === 'disaster') && !globalThis.worldSim?.sim?.goals?.() && !funCrisis?.isSuspended?.()) {
     const vm = funCrisis?.viewModel?.();
     if (vm?.status === 'active') {
       if (plague?.paused && (plague.snapshot?.day ?? 0) === 0 && !vm.lastEffect) plague.setRate(1);

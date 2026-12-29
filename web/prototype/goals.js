@@ -111,6 +111,7 @@ export function initGoals({sim, plague}) {
     document.body.dataset.campaign = side;
     panel.hidden = false;
     setBadge(side);
+    plague.setRate?.(1);
     if (side === 'order') plague.start?.();
     globalThis.worldSim?.funCrisis?.syncBeacons?.();
     toast(SIDES[side].goal, 4000);

@@ -448,7 +448,9 @@ export function initHud(world = globalThis.worldSim) {
     const ctrl = w?.funCrisis;
     const vm = ctrl?.viewModel?.();
     const inCampaign = !!(w?.goals?.side || document.body.dataset.campaign);
-    funCard.hidden = inCampaign;
+    const suspended = !!ctrl?.isSuspended?.();
+    const hideCard = inCampaign || suspended;
+    funCard.hidden = hideCard;
     const inSubView = document.body.classList.contains('micro') || document.body.classList.contains('space');
     const ended = !!vm && vm.status !== 'active';
     const collapseBody = inSubView || (fcCollapsedManual && !ended);
@@ -457,9 +459,9 @@ export function initHud(world = globalThis.worldSim) {
     fcToggle.setAttribute('aria-expanded', String(!collapseBody));
     fcToggle.textContent = collapseBody ? '▸' : '▾';
     funCard.classList.toggle('compact', collapseBody);
-    document.body.classList.toggle('fun-crisis-open', !inCampaign && !collapseBody && !inSubView);
-    document.body.classList.toggle('fun-crisis-actions-open', !inCampaign && !collapseBody && !inSubView && !ended);
-    if (inCampaign) {
+    document.body.classList.toggle('fun-crisis-open', !hideCard && !collapseBody && !inSubView);
+    document.body.classList.toggle('fun-crisis-actions-open', !hideCard && !collapseBody && !inSubView && !ended);
+    if (hideCard) {
       ctrl?.syncBeacons?.();
       return;
     }

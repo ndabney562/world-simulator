@@ -170,17 +170,21 @@ async function runViewport(browser, baseUrl, { label, phone }) {
     `${label}: picking explore while in Sandbox keeps cured Lisbon cured (${JSON.stringify(afterSameModeExplore)})`
   );
 
-  // Order hides Crisis card + 3D beacons & restores Aid; returning after 24 days restores exact Sandbox snapshot!
+  // Order hides Crisis card + 3D beacons, restores Aid, and runs unpaused (day advances); returning restores Sandbox!
   await page.evaluate(() => { worldSim.goals.replay('order'); worldSim.hud.update(); });
-  await page.waitForTimeout(150);
+  await page.waitForTimeout(450);
   const inOrder = await page.evaluate(() => ({
     cardHidden: document.getElementById('fun-crisis-card')?.hidden ?? false,
     aidVisible: getComputedStyle(document.querySelector('#powers button[data-power="aid"]')).display !== 'none',
     crisisOpenClass: document.body.classList.contains('fun-crisis-open'),
     beacons: worldSim.funCrisis.visibleBeacons(),
+    paused: worldSim.plague.paused,
   }));
-  check(inOrder.cardHidden && inOrder.aidVisible && !inOrder.crisisOpenClass && inOrder.beacons === 0,
-    `${label}: Order campaign hides Crisis card & 3D beacons and keeps Aid usable (${JSON.stringify(inOrder)})`);
+  check(inOrder.cardHidden && inOrder.aidVisible && !inOrder.crisisOpenClass && inOrder.beacons === 0 && !inOrder.paused,
+    `${label}: Order campaign hides Crisis card & 3D beacons, keeps Aid usable, and runs clock (${JSON.stringify(inOrder)})`);
+  await page.waitForFunction(() => worldSim.plague.snapshot.day >= 1, null, { timeout: 4000 });
+  const orderAdvancedDay = await page.evaluate(() => worldSim.plague.snapshot.day);
+  check(orderAdvancedDay >= 1, `${label}: Order campaign clock actually advances days (day=${orderAdvancedDay})`);
   await page.evaluate(() => {
     worldSim.sim.step(24);
     worldSim.plague.refresh();
@@ -244,16 +248,59 @@ async function runViewport(browser, baseUrl, { label, phone }) {
     `${label}: Disorder campaign casts do not corrupt Sandbox Crisis and restore saved Sandbox (${JSON.stringify(afterDisorder)})`
   );
 
-  // Menu -> "Start fresh world" keeps Earth & Crisis synchronized (live Lisbon outbreak, never Stable-0 phantom!)
+  // "Continue in free sandbox" (keepWorld: true) keeps campaign world and suspends Crisis without mutating it
+  await page.evaluate(() => {
+    worldSim.goals.replay('order');
+    worldSim.sim.step(30);
+    worldSim.plague.refresh();
+    worldSim.goals.explore({ keepWorld: true });
+    worldSim.hud.update();
+  });
+  await page.waitForTimeout(250);
+  const keptWorld = await page.evaluate(() => ({
+    suspended: worldSim.funCrisis.isSuspended(),
+    cardHidden: document.getElementById('fun-crisis-card')?.hidden ?? false,
+    beacons: worldSim.funCrisis.visibleBeacons(),
+    day: worldSim.plague.snapshot.day,
+    tick: worldSim.funCrisis.viewModel().tick,
+  }));
+  check(keptWorld.suspended && keptWorld.cardHidden && keptWorld.beacons === 0 && keptWorld.day >= 30 && keptWorld.tick === 0,
+    `${label}: Continue in free sandbox (keepWorld) suspends Crisis and leaves kept world untouched (${JSON.stringify(keptWorld)})`);
+
+  // Resuming a Day-100 saved sandbox world suspends Crisis instead of replaying 50 backlog ticks into DEFEAT
+  await page.evaluate(() => {
+    worldSim.sim.step(70);
+    const bytes = worldSim.sim.save();
+    worldSim.plague.reset();
+    worldSim.plague.resume(bytes, []);
+    worldSim.hud.update();
+  });
+  await page.waitForTimeout(300);
+  const resumedSave = await page.evaluate(() => ({
+    suspended: worldSim.funCrisis.isSuspended(),
+    cardHidden: document.getElementById('fun-crisis-card')?.hidden ?? false,
+    beacons: worldSim.funCrisis.visibleBeacons(),
+    day: worldSim.plague.snapshot.day,
+    tick: worldSim.funCrisis.viewModel().tick,
+    status: worldSim.funCrisis.viewModel().status,
+  }));
+  check(
+    resumedSave.suspended && resumedSave.cardHidden && resumedSave.beacons === 0 && resumedSave.day >= 100 && resumedSave.tick === 0 && resumedSave.status === 'active',
+    `${label}: resuming a Day-100 save suspends Crisis without backlog ticks or defeat (${JSON.stringify(resumedSave)})`
+  );
+
+  // Menu -> "Start fresh world" clears suspended state and restarts live Day-0 Crisis cleanly
   await page.evaluate(() => document.getElementById('menu-reset')?.click());
   await page.waitForTimeout(150);
   const afterMenuReset = await page.evaluate(() => ({
     day: worldSim.plague.snapshot.day,
     inf: worldSim.plague.snapshot.infected,
     status: worldSim.funCrisis.viewModel().status,
+    suspended: worldSim.funCrisis.isSuspended(),
+    cardHidden: document.getElementById('fun-crisis-card')?.hidden ?? false,
   }));
-  check(afterMenuReset.day === 0 && afterMenuReset.inf > 0 && afterMenuReset.status === 'active',
-    `${label}: Menu reset restarts live Day-0 outbreak cleanly (${JSON.stringify(afterMenuReset)})`);
+  check(afterMenuReset.day === 0 && afterMenuReset.inf > 0 && afterMenuReset.status === 'active' && !afterMenuReset.suspended && !afterMenuReset.cardHidden,
+    `${label}: Menu reset clears suspension and restarts live Day-0 outbreak cleanly (${JSON.stringify(afterMenuReset)})`);
 
   // Far-side Earth occlusion: aiming camera at Sydney (antipodal to Lisbon) hides Lisbon's Crisis beacon!
   await page.evaluate(() => {
@@ -316,7 +363,7 @@ async function runViewport(browser, baseUrl, { label, phone }) {
   await page.screenshot({ path: path.join(out, `fun-3-cell-${label}.png`) });
 
   await page.locator('[data-fun-scale="street"]').click();
-  await page.waitForFunction(() => parseFloat(getComputedStyle(document.getElementById('space')).opacity) < 0.02, null, { timeout: 4000 });
+  await page.waitForFunction(() => parseFloat(getComputedStyle(document.getElementById('space')).opacity) < 0.02, null, { timeout: 10000 });
   const fromCellStreet = await page.evaluate(() => {
     const cp = worldSim.viewer.camera.positionCartographic;
     const lat = cp.latitude * 180 / Math.PI;

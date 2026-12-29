@@ -307,7 +307,7 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
     Object.assign(state, {casts: [], started: false, acc: 0, collapsed: false});
     ui.feed.innerHTML = '';
     refresh();
-    for (const f of resetHooks) f();
+    for (const f of resetHooks) f('reset');
   }
   // Continue a saved game (ADR 0047): Rust replays the save; the layer redraws from the new state.
   // Returns sim.load's {ok} or {error}; a refused load leaves the running world as it was.
@@ -336,7 +336,7 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
       if (topDis >= 0) markCast('disaster', T.lat[topDis], T.lon[topDis], topDis + 1, 0);
     }
     refresh();
-    for (const f of resetHooks) f();
+    for (const f of resetHooks) f('resume');
     return r;
   }
   // Layers that keep their own copy of the world (streets.js) start over with it.
