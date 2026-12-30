@@ -6,8 +6,12 @@
 
 /// Standard Earth surface gravitational acceleration (`m/s²`).
 pub const G0_MS2: f64 = 9.80665;
+/// Standard Earth baseline surface gravity (`Earth g`).
+pub const EARTH_G: f64 = 1.0;
 /// Standard Earth sea-level atmospheric density (`kg/m³`).
 pub const RHO0_KGM3: f64 = 1.225;
+/// Standard Earth barometric scale height (`m`) used for elevation-adjusted air density.
+pub const SCALE_HEIGHT_M: f64 = 8_500.0;
 /// Minimum allowed surface gravity (Earth `g` units).
 pub const G_MIN: f64 = 0.10;
 /// Maximum allowed surface gravity (Earth `g` units).
@@ -20,6 +24,90 @@ pub const RHO_MAX: f64 = 5.00;
 pub const START_G_EARTH: f64 = 2.0;
 /// Challenge starting atmospheric density (`kg/m³`), matching Earth sea level.
 pub const START_RHO_AIR: f64 = 1.225;
+
+/// Broad planetary habitability band derived from `(g_earth, rho_air)`.
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Habitability {
+    /// Surface gravity and atmospheric density support normal human/biosphere activity.
+    Breathable = 0,
+    /// Hypoxic thin atmosphere (`rho_air < 0.55 kg/m³`, comparable to >~6.8 km altitude).
+    ThinAir = 1,
+    /// Crushing sustained hypergravity (`g_earth > 1.80 g`).
+    Crushed = 2,
+    /// Both thin air and crushing gravity, or extreme vacuum/hypergravity limits.
+    Hostile = 3,
+}
+
+/// Active planetary gravity and sea-level atmospheric density governing the world simulation.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlanetEnvironment {
+    /// Surface gravity in Earth `g` units, clamped to `[G_MIN, G_MAX]`.
+    pub g_earth: f64,
+    /// Sea-level atmospheric density in `kg/m³`, clamped to `[RHO_MIN, RHO_MAX]`.
+    pub rho_air: f64,
+}
+
+impl PlanetEnvironment {
+    /// Baseline Earth sea-level environment (`1.0 g`, `1.225 kg/m³`).
+    pub const EARTH: Self = Self {
+        g_earth: EARTH_G,
+        rho_air: RHO0_KGM3,
+    };
+
+    /// Sanitizes and clamps `(g_earth, rho_air)` to valid planetary bounds,
+    /// falling back to [`PlanetEnvironment::EARTH`] on non-finite inputs.
+    #[must_use]
+    pub fn sanitized(g_earth: f64, rho_air: f64) -> Self {
+        let g = if g_earth.is_finite() {
+            g_earth
+        } else {
+            EARTH_G
+        }
+        .clamp(G_MIN, G_MAX);
+        let rho = if rho_air.is_finite() {
+            rho_air
+        } else {
+            RHO0_KGM3
+        }
+        .clamp(RHO_MIN, RHO_MAX);
+        Self {
+            g_earth: g,
+            rho_air: rho,
+        }
+    }
+
+    /// Quantized milligravity (`1.000 g` -> `1000`) for deterministic save/load and hashing.
+    #[must_use]
+    pub fn g_milli(self) -> u16 {
+        libm::round(self.g_earth * 1_000.0).clamp(100.0, 3_500.0) as u16
+    }
+
+    /// Quantized millidensity (`1.225 kg/m³` -> `1225`) for deterministic save/load and hashing.
+    #[must_use]
+    pub fn rho_milli(self) -> u16 {
+        libm::round(self.rho_air * 1_000.0).clamp(50.0, 5_000.0) as u16
+    }
+
+    /// Whether this environment matches the Earth baseline within `1e-6`.
+    #[must_use]
+    pub fn is_earth_baseline(self) -> bool {
+        (self.g_earth - EARTH_G).abs() < 1e-6 && (self.rho_air - RHO0_KGM3).abs() < 1e-6
+    }
+}
+
+/// Coupled planetary physics output combining biome flyer evaluation with world-sim effects.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlanetCoupling {
+    /// Sanitized planetary gravity and atmospheric density.
+    pub env: PlanetEnvironment,
+    /// Calibrated reference flyer evaluation under `env`.
+    pub flyer: FlyerOutcome,
+    /// Global habitability band under `env`.
+    pub habitability: Habitability,
+    /// Air-travel outbreak spread multiplier in permille (`1000` = Earth `1.00×`, `0` = grounded, max `1600`).
+    pub air_spread_permille: u32,
+}
 
 /// Flight viability verdict for a calibrated flyer at a given `(g, rho_air)` pair.
 #[repr(u8)]
@@ -140,6 +228,68 @@ pub fn evaluate_flyer(spec: FlyerSpec, g_earth: f64, rho_air: f64) -> FlyerOutco
     }
 }
 
+/// Computes local atmospheric density (`kg/m³`) at `elevation_m` meters above sea level
+/// using a standard exponential scale height ([`SCALE_HEIGHT_M`] = `8500 m`).
+///
+/// Non-finite inputs fall back to `(RHO0_KGM3, 0.0)`; results are clamped to `[RHO_MIN, RHO_MAX]`.
+#[must_use]
+pub fn air_density_at_elevation_m(sea_level_rho: f64, elevation_m: f64) -> f64 {
+    let base = if sea_level_rho.is_finite() {
+        sea_level_rho
+    } else {
+        RHO0_KGM3
+    }
+    .clamp(RHO_MIN, RHO_MAX);
+    let elev = if elevation_m.is_finite() {
+        elevation_m
+    } else {
+        0.0
+    }
+    .clamp(-500.0, 20_000.0);
+    if elev == 0.0 {
+        return base;
+    }
+    (base * libm::exp(-elev / SCALE_HEIGHT_M)).clamp(RHO_MIN, RHO_MAX)
+}
+
+/// Evaluates the coupled biome flyer outcome, global habitability band, and planetary
+/// air-travel spread multiplier (`0..=1600` permille; Earth baseline = exact `1000`) for
+/// `(g_earth, rho_air)`.
+#[must_use]
+pub fn evaluate_planet_coupling(g_earth: f64, rho_air: f64) -> PlanetCoupling {
+    let env = PlanetEnvironment::sanitized(g_earth, rho_air);
+    let flyer = evaluate_flyer(REFERENCE_FLYER, env.g_earth, env.rho_air);
+
+    let thin = env.rho_air < 0.55;
+    let crushed = env.g_earth > 1.80;
+    let extreme = env.rho_air < 0.15 || env.g_earth > 2.60;
+    let habitability = if (thin && crushed) || extreme {
+        Habitability::Hostile
+    } else if thin {
+        Habitability::ThinAir
+    } else if crushed {
+        Habitability::Crushed
+    } else {
+        Habitability::Breathable
+    };
+
+    let air_spread_permille = if env.is_earth_baseline() {
+        1_000
+    } else if env.rho_air <= 0.12 || env.g_earth >= 3.0 {
+        0
+    } else {
+        let lift_factor = libm::sqrt(env.rho_air / RHO0_KGM3) / libm::pow(env.g_earth, 1.25);
+        libm::round(lift_factor * 1_000.0).clamp(0.0, 1_600.0) as u32
+    };
+
+    PlanetCoupling {
+        env,
+        flyer,
+        habitability,
+        air_spread_permille,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -223,5 +373,40 @@ mod tests {
         let thin = evaluate_flyer(REFERENCE_FLYER, 1.0, 0.25);
         let dense = evaluate_flyer(REFERENCE_FLYER, 1.0, 2.5);
         assert!(thin.v_min_ms > dense.v_min_ms && thin.p_req_w > dense.p_req_w);
+    }
+
+    #[test]
+    fn planet_coupling_earth_identity_and_extremes() {
+        let earth = evaluate_planet_coupling(1.0, 1.225);
+        assert_eq!(earth.habitability, Habitability::Breathable);
+        assert_eq!(earth.air_spread_permille, 1_000);
+        assert_eq!(earth.flyer.verdict, FlyerVerdict::Airborne);
+
+        let high_g = evaluate_planet_coupling(2.0, 1.225);
+        assert_eq!(high_g.habitability, Habitability::Crushed);
+        assert!(high_g.air_spread_permille > 0 && high_g.air_spread_permille < 500);
+
+        let mars = evaluate_planet_coupling(0.38, 0.05);
+        assert_eq!(mars.habitability, Habitability::Hostile);
+        assert_eq!(mars.air_spread_permille, 0);
+
+        let everest = evaluate_planet_coupling(1.0, air_density_at_elevation_m(1.225, 8_849.0));
+        assert_eq!(everest.habitability, Habitability::ThinAir);
+        assert!((everest.env.rho_air - 0.432).abs() < 0.01);
+        assert!(everest.air_spread_permille < 700);
+
+        let titan = evaluate_planet_coupling(0.14, 5.0);
+        assert_eq!(titan.habitability, Habitability::Breathable);
+        assert_eq!(titan.air_spread_permille, 1_600);
+    }
+
+    #[test]
+    fn barometric_elevation_sanitizes_and_is_monotonic() {
+        assert!((air_density_at_elevation_m(1.225, 0.0) - 1.225).abs() < 1e-12);
+        let denver = air_density_at_elevation_m(1.225, 1_609.0);
+        let lapaz = air_density_at_elevation_m(1.225, 3_640.0);
+        let everest = air_density_at_elevation_m(1.225, 8_849.0);
+        assert!(1.225 > denver && denver > lapaz && lapaz > everest && everest >= RHO_MIN);
+        assert!((air_density_at_elevation_m(f64::NAN, f64::INFINITY) - RHO0_KGM3).abs() < 1e-12);
     }
 }

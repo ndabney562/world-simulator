@@ -40,6 +40,14 @@ pub enum Op {
         /// Disaster kind tag.
         kind: u8,
     },
+    /// Planetary gravity (`g_milli` = `g * 1000`) and sea-level air density (`rho_milli` = `rho * 1000`).
+    /// Consecutive `SetEnv` ops are merged so slider drags do not bloat saves.
+    SetEnv {
+        /// Gravity in milli-g (`100..=3500`, Earth = `1000`).
+        g_milli: u16,
+        /// Sea-level air density in g/m³ (`50..=5000`, Earth = `1225`).
+        rho_milli: u16,
+    },
 }
 
 /// Why a load was refused.
@@ -69,12 +77,21 @@ pub struct Save {
     pub ops: Vec<Op>,
 }
 
-/// Appends `op`, merging it into a previous step.
+/// Appends `op`, merging consecutive steps or consecutive environment edits.
 pub fn push(ops: &mut Vec<Op>, op: Op) {
-    if let (Op::Step(n), Some(Op::Step(last))) = (op, ops.last_mut()) {
-        *last = last.saturating_add(n);
-    } else {
-        ops.push(op);
+    match (op, ops.last_mut()) {
+        (Op::Step(n), Some(Op::Step(last))) => *last = last.saturating_add(n),
+        (
+            Op::SetEnv { g_milli, rho_milli },
+            Some(Op::SetEnv {
+                g_milli: lg,
+                rho_milli: lr,
+            }),
+        ) => {
+            *lg = g_milli;
+            *lr = rho_milli;
+        }
+        _ => ops.push(op),
     }
 }
 
@@ -101,6 +118,11 @@ impl Save {
                 Op::Cast { power, place, kind } => {
                     let [lo, hi] = place.to_le_bytes();
                     out.extend_from_slice(&[4, power, lo, hi, kind]);
+                }
+                Op::SetEnv { g_milli, rho_milli } => {
+                    let [g0, g1] = g_milli.to_le_bytes();
+                    let [r0, r1] = rho_milli.to_le_bytes();
+                    out.extend_from_slice(&[5, g0, g1, r0, r1]);
                 }
             }
         }
@@ -140,6 +162,13 @@ impl Save {
                         power: b[0],
                         place: u16::from_le_bytes([b[1], b[2]]),
                         kind: b[3],
+                    }
+                }
+                5 => {
+                    let b = r.take(4)?;
+                    Op::SetEnv {
+                        g_milli: u16::from_le_bytes([b[0], b[1]]),
+                        rho_milli: u16::from_le_bytes([b[2], b[3]]),
                     }
                 }
                 _ => return Err(LoadFailure::Format),
@@ -197,8 +226,29 @@ mod tests {
             },
         );
         push(&mut ops, Op::End);
-        assert_eq!(ops.len(), 4);
+        push(
+            &mut ops,
+            Op::SetEnv {
+                g_milli: 1_500,
+                rho_milli: 1_225,
+            },
+        );
+        push(
+            &mut ops,
+            Op::SetEnv {
+                g_milli: 2_000,
+                rho_milli: 600,
+            },
+        );
+        assert_eq!(ops.len(), 5);
         assert_eq!(ops[1], Op::Step(3));
+        assert_eq!(
+            ops[4],
+            Op::SetEnv {
+                g_milli: 2_000,
+                rho_milli: 600,
+            }
+        );
         let save = Save {
             seed: 9,
             day: 3,
