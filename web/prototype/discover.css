@@ -27,6 +27,13 @@
   display: none;
 }
 
+/* Keep Earth and interactive subviews clean — never stack whisper essays over #host-card or the scale strip. */
+body.hud:not(.micro):not(.space) #discover-whisper,
+body.hud.host-open #discover-whisper,
+body.hud.scale-strip-bottom #discover-whisper {
+  display: none !important;
+}
+
 body.sv-open #discover-whisper {
   bottom: calc(146px + env(safe-area-inset-bottom, 0px));
 }

@@ -1,8 +1,7 @@
-/* Live World Physics & Biome Flyer Dock — integrated directly over the interactive 3D globe & Space.
+/* Minimal Planet Physics & Biome Flyer Bottom Drawer — leaves 65-80% of the live 3D globe open.
    Follows modern-web-guidance: native range sliders (separate vendor blocks, typed attr()/progress() fallback),
    native <progress> meters, color-scheme: dark + accent-color, compositor-only transitions, reduced motion. */
 
-/* Keep the 3D globe, top status, and 1-tap scale bar visible & interactive; only tuck bottom-overlapping controls. */
 body.biome-flyer-open #dock,
 body.biome-flyer-open #ruler,
 body.biome-flyer-open #next,
@@ -23,22 +22,22 @@ body.biome-flyer-open #resident {
   accent-color: var(--bf-accent);
 
   position: fixed;
-  right: 14px;
-  bottom: max(14px, env(safe-area-inset-bottom, 0px));
-  width: min(364px, calc(100vw - 24px));
-  max-height: calc(100dvh - 116px);
+  right: 16px;
+  bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  width: min(352px, calc(100vw - 16px));
+  max-height: calc(100dvh - 110px);
   overflow-y: auto;
   z-index: 24;
-  padding: 10px 12px 11px;
-  border-radius: 18px;
+  padding: 9px 11px;
+  border-radius: 16px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  background: rgba(9, 13, 24, 0.88);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(148, 197, 255, 0.24);
-  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  gap: 6px;
+  background: rgba(9, 13, 24, 0.94);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(148, 197, 255, 0.22);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.10);
   color: var(--ink, #f3f6fc);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
   scrollbar-width: thin;
@@ -51,162 +50,11 @@ body.biome-flyer-open #resident {
 .bf-head {
   flex: none;
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.bf-title-wrap {
-  display: flex;
   flex-direction: column;
-  gap: 3px;
-  min-inline-size: 0;
-  flex: 1;
+  gap: 4px;
 }
 
-.bf-head-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.bf-eyebrow {
-  margin: 0;
-  font-size: 10px;
-  font-weight: 850;
-  letter-spacing: 0.10em;
-  text-transform: uppercase;
-  color: var(--bf-accent);
-}
-
-.bf-location {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 7px;
-  border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 700;
-  color: #e0f2fe;
-  background: rgba(56, 189, 248, 0.16);
-  border: 1px solid rgba(56, 189, 248, 0.36);
-  white-space: nowrap;
-}
-
-.bf-provenance {
-  display: inline-flex;
-  align-self: flex-start;
-  align-items: center;
-  max-width: 100%;
-  padding: 1px 7px;
-  border-radius: 999px;
-  font-size: 9.5px;
-  font-weight: 650;
-  color: #fde68a;
-  background: rgba(245, 185, 66, 0.13);
-  border: 1px solid rgba(245, 185, 66, 0.32);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.bf-head-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex: none;
-}
-
-.bf-close,
-.bf-space-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-block-size: 32px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.20);
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--ink, #f3f6fc);
-  font-size: 11px;
-  font-weight: 750;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.bf-space-btn {
-  border-color: rgba(167, 139, 250, 0.48);
-  background: rgba(139, 92, 246, 0.20);
-  color: #ede9fe;
-}
-
-.bf-space-btn[hidden] {
-  display: none;
-}
-
-.bf-stage-wrap {
-  flex: none;
-  position: relative;
-  border-radius: 12px;
-  overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  background: #060b16;
-  block-size: 84px;
-}
-
-#flyer-canvas {
-  display: block;
-  inline-size: 100%;
-  block-size: 100%;
-}
-
-.bf-pause {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  min-block-size: 26px;
-  min-inline-size: 48px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  background: rgba(9, 13, 24, 0.78);
-  color: #e2e8f0;
-  font-size: 10px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.bf-badge-solved {
-  position: absolute;
-  top: 6px;
-  left: 6px;
-  padding: 2px 7px;
-  border-radius: 999px;
-  font-size: 9.5px;
-  font-weight: 850;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: #052e1e;
-  background: var(--bf-emerald);
-}
-
-.bf-badge-solved[data-verdict="stall_exceeded"] {
-  color: #1c1100;
-  background: var(--bf-amber);
-}
-
-.bf-badge-solved[data-verdict="power_exceeded"],
-.bf-badge-solved[data-verdict="both_exceeded"] {
-  color: #fff1f2;
-  background: rgba(244, 63, 94, 0.88);
-}
-
-.bf-badge-solved[hidden] {
-  display: none;
-}
-
-.bf-status-row {
-  flex: none;
+.bf-head-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -217,46 +65,49 @@ body.biome-flyer-open #resident {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   min-inline-size: 0;
-  flex: 1;
 }
 
 #flyer-verdict {
   display: inline-flex;
   align-items: center;
-  padding: 4px 8px;
-  border-radius: 8px;
-  font-size: 11px;
-  font-weight: 820;
+  max-inline-size: 100%;
+  padding: 3px 7px;
+  border-radius: 7px;
+  font-size: 10.5px;
+  font-weight: 850;
   letter-spacing: 0.02em;
-  background: rgba(244, 63, 94, 0.18);
-  border: 1px solid rgba(251, 113, 133, 0.48);
+  background: rgba(244, 63, 94, 0.20);
+  border: 1px solid rgba(251, 113, 133, 0.52);
   color: #fecdd3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 #flyer-verdict[data-verdict="airborne"] {
-  background: rgba(16, 185, 129, 0.18);
-  border-color: rgba(52, 211, 153, 0.56);
+  background: rgba(16, 185, 129, 0.20);
+  border-color: rgba(52, 211, 153, 0.58);
   color: #a7f3d0;
 }
 
 #flyer-verdict[data-verdict="stall_exceeded"] {
-  background: rgba(245, 158, 11, 0.18);
-  border-color: rgba(251, 191, 36, 0.54);
+  background: rgba(245, 158, 11, 0.20);
+  border-color: rgba(251, 191, 36, 0.56);
   color: #fde68a;
 }
 
 .bf-impact {
   display: inline-flex;
   align-items: center;
-  padding: 4px 7px;
-  border-radius: 8px;
-  font-size: 10.5px;
+  padding: 3px 6px;
+  border-radius: 7px;
+  font-size: 10px;
   font-weight: 750;
   font-variant-numeric: tabular-nums;
   background: rgba(16, 185, 129, 0.14);
-  border: 1px solid rgba(52, 211, 153, 0.36);
+  border: 1px solid rgba(52, 211, 153, 0.34);
   color: #a7f3d0;
   white-space: nowrap;
 }
@@ -273,53 +124,91 @@ body.biome-flyer-open #resident {
   color: #fecdd3;
 }
 
-#flyer-retry {
+.bf-location {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #bae6fd;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.30);
+  white-space: nowrap;
+}
+
+.bf-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   flex: none;
-  min-block-size: 32px;
-  padding: 4px 10px;
-  border-radius: 9px;
-  border: 0;
-  background: var(--bf-gold);
-  color: #140e00;
+}
+
+.bf-close,
+.bf-space-btn,
+#flyer-retry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 28px;
+  min-inline-size: 28px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink, #f3f6fc);
   font-size: 11px;
-  font-weight: 820;
+  font-weight: 800;
   cursor: pointer;
   white-space: nowrap;
 }
 
-.bf-coach {
-  flex: none;
-  margin: 0;
-  font-size: 11px;
-  line-height: 1.28;
-  color: rgba(226, 232, 240, 0.86);
+#flyer-retry {
+  border-color: rgba(245, 185, 66, 0.45);
+  background: rgba(245, 185, 66, 0.18);
+  color: #fde68a;
+  font-size: 13px;
+  padding: 0 7px;
+}
+
+.bf-space-btn {
+  min-block-size: 22px;
+  padding: 2px 8px;
+  border-color: rgba(167, 139, 250, 0.52);
+  background: rgba(139, 92, 246, 0.24);
+  color: #ede9fe;
+  font-size: 10px;
+}
+
+.bf-space-btn[hidden] {
+  display: none;
 }
 
 .bf-presets {
   flex: none;
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 4px;
-  overflow: visible;
 }
 
 .bf-preset {
-  flex: 1 0 auto;
-  min-block-size: 30px;
-  padding: 3px 8px;
+  min-block-size: 28px;
+  min-inline-size: 0;
+  padding: 3px 4px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.15);
   background: rgba(255, 255, 255, 0.06);
   color: rgba(226, 232, 240, 0.9);
   font-size: 10.5px;
   font-weight: 700;
   white-space: nowrap;
+  text-align: center;
   cursor: pointer;
 }
 
 .bf-preset.active {
-  background: rgba(56, 189, 248, 0.20);
-  border-color: rgba(56, 189, 248, 0.72);
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.74);
   color: #e0f2fe;
 }
 
@@ -327,11 +216,11 @@ body.biome-flyer-open #resident {
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 6px 9px;
-  border-radius: 12px;
+  gap: 2px;
+  padding: 5px 8px;
+  border-radius: 11px;
   background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .bf-slider-group {
@@ -348,13 +237,13 @@ body.biome-flyer-open #resident {
 }
 
 .bf-slider-head label {
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--ink, #f3f6fc);
 }
 
 .bf-slider-head output {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 800;
   color: var(--bf-accent);
   font-variant-numeric: tabular-nums;
@@ -362,8 +251,8 @@ body.biome-flyer-open #resident {
 
 /* Native range slider — custom track/thumb with separate vendor blocks */
 #biome-flyer-panel input[type="range"] {
-  --slider-track-size: 0.42rem;
-  --slider-thumb-size: 1.2rem;
+  --slider-track-size: 0.38rem;
+  --slider-thumb-size: 1.15rem;
   --slider-track-radius: 999px;
   --slider-thumb-radius: 50%;
   --slider-track-color: rgba(148, 163, 184, 0.34);
@@ -380,7 +269,7 @@ body.biome-flyer-open #resident {
 
   appearance: none;
   inline-size: 100%;
-  block-size: 2.05rem;
+  block-size: 1.85rem;
   margin: 0;
   padding: 0;
   border: 0;
@@ -447,7 +336,128 @@ body.biome-flyer-open #resident {
   outline-offset: 4px;
 }
 
-/* Live native <progress> telemetry meters (limit tick at 50% of max scale) */
+.bf-summary-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10px;
+  color: rgba(203, 213, 225, 0.84);
+  font-variant-numeric: tabular-nums;
+}
+
+.bf-summary-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-inline-size: 0;
+  flex: 1;
+}
+
+.bf-summary-text {
+  font-weight: 750;
+  color: #e2e8f0;
+  white-space: nowrap;
+}
+
+.bf-provenance {
+  font-size: 9.5px;
+  color: rgba(253, 230, 138, 0.84);
+  white-space: nowrap;
+}
+
+.bf-details-btn {
+  flex: none;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #cbd5e1;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.bf-details {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.bf-details[hidden] {
+  display: none !important;
+}
+
+.bf-stage-wrap {
+  flex: none;
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #060b16;
+  block-size: 68px;
+}
+
+#flyer-canvas {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.bf-pause {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  min-block-size: 24px;
+  min-inline-size: 46px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(9, 13, 24, 0.78);
+  color: #e2e8f0;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bf-badge-solved {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 850;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #052e1e;
+  background: var(--bf-emerald);
+}
+
+.bf-badge-solved[data-verdict="stall_exceeded"] {
+  color: #1c1100;
+  background: var(--bf-amber);
+}
+
+.bf-badge-solved[data-verdict="power_exceeded"],
+.bf-badge-solved[data-verdict="both_exceeded"] {
+  color: #fff1f2;
+  background: rgba(244, 63, 94, 0.88);
+}
+
+.bf-coach {
+  flex: none;
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.28;
+  color: rgba(226, 232, 240, 0.86);
+}
+
 .bf-meters {
   flex: none;
   display: grid;
@@ -459,10 +469,10 @@ body.biome-flyer-open #resident {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 5px 8px;
-  border-radius: 10px;
+  padding: 4px 7px;
+  border-radius: 9px;
   background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .bf-meter-head {
@@ -470,14 +480,14 @@ body.biome-flyer-open #resident {
   align-items: baseline;
   justify-content: space-between;
   gap: 4px;
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 700;
   color: rgba(203, 213, 225, 0.85);
   white-space: nowrap;
 }
 
 .bf-meter-val {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   color: var(--bf-emerald);
@@ -553,7 +563,7 @@ body.biome-flyer-open #resident {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 10px;
+  font-size: 9.5px;
   color: rgba(148, 163, 184, 0.9);
   font-variant-numeric: tabular-nums;
 }
@@ -576,10 +586,10 @@ body.biome-flyer-open #resident {
   background: rgba(56, 189, 248, 0.24);
 }
 
-/* Persistent World Physics HUD Pill (visible when planet physics != Earth OR a Space planet is focused) */
+/* Persistent World Physics HUD Pill (visible below top bar when custom physics active or Space planet focused) */
 #planet-physics-pill {
   position: fixed;
-  top: var(--physics-pill-top, 118px);
+  top: var(--physics-pill-top, 64px);
   left: var(--edge, 12px);
   z-index: 18;
   display: inline-flex;
@@ -640,42 +650,33 @@ body.biome-flyer-open #resident {
   display: none;
 }
 
+@media (max-width: 1260px) {
+  #biome-flyer-panel {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    bottom: calc(max(16px, env(safe-area-inset-bottom, 0px)) + 54px);
+    width: min(460px, calc(100vw - 16px));
+  }
+}
+
 @media (max-width: 600px) {
   #biome-flyer-panel {
     left: 8px;
     right: 8px;
-    bottom: max(22px, env(safe-area-inset-bottom, 0px));
+    transform: none;
+    bottom: calc(max(16px, env(safe-area-inset-bottom, 0px)) + 54px);
     width: auto;
-    max-height: 54dvh;
-    padding: 7px 10px 8px;
-    gap: 4px;
-    background: rgba(9, 13, 24, 0.96);
+    max-height: 56dvh;
+    padding: 8px 10px;
+    gap: 5px;
+    background: rgba(9, 13, 24, 0.98);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
 
   .bf-stage-wrap {
-    block-size: 64px;
-  }
-
-  .bf-coach {
-    font-size: 10.5px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  #biome-flyer-panel input[type="range"] {
-    block-size: 1.8rem;
-  }
-
-  .bf-controls {
-    padding: 4px 8px;
-    gap: 2px;
-  }
-
-  .bf-meter {
-    padding: 4px 7px;
+    block-size: 62px;
   }
 
   .bf-meter-head {
@@ -685,7 +686,7 @@ body.biome-flyer-open #resident {
   }
 
   .bf-preset {
-    padding: 3px 6px;
+    padding: 3px 2px;
     font-size: 10px;
     min-block-size: 28px;
   }
@@ -696,6 +697,7 @@ body.biome-flyer-open #resident {
   .bf-space-btn:hover,
   .bf-preset:not(.active):hover,
   .bf-pause:hover,
+  .bf-details-btn:hover,
   .pp-reset:hover {
     background: rgba(255, 255, 255, 0.15);
   }
@@ -703,18 +705,8 @@ body.biome-flyer-open #resident {
 
 @media (prefers-reduced-motion: no-preference) {
   .bf-close,
-  #flyer-retry {
+  #flyer-retry,
+  .bf-details-btn {
     transition: background 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
-  }
-}
-
-@media (pointer: coarse) {
-  .bf-close,
-  .bf-space-btn,
-  #flyer-retry {
-    min-block-size: 36px;
-  }
-  .bf-preset {
-    min-block-size: 32px;
   }
 }

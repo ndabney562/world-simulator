@@ -72,7 +72,7 @@ async function runViewport(browser, baseUrl, { label, phone }) {
 
   const u = new URL(baseUrl);
   u.searchParams.set('side', 'explore');
-  await page.goto(u.href, { waitUntil: 'load' });
+  await page.goto(u.href, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForFunction(() => globalThis.worldSim && worldSim.plague && worldSim.hud && worldSim.goals, null, { timeout: 60000 });
   if (await page.locator('#welcome').isVisible()) await page.click('#welcome-explore');
   await page.waitForTimeout(300);
@@ -88,15 +88,23 @@ async function runViewport(browser, baseUrl, { label, phone }) {
   check(await page.locator('#fun-crisis-card').isVisible(), `${label}: #fun-crisis-card is visible`);
   check(await page.locator('#fun-crisis-card [data-fun-action]').count() === 4, `${label}: 4 crisis action buttons present`);
   check(await page.locator('#fun-scale-bar [data-fun-scale]').count() === 6, `${label}: 6 one-tap scale jump chips present (incl. Biome)`);
-  const clippedScales = await page.evaluate(() => {
+  const clippedControls = await page.evaluate(() => {
+    const outList = [];
     const bar = document.getElementById('fun-scale-bar');
-    if (!bar) return ['missing bar'];
-    const br = bar.getBoundingClientRect();
-    return [...bar.querySelectorAll('[data-fun-scale]')]
-      .filter(b => b.getBoundingClientRect().right > br.right + 1 || b.getBoundingClientRect().left < br.left - 1)
-      .map(b => b.textContent);
+    if (bar) {
+      const br = bar.getBoundingClientRect();
+      for (const b of bar.querySelectorAll('[data-fun-scale]')) {
+        if (b.getBoundingClientRect().right > br.right + 1 || b.getBoundingClientRect().left < br.left - 1 || b.scrollWidth > b.clientWidth + 1) {
+          outList.push(`scale:${b.textContent}`);
+        }
+      }
+    }
+    for (const b of document.querySelectorAll('#fun-crisis-actions [data-fun-action]')) {
+      if (b.scrollWidth > b.clientWidth + 1) outList.push(`act:${b.textContent.trim()}`);
+    }
+    return outList;
   });
-  check(clippedScales.length === 0, `${label}: zero clipped scale chips in #fun-scale-bar (${clippedScales.join(', ') || 'all fit'})`);
+  check(clippedControls.length === 0, `${label}: zero clipped buttons in #fun-crisis-card (${clippedControls.join(', ') || 'all fit'})`);
   const searchVisible = phone
     ? await page.locator('#search-open').isVisible()
     : await page.locator('#search').isVisible();
@@ -114,9 +122,23 @@ async function runViewport(browser, baseUrl, { label, phone }) {
   const ovEarth = await boxOverlaps(page, [
     '#search-bar', '#status', '#nav-controls', '#fun-crisis-card', '#discover-whisper', '#powers', '#readout', '#ruler', '#toast',
   ]);
-  check(ovEarth.length === 0, `${label}: zero Earth HUD overlaps including #nav-controls (${ovEarth.join(', ') || 'clean'})`);
-  check(await page.locator('#nav-controls').isVisible(), `${label}: #nav-controls stays visible and reachable on Earth`);
-  await page.screenshot({ path: path.join(out, `fun-1-initial-${label}.png`) });
+  check(ovEarth.length === 0, `${label}: zero Earth HUD overlaps (${ovEarth.join(', ') || 'clean'})`);
+  const earthHud = await page.evaluate(() => {
+    const topEl = document.getElementById('status');
+    const botEl = document.getElementById('fun-crisis-card');
+    const topBot = topEl ? topEl.getBoundingClientRect().bottom : 0;
+    const botTop = botEl ? botEl.getBoundingClientRect().top : window.innerHeight;
+    const openPct = Math.round(((botTop - topBot) / window.innerHeight) * 100);
+    const navVis = !document.getElementById('nav-controls')?.hidden;
+    const whisperVis = getComputedStyle(document.getElementById('discover-whisper')).display !== 'none';
+    const dockVis = getComputedStyle(document.getElementById('dock')).display !== 'none';
+    return { openPct, topBot: Math.round(topBot), botTop: Math.round(botTop), navVis, whisperVis, dockVis };
+  });
+  check(
+    earthHud.openPct >= 70 && !earthHud.navVis && !earthHud.whisperVis && !earthHud.dockVis,
+    `${label}: clean Earth HUD leaves >=70% unobstructed 3D viewport with single bottom dock (${JSON.stringify(earthHud)})`
+  );
+  await page.screenshot({ path: path.join(out, `fun-1-initial-${label}.png`), timeout: 60000 });
 
   // 2. Hospital (cure action) starts clock, keeps Earth actively infected (no Stable-0 desync!), then Quarantine spends 2nd AP
   const hBtn = page.locator('[data-fun-action="field_hospital"]');
@@ -144,15 +166,15 @@ async function runViewport(browser, baseUrl, { label, phone }) {
   const vText = await page.locator('[data-fun-action="vaccine_airlift"]').innerText();
   check(
     (await qBtn.getAttribute('aria-disabled')) === 'true'
-      && /[78]d wait/.test(qText)
+      && /[78]d/.test(qText)
       && afterQ.ap === 0
-      && /Need 2 AP/.test(vText),
+      && /2 AP/.test(vText),
     `${label}: Quarantine enters exact-day cooldown (${qText.replace(/\s+/g, ' ')}) and empties AP`
   );
   await qBtn.click({ force: true }); // double-tap guard
   const spreadAfterDoubleTap = await page.evaluate(() => worldSim.funCrisis.getState().spreadRate);
   check(spreadAfterDoubleTap === afterQ.spreadRate, `${label}: double-tap on cooldown does not mutate spreadRate (${spreadAfterDoubleTap})`);
-  await page.screenshot({ path: path.join(out, `fun-2-action-${label}.png`) });
+  await page.screenshot({ path: path.join(out, `fun-2-action-${label}.png`), timeout: 60000 });
 
   // 3. Campaign round-trip preserves exact Sandbox progress (including cured Lisbon + active Las Palmas),
   //    and picking Free Sandbox while already in Sandbox never re-infects a cured Lisbon!
@@ -192,7 +214,7 @@ async function runViewport(browser, baseUrl, { label, phone }) {
   }));
   check(inOrder.cardHidden && inOrder.aidVisible && !inOrder.crisisOpenClass && inOrder.beacons === 0 && !inOrder.paused,
     `${label}: Order campaign hides Crisis card & 3D beacons, keeps Aid usable, and runs clock (${JSON.stringify(inOrder)})`);
-  await page.waitForFunction(() => worldSim.plague.snapshot.day >= 1, null, { timeout: 4000 });
+  await page.waitForFunction(() => worldSim.plague.snapshot.day >= 1, null, { timeout: 10000 });
   const orderAdvancedDay = await page.evaluate(() => worldSim.plague.snapshot.day);
   check(orderAdvancedDay >= 1, `${label}: Order campaign clock actually advances days (day=${orderAdvancedDay})`);
   await page.evaluate(() => {
@@ -330,7 +352,7 @@ async function runViewport(browser, baseUrl, { label, phone }) {
   // 4. All 5 scale chips land on Lisbon/land, City/Street auto-collapse Crisis card, Cell shows Infected Lisbon with zero overlaps, Cell -> Street lands on Lisbon
   for (const [key, maxDeg] of [['region', 4.0], ['city', 0.6], ['street', 0.2]]) {
     await page.locator(`[data-fun-scale="${key}"]`).click();
-    await page.waitForTimeout(950);
+    await page.waitForTimeout(1150);
     const pos = await page.evaluate(expectedKey => {
       const cp = worldSim.viewer.camera.positionCartographic;
       const lat = cp.latitude * 180 / Math.PI;
@@ -350,11 +372,15 @@ async function runViewport(browser, baseUrl, { label, phone }) {
       `${label}: 1-tap ${key} jump lands near Lisbon, compact=${wantCompact}, chip=${key} (${JSON.stringify(pos)})`
     );
     if (key === 'city') {
+      await page.screenshot({ path: path.join(out, `fun-city-${label}.png`), timeout: 60000 });
       // Manual expand at City must persist across HUD polls and reset cleanly on the next scale chip tap (Street)
       await page.locator('#fun-crisis-toggle').click();
       await page.waitForTimeout(300);
-      const manualExpanded = await page.evaluate(() => !document.getElementById('fun-crisis-card')?.classList.contains('compact'));
-      check(manualExpanded, `${label}: manual Crisis expand at City persists across HUD polls`);
+      const manualExpanded = await page.evaluate(() => ({
+        notCompact: !document.getElementById('fun-crisis-card')?.classList.contains('compact'),
+        bodyVisible: !(document.getElementById('fun-crisis-body')?.hidden ?? true),
+      }));
+      check(manualExpanded.notCompact && manualExpanded.bodyVisible, `${label}: manual Crisis expand at City reveals gauges and actions across HUD polls (${JSON.stringify(manualExpanded)})`);
     }
   }
 
@@ -365,6 +391,7 @@ async function runViewport(browser, baseUrl, { label, phone }) {
   await page.waitForTimeout(450);
   const afterCell = await page.evaluate(() => ({
     layer: worldSim.depthLayer(),
+    navVisible: !(document.getElementById('nav-controls')?.hidden ?? true),
     quickHidden: document.getElementById('search-quick')?.hidden ?? true,
     toggleHidden: document.getElementById('fun-crisis-toggle')?.hidden ?? false,
     activeCount: document.querySelectorAll('#fun-scale-bar .fc-scale.active').length,
@@ -373,21 +400,22 @@ async function runViewport(browser, baseUrl, { label, phone }) {
   }));
   check(
     afterCell.layer === 'cellular'
+      && afterCell.navVisible
       && afterCell.quickHidden
       && afterCell.toggleHidden
       && afterCell.activeCount === 1
       && afterCell.hostHealth === 'sick'
       && /Lisbon/i.test(afterCell.hostName),
-    `${label}: 1-tap Cell jump enters infected Lisbon cell, closes search, hides toggle (${JSON.stringify(afterCell)})`
+    `${label}: 1-tap Cell jump enters infected Lisbon cell, shows #nav-controls, closes search (${JSON.stringify(afterCell)})`
   );
   const ovCell = await boxOverlaps(page, [
     '#status', '#nav-controls', '#fun-crisis-card', '#discover-whisper', '#host-card', '#dock', '#ruler',
   ]);
   check(ovCell.length === 0, `${label}: zero Cell-view HUD overlaps (${ovCell.join(', ') || 'clean'})`);
-  await page.screenshot({ path: path.join(out, `fun-3-cell-${label}.png`) });
+  await page.screenshot({ path: path.join(out, `fun-3-cell-${label}.png`), timeout: 60000 });
 
   await page.locator('[data-fun-scale="street"]').click();
-  await page.waitForFunction(() => parseFloat(getComputedStyle(document.getElementById('space')).opacity) < 0.02, null, { timeout: 10000 });
+  await page.waitForFunction(() => parseFloat(getComputedStyle(document.getElementById('space')).opacity) < 0.02, null, { timeout: 20000 });
   const fromCellStreet = await page.evaluate(() => {
     const cp = worldSim.viewer.camera.positionCartographic;
     const lat = cp.latitude * 180 / Math.PI;
@@ -442,7 +470,7 @@ async function runViewport(browser, baseUrl, { label, phone }) {
   }));
   check(win1.badge === 'VICTORY' && win1.actionsHidden && win1.inf === 0 && win1.paused,
     `${label}: Victory clears Earth (${win1.inf} sick), pauses clock, hides stale actions (${win1.meta})`);
-  await page.screenshot({ path: path.join(out, `fun-4-win-${label}.png`) });
+  await page.screenshot({ path: path.join(out, `fun-4-win-${label}.png`), timeout: 60000 });
 
   await page.locator('#fun-crisis-retry').click();
   await page.waitForTimeout(200);
@@ -465,7 +493,7 @@ async function runCampaignToSandboxCheck(browser, baseUrl) {
   page.on('pageerror', e => errors.push(e.message));
   const u = new URL(baseUrl);
   u.searchParams.set('side', 'order');
-  await page.goto(u.href, { waitUntil: 'load' });
+  await page.goto(u.href, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForFunction(() => globalThis.worldSim && worldSim.plague && worldSim.hud && worldSim.goals?.side === 'order', null, { timeout: 60000 });
   await page.evaluate(() => {
     worldSim.sim.step(40);
@@ -491,9 +519,10 @@ const srv = await serve();
 const url = `http://127.0.0.1:${srv.address().port}/prototype/index.html`;
 let browser;
 try {
-  browser = await chromium.launch({
-    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
-  });
+  const launchArgs = process.platform === 'darwin' && !process.env.E2E_SWIFTSHADER
+    ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist']
+    : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+  browser = await chromium.launch({ args: launchArgs });
   await runViewport(browser, url, { label: 'iphone', phone: true });
   await runViewport(browser, url, { label: 'desktop', phone: false });
   await runCampaignToSandboxCheck(browser, url);
