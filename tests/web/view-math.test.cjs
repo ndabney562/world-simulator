@@ -83,10 +83,20 @@ test('guardCameraRotate: ignores zero/degenerate axis from Cesium zoom3D so came
   assert.equal(calls[1].angle, undefined);
 });
 
-test('streetTilesetSettings: keeps skipLevelOfDetail enabled at street level so tiles do not stall on blank globe', async () => {
+test('viewerResolutionScale: divides by devicePixelRatio on phones so iPhone never renders >4K', async () => {
+  const {viewerResolutionScale} = await load();
+  assert.equal(viewerResolutionScale({phone: true, dpr: 3}), 0.5);
+  assert.equal(viewerResolutionScale({phone: true, dpr: 2}), 0.75);
+  assert.equal(viewerResolutionScale({phone: true, dpr: 1}), 1.0);
+  assert.equal(viewerResolutionScale({phone: false, dpr: 2}), 0.575);
+  assert.equal(viewerResolutionScale({phone: false, dpr: NaN}), 1.0);
+});
+
+test('streetTilesetSettings: keeps skipLevelOfDetail enabled and sharpens City/Street SSE on phones', async () => {
   const {streetTilesetSettings} = await load();
   for (const state of [
     {heightM: 11500000, following: false, phone: false},
+    {heightM: 2200, following: false, phone: true},
     {heightM: 220, following: false, phone: false},
     {heightM: 80, following: true, phone: false},
     {heightM: 220, following: false, phone: true},
@@ -96,13 +106,23 @@ test('streetTilesetSettings: keeps skipLevelOfDetail enabled at street level so 
     assert.equal(cfg.preferLeaves, false, `preferLeaves must stay false at height=${state.heightM}`);
     assert.ok(Number.isFinite(cfg.maximumScreenSpaceError) && cfg.maximumScreenSpaceError >= 4, 'SSE stays finite and streaming-friendly');
   }
+  const phoneCity = streetTilesetSettings({heightM: 2200, phone: true});
+  assert.equal(phoneCity.tier, 1);
+  assert.ok(phoneCity.maximumScreenSpaceError <= 6, 'City view on phone uses crisp <=6 SSE');
+  assert.ok(phoneCity.dynamicScreenSpaceErrorFactor <= 1.6);
+
+  const phoneStreet = streetTilesetSettings({heightM: 180, phone: true});
+  assert.equal(phoneStreet.tier, 2);
+  assert.equal(phoneStreet.maximumScreenSpaceError, 4);
+  assert.ok(phoneStreet.dynamicScreenSpaceErrorFactor <= 1.3);
 });
 
-test('app.js wires guardCameraRotate and streetTilesetSettings', () => {
+test('app.js wires guardCameraRotate, viewerResolutionScale, and streetTilesetSettings', () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const src = fs.readFileSync(path.join(__dirname, '../../web/prototype/app.js'), 'utf8');
   assert.match(src, /guardCameraRotate\s*\(\s*ccam\s*\)/, 'app.js must guard ccam.rotate');
+  assert.match(src, /viewerResolutionScale\s*\(/, 'app.js must cap mobile framebuffer via viewerResolutionScale');
   assert.match(src, /streetTilesetSettings\s*\(/, 'app.js must use streetTilesetSettings');
   assert.doesNotMatch(src, /tileset\.skipLevelOfDetail\s*=\s*!low/, 'app.js must not disable skipLevelOfDetail at street level');
 });

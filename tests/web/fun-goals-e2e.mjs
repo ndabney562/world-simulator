@@ -327,21 +327,35 @@ async function runViewport(browser, baseUrl, { label, phone }) {
   await page.locator('[data-fun-scale="planet"]').click();
   await page.waitForTimeout(250);
 
-  // 4. All 5 scale chips land on Lisbon/land, Cell shows Infected Lisbon with zero overlaps, Cell -> Street lands on Lisbon
+  // 4. All 5 scale chips land on Lisbon/land, City/Street auto-collapse Crisis card, Cell shows Infected Lisbon with zero overlaps, Cell -> Street lands on Lisbon
   for (const [key, maxDeg] of [['region', 4.0], ['city', 0.6], ['street', 0.2]]) {
     await page.locator(`[data-fun-scale="${key}"]`).click();
     await page.waitForTimeout(950);
-    const pos = await page.evaluate(() => {
+    const pos = await page.evaluate(expectedKey => {
       const cp = worldSim.viewer.camera.positionCartographic;
       const lat = cp.latitude * 180 / Math.PI;
       const lon = cp.longitude * 180 / Math.PI;
+      const activeEl = document.querySelector('#fun-scale-bar .fc-scale.active');
       return {
         distFromLisbonDeg: Number(Math.hypot(lat - 38.72, lon - (-9.14)).toFixed(2)),
         layer: worldSim.depthLayer(),
+        compact: document.getElementById('fun-crisis-card')?.classList.contains('compact') ?? false,
+        activeKey: activeEl?.dataset?.funScale || '',
+        expectedKey,
       };
-    });
-    check(pos.layer === 'earth' && pos.distFromLisbonDeg < maxDeg,
-      `${label}: 1-tap ${key} jump lands near Lisbon (${JSON.stringify(pos)})`);
+    }, key);
+    const wantCompact = key === 'city' || key === 'street';
+    check(
+      pos.layer === 'earth' && pos.distFromLisbonDeg < maxDeg && pos.compact === wantCompact && pos.activeKey === key,
+      `${label}: 1-tap ${key} jump lands near Lisbon, compact=${wantCompact}, chip=${key} (${JSON.stringify(pos)})`
+    );
+    if (key === 'city') {
+      // Manual expand at City must persist across HUD polls and reset cleanly on the next scale chip tap (Street)
+      await page.locator('#fun-crisis-toggle').click();
+      await page.waitForTimeout(300);
+      const manualExpanded = await page.evaluate(() => !document.getElementById('fun-crisis-card')?.classList.contains('compact'));
+      check(manualExpanded, `${label}: manual Crisis expand at City persists across HUD polls`);
+    }
   }
 
   if (phone) await page.locator('#search-open').click();

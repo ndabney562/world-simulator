@@ -42,19 +42,30 @@ export function guardCameraRotate(camera) {
   return camera;
 }
 
+// Keep Cesium's internal WebGL framebuffer crisp without exceeding mobile GPU fill-rate budgets:
+// with useBrowserRecommendedResolution = false, Cesium renders at dpr * resolutionScale, so phones
+// MUST divide by dpr (e.g. 1.5 / 3 = 0.5 on iPhone 16 Pro -> 1.5x CSS, ~6x fewer pixels than 1.25 * 3).
+export function viewerResolutionScale({phone = false, dpr = 1} = {}) {
+  const safeDpr = Number.isFinite(dpr) && dpr > 0 ? Math.max(1, dpr) : 1;
+  const targetScale = phone ? 1.5 : 1.15;
+  return Math.min(1.0, targetScale / safeDpr);
+}
+
 // Keep skipLevelOfDetail enabled and preferLeaves disabled at street level so diving from orbit
 // jumps straight to target street tiles instead of stalling on hundreds of intermediate LODs
-// while the zoomed-in planet texture stays visible underneath.
+// while the zoomed-in planet texture stays visible underneath. Tighten City (<4.5 km) and Street
+// (<320 m) SSE and dynamic error factor so 3D buildings resolve sharply instead of coarse blobs.
 export function streetTilesetSettings({heightM = 1e7, following = false, phone = false} = {}) {
-  const ultraClose = heightM < 140 || !!following;
-  const low = ultraClose || heightM < 650;
-  const tier = ultraClose ? 2 : low ? 1 : 0;
+  const ultraClose = heightM < 320 || !!following;
+  const cityClose = ultraClose || heightM < 4500;
+  const tier = ultraClose ? 2 : cityClose ? 1 : 0;
   return {
     tier,
     dynamicScreenSpaceError: true,
+    dynamicScreenSpaceErrorFactor: ultraClose ? 1.25 : cityClose ? 1.5 : 2.2,
     skipLevelOfDetail: true,
     preferLeaves: false,
     cullRequestsWhileMoving: true,
-    maximumScreenSpaceError: ultraClose ? (phone ? 6 : 4) : low ? (phone ? 8 : 6) : (phone ? 12 : 9),
+    maximumScreenSpaceError: ultraClose ? 4 : cityClose ? (phone ? 5.5 : 4.5) : (phone ? 10 : 8),
   };
 }
