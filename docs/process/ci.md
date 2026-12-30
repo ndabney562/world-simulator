@@ -85,7 +85,7 @@ Unity was removed from the repository (ADR 0044, removal amendment); there are n
 ## Rules
 
 - A red check is fixed by fixing its cause. Weakening, skipping, or deleting a check needs a written justification and Product Owner approval ([testing-policy.md](testing-policy.md), [human-approval-gates.md](human-approval-gates.md)).
-- Branch protection (required checks on `main`) is a repository setting the Product Owner controls. Recommended now that TP-001 has landed: require "Docs consistency", "Rust core (ubuntu-latest)", and "Rust core (macos-15)".
+- Branch protection (required checks on `main`) is a repository setting the Product Owner controls. Recommended now that TP-001 has landed: require "Docs consistency", "Rust core (ubuntu-latest)", "Rust core (macos-15)", and "Rust core (macos-15, week-long camera scan)" (one test of the macos-15 job, run on its own machine: require both).
 
 VS-009 advances current consumers to ABI6 under ADR0032, preserving old ABI1–5 layouts/fixtures/consumer sources and behavioral tests. New tests cover bounded chronological actor queries, pure inspection, native failure/publication/fixture rules, strict managed decoding, returning-drag cancellation, scaled mesh picking and actual scene tap-only inspector behavior. Device evidence remains separate.
 
