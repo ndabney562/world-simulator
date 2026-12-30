@@ -297,7 +297,7 @@ async function runViewport(browser, baseUrl, { label, phone }) {
     `${label}: Reset Earth restores exact Earth baseline, sky, and hides custom pill (${JSON.stringify(resetInfo)})`
   );
 
-  // 7. Pause/Play animation toggle without aria-pressed + Day-5 manual pause preserved
+  // 7. Pause/Play animation toggle without aria-pressed, campaign hides dock & 3D flyer, + Day-5 manual pause preserved
   await biomeBtn.click();
   await page.waitForTimeout(150);
   const pauseBtn = page.locator('#flyer-pause');
@@ -305,7 +305,14 @@ async function runViewport(browser, baseUrl, { label, phone }) {
   const pausedTxt = await pauseBtn.textContent();
   const hasPressed = await pauseBtn.getAttribute('aria-pressed');
   check(pausedTxt === 'Play' && hasPressed === null, `${label}: Pause button toggles to Play without aria-pressed`);
-  await page.locator('#flyer-close').click();
+  // Closing with notify:false (as campaign start does) MUST hide the 3D flyer too!
+  await page.evaluate(() => { worldSim.biomeFlyer.close({ notify: false }); });
+  const hiddenFlyerOnSilentClose = await page.evaluate(() => ({
+    panelHidden: document.getElementById('biome-flyer-panel')?.hidden,
+    flyerVisible: worldSim.flyer3d.getDebugState().visible,
+  }));
+  check(hiddenFlyerOnSilentClose.panelHidden && !hiddenFlyerOnSilentClose.flyerVisible,
+    `${label}: silent close (notify:false / campaign guard) hides 3D flyer cleanly (${JSON.stringify(hiddenFlyerOnSilentClose)})`);
 
   await page.evaluate(() => { worldSim.plague.reset(); worldSim.funCrisis.startOpeningOutbreak(); worldSim.sim.step(5); worldSim.plague.refresh(); worldSim.plague.setRate(0); });
   await page.locator('[data-fun-action="public_alert"]').click();

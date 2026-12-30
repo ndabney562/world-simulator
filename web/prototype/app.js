@@ -598,7 +598,7 @@ function focusSpaceObject(o) {
   else if (o.star) idealL = Math.min(space.L, 16.4);
   else if (o.r > 100) idealL = Math.min(MAX_L, Math.max(7.2, Math.log10(o.r * 5.8)));
   if (idealL < space.L - 0.15 || o.name === 'Earth') space.targetL = idealL;
-  if (SPACE_BODY_PHYSICS[o.name]) {
+  if (o.name !== 'Earth' && SPACE_BODY_PHYSICS[o.name]) {
     globalThis.worldSim?.biomeFlyer?.syncSpaceBody?.(o.name, { apply: !!globalThis.worldSim?.biomeFlyer?.isOpen });
     globalThis.worldSim?.hud?.update?.();
   }
@@ -1519,9 +1519,9 @@ loadSim(undefined, 20261213).then(sim => {
       if (!space.active) biomeFlyer.syncLocation(sampleFocusLocation());
       flyer3d.setVisible(!space.active);
     },
-    onClose: () => {
+    onClose: ({ notify = true } = {}) => {
       flyer3d.setVisible(false);
-      globalThis.worldSim?.hud?.update?.();
+      if (notify) globalThis.worldSim?.hud?.update?.();
     },
     onPhysicsChange: ({ gEarth, rhoAir, planetCoupling, localOutcome, location, paused }) => {
       globeLook.setPlanetPhysics?.({ gEarth, rhoAir, habitability: planetCoupling.habitability });

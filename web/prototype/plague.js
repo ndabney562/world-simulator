@@ -122,22 +122,25 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
     for (let i = 0; i <= 40; i++) { const t = i / 40, p = g.interpolateUsingFraction(t); pts.push(C.Cartesian3.fromRadians(p.longitude, p.latitude, Math.sin(Math.PI * t) * g.surfaceDistance * 0.12 + 2e4)); }
     return pts;
   }
+  const GROUNDED_ARC = C.Color.fromCssColorString('#fbbf24').withAlpha(0.24);
+  const LIVE_ARC = RED.withAlpha(0.8);
+  let planetCoupling = { airSpreadPermille: 1000, airSpreadMultiplier: 1.0, habitability: 'breathable' };
   function syncFlights(s) {
     const live = new Set();
+    const grounded = planetCoupling.airSpreadPermille <= 0;
+    const arcColor = grounded ? GROUNDED_ARC : LIVE_ARC;
+    const dotColor = grounded ? C.Color.fromCssColorString('#fbbf24') : RED;
     for (const f of s.flights) {
       if (s.day - f.day > FLIGHT_SHOW_DAYS) continue;
       const k = `${f.day}-${f.from}-${f.to}`; live.add(k);
       if (arcs.has(k)) continue;
       const pts = arcPoints(f.from, f.to);
-      arcs.set(k, {pts, line: lines.add({positions: pts, width: 2.2, material: C.Material.fromType('Color', {color: RED.withAlpha(0.8)})}),
-        dot: travellers.add({position: pts[0], pixelSize: 6, color: RED, outlineColor: C.Color.WHITE, outlineWidth: 1, disableDepthTestDistance: Number.POSITIVE_INFINITY}), seed: f.from * 0.13});
+      arcs.set(k, {pts, line: lines.add({positions: pts, width: 2.2, material: C.Material.fromType('Color', {color: arcColor})}),
+        dot: travellers.add({position: pts[0], pixelSize: 6, color: dotColor, outlineColor: C.Color.WHITE, outlineWidth: 1, disableDepthTestDistance: Number.POSITIVE_INFINITY}), seed: f.from * 0.13});
     }
     for (const [k, a] of arcs) if (!live.has(k)) { lines.remove(a.line); travellers.remove(a.dot); arcs.delete(k); }
   }
   const here = new C.Cartesian3();
-  const GROUNDED_ARC = C.Color.fromCssColorString('#fbbf24').withAlpha(0.24);
-  const LIVE_ARC = RED.withAlpha(0.8);
-  let planetCoupling = { airSpreadPermille: 1000, airSpreadMultiplier: 1.0, habitability: 'breathable' };
   let flightPhase = 0;
   let lastFlightT = performance.now();
   function habitabilityOutline() {

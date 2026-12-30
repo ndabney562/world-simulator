@@ -305,7 +305,12 @@ export function initBiomeFlyer({
   }
 
   function updateInputs(gVal, rhoVal, opts = {}) {
-    if (!opts.keepSpaceBody) activeSpaceBody = null;
+    if (!opts.keepSpaceBody) {
+      activeSpaceBody = null;
+      if (location.spaceBody) {
+        location = { placeName: 'Lisbon', lat: 38.7223, lon: -9.1393, elevationM: 15, spaceBody: null };
+      }
+    }
     return recompute(Number(gVal), Number(rhoVal), { commitSim: true });
   }
 
@@ -338,8 +343,10 @@ export function initBiomeFlyer({
 
   function resetEarth() {
     activeSpaceBody = null;
-    if (location.spaceBody || location.placeName === 'Mt. Everest') {
+    const leavePinned = location.placeName === 'Mt. Everest' || !!location.spaceBody;
+    if (leavePinned) {
       location = { placeName: 'Lisbon', lat: 38.7223, lon: -9.1393, elevationM: 15, spaceBody: null };
+      if (typeof onReturnOrbit === 'function') onReturnOrbit();
     }
     burstTimer = 0;
     Sparks.length = 0;
@@ -384,6 +391,10 @@ export function initBiomeFlyer({
 
   function syncFromSim() {
     if (typeof getPlanetEnv !== 'function') return;
+    activeSpaceBody = null;
+    if (location.spaceBody) {
+      location = { placeName: 'Lisbon', lat: 38.7223, lon: -9.1393, elevationM: 15, spaceBody: null };
+    }
     planetCoupling = getPlanetEnv();
     localRho = computeLocalRho(planetCoupling.rhoClamped, location.elevationM);
     localOutcome = evalFlyer(planetCoupling.gClamped, localRho);
@@ -559,7 +570,7 @@ export function initBiomeFlyer({
     panel.hidden = true;
     document.body.classList.remove('biome-flyer-open');
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
-    if (notify && typeof onClose === 'function') onClose();
+    if (typeof onClose === 'function') onClose({ notify });
   }
 
   gInput.addEventListener('input', () => updateInputs(gInput.value, planetCoupling.rhoClamped));

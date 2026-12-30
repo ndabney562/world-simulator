@@ -899,8 +899,11 @@ export function initHud(world = globalThis.worldSim) {
     }
     // Sync persistent Planet Physics pill (hidden during Order/Disorder campaigns so campaign balance stays locked).
     const inCampaignNow = !!(w?.goals?.side || document.body.dataset.campaign);
-    if (inCampaignNow && w?.biomeFlyer?.isOpen) w.biomeFlyer.close({ notify: false });
     const bfState = w?.biomeFlyer?.getState?.();
+    if (inCampaignNow) {
+      if (w?.biomeFlyer?.isOpen) w.biomeFlyer.close({ notify: false });
+      if (bfState && !isEarthBaseline(bfState.gEarth, bfState.rhoAir)) w?.biomeFlyer?.syncFromSim?.();
+    }
     const spaceFocusName = w?.space?.active ? (w.space.focus?.name || '') : '';
     const spaceSpec = spaceFocusName && spaceFocusName !== 'Earth' ? SPACE_BODY_PHYSICS[spaceFocusName] : null;
     const customEarth = !!bfState && !isEarthBaseline(bfState.gEarth, bfState.rhoAir);
