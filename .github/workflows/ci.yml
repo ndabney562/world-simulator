@@ -157,6 +157,8 @@ jobs:
 
   rust-mac-week:
     name: Rust core (macos-15, week-long camera scan)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: macos-15-intel
     timeout-minutes: 20
     defaults:
