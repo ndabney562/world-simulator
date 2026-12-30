@@ -19,6 +19,27 @@ env:
   WEEK_TEST: one_week_every_physical_tick_counts_match_an_independent_individual_scan
 
 jobs:
+  # Decides whether a pull request can affect the Rust jobs. Pushes to main and manual runs always run everything,
+  # and so does a pull request whose changed files cannot be listed.
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.detect.outputs.rust }}
+    steps:
+      # Depth 2 brings the base commit that the pull request's merge commit is compared with.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Rust gate tests
+        run: python3 -m unittest -v scripts/test_ci_changes.py
+      - name: Detect Rust changes
+        id: detect
+        env:
+          EVENT: ${{ github.event_name }}
+        run: python3 scripts/ci_changes.py >> "$GITHUB_OUTPUT"
+
   browser-boundary:
     name: Browser boundary contracts
     runs-on: ubuntu-latest
@@ -48,9 +69,15 @@ jobs:
       - name: Vertical Slice block extract tests
         working-directory: scripts
         run: python3 -m unittest -v test_vs_block_extract
+      # Also in the Rust jobs, which a pull request may skip; these tests read apps/, data/ and web/.
+      - name: Script tests
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
 
   rust:
     name: Rust core (${{ matrix.os }})
+    needs: changes
+    # Fails open: anything but an explicit 'false' runs the Rust jobs.
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     strategy:
       fail-fast: false
       matrix:
