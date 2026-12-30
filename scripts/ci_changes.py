@@ -34,7 +34,8 @@ def changed_paths():
     result = subprocess.run(
         ["git", "diff", "--name-only", "--no-renames", "-z", "HEAD^1", "HEAD"],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
+        errors="surrogateescape",  # a name that is not UTF-8 is still a changed file
     )
     if result.returncode != 0:
         print(result.stderr, file=sys.stderr)
