@@ -349,6 +349,13 @@ async function runViewport(browser, baseUrl, { label, phone }) {
       pos.layer === 'earth' && pos.distFromLisbonDeg < maxDeg && pos.compact === wantCompact && pos.activeKey === key,
       `${label}: 1-tap ${key} jump lands near Lisbon, compact=${wantCompact}, chip=${key} (${JSON.stringify(pos)})`
     );
+    if (key === 'city') {
+      // Manual expand at City must persist across HUD polls and reset cleanly on the next scale chip tap (Street)
+      await page.locator('#fun-crisis-toggle').click();
+      await page.waitForTimeout(300);
+      const manualExpanded = await page.evaluate(() => !document.getElementById('fun-crisis-card')?.classList.contains('compact'));
+      check(manualExpanded, `${label}: manual Crisis expand at City persists across HUD polls`);
+    }
   }
 
   if (phone) await page.locator('#search-open').click();

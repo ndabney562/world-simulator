@@ -381,6 +381,7 @@ test('Pass B fresh series 2: a clean grade on the 2D procedural grid survives th
   const streetsSrc = fs.readFileSync(path.join(__dirname, '../../web/prototype/streets.js'), 'utf8');
   assert.match(streetsSrc, /get fallbackGround\(\) \{ return !!\(S\.area && S\.fallbackShown && !S\.hasGround\); \}/, 'no fallback surface once the street is left');
   assert.match(streetsSrc, /S\.hasGround = false; S\.fallbackShown = false;/, 'leaving resets the fallback flag');
+  assert.match(streetsSrc, /const ok = await refineGroundHeights\(area, graph, true\);[\s\S]{0,260}if \(ok\) \{[\s\S]{0,60}refineDone = true;[\s\S]{0,120}refineFailures < 1/, 'failed ground refinement retries once with backoff instead of permanently giving up');
   assert.match(appSrc, /if \(streetSurfaceStale && validSurfaceSample\(c\)\) streetSurfaceStale = false;/, 'only a usable nearby sample ends the follow-exit hold');
   assert.match(blockSrc, /if \(!applyClip\(block, ts\)\) \{ activeBaseH = null; return; \}\s*\n\s*checkedTs = ts; m\.show = true;/, 'a failed clip is retried, the block hidden meanwhile');
 });

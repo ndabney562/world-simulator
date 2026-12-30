@@ -26,7 +26,7 @@
 - **Next step (exact):** `[Assigned: claude]` Pass 2 — 3D Crisis Visual Overhaul (Claude Opus 5.6, Rule 21, `Make visuals look better.`): replace flat Crisis spreadsheet card on Earth with dramatic 3D globe/city crisis visuals (glowing outbreak zones, Quarantine containment domes/rings, animated Vaccine airlift arcs, emerald Hospital pulse waves, Variant Surge shockwaves) + sleek floating HUD; verify with `node --test tests/web/*.test.cjs`, `fun-goals-e2e.mjs`, `biome-flyer-e2e.mjs`, `perf-profile.mjs`, fresh 7+/10 iPhone/desktop review, merge, and publish `web/prototype/` into `gh-pages` `prototype/` (keep root `tiles-config.js` untouched). Kill-date: 2026-12-31.
 - **Blockers:** None.
 - **Last test result:** 2026-12-29: `check_docs.py`, 53/53 Python `unittest`, 192/192 Node `tests/web/*.test.cjs`, `fun-goals-e2e.mjs`, `biome-flyer-e2e.mjs`, and real-GPU `perf-profile.mjs` (`streets` Cesium `147.7 ms → 18.9 ms`) green.
-- **Last commit hash:** `antigravity/pass1-city-detail-speed` (Pass 1 ready for review); previous `main` `acedf0a` (PR #333).
+- **Last commit hash:** `antigravity/pass1-city-detail-speed` (PR #334); previous `main` `acedf0a` (PR #333).
 - **Model + timestamp:** Antigravity (`Gemini 4 Neon`), 2026-12-29T19:02:00-0500.
 
 <!-- hivemind:auto -->

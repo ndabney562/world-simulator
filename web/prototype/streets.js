@@ -129,29 +129,30 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
   }
 
   async function refineGroundHeights(area, graph, force = false) {
-    if (grounds.has(area.id) && !force) return;
+    if (grounds.has(area.id) && !force) return true;
     let set = wantsTiles() ? tileset() : null;
     for (let waited = 0; wantsTiles() && !set && waited < 15000; waited += 500) {
       await new Promise(r => setTimeout(r, 500));
-      if (S.area !== area) return;
+      if (S.area !== area) return false;
       set = tileset();
     }
-    if (!set || !scene.sampleHeightSupported || S.area !== area) return;
+    if (!set || !scene.sampleHeightSupported || S.area !== area) return false;
     const nodes = graph.nodes, plan = samplePlan(nodes.length / 2, phone ? 48 : 96);
     const carto = plan.map(i => { const [lat, lon] = toLatLon(area.lat, area.lon, nodes[2 * i] / 10, nodes[2 * i + 1] / 10); return C.Cartographic.fromDegrees(lon, lat); });
     const pts = plan.map(i => [nodes[2 * i] / 10, nodes[2 * i + 1] / 10]);
     const exact = await scene.sampleHeightMostDetailed(carto, [people, marks, ...exclude()]).catch(e => { console.warn('street heights', e); return null; });
-    if (!exact || S.area !== area) return;
+    if (!exact || S.area !== area) return false;
     const clean = cleanCorridorHeights(pts, Array.isArray(exact) ? exact.map(c => (c instanceof C.Cartographic ? c.height : c)) : []);
     const filled = clean && fillHeights(nodes, plan, clean);
     const h = filled && clampEdgeGrades(nodes, graph.edges, filled);
-    if (!h) return;
+    if (!h) return false;
     grounds.set(area.id, h);
     if (!S.hasGround) {
       setFirstGround(h);
     } else {
       S.hFrom = S.heights.slice(); S.hTo = h; S.hT = 0; S.damageKey = '';
     }
+    return true;
   }
 
   // First real ground for the area: snap while residents are hidden, ease (the 700 ms transition) when the fallback
@@ -194,14 +195,21 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     ui.banner.textContent = alivePop > 0 ? liveBannerText(area.name, n, alivePop, S.sheltered) : bannerText(area, n);
     ui.banner.hidden = false;
     document.body.classList.add('streets-on');
-    // Refine heights once asynchronously when tiles settle (or via one 2.4 s fallback), avoiding 4x redundant GPU readPixels stalls.
-    let refinedOnLoad = false;
-    const runRefineOnce = () => {
-      if (refinedOnLoad || S.area !== area) return;
-      refinedOnLoad = true;
+    // Refine heights once asynchronously when tiles settle (or via one 2.4 s fallback), with one backed-off retry on transient failure.
+    let refineInFlight = false, refineDone = false, refineFailures = 0;
+    const runRefineOnce = async () => {
+      if (refineDone || refineInFlight || S.area !== area) return;
+      refineInFlight = true;
       if (S.refineTimer) { clearTimeout(S.refineTimer); S.refineTimer = null; }
       if (S.unsubTiles) { S.unsubTiles(); S.unsubTiles = null; }
-      refineGroundHeights(area, graph, true);
+      const ok = await refineGroundHeights(area, graph, true);
+      refineInFlight = false;
+      if (ok) {
+        refineDone = true;
+      } else if (S.area === area && refineFailures < 1) {
+        refineFailures++;
+        S.refineTimer = setTimeout(runRefineOnce, 3500);
+      }
     };
     const set = wantsTiles() ? tileset() : null;
     if (set?.tilesLoaded) {
