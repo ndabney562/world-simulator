@@ -1,13 +1,14 @@
-// Interactive Slice 1a Biome Flyer Challenge panel (#5, backed by Rust ws-exo in ws-wasm).
-// Drives an animated 2D DPR-aware wind-tunnel canvas showing takeoff, power-exceeded slump,
-// and thin-air stall wobble with zero external network calls after page load.
+// Live World Physics & Biome Flyer dock — integrated directly into World Simulator's 3D globe,
+// elevation air density, Space planets, and Rust outbreak/habitability simulation.
 import {
   FLYER_FIXTURE,
   FLYER_PRESETS,
-  applyFlyerInputs,
-  createFlyerChallengeState,
+  SPACE_BODY_PHYSICS,
+  formatAirTravel,
+  formatHabitability,
   formatVerdictLabel,
-  retryFlyerChallenge,
+  isEarthBaseline,
+  isPresetMatch,
   verdictCoaching,
 } from './biome-flyer-rules.js';
 
@@ -26,47 +27,68 @@ function mixRgb(a, b, t) {
   return `rgb(${r}, ${g}, ${bl})`;
 }
 
-export function initBiomeFlyer({ container = document.body, evalFlyer, plague = null, sfx = null, onClose = null } = {}) {
+export function initBiomeFlyer({
+  container = document.body,
+  evalFlyer,
+  setPlanetEnv = null,
+  getPlanetEnv = null,
+  airDensityAtElevation = null,
+  sfx = null,
+  onOpen = null,
+  onClose = null,
+  onPhysicsChange = null,
+  onFlyToSite = null,
+  onReturnOrbit = null,
+  onVisitSpace = null,
+} = {}) {
   const panel = document.createElement('section');
   panel.id = 'biome-flyer-panel';
-  panel.setAttribute('aria-label', 'Biome Flyer Challenge');
+  panel.setAttribute('aria-label', 'Planet Physics and Biome Flyer Dock');
   panel.hidden = true;
 
   panel.innerHTML = `
     <div class="bf-head">
       <div class="bf-title-wrap">
-        <p class="bf-eyebrow">EXOBIOME LAB · SLICE 1A</p>
-        <h2 class="bf-title">Can this flyer lift off?</h2>
-        <span class="bf-provenance" id="flyer-provenance">${FLYER_FIXTURE.provenance}</span>
+        <div class="bf-head-row">
+          <p class="bf-eyebrow">PLANET &amp; BIOME PHYSICS</p>
+          <span class="bf-location" id="flyer-location">Lisbon · 15 m</span>
+        </div>
       </div>
-      <button id="flyer-close" class="bf-close" type="button" aria-label="Close Biome Flyer and return to Earth">← Earth</button>
+      <div class="bf-head-actions">
+        <button id="flyer-space" class="bf-space-btn" type="button" hidden aria-label="View planet in 3D Space">Space</button>
+        <button id="flyer-close" class="bf-close" type="button" aria-label="Close Planet Physics dock">Done</button>
+      </div>
     </div>
+    <span class="bf-provenance" id="flyer-provenance">${FLYER_FIXTURE.provenance}</span>
 
     <div class="bf-stage-wrap">
-      <canvas id="flyer-canvas" aria-label="Animated wing flight physics chamber"></canvas>
-      <span id="flyer-solved-badge" class="bf-badge-solved" hidden>Takeoff Achieved!</span>
+      <canvas id="flyer-canvas" aria-label="Live airflow and lift telemetry strip"></canvas>
+      <span id="flyer-solved-badge" class="bf-badge-solved" data-verdict="airborne">Soaring</span>
       <button id="flyer-pause" class="bf-pause" type="button" aria-label="Pause animation">Pause</button>
     </div>
 
     <div class="bf-status-row">
-      <span id="flyer-verdict" role="status" aria-live="polite" data-verdict="power_exceeded"></span>
-      <button id="flyer-retry" type="button" title="Reset to starting high-g failure (2.00 g, 1.225 kg/m³)" aria-label="Retry challenge from starting high-gravity failure">Retry</button>
+      <div class="bf-badges">
+        <span id="flyer-verdict" role="status" aria-live="polite" data-verdict="airborne"></span>
+        <span id="flyer-world-impact" class="bf-impact" data-tone="ok">Breathable · Air ×1.00</span>
+      </div>
+      <button id="flyer-retry" type="button" title="Reset planet gravity and atmosphere to Earth baseline (1.00 g, 1.225 kg/m³)" aria-label="Reset planet physics to Earth baseline">Reset Earth</button>
     </div>
     <p id="flyer-coach" class="bf-coach"></p>
 
-    <div class="bf-presets" role="group" aria-label="Quick gravity and density presets"></div>
+    <div class="bf-presets" role="group" aria-label="World and altitude presets"></div>
 
     <div class="bf-controls">
       <div class="bf-slider-group">
         <div class="bf-slider-head">
-          <label for="flyer-g">Surface Gravity</label>
-          <output id="flyer-g-out" for="flyer-g">2.00 g</output>
+          <label for="flyer-g">Planet Gravity</label>
+          <output id="flyer-g-out" for="flyer-g">1.00 g</output>
         </div>
         <input id="flyer-g" type="range" min="${FLYER_FIXTURE.minG}" max="${FLYER_FIXTURE.maxG}" step="0.05" value="${FLYER_FIXTURE.startG}">
       </div>
       <div class="bf-slider-group">
         <div class="bf-slider-head">
-          <label for="flyer-rho">Air Density</label>
+          <label for="flyer-rho">Sea-Level Air Density</label>
           <output id="flyer-rho-out" for="flyer-rho">1.225 kg/m³</output>
         </div>
         <input id="flyer-rho" type="range" min="${FLYER_FIXTURE.minRho}" max="${FLYER_FIXTURE.maxRho}" step="0.025" value="${FLYER_FIXTURE.startRho}">
@@ -77,26 +99,26 @@ export function initBiomeFlyer({ container = document.body, evalFlyer, plague = 
       <div class="bf-meter" id="flyer-speed-wrap">
         <div class="bf-meter-head">
           <span id="flyer-speed-lbl">Stall speed</span>
-          <span class="bf-meter-val" id="flyer-speed-val">0 / 12.0 m/s</span>
+          <span class="bf-meter-val" id="flyer-speed-val">7.6 / 12.0 m/s</span>
         </div>
-        <div class="bf-bar-wrap" title="White tick marks the 12.0 m/s stall limit">
-          <progress id="flyer-speed-meter" aria-labelledby="flyer-speed-lbl" max="24" value="0"></progress>
+        <div class="bf-bar-wrap" title="White tick marks the 12.0 m/s stall ceiling">
+          <progress id="flyer-speed-meter" aria-labelledby="flyer-speed-lbl" max="24" value="7.6"></progress>
         </div>
       </div>
       <div class="bf-meter" id="flyer-power-wrap">
         <div class="bf-meter-head">
           <span id="flyer-power-lbl">Flight power</span>
-          <span class="bf-meter-val" id="flyer-power-val">0 / 30.0 W</span>
+          <span class="bf-meter-val" id="flyer-power-val">20.0 / 30.0 W</span>
         </div>
         <div class="bf-bar-wrap" title="White tick marks the 30.0 W aerobic power limit">
-          <progress id="flyer-power-meter" aria-labelledby="flyer-power-lbl" max="60" value="0"></progress>
+          <progress id="flyer-power-meter" aria-labelledby="flyer-power-lbl" max="60" value="20"></progress>
         </div>
       </div>
     </div>
 
     <div class="bf-meta">
       <span id="flyer-loading">Wing loading: 49.0 N/m²</span>
-      <span>Deterministic ws-exo WASM</span>
+      <span id="flyer-local-rho">Local ρ: 1.223 kg/m³</span>
     </div>
   `;
 
@@ -108,10 +130,13 @@ export function initBiomeFlyer({ container = document.body, evalFlyer, plague = 
   const rhoInput = panel.querySelector('#flyer-rho');
   const gOut = panel.querySelector('#flyer-g-out');
   const rhoOut = panel.querySelector('#flyer-rho-out');
+  const locationEl = panel.querySelector('#flyer-location');
   const verdictEl = panel.querySelector('#flyer-verdict');
+  const impactEl = panel.querySelector('#flyer-world-impact');
   const coachEl = panel.querySelector('#flyer-coach');
   const retryBtn = panel.querySelector('#flyer-retry');
   const closeBtn = panel.querySelector('#flyer-close');
+  const spaceBtn = panel.querySelector('#flyer-space');
   const pauseBtn = panel.querySelector('#flyer-pause');
   const solvedBadge = panel.querySelector('#flyer-solved-badge');
   const presetsEl = panel.querySelector('.bf-presets');
@@ -122,6 +147,7 @@ export function initBiomeFlyer({ container = document.body, evalFlyer, plague = 
   const powerVal = panel.querySelector('#flyer-power-val');
   const powerMeter = panel.querySelector('#flyer-power-meter');
   const loadingEl = panel.querySelector('#flyer-loading');
+  const localRhoEl = panel.querySelector('#flyer-local-rho');
 
   const presetBtns = new Map();
   for (const p of FLYER_PRESETS) {
@@ -133,395 +159,377 @@ export function initBiomeFlyer({ container = document.body, evalFlyer, plague = 
     b.title = p.note;
     b.addEventListener('click', e => {
       if (e.detail > 0) b.blur();
-      updateInputs(p.g, p.rho);
+      applyPreset(p);
     });
     presetsEl.append(b);
     presetBtns.set(p.id, b);
   }
 
-  let state = createFlyerChallengeState(evalFlyer);
   let isOpen = false;
-  let savedPlagueRate = null;
   let paused = false;
-  plague?.onReset?.(() => { savedPlagueRate = null; });
   let rafId = 0;
   let lastTs = 0;
   let simTime = 0;
-  let visualY = 0;
-  let visualPitch = 0;
+  let visualY = 0.72;
   let burstTimer = 0;
-  const Sparks = [];
-  const Streams = Array.from({ length: 24 }, (_, i) => ({
-    x: (i * 0.173) % 1,
-    y: 0.08 + ((i * 0.371) % 0.72),
-    len: 0.05 + ((i * 0.029) % 0.08),
-    phase: i * 1.1,
-  }));
+  let activeSpaceBody = null;
+  let currentSpaceTarget = null;
+  let location = { placeName: 'Lisbon', lat: 38.7223, lon: -9.1393, elevationM: 15, spaceBody: null };
+
+  const computeLocalRho = (seaRho, elevM) => {
+    if (location.spaceBody && location.spaceBody !== 'Earth') return seaRho;
+    if (typeof airDensityAtElevation === 'function') return airDensityAtElevation(seaRho, elevM);
+    return clamp(seaRho * Math.exp(-Math.max(-500, Math.min(20000, elevM)) / FLYER_FIXTURE.scaleHeightM), FLYER_FIXTURE.minRho, FLYER_FIXTURE.maxRho);
+  };
+
+  let planetCoupling = typeof getPlanetEnv === 'function'
+    ? getPlanetEnv()
+    : evalFlyer(FLYER_FIXTURE.earthG, FLYER_FIXTURE.earthRho);
+  let localRho = computeLocalRho(planetCoupling.rhoClamped, location.elevationM);
+  let localOutcome = evalFlyer(planetCoupling.gClamped, localRho);
 
   const reducedMotionMq = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
-  const prefersReduced = () => Boolean(reducedMotionMq?.matches);
+  const Sparks = [];
 
-  // Safari fallback: sync --attr-min, --attr-max, and --control-value on every update.
-  function syncSliderCss(input, unit) {
+  function syncRangeVars(input, unit) {
     input.style.setProperty('--attr-min', input.min || '0');
     input.style.setProperty('--attr-max', input.max || '100');
     input.style.setProperty('--control-value', input.value);
     input.setAttribute('aria-valuetext', `${Number(input.value).toFixed(unit === 'g' ? 2 : 3)} ${unit === 'g' ? 'Earth g' : 'kg/m³'}`);
   }
 
-  function spawnCelebrationBurst() {
-    if (prefersReduced()) return;
-    Sparks.length = 0;
-    for (let i = 0; i < 18; i++) {
-      const ang = (Math.PI * 2 * i) / 18;
-      const spd = 0.25 + (i % 3) * 0.14;
-      Sparks.push({ x: 0.5, y: 0.42, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd - 0.08, life: 1.0 });
-    }
+  function triggerTakeoffBurst() {
     burstTimer = 1.0;
+    Sparks.length = 0;
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2;
+      Sparks.push({ x: 0.5, y: 0.45, vx: Math.cos(a) * (0.25 + (i % 3) * 0.14), vy: Math.sin(a) * (0.22 + (i % 2) * 0.14) - 0.1, life: 1 });
+    }
+    sfx?.cast?.('aid');
   }
 
-  function renderUI(prevVerdict = null) {
-    const out = state.outcome;
-    gInput.value = state.gEarth.toFixed(2);
-    rhoInput.value = state.rhoAir.toFixed(3);
-    syncSliderCss(gInput, 'g');
-    syncSliderCss(rhoInput, 'kg/m³');
+  function emitPhysicsChange() {
+    if (typeof onPhysicsChange === 'function') {
+      onPhysicsChange({
+        gEarth: planetCoupling.gClamped,
+        rhoAir: planetCoupling.rhoClamped,
+        localRho,
+        planetCoupling,
+        localOutcome,
+        location: { ...location },
+        isEarthBaseline: isEarthBaseline(planetCoupling.gClamped, planetCoupling.rhoClamped),
+      });
+    }
+  }
 
-    gOut.textContent = `${state.gEarth.toFixed(2)} g`;
-    rhoOut.textContent = `${state.rhoAir.toFixed(3)} kg/m³`;
+  function renderUI(prevVerdict) {
+    const out = localOutcome;
+    const g = planetCoupling.gClamped;
+    const rho = planetCoupling.rhoClamped;
+    gInput.value = String(g);
+    rhoInput.value = String(rho);
+    syncRangeVars(gInput, 'g');
+    syncRangeVars(rhoInput, 'rho');
+    gOut.textContent = `${g.toFixed(2)} g`;
+    rhoOut.textContent = `${rho.toFixed(3)} kg/m³`;
 
-    verdictEl.dataset.verdict = out.verdict;
+    locationEl.textContent = location.spaceBody && location.spaceBody !== 'Earth'
+      ? `${location.placeName} · Space`
+      : activeSpaceBody && activeSpaceBody !== 'Earth'
+        ? `Earth · ${SPACE_BODY_PHYSICS[activeSpaceBody]?.label || activeSpaceBody} Physics`
+        : `${location.placeName} · ${Math.round(location.elevationM).toLocaleString()} m`;
+
     verdictEl.textContent = formatVerdictLabel(out.verdict);
-    coachEl.textContent = verdictCoaching(out);
-    // Show celebratory takeoff badge and sparks strictly while currently airborne.
-    solvedBadge.hidden = !out.airborne;
+    verdictEl.dataset.verdict = out.verdict;
+
+    const hab = formatHabitability(planetCoupling.habitability);
+    impactEl.textContent = `${hab.label} · ${formatAirTravel(planetCoupling.airSpreadMultiplier)}`;
+    impactEl.dataset.tone = hab.tone;
+
+    coachEl.textContent = verdictCoaching(out, planetCoupling, location.placeName);
+    solvedBadge.hidden = false;
+    solvedBadge.dataset.verdict = out.verdict;
+    solvedBadge.textContent = out.airborne ? 'Lift > Weight' : out.verdict === 'stall_exceeded' ? 'Stall Warning' : 'Power Limit';
     if (!out.airborne) {
-      Sparks.length = 0;
       burstTimer = 0;
+      Sparks.length = 0;
     }
 
-    const speedOver = out.vMinMs > FLYER_FIXTURE.maxSpeedMs;
-    const powerOver = out.pReqW > FLYER_FIXTURE.maxPowerW;
-    const stallOnly = out.verdict === 'stall_exceeded';
-    speedWrap.classList.toggle('over', speedOver && !stallOnly);
-    speedWrap.classList.toggle('stall', speedOver && stallOnly);
-    powerWrap.classList.toggle('over', powerOver);
-    speedVal.textContent = `${out.vMinMs.toFixed(1)} / ${FLYER_FIXTURE.maxSpeedMs.toFixed(1)} m/s`;
-    powerVal.textContent = `${out.pReqW.toFixed(1)} / ${FLYER_FIXTURE.maxPowerW.toFixed(1)} W`;
+    const vOver = out.vMinMs > FLYER_FIXTURE.maxSpeedMs;
+    const pOver = out.pReqW > FLYER_FIXTURE.maxPowerW;
+    speedVal.textContent = `${out.vMinMs.toFixed(1)} / 12.0 m/s`;
     speedMeter.value = clamp(out.vMinMs, 0, 24);
-    powerMeter.value = clamp(out.pReqW, 0, 60);
-    loadingEl.textContent = `Wing loading: ${out.wingLoadingNm2.toFixed(1)} N/m²`;
+    speedWrap.classList.toggle('over', vOver && pOver);
+    speedWrap.classList.toggle('stall', vOver && !pOver);
 
+    powerVal.textContent = `${out.pReqW.toFixed(1)} / 30.0 W`;
+    powerMeter.value = clamp(out.pReqW, 0, 60);
+    powerWrap.classList.toggle('over', pOver);
+
+    loadingEl.textContent = `Wing loading: ${out.wingLoadingNm2.toFixed(1)} N/m²`;
+    localRhoEl.textContent = location.elevationM >= 200 && (!location.spaceBody || location.spaceBody === 'Earth')
+      ? `Local ρ (${Math.round(location.elevationM).toLocaleString()} m): ${localRho.toFixed(3)} kg/m³`
+      : `Local ρ: ${localRho.toFixed(3)} kg/m³`;
+
+    currentSpaceTarget = null;
     for (const p of FLYER_PRESETS) {
-      const b = presetBtns.get(p.id);
-      const match = Math.abs(state.gEarth - p.g) < 0.03 && Math.abs(state.rhoAir - p.rho) < 0.03;
-      b?.classList.toggle('active', match);
+      const btn = presetBtns.get(p.id);
+      if (!btn) continue;
+      const match = isPresetMatch(p, g, rho, location.placeName);
+      btn.classList.toggle('active', match);
+      if (match && p.spaceBody && p.spaceBody !== 'Earth') currentSpaceTarget = p.spaceBody;
+    }
+    if (activeSpaceBody && activeSpaceBody !== 'Earth') currentSpaceTarget = activeSpaceBody;
+    spaceBtn.hidden = !currentSpaceTarget;
+    if (currentSpaceTarget) {
+      spaceBtn.textContent = currentSpaceTarget === 'Saturn' ? 'Space · Titan' : `Space · ${currentSpaceTarget}`;
     }
 
     if (prevVerdict && prevVerdict !== 'airborne' && out.verdict === 'airborne') {
-      spawnCelebrationBurst();
-      sfx?.start?.();
-      sfx?.cast?.('aid');
+      triggerTakeoffBurst();
     }
-    drawFrame(0);
   }
 
-  function updateInputs(g, rho) {
-    const prev = state.outcome.verdict;
-    state = applyFlyerInputs(state, Number(g), Number(rho), evalFlyer);
-    renderUI(prev);
+  function recompute(gVal, rhoVal, { commitSim = true, prevVerdict = localOutcome?.verdict } = {}) {
+    if (commitSim && typeof setPlanetEnv === 'function') {
+      planetCoupling = setPlanetEnv(gVal, rhoVal);
+    } else {
+      planetCoupling = evalFlyer(gVal, rhoVal);
+    }
+    localRho = computeLocalRho(planetCoupling.rhoClamped, location.elevationM);
+    localOutcome = evalFlyer(planetCoupling.gClamped, localRho);
+    renderUI(prevVerdict);
+    emitPhysicsChange();
+    if (isOpen) drawFrame(0);
+    return { planetCoupling, localOutcome };
   }
 
-  function retry() {
-    state = retryFlyerChallenge(evalFlyer);
-    Sparks.length = 0;
+  function updateInputs(gVal, rhoVal, opts = {}) {
+    if (!opts.keepSpaceBody) activeSpaceBody = null;
+    return recompute(Number(gVal), Number(rhoVal), { commitSim: true });
+  }
+
+  function applyPreset(p) {
+    if (p.earthSite) {
+      activeSpaceBody = null;
+      location = {
+        placeName: p.earthSite.name,
+        lat: p.earthSite.lat,
+        lon: p.earthSite.lon,
+        elevationM: p.earthSite.elevationM,
+        spaceBody: null,
+      };
+      if (typeof onFlyToSite === 'function') onFlyToSite(p.earthSite);
+      recompute(p.g, p.rho, { commitSim: true });
+      return;
+    }
+    if (p.id === 'earth') {
+      activeSpaceBody = null;
+      location = { placeName: 'Lisbon', lat: 38.7223, lon: -9.1393, elevationM: 15, spaceBody: null };
+      if (typeof onReturnOrbit === 'function') onReturnOrbit();
+      recompute(p.g, p.rho, { commitSim: true });
+      return;
+    }
+    activeSpaceBody = p.spaceBody || null;
+    location = { placeName: 'Lisbon', lat: 38.7223, lon: -9.1393, elevationM: 15, spaceBody: null };
+    if (typeof onReturnOrbit === 'function') onReturnOrbit();
+    recompute(p.g, p.rho, { commitSim: true });
+  }
+
+  function resetEarth() {
+    activeSpaceBody = null;
+    if (location.spaceBody || location.placeName === 'Mt. Everest') {
+      location = { placeName: 'Lisbon', lat: 38.7223, lon: -9.1393, elevationM: 15, spaceBody: null };
+    }
     burstTimer = 0;
-    visualY = 0;
-    visualPitch = 0;
+    Sparks.length = 0;
+    return recompute(FLYER_FIXTURE.earthG, FLYER_FIXTURE.earthRho, { commitSim: true, prevVerdict: null });
+  }
+
+  function syncLocation(nextLoc) {
+    if (!nextLoc) return;
+    location = {
+      placeName: nextLoc.placeName || location.placeName,
+      lat: Number.isFinite(nextLoc.lat) ? nextLoc.lat : location.lat,
+      lon: Number.isFinite(nextLoc.lon) ? nextLoc.lon : location.lon,
+      elevationM: Number.isFinite(nextLoc.elevationM) ? nextLoc.elevationM : location.elevationM,
+      spaceBody: nextLoc.spaceBody ?? null,
+    };
+    localRho = computeLocalRho(planetCoupling.rhoClamped, location.elevationM);
+    localOutcome = evalFlyer(planetCoupling.gClamped, localRho);
     renderUI(null);
+    emitPhysicsChange();
+    if (isOpen) drawFrame(0);
   }
 
-  function resizeCanvas() {
-    const rect = canvas.getBoundingClientRect();
-    if (!rect.width || !rect.height) return { w: 0, h: 0 };
-    const dpr = Math.min(globalThis.devicePixelRatio || 1, 2);
-    const targetW = Math.round(rect.width * dpr);
-    const targetH = Math.round(rect.height * dpr);
-    if (canvas.width !== targetW || canvas.height !== targetH) {
-      canvas.width = targetW;
-      canvas.height = targetH;
+  function syncSpaceBody(bodyName, { apply = false } = {}) {
+    const spec = SPACE_BODY_PHYSICS[bodyName];
+    if (!spec) {
+      activeSpaceBody = null;
+      return null;
     }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    return { w: rect.width, h: rect.height };
+    activeSpaceBody = bodyName;
+    if (apply || isOpen) {
+      location = {
+        placeName: spec.label,
+        lat: location.lat,
+        lon: location.lon,
+        elevationM: 0,
+        spaceBody: bodyName,
+      };
+      recompute(spec.g, spec.rho, { commitSim: true });
+    }
+    return spec;
   }
 
-  function drawWing(c, cx, cy, angle, span, fill, stroke) {
+  function syncFromSim() {
+    if (typeof getPlanetEnv !== 'function') return;
+    planetCoupling = getPlanetEnv();
+    localRho = computeLocalRho(planetCoupling.rhoClamped, location.elevationM);
+    localOutcome = evalFlyer(planetCoupling.gClamped, localRho);
+    renderUI(null);
+    emitPhysicsChange();
+    if (isOpen) drawFrame(0);
+  }
+
+  function drawWing(c, x, y, angle, length, fill, stroke) {
     c.save();
-    c.translate(cx, cy);
+    c.translate(x, y);
     c.rotate(angle);
     c.beginPath();
     c.moveTo(0, 0);
-    c.quadraticCurveTo(-span * 0.28, -span * 0.42, -span, -span * 0.14);
-    c.quadraticCurveTo(-span * 0.62, span * 0.12, -span * 0.12, span * 0.14);
+    c.quadraticCurveTo(length * 0.45, -length * 0.28, length, -length * 0.08);
+    c.quadraticCurveTo(length * 0.55, length * 0.14, 0, 5);
     c.closePath();
     c.fillStyle = fill;
     c.fill();
-    c.lineWidth = 1.4;
     c.strokeStyle = stroke;
+    c.lineWidth = 1.1;
     c.stroke();
     c.restore();
   }
 
   function drawFrame(dt) {
-    if (!ctx) return;
-    const { w, h } = resizeCanvas();
-    if (!w || !h) return;
+    const rect = canvas.getBoundingClientRect();
+    const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
+    const w = Math.max(220, Math.round(rect.width || 320));
+    const h = Math.max(66, Math.round(rect.height || 82));
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const out = state.outcome;
-    const calm = paused || prefersReduced();
+    const out = localOutcome;
+    const calm = paused || !!reducedMotionMq?.matches;
     if (!calm) simTime += dt;
 
-    const rhoNorm = clamp((out.rhoClamped - FLYER_FIXTURE.minRho) / (FLYER_FIXTURE.maxRho - FLYER_FIXTURE.minRho), 0, 1);
-    const gNorm = clamp((out.gClamped - FLYER_FIXTURE.minG) / (FLYER_FIXTURE.maxG - FLYER_FIXTURE.minG), 0, 1);
-    const groundY = h - 30;
+    const targetY = out.airborne ? 0.68 : out.verdict === 'stall_exceeded' ? 0.28 : 0.06;
+    visualY = lerp(visualY, targetY, dt ? Math.min(1, dt * 6.5) : 1);
 
-    // Sky shifts from dark exosphere (thin air) -> cobalt Earth -> dense amber-teal atmosphere
-    const topCol = rhoNorm < 0.25
-      ? mixRgb([5, 8, 20], [16, 40, 88], rhoNorm / 0.25)
-      : mixRgb([16, 40, 88], [22, 68, 76], (rhoNorm - 0.25) / 0.75);
-    const botCol = rhoNorm < 0.25
-      ? mixRgb([14, 18, 36], [34, 72, 128], rhoNorm / 0.25)
-      : mixRgb([34, 72, 128], [62, 108, 92], (rhoNorm - 0.25) / 0.75);
-    const sky = ctx.createLinearGradient(0, 0, 0, groundY);
-    sky.addColorStop(0, topCol);
-    sky.addColorStop(1, botCol);
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, w, groundY);
+    const rhoNorm = clamp((Math.log(out.rhoClamped) - Math.log(FLYER_FIXTURE.minRho))
+      / (Math.log(FLYER_FIXTURE.maxRho) - Math.log(FLYER_FIXTURE.minRho)), 0, 1);
+    const skyTop = mixRgb([6, 9, 20], [18, 72, 118], rhoNorm);
+    const skyBot = mixRgb([12, 18, 36], [56, 152, 188], rhoNorm);
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, skyTop);
+    grad.addColorStop(0.8, skyBot);
+    grad.addColorStop(1, '#0b1220');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
 
-    // Subtle altitude ticks kept cleanly below the top-right Pause pill
-    const topClear = 48;
-    const midY = Math.round(lerp(topClear + 4, groundY - 14, 0.52));
-    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-    ctx.setLineDash([4, 6]);
-    ctx.beginPath();
-    ctx.moveTo(8, midY);
-    ctx.lineTo(w - 34, midY);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-    ctx.fillStyle = 'rgba(226,232,240,0.58)';
-    ctx.font = '600 9px -apple-system, system-ui, sans-serif';
-    ctx.textAlign = 'right';
-    for (const [yy, lbl] of [[topClear + 6, '20m'], [midY, '10m'], [groundY - 20, '4m']]) {
+    const groundY = h - 14;
+    // Wind streamlines driven by local stall speed & density
+    const windSpeed = 28 + clamp(out.vMinMs, 3, 28) * 3.8;
+    const lineCount = Math.round(3 + rhoNorm * 7);
+    ctx.strokeStyle = out.airborne
+      ? `rgba(110, 231, 183, ${0.14 + rhoNorm * 0.25})`
+      : out.verdict === 'stall_exceeded'
+        ? `rgba(251, 191, 36, ${0.16 + rhoNorm * 0.2})`
+        : `rgba(148, 197, 255, ${0.12 + rhoNorm * 0.22})`;
+    ctx.lineWidth = 1.1;
+    for (let i = 0; i < lineCount; i++) {
+      const y = 10 + ((groundY - 16) * (i + 0.5)) / lineCount;
+      const len = 24 + (i % 3) * 14;
+      const span = w + len + 40;
+      const x = w + 20 - (((simTime * windSpeed + i * 71) % span));
       ctx.beginPath();
-      ctx.moveTo(w - 10, yy);
-      ctx.lineTo(w - 4, yy);
-      ctx.stroke();
-      ctx.fillText(lbl, w - 13, yy + 3);
-    }
-
-    // Drifting airflow streamlines scaled by air density and required stall speed
-    const flowSpeed = calm ? 0 : 0.16 + clamp(out.vMinMs / 24, 0.08, 1.35) * 0.55;
-    const streamAlpha = 0.08 + rhoNorm * 0.36;
-    const visibleStreams = Math.max(4, Math.round(4 + rhoNorm * (Streams.length - 4)));
-    ctx.lineCap = 'round';
-    for (let i = 0; i < visibleStreams; i++) {
-      const s = Streams[i];
-      if (!calm) {
-        s.x -= flowSpeed * dt;
-        if (s.x + s.len < 0) s.x = 1.04;
-      }
-      const sx = s.x * w;
-      const sy = s.y * groundY;
-      ctx.strokeStyle = out.verdict === 'stall_exceeded'
-        ? `rgba(251, 191, 36, ${streamAlpha * 0.85})`
-        : `rgba(186, 230, 253, ${streamAlpha})`;
-      ctx.lineWidth = 1 + rhoNorm * 1.4;
-      ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.lineTo(sx + s.len * w, sy + (out.verdict === 'stall_exceeded' ? Math.sin(simTime * 8 + s.phase) * 3 : 0));
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + len, y);
       ctx.stroke();
     }
 
-    // Ground plane
-    const gGrad = ctx.createLinearGradient(0, groundY, 0, h);
-    gGrad.addColorStop(0, mixRgb([36, 48, 66], [56, 44, 38], gNorm));
-    gGrad.addColorStop(1, '#090d16');
-    ctx.fillStyle = gGrad;
+    // Ground strip
+    ctx.fillStyle = '#0f172a';
     ctx.fillRect(0, groundY, w, h - groundY);
-    ctx.strokeStyle = out.airborne ? 'rgba(52, 211, 153, 0.5)' : 'rgba(251, 113, 133, 0.45)';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = out.airborne ? 'rgba(52, 211, 153, 0.45)' : 'rgba(148, 163, 184, 0.25)';
+    ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0, groundY);
     ctx.lineTo(w, groundY);
     ctx.stroke();
 
-    // Target lift height & attitude from authoritative Rust outcome
-    const marginPower = clamp(1 - out.pReqW / FLYER_FIXTURE.maxPowerW, 0, 1);
-    const marginSpeed = clamp(1 - out.vMinMs / FLYER_FIXTURE.maxSpeedMs, 0, 1);
-    let targetY = groundY - 17;
-    let targetPitch = 0.04;
-    let flapAngle = -0.25;
-    if (out.verdict === 'airborne') {
-      const liftFrac = 0.42 + (marginPower * 0.55 + marginSpeed * 0.45) * 0.40;
-      const bob = calm ? 0 : Math.sin(simTime * 2.8) * 6;
-      targetY = groundY - liftFrac * (groundY - 46) + bob;
-      targetPitch = calm ? -0.06 : -0.06 + Math.cos(simTime * 2.8) * 0.05;
-      const flapFreq = 5.5 + clamp(out.vMinMs / 4, 1.5, 5.0);
-      flapAngle = calm ? 0.32 : Math.sin(simTime * flapFreq) * 0.72 + 0.08;
-    } else if (out.verdict === 'power_exceeded') {
-      const strainHop = calm ? 0 : Math.max(0, Math.sin(simTime * 3.1)) * 3.5;
-      targetY = groundY - 14 - strainHop;
-      targetPitch = 0.08;
-      flapAngle = calm ? -0.35 : -0.22 + Math.sin(simTime * 11) * 0.16;
-    } else if (out.verdict === 'stall_exceeded') {
-      const wobble = calm ? 0 : Math.sin(simTime * 9.5) * 4;
-      targetY = groundY - 26 + wobble;
-      targetPitch = calm ? 0.42 : 0.42 + Math.sin(simTime * 7.2) * 0.12;
-      flapAngle = calm ? -0.1 : Math.sin(simTime * 14) * 0.42;
-    } else {
-      targetY = groundY - 13;
-      targetPitch = calm ? 0.24 : 0.24 + Math.sin(simTime * 13) * 0.06;
-      flapAngle = calm ? -0.45 : -0.36 + Math.sin(simTime * 15) * 0.1;
-    }
-
-    const blend = calm || dt === 0 ? 1 : clamp(dt * 8, 0, 1);
-    visualY = visualY === 0 ? targetY : lerp(visualY, targetY, blend);
-    visualPitch = lerp(visualPitch, targetPitch, blend);
-
     const cx = w * 0.5;
-    const altFrac = clamp((groundY - visualY) / (groundY - 20), 0, 1);
+    const bob = calm ? 0 : out.airborne ? Math.sin(simTime * 3.2) * 3.5 : out.verdict === 'stall_exceeded' ? Math.sin(simTime * 11) * 3 : 0;
+    const cy = lerp(groundY - 9, 24, visualY) + bob;
+    const pitch = out.airborne
+      ? (calm ? -0.05 : Math.sin(simTime * 2.2) * 0.06 - 0.04)
+      : out.verdict === 'stall_exceeded'
+        ? (calm ? 0.24 : 0.22 + Math.sin(simTime * 12) * 0.16)
+        : 0.1;
+    const flapFreq = out.airborne ? 5.6 : out.verdict === 'stall_exceeded' ? 12.0 : 2.1;
+    const flapAmp = out.airborne ? 0.55 : out.verdict === 'stall_exceeded' ? 0.26 : 0.09;
+    const flapAngle = calm ? -0.22 : Math.sin(simTime * flapFreq) * flapAmp - 0.18;
 
-    // Contact shadow shrinks as flyer lifts off
-    ctx.fillStyle = out.airborne
-      ? `rgba(16, 185, 129, ${0.26 * (1 - altFrac * 0.55)})`
-      : 'rgba(0, 0, 0, 0.56)';
-    ctx.beginPath();
-    ctx.ellipse(cx, groundY + 4, lerp(36, 18, altFrac), lerp(6.5, 3, altFrac), 0, 0, Math.PI * 2);
-    ctx.fill();
+    const wingMain = out.airborne ? '#34d399' : out.verdict === 'stall_exceeded' ? '#fbbf24' : '#f43f5e';
+    const wingLight = out.airborne ? '#a7f3d0' : out.verdict === 'stall_exceeded' ? '#fde68a' : '#fda4af';
 
-    // Force vectors: Gravity g↓ (always) and Lift L↑ (when airborne or attempting stall)
-    const gx = 28;
-    const gLen = 14 + gNorm * 34;
-    ctx.strokeStyle = 'rgba(251, 113, 133, 0.86)';
-    ctx.fillStyle = 'rgba(251, 113, 133, 0.86)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(gx, groundY - 56);
-    ctx.lineTo(gx, groundY - 56 + gLen);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(gx - 4, groundY - 58 + gLen);
-    ctx.lineTo(gx + 4, groundY - 58 + gLen);
-    ctx.lineTo(gx, groundY - 50 + gLen);
-    ctx.closePath();
-    ctx.fill();
-    ctx.font = '700 9.5px -apple-system, system-ui, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.fillText(`g ${out.gClamped.toFixed(2)}`, gx + 8, groundY - 44);
-
-    // Flyer body + articulated near/far wings
     ctx.save();
-    ctx.translate(cx, visualY);
-    if (out.airborne) {
-      const aura = ctx.createRadialGradient(0, 0, 6, 0, 0, 48);
-      aura.addColorStop(0, 'rgba(52, 211, 153, 0.28)');
-      aura.addColorStop(1, 'rgba(52, 211, 153, 0)');
-      ctx.fillStyle = aura;
-      ctx.beginPath();
-      ctx.arc(0, 0, 48, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.rotate(visualPitch);
-
-    const accentFill = out.airborne ? '#34d399' : out.verdict === 'stall_exceeded' ? '#fbbf24' : '#fb7185';
-    const wingDark = out.airborne ? '#065f46' : out.verdict === 'stall_exceeded' ? '#92400e' : '#7f1d1d';
-    const wingLight = out.airborne ? '#6ee7b7' : out.verdict === 'stall_exceeded' ? '#fde68a' : '#fda4af';
-
-    // Slipstream wake arcs behind airborne flyer
-    if (out.airborne && !calm) {
-      ctx.strokeStyle = 'rgba(110, 231, 183, 0.35)';
-      ctx.lineWidth = 1.6;
-      for (let k = 0; k < 2; k++) {
-        const yOff = k === 0 ? -8 : 8;
-        ctx.beginPath();
-        ctx.moveTo(-22, yOff);
-        ctx.quadraticCurveTo(-52, yOff + Math.sin(simTime * 9 + k) * 5, -84, yOff + (k === 0 ? -4 : 4));
-        ctx.stroke();
-      }
-    }
-
-    // Far wing
-    drawWing(ctx, -2, -4, -flapAngle * 0.85 - 0.18, 46, wingDark, 'rgba(255,255,255,0.22)');
-
-    // Tail fan
-    ctx.fillStyle = wingDark;
-    ctx.beginPath();
-    ctx.moveTo(-22, 0);
-    ctx.lineTo(-42, -9);
-    ctx.lineTo(-44, 6);
-    ctx.closePath();
-    ctx.fill();
-
-    // Streamlined fuselage torso
+    ctx.translate(cx, cy);
+    ctx.rotate(pitch);
+    drawWing(ctx, -4, -1, -flapAngle * 0.8 - 0.22, 34, wingMain, 'rgba(15,23,42,0.5)');
     ctx.fillStyle = '#e2e8f0';
     ctx.beginPath();
-    ctx.ellipse(0, 0, 24, 10.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, 17, 6.5, 0, 0, Math.PI * 2);
     ctx.fill();
-    // Power core stripe (pulses red on power overload)
-    ctx.fillStyle = accentFill;
-    ctx.globalAlpha = out.verdict === 'power_exceeded' || out.verdict === 'both_exceeded'
-      ? (calm ? 0.9 : 0.55 + Math.abs(Math.sin(simTime * 7)) * 0.45)
-      : 0.92;
+    ctx.fillStyle = wingMain;
     ctx.beginPath();
-    ctx.ellipse(2, 1.5, 11, 5, 0, 0, Math.PI * 2);
+    ctx.ellipse(1, 0.8, 7.5, 3.2, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.globalAlpha = 1;
-
-    // Head + beak + eye glint
     ctx.fillStyle = '#f8fafc';
     ctx.beginPath();
-    ctx.arc(23, -3, 7.5, 0, Math.PI * 2);
+    ctx.arc(16, -2, 5, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#fbbf24';
     ctx.beginPath();
-    ctx.moveTo(29, -5);
-    ctx.lineTo(39, -1);
-    ctx.lineTo(29, 2);
+    ctx.moveTo(20, -3.5);
+    ctx.lineTo(27, -0.5);
+    ctx.lineTo(20, 1.5);
     ctx.closePath();
     ctx.fill();
-    ctx.fillStyle = '#0f172a';
-    ctx.beginPath();
-    ctx.arc(25, -4.5, 1.7, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Near wing
-    drawWing(ctx, -4, 0, flapAngle - 0.12, 52, wingLight, 'rgba(15,23,42,0.45)');
+    drawWing(ctx, -3, 0, flapAngle - 0.1, 36, wingLight, 'rgba(15,23,42,0.45)');
     ctx.restore();
 
-    // Celebratory emerald takeoff burst sparks
     if (burstTimer > 0 && !calm) {
       burstTimer = Math.max(0, burstTimer - dt);
       for (const sp of Sparks) {
         sp.x += sp.vx * dt;
         sp.y += sp.vy * dt;
-        sp.vy += 0.35 * dt;
-        sp.life = Math.max(0, sp.life - dt * 1.15);
+        sp.life = Math.max(0, sp.life - dt * 1.3);
         if (sp.life <= 0) continue;
         ctx.fillStyle = `rgba(110, 231, 183, ${sp.life})`;
         ctx.beginPath();
-        ctx.arc(sp.x * w, sp.y * groundY, 2.8 * sp.life + 1, 0, Math.PI * 2);
+        ctx.arc(sp.x * w, sp.y * groundY, 2.2 * sp.life + 1, 0, Math.PI * 2);
         ctx.fill();
       }
     }
 
-    // Top-left live density label inside canvas
     ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
-    ctx.font = '650 10px -apple-system, system-ui, sans-serif';
+    ctx.font = '650 9.5px -apple-system, system-ui, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(`ρ ${out.rhoClamped.toFixed(3)} kg/m³ · O₂ 21%`, 10, groundY + 18);
+    ctx.fillText(`AIRFLOW · ρ ${out.rhoClamped.toFixed(3)} kg/m³`, 8, h - 3.5);
     ctx.textAlign = 'right';
-    ctx.fillText(out.airborne ? 'LIFT > WEIGHT' : out.verdict === 'stall_exceeded' ? 'STALL TURBULENCE' : 'POWER LIMIT', w - 10, groundY + 18);
+    ctx.fillText(`${out.vMinMs.toFixed(1)} m/s · ${out.pReqW.toFixed(0)} W`, w - 8, h - 3.5);
   }
 
   function loop(ts) {
@@ -532,20 +540,16 @@ export function initBiomeFlyer({ container = document.body, evalFlyer, plague = 
     rafId = requestAnimationFrame(loop);
   }
 
-  function open() {
+  function open(opts = {}) {
+    if (opts.spaceBody) syncSpaceBody(opts.spaceBody, { apply: true });
     if (isOpen) return;
     isOpen = true;
-    // Freeze the running world outbreak while the modal lab hides the crisis UI.
-    if (plague && !plague.paused) {
-      savedPlagueRate = plague.rate;
-      plague.setRate(0);
-    } else {
-      savedPlagueRate = null;
-    }
     panel.hidden = false;
     document.body.classList.add('biome-flyer-open');
     lastTs = 0;
+    if (typeof onOpen === 'function') onOpen();
     renderUI(null);
+    emitPhysicsChange();
     if (!rafId) rafId = requestAnimationFrame(loop);
   }
 
@@ -555,23 +559,34 @@ export function initBiomeFlyer({ container = document.body, evalFlyer, plague = 
     panel.hidden = true;
     document.body.classList.remove('biome-flyer-open');
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
-    // Restore the exact pre-open speed on every close path without resuming a manually paused sim.
-    if (savedPlagueRate !== null && plague) {
-      const rate = savedPlagueRate;
-      savedPlagueRate = null;
-      plague.setRate(rate);
-    }
     if (notify && typeof onClose === 'function') onClose();
   }
 
   gInput.addEventListener('input', () => updateInputs(gInput.value, rhoInput.value));
   rhoInput.addEventListener('input', () => updateInputs(gInput.value, rhoInput.value));
-  retryBtn.addEventListener('click', retry);
+  retryBtn.addEventListener('click', () => resetEarth());
   closeBtn.addEventListener('click', () => close());
+  spaceBtn.addEventListener('click', () => {
+    if (currentSpaceTarget && typeof onVisitSpace === 'function') {
+      onVisitSpace(currentSpaceTarget);
+    }
+  });
   pauseBtn.addEventListener('click', () => {
     paused = !paused;
     pauseBtn.textContent = paused ? 'Play' : 'Pause';
     pauseBtn.setAttribute('aria-label', paused ? 'Play animation' : 'Pause animation');
+    if (typeof onPhysicsChange === 'function') {
+      onPhysicsChange({
+        gEarth: planetCoupling.gClamped,
+        rhoAir: planetCoupling.rhoClamped,
+        localRho,
+        planetCoupling,
+        localOutcome,
+        location: { ...location },
+        paused,
+        isEarthBaseline: isEarthBaseline(planetCoupling.gClamped, planetCoupling.rhoClamped),
+      });
+    }
   });
   addEventListener('keydown', e => {
     if (e.key === 'Escape' && isOpen) {
@@ -586,9 +601,26 @@ export function initBiomeFlyer({ container = document.body, evalFlyer, plague = 
   return {
     open,
     close,
-    retry,
+    retry: resetEarth,
+    resetEarth,
     setInputs: updateInputs,
+    applyPresetById: id => {
+      const p = FLYER_PRESETS.find(item => item.id === id);
+      if (p) applyPreset(p);
+    },
+    syncLocation,
+    syncSpaceBody,
+    syncFromSim,
     get isOpen() { return isOpen; },
-    getState: () => state,
+    get paused() { return paused; },
+    getState: () => ({
+      gEarth: planetCoupling.gClamped,
+      rhoAir: planetCoupling.rhoClamped,
+      localRho,
+      outcome: localOutcome,
+      planetCoupling,
+      location: { ...location },
+      isEarthBaseline: isEarthBaseline(planetCoupling.gClamped, planetCoupling.rhoClamped),
+    }),
   };
 }

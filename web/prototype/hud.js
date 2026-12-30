@@ -9,6 +9,7 @@ import {BIO_SYSTEM_ORDER, BIO_SYSTEMS} from './bio-systems-rules.js';
 import {NON_HUMAN_MATTER_IDS, MATTER_TYPES} from './matter-rules.js';
 import {SCALE_JUMP_TARGETS, WORLD_ACTIONS} from './fun-goals.js';
 import {ACTION_ORDER, SCALE_ORDER} from './fun-crisis-controller.js';
+import {SPACE_BODY_PHYSICS, formatAirTravel, formatHabitability, isEarthBaseline} from './biome-flyer-rules.js';
 
 const narrow = () => matchMedia('(max-width:600px)').matches;
 
@@ -432,19 +433,48 @@ export function initHud(world = globalThis.worldSim) {
     type: 'button', className: 'fc-scale', textContent: 'Biome',
   });
   biomeBtn.dataset.funScale = 'biome';
-  biomeBtn.setAttribute('aria-label', 'Open Biome Flyer Challenge');
+  biomeBtn.setAttribute('aria-label', 'Toggle Planet Physics and Biome Flyer dock');
   biomeBtn.addEventListener('click', e => {
     closeSearch();
     closeScalePop();
     if (e.detail > 0) biomeBtn.blur();
     const w = globalThis.worldSim || world;
-    w?.biomeFlyer?.open?.();
+    if (w?.biomeFlyer?.isOpen) w.biomeFlyer.close();
+    else w?.biomeFlyer?.open?.();
     update();
   });
   fcScales.append(biomeBtn);
   fcScaleBtns.set('biome', biomeBtn);
   installToolbarKeys(fcActions);
   installToolbarKeys(fcScales);
+
+  // Persistent World Physics HUD pill (visible when planet physics != Earth OR a Space planet is focused).
+  const physPill = Object.assign(document.createElement('div'), {
+    id: 'planet-physics-pill', hidden: true,
+  });
+  physPill.setAttribute('role', 'region');
+  physPill.setAttribute('aria-label', 'Active planet physics');
+  const ppOpenBtn = Object.assign(document.createElement('button'), {
+    type: 'button', className: 'pp-open',
+  });
+  const ppResetBtn = Object.assign(document.createElement('button'), {
+    type: 'button', className: 'pp-reset', textContent: '↺ Earth',
+  });
+  ppResetBtn.setAttribute('aria-label', 'Reset planet physics to Earth baseline');
+  ppOpenBtn.addEventListener('click', () => {
+    const w = globalThis.worldSim || world;
+    const body = physPill.dataset.spaceBody || '';
+    if (body) w?.biomeFlyer?.open?.({ spaceBody: body });
+    else w?.biomeFlyer?.open?.();
+    update();
+  });
+  ppResetBtn.addEventListener('click', () => {
+    const w = globalThis.worldSim || world;
+    w?.biomeFlyer?.resetEarth?.();
+    update();
+  });
+  physPill.append(ppOpenBtn, ppResetBtn);
+  document.body.append(physPill);
 
   let fcManualOverride = null; // null = auto (expanded on Planet/Region, compact on City/Street), true = collapsed, false = expanded
   fcToggle.addEventListener('click', () => {
@@ -472,11 +502,12 @@ export function initHud(world = globalThis.worldSim) {
     const curL = parseFloat(readout.dataset.l || '7.1');
     const curLayer = readout.dataset.layer || 'earth';
     const inSubView = document.body.classList.contains('micro') || document.body.classList.contains('space');
+    const biomeOpen = !!w?.biomeFlyer?.isOpen;
     const ended = !!vm && vm.status !== 'active';
     const autoCompact = !inSubView && !ended && curLayer === 'earth' && curL <= 4.5;
-    const collapseBody = inSubView || (!ended && (fcManualOverride !== null ? fcManualOverride : autoCompact));
+    const collapseBody = biomeOpen || inSubView || (!ended && (fcManualOverride !== null ? fcManualOverride : autoCompact));
     fcBody.hidden = collapseBody;
-    fcToggle.hidden = inSubView || ended;
+    fcToggle.hidden = biomeOpen || inSubView || ended;
     fcToggle.setAttribute('aria-expanded', String(!collapseBody));
     fcToggle.textContent = collapseBody ? '▸' : '▾';
     funCard.classList.toggle('compact', collapseBody);
@@ -865,6 +896,29 @@ export function initHud(world = globalThis.worldSim) {
     let maxTopBot = maxPreCrisis;
     if (shown(funCard)) {
       maxTopBot = Math.max(maxTopBot, Math.ceil(funCard.getBoundingClientRect().bottom));
+    }
+    // Sync persistent Planet Physics pill (shown when custom planet physics are active or a Space planet is focused).
+    const bfState = w?.biomeFlyer?.getState?.();
+    const spaceFocusName = w?.space?.active ? (w.space.focus?.name || '') : '';
+    const spaceSpec = spaceFocusName && spaceFocusName !== 'Earth' ? SPACE_BODY_PHYSICS[spaceFocusName] : null;
+    const customEarth = !!bfState && !isEarthBaseline(bfState.gEarth, bfState.rhoAir);
+    const showPhysPill = !w?.biomeFlyer?.isOpen && (customEarth || !!spaceSpec);
+    physPill.hidden = !showPhysPill;
+    if (showPhysPill) {
+      document.documentElement.style.setProperty('--physics-pill-top', `${maxTopBot + 6}px`);
+      if (spaceSpec) {
+        physPill.dataset.spaceBody = spaceFocusName;
+        physPill.dataset.tone = 'ok';
+        ppOpenBtn.textContent = `${spaceSpec.label} · ${spaceSpec.g.toFixed(2)}g · Test Flight`;
+        ppResetBtn.hidden = true;
+      } else {
+        physPill.dataset.spaceBody = '';
+        const hab = formatHabitability(bfState.planetCoupling?.habitability);
+        physPill.dataset.tone = hab.tone;
+        ppOpenBtn.textContent = `${bfState.gEarth.toFixed(2)}g · ${hab.label} · ${formatAirTravel(bfState.planetCoupling?.airSpreadMultiplier)}`;
+        ppResetBtn.hidden = false;
+      }
+      maxTopBot = Math.max(maxTopBot, Math.ceil(physPill.getBoundingClientRect().bottom));
     }
     const toastTop = maxTopBot > 0 ? `${maxTopBot + 8}px` : '';
     if (toastTop !== lastToastTop) {

@@ -15,7 +15,10 @@ pub mod save;
 pub mod streets;
 
 use save::{LoadFailure, Op, Save};
-use ws_exo::{REFERENCE_FLYER, evaluate_flyer};
+use ws_exo::{
+    PlanetCoupling, REFERENCE_FLYER, air_density_at_elevation_m, evaluate_flyer,
+    evaluate_planet_coupling,
+};
 use ws_sim::SimTime;
 use ws_sim::campaign::{Campaign, MAX_POINTS, Power, Side};
 use ws_sim::pathogen::Pathogen;
@@ -47,10 +50,12 @@ pub const OUTBREAK_DAYS: u32 = 120;
 /// days to next point, cure permille, day limit, days played, next hazard day (Order),
 /// days to eradication (Disorder, -1 when not counting down), outbreak cost, disaster cost, aid cost.
 pub const CAMPAIGN_LEN: usize = 13;
-/// Length of the exoplanet flyer evaluation buffer written by [`Session::write_exo_eval`]:
+/// Length of the exoplanet flyer & planet-coupling buffer written by [`Session::write_exo_eval`],
+/// [`Session::set_planet_env`], and [`Session::write_planet_env`]:
 /// verdict tag (0 airborne, 1 power_exceeded, 2 stall_exceeded, 3 both_exceeded),
-/// `v_min_ms`, `p_req_w`, `wing_loading_nm2`, `g_clamped`, `rho_clamped`.
-pub const EXO_LEN: usize = 6;
+/// `v_min_ms`, `p_req_w`, `wing_loading_nm2`, `g_clamped`, `rho_clamped`,
+/// `air_spread_permille` (1000 = Earth 1.0x), `habitability_tag` (0..=3).
+pub const EXO_LEN: usize = 8;
 /// [`Session::campaign_cast`] refusal: no campaign is running.
 pub const CAST_NO_CAMPAIGN: i32 = -4;
 /// [`Session::campaign_cast`] refusal: unknown power tag.
@@ -295,10 +300,25 @@ impl Session {
         &self.places_buf
     }
 
-    /// Evaluates the Slice 1a calibrated reference flyer at `(g_earth, rho_air)` and stores
-    /// `[verdict_tag, v_min_ms, p_req_w, wing_loading_nm2, g_clamped, rho_clamped]` in `exo_buf`.
+    fn pack_coupling(&mut self, c: PlanetCoupling) -> &[f64] {
+        self.exo_buf = [
+            f64::from(c.flyer.verdict as u8),
+            c.flyer.v_min_ms,
+            c.flyer.p_req_w,
+            c.flyer.wing_loading_nm2,
+            c.flyer.g_clamped,
+            c.flyer.rho_clamped,
+            f64::from(c.air_spread_permille),
+            f64::from(c.habitability as u8),
+        ];
+        &self.exo_buf
+    }
+
+    /// Evaluates the calibrated reference flyer and planetary coupling at `(g_earth, rho_air)`
+    /// without mutating the running world simulation.
     pub fn write_exo_eval(&mut self, g_earth: f64, rho_air: f64) -> &[f64] {
         let out = evaluate_flyer(REFERENCE_FLYER, g_earth, rho_air);
+        let coupling = evaluate_planet_coupling(out.g_clamped, out.rho_clamped);
         self.exo_buf = [
             f64::from(out.verdict as u8),
             out.v_min_ms,
@@ -306,8 +326,29 @@ impl Session {
             out.wing_loading_nm2,
             out.g_clamped,
             out.rho_clamped,
+            f64::from(coupling.air_spread_permille),
+            f64::from(coupling.habitability as u8),
         ];
         &self.exo_buf
+    }
+
+    /// Updates the running planet's gravity and sea-level air density, logs it for save/load
+    /// replay, and writes the coupled [`EXO_LEN`] buffer.
+    pub fn set_planet_env(&mut self, g_earth: f64, rho_air: f64) -> &[f64] {
+        let raw = evaluate_planet_coupling(g_earth, rho_air).env;
+        let g_milli = raw.g_milli();
+        let rho_milli = raw.rho_milli();
+        let coupling = self
+            .sim
+            .set_planet_environment(f64::from(g_milli) / 1_000.0, f64::from(rho_milli) / 1_000.0);
+        save::push(&mut self.log, Op::SetEnv { g_milli, rho_milli });
+        self.pack_coupling(coupling)
+    }
+
+    /// Writes the running planet's current environment coupling into `exo_buf`.
+    pub fn write_planet_env(&mut self) -> &[f64] {
+        let coupling = self.sim.planet_coupling();
+        self.pack_coupling(coupling)
     }
 
     /// Writes the name of country index `index` as UTF-8; returns its length, or 0 when unknown.
@@ -482,6 +523,12 @@ impl Session {
                     {
                         return Err(LoadFailure::Mismatch);
                     }
+                }
+                Op::SetEnv { g_milli, rho_milli } => {
+                    fresh.set_planet_env(
+                        f64::from(g_milli) / 1_000.0,
+                        f64::from(rho_milli) / 1_000.0,
+                    );
                 }
             }
         }
@@ -682,14 +729,34 @@ pub extern "C" fn ws_load() -> i32 {
     })
 }
 
-/// Evaluates the Slice 1a calibrated Biome Flyer at `(g_earth, rho_air)` and writes
-/// [`EXO_LEN`] `f64` values readable at [`ws_exo_ptr`].
+/// Evaluates the calibrated Biome Flyer & coupling at `(g_earth, rho_air)` without mutating
+/// the running world, writing [`EXO_LEN`] `f64` values readable at [`ws_exo_ptr`].
 #[unsafe(no_mangle)]
 pub extern "C" fn ws_exo_eval(g_earth: f64, rho_air: f64) -> u32 {
     with(|s| s.write_exo_eval(g_earth, rho_air).len() as u32)
 }
 
-/// Address of the Biome Flyer evaluation buffer written by the last [`ws_exo_eval`].
+/// Applies `(g_earth, rho_air)` to the running planet simulation and writes [`EXO_LEN`] `f64`
+/// values readable at [`ws_exo_ptr`].
+#[unsafe(no_mangle)]
+pub extern "C" fn ws_set_planet_env(g_earth: f64, rho_air: f64) -> u32 {
+    with(|s| s.set_planet_env(g_earth, rho_air).len() as u32)
+}
+
+/// Writes the running planet simulation's current environment coupling into [`ws_exo_ptr`].
+#[unsafe(no_mangle)]
+pub extern "C" fn ws_planet_env() -> u32 {
+    with(|s| s.write_planet_env().len() as u32)
+}
+
+/// Barometric atmospheric density (`kg/m³`) at `elevation_m` meters above sea level.
+#[unsafe(no_mangle)]
+pub extern "C" fn ws_air_density_at_elev(sea_level_rho: f64, elevation_m: f64) -> f64 {
+    air_density_at_elevation_m(sea_level_rho, elevation_m)
+}
+
+/// Address of the Biome Flyer evaluation buffer written by the last [`ws_exo_eval`],
+/// [`ws_set_planet_env`], or [`ws_planet_env`].
 #[unsafe(no_mangle)]
 pub extern "C" fn ws_exo_ptr() -> *const f64 {
     with(|s| s.exo_buf.as_ptr())
@@ -1058,5 +1125,29 @@ mod tests {
         assert!(bad.iter().all(|v| v.is_finite()));
         assert_eq!(bad[4], 2.0);
         assert_eq!(bad[5], 0.05);
+    }
+
+    #[test]
+    fn planet_env_couples_into_sim_and_round_trips_through_save_load() {
+        let mut a = Session::new(9);
+        a.set_planet_env(2.0, 1.225);
+        a.set_planet_env(0.38, 0.05); // consecutive SetEnv ops merge
+        let env = a.write_planet_env();
+        assert_eq!(env.len(), EXO_LEN);
+        assert_eq!(env[6], 0.0, "Mars thin air grounds flights");
+        assert_eq!(env[7], 3.0, "Mars is Hostile");
+
+        a.cast_outbreak(-1.29, 36.82);
+        a.step(40);
+        assert!(a.sim().flights().is_empty(), "grounded flights stay 0");
+
+        let bytes = a.save().encode();
+        let mut b = Session::new(1);
+        assert!(b.load(&bytes).is_ok());
+        assert_eq!(b.sim().snapshot().state_hash, a.sim().snapshot().state_hash);
+        let restored = b.write_planet_env();
+        assert!((restored[4] - 0.38).abs() < 1e-6);
+        assert!((restored[5] - 0.05).abs() < 1e-6);
+        assert_eq!(restored[6], 0.0);
     }
 }

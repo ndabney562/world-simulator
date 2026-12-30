@@ -9,6 +9,7 @@
 
 use crate::pathogen::Pathogen;
 use crate::places::{self, PlaceTable, great_circle_km};
+use ws_exo::{PlanetCoupling, PlanetEnvironment, evaluate_planet_coupling};
 use ws_time::SimTime;
 
 const DAY_US: i64 = 86_400_000_000;
@@ -338,6 +339,7 @@ pub struct PlanetSimulation {
     heatwave_root: Option<u64>,
     had_pandemic: bool,
     collapsed: bool,
+    env: PlanetEnvironment,
 }
 
 fn fnv(hash: u64, word: u64) -> u64 {
@@ -441,7 +443,28 @@ impl PlanetSimulation {
             heatwave_root: None,
             had_pandemic: false,
             collapsed: false,
+            env: PlanetEnvironment::EARTH,
         }
+    }
+
+    /// Current planetary surface gravity and sea-level atmospheric density.
+    #[must_use]
+    pub fn planet_environment(&self) -> PlanetEnvironment {
+        self.env
+    }
+
+    /// Coupled biome-flyer and planetary air-travel/habitability evaluation for the current world.
+    #[must_use]
+    pub fn planet_coupling(&self) -> PlanetCoupling {
+        evaluate_planet_coupling(self.env.g_earth, self.env.rho_air)
+    }
+
+    /// Updates planetary gravity (`g_earth`) and sea-level air density (`rho_air`), returning the
+    /// coupled biome-flyer, habitability, and air-travel spread multiplier.
+    pub fn set_planet_environment(&mut self, g_earth: f64, rho_air: f64) -> PlanetCoupling {
+        let coupling = evaluate_planet_coupling(g_earth, rho_air);
+        self.env = coupling.env;
+        coupling
     }
 
     fn idx(&self, place_id: u32) -> usize {
@@ -796,7 +819,12 @@ impl PlanetSimulation {
                 hash = fnv(hash, w);
             }
         }
-        fnv(hash, u64::from(self.collapsed))
+        let mut hash = fnv(hash, u64::from(self.collapsed));
+        if !self.env.is_earth_baseline() {
+            let env_word = (u64::from(self.env.g_milli()) << 16) | u64::from(self.env.rho_milli());
+            hash = fnv(hash, env_word);
+        }
+        hash
     }
 
     /// Returns a read-only planetary snapshot with deterministic state hash.
@@ -1035,6 +1063,7 @@ impl PlanetSimulation {
         // Spread: every infected place rolls once a day for each land neighbour and air link that
         // could still catch it, in id order. Rolls are keyed by (source, destination, route).
         let table = places::table();
+        let air_permille = u64::from(self.planet_coupling().air_spread_permille);
         let mut spreads: Vec<(usize, usize, bool)> = Vec::new();
         for src in 0..self.places.len() {
             let s = &self.places[src];
@@ -1060,17 +1089,29 @@ impl PlanetSimulation {
                     spreads.push((src, dst as usize, false));
                 }
             }
-            for (&dst, &weight) in table.air(src).iter().zip(table.air_weights(src)) {
-                let d = &self.places[dst as usize];
-                if d.infected > 0 || d.immune_days_remaining > 0 || d.population == 0 {
-                    continue;
-                }
-                let w = u64::from(weight);
-                let air_cap = (profile.spread_max_ppm / 2 * w / 50).min(profile.spread_max_ppm);
-                let chance = (air_raw * w / 50).min(air_cap);
-                let salt = ((src as u64) << 33) | (u64::from(dst) << 1) | 1;
-                if self.roll_ppm(salt) < chance {
-                    spreads.push((src, dst as usize, true));
+            if air_permille > 0 {
+                for (&dst, &weight) in table.air(src).iter().zip(table.air_weights(src)) {
+                    let d = &self.places[dst as usize];
+                    if d.infected > 0 || d.immune_days_remaining > 0 || d.population == 0 {
+                        continue;
+                    }
+                    let w = u64::from(weight);
+                    let chance = if air_permille == 1_000 {
+                        let air_cap =
+                            (profile.spread_max_ppm / 2 * w / 50).min(profile.spread_max_ppm);
+                        (air_raw * w / 50).min(air_cap)
+                    } else {
+                        let scaled_raw = air_raw.saturating_mul(air_permille) / 1_000;
+                        let air_cap = ((profile.spread_max_ppm / 2 * w / 50)
+                            .saturating_mul(air_permille)
+                            / 1_000)
+                            .min(profile.spread_max_ppm);
+                        (scaled_raw * w / 50).min(air_cap)
+                    };
+                    let salt = ((src as u64) << 33) | (u64::from(dst) << 1) | 1;
+                    if self.roll_ppm(salt) < chance {
+                        spreads.push((src, dst as usize, true));
+                    }
                 }
             }
         }
@@ -1271,6 +1312,36 @@ mod tests {
             sim.consequences(root)
                 .iter()
                 .all(|e| e.kind != "disaster_refugees")
+        );
+    }
+
+    #[test]
+    fn thin_air_grounds_all_air_spread_flights_and_earth_stays_identical() {
+        let mut earth = PlanetSimulation::new(9, SimTime::EPOCH);
+        let mut mars = PlanetSimulation::new(9, SimTime::EPOCH);
+        let mut high_g = PlanetSimulation::new(9, SimTime::EPOCH);
+        let nairobi = earth.nearest_place(-1.29, 36.82).0;
+        mars.set_planet_environment(0.38, 0.05);
+        high_g.set_planet_environment(2.0, 1.225);
+        assert_ne!(earth.state_hash(), mars.state_hash());
+
+        for sim in [&mut earth, &mut mars, &mut high_g] {
+            sim.apply(PlanetIntervention::Pandemic {
+                origin: nairobi,
+                duration_days: 120,
+            });
+            sim.step_days(90);
+        }
+
+        assert!(!earth.flights().is_empty(), "Earth baseline has flights");
+        assert!(
+            mars.flights().is_empty(),
+            "Mars thin air (0.05 kg/m³) grounds all air spread"
+        );
+        assert!(
+            high_g.flights().len() < earth.flights().len()
+                || high_g.snapshot().places_reached <= earth.snapshot().places_reached,
+            "High gravity slows planetary air spread"
         );
     }
 }

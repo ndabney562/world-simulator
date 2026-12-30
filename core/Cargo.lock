@@ -815,6 +815,7 @@ dependencies = [
  "proptest",
  "ws-ecs",
  "ws-events",
+ "ws-exo",
  "ws-life",
  "ws-math",
  "ws-rng",

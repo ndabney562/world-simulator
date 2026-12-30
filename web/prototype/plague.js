@@ -135,14 +135,49 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
     for (const [k, a] of arcs) if (!live.has(k)) { lines.remove(a.line); travellers.remove(a.dot); arcs.delete(k); }
   }
   const here = new C.Cartesian3();
+  const GROUNDED_ARC = C.Color.fromCssColorString('#fbbf24').withAlpha(0.24);
+  const LIVE_ARC = RED.withAlpha(0.8);
+  let planetCoupling = { airSpreadPermille: 1000, airSpreadMultiplier: 1.0, habitability: 'breathable' };
+  let flightPhase = 0;
+  let lastFlightT = performance.now();
+  function setPlanetCoupling(c) {
+    planetCoupling = c
+      ? {
+          airSpreadPermille: c.airSpreadPermille ?? 1000,
+          airSpreadMultiplier: c.airSpreadMultiplier ?? 1,
+          habitability: c.habitability || 'breathable',
+        }
+      : { airSpreadPermille: 1000, airSpreadMultiplier: 1.0, habitability: 'breathable' };
+    const grounded = planetCoupling.airSpreadPermille <= 0;
+    for (const a of arcs.values()) {
+      a.line.material.uniforms.color = grounded ? GROUNDED_ARC : LIVE_ARC;
+      a.dot.color = grounded ? C.Color.fromCssColorString('#fbbf24') : RED;
+    }
+    const outline = planetCoupling.habitability === 'hostile' || planetCoupling.habitability === 'crushed'
+      ? C.Color.fromCssColorString('#fb7185')
+      : planetCoupling.habitability === 'thin_air'
+        ? C.Color.fromCssColorString('#fbbf24')
+        : C.Color.TRANSPARENT;
+    const outlineW = planetCoupling.habitability === 'breathable' ? 0 : 1.5;
+    for (let i = 0; i < T.count; i++) {
+      const isHot = styleKey[i] >= 1000;
+      dot[i].outlineColor = isHot ? outline : C.Color.TRANSPARENT;
+      dot[i].outlineWidth = isHot ? outlineW : 0;
+    }
+  }
   scene.preRender.addEventListener(() => {
+    const nowT = performance.now();
+    const dt = Math.min(0.1, Math.max(0, (nowT - lastFlightT) / 1000));
+    lastFlightT = nowT;
     occlude();
     if (!arcs.size) return;
+    const mult = Math.max(0, planetCoupling.airSpreadMultiplier);
+    flightPhase = (flightPhase + (dt * mult) / 2.6) % 1;
     const occ = new C.EllipsoidalOccluder(C.Ellipsoid.WGS84, viewer.camera.positionWC);
     for (const a of arcs.values()) {
-      const f = (performance.now() / 2600 + a.seed) % 1, i = f * (a.pts.length - 1), j = Math.floor(i);
+      const f = (flightPhase + a.seed) % 1, i = f * (a.pts.length - 1), j = Math.floor(i);
       a.dot.position = C.Cartesian3.lerp(a.pts[j], a.pts[Math.min(a.pts.length - 1, j + 1)], i - j, here);
-      a.dot.show = occ.isPointVisible(a.dot.position);
+      a.dot.show = occ.isPointVisible(a.dot.position) && mult > 0;
     }
   });
 
@@ -306,6 +341,7 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
     clearCasts();
     Object.assign(state, {casts: [], started: false, acc: 0, collapsed: false});
     ui.feed.innerHTML = '';
+    setPlanetCoupling(null);
     refresh();
     for (const f of resetHooks) f('reset');
   }
@@ -335,6 +371,7 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
       if (topInf >= 0) markCast('outbreak', T.lat[topInf], T.lon[topInf], topInf + 1, 0);
       if (topDis >= 0) markCast('disaster', T.lat[topDis], T.lon[topDis], topDis + 1, 0);
     }
+    if (sim.exo?.getPlanetEnv) setPlanetCoupling(sim.exo.getPlanetEnv());
     refresh();
     for (const f of resetHooks) f('resume');
     return r;
@@ -352,7 +389,8 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
   // (missions, goals) so it counts like a globe cast, without the globe marker or camera flight.
   // meta.source = 'body' tells hooks this was no armed Globe power (missions skips Globe bonus effects for it).
   const acceptCast = (power, lat, lon, placeId) => { start(); for (const f of castHooks) f(power, lat, lon, placeId, {source: 'body'}); };
-  return {tick, castAt, arm, reset, resume, onReset, onCast: addCastHook, start, acceptCast, setRate, refresh, nameOf,
+  return {tick, castAt, arm, reset, resume, onReset, onCast: addCastHook, start, acceptCast, setRate, refresh, nameOf, setPlanetCoupling,
+    get planetCoupling() { return planetCoupling; },
     get rate() { return state.rate; }, get dayRate() { return DAY_RATES[state.rate] ?? 0; }, get paused() { return DAY_RATES[state.rate] === 0; },
     get armed() { return state.armed; }, get reached() { return state.snap.placesReached; }, get snapshot() { return state.snap; },
     get casts() { return state.casts.map(({power, lat, lon, placeId}) => ({power, lat, lon, placeId})); }, get flightArcs() { return arcs.size; }, get dotsShown() { return dots.show ? dot.reduce((n, d) => n + (d.show ? 1 : 0), 0) : 0; }, get hotDots() { return styleKey.reduce((n, k) => n + (k >= 1000 ? 1 : 0), 0); }, get lastCast() { const c = state.casts.at(-1); return c && {power: c.power, lat: c.lat, lon: c.lon, place: c.placeId}; }, get labelled() { return labels.filter(l => l.show).map(l => shortName(l.id)); }, STATUS};

@@ -39,3 +39,31 @@ test('sim.exo.eval exposes deterministic ws-exo Biome Flyer physics', async () =
     assert.ok(out.rhoClamped >= 0.05 && out.rhoClamped <= 5.00);
   }
 });
+
+test('sim.exo.setPlanetEnv couples gravity/atmosphere into live Rust outbreak air spread and save/load', async () => {
+  const earth = await load(9);
+  const mars = await load(9);
+  assert.equal(earth.exo.getPlanetEnv().airSpreadPermille, 1000);
+  assert.equal(earth.exo.getPlanetEnv().habitability, 'breathable');
+
+  const marsEnv = mars.exo.setPlanetEnv(0.38, 0.05);
+  assert.equal(marsEnv.airSpreadPermille, 0);
+  assert.equal(marsEnv.habitability, 'hostile');
+
+  const everestRho = earth.exo.airDensityAtElevation(1.225, 8849);
+  assert.ok(everestRho > 0.40 && everestRho < 0.46, `unexpected Everest density ${everestRho}`);
+
+  earth.castOutbreak(-1.29, 36.82);
+  mars.castOutbreak(-1.29, 36.82);
+  earth.step(90);
+  mars.step(90);
+  assert.ok(earth.snapshot().flightCount > 0, 'Earth baseline outbreak launches air spread flights');
+  assert.equal(mars.snapshot().flightCount, 0, 'Mars thin air grounds all air spread flights');
+
+  const saved = mars.save();
+  const replayed = await load(1);
+  assert.deepEqual(replayed.load(saved), { ok: true });
+  assert.equal(replayed.hash(), mars.hash());
+  assert.equal(replayed.exo.getPlanetEnv().airSpreadPermille, 0);
+  assert.equal(replayed.exo.getPlanetEnv().habitability, 'hostile');
+});

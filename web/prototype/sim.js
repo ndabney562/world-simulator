@@ -107,12 +107,16 @@ export function nearestPlace(table, lat, lon) {
   return best < 0 ? null : {id: best + 1, km: 6371 * 2 * Math.atan2(Math.sqrt(bd), Math.sqrt(1 - bd))};
 }
 
-// Exoplanet Biome Flyer (Slice 1a): mirrors EXO_LEN and FlyerVerdict in core/crates/ws-wasm/src/lib.rs.
-export const EXO_LEN = 6;
+// Exoplanet Biome Flyer & planetary physics coupling: mirrors EXO_LEN, FlyerVerdict, and
+// Habitability in core/crates/ws-wasm/src/lib.rs.
+export const EXO_LEN = 8;
 export const EXO_VERDICTS = ['airborne', 'power_exceeded', 'stall_exceeded', 'both_exceeded'];
+export const HABITABILITY_BANDS = ['breathable', 'thin_air', 'crushed', 'hostile'];
 export function parseExoSnapshot(a) {
-  if (!a || a.length < EXO_LEN) return null;
+  if (!a || a.length < 6) return null;
   const verdict = EXO_VERDICTS[a[0]] ?? 'both_exceeded';
+  const airSpreadPermille = a.length >= 7 ? a[6] : 1000;
+  const habitability = a.length >= 8 ? (HABITABILITY_BANDS[a[7]] ?? 'hostile') : 'breathable';
   return {
     verdict,
     airborne: verdict === 'airborne',
@@ -121,6 +125,9 @@ export function parseExoSnapshot(a) {
     wingLoadingNm2: a[3],
     gClamped: a[4],
     rhoClamped: a[5],
+    airSpreadPermille,
+    airSpreadMultiplier: airSpreadPermille / 1000,
+    habitability,
   };
 }
 
@@ -203,11 +210,22 @@ export async function loadSim(bytes, seed = 1) {
       view() { const n = x.ws_micro_snapshot(); return new Float64Array(mem(), x.ws_micro_snapshot_ptr(), n); },
       hash: () => (BigInt(x.ws_micro_hash_hi() >>> 0) << 32n) | BigInt(x.ws_micro_hash_lo() >>> 0),
     },
-    // Slice 1a calibrated Biome Flyer solver (core/crates/ws-exo).
+    // Calibrated Biome Flyer & live planetary physics coupling (core/crates/ws-exo + ws-sim).
     exo: {
       eval(gEarth, rhoAir) {
         const n = x.ws_exo_eval(Number(gEarth), Number(rhoAir));
         return parseExoSnapshot(new Float64Array(mem(), x.ws_exo_ptr(), n));
+      },
+      setPlanetEnv(gEarth, rhoAir) {
+        const n = x.ws_set_planet_env(Number(gEarth), Number(rhoAir));
+        return parseExoSnapshot(new Float64Array(mem(), x.ws_exo_ptr(), n));
+      },
+      getPlanetEnv() {
+        const n = x.ws_planet_env();
+        return parseExoSnapshot(new Float64Array(mem(), x.ws_exo_ptr(), n));
+      },
+      airDensityAtElevation(seaLevelRho, elevationM) {
+        return x.ws_air_density_at_elev(Number(seaLevelRho), Number(elevationM));
       },
     },
     // i32 exports arrive signed: make both halves unsigned before joining them into the u64.
