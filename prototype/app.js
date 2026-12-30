@@ -5,6 +5,8 @@
 import * as THREE from 'three';
 import {loadSim} from './sim.js';
 import {initBiomeFlyer} from './biome-flyer.js';
+import {initBiomeFlyer3D} from './biome-flyer-3d.js';
+import {estimateElevationM, SPACE_BODY_PHYSICS} from './biome-flyer-rules.js';
 import {initPlague, spaceLayer} from './plague.js';
 import {initStreets} from './streets.js';
 import {initStreetBlock} from './street-block.js';
@@ -596,6 +598,10 @@ function focusSpaceObject(o) {
   else if (o.star) idealL = Math.min(space.L, 16.4);
   else if (o.r > 100) idealL = Math.min(MAX_L, Math.max(7.2, Math.log10(o.r * 5.8)));
   if (idealL < space.L - 0.15 || o.name === 'Earth') space.targetL = idealL;
+  if (o.name !== 'Earth' && SPACE_BODY_PHYSICS[o.name]) {
+    globalThis.worldSim?.biomeFlyer?.syncSpaceBody?.(o.name, { apply: !!globalThis.worldSim?.biomeFlyer?.isOpen });
+    globalThis.worldSim?.hud?.update?.();
+  }
 }
 function recenter() {
   if (space.active) {
@@ -1467,15 +1473,110 @@ loadSim(undefined, 20261213).then(sim => {
     crisisSuspended = reason === 'resume';
     funCrisis?.retry();
     syncCrisisBeacons(funCrisis?.viewModel?.());
+    biomeFlyer?.syncFromSim?.();
   });
+  const flyer3d = initBiomeFlyer3D({ C, viewer });
+  let pinnedSite = null;
+  function sampleFocusLocation() {
+    if (space.active && space.focus && SPACE_BODY_PHYSICS[space.focus.name]) {
+      const spec = SPACE_BODY_PHYSICS[space.focus.name];
+      return { placeName: spec.label, lat: 38.7223, lon: -9.1393, elevationM: 0, spaceBody: space.focus.name };
+    }
+    const centerPx = new C.Cartesian2(viewer.canvas.clientWidth / 2, viewer.canvas.clientHeight / 2);
+    const picked = ccam.pickEllipsoid(centerPx, C.Ellipsoid.WGS84);
+    const cp = picked ? C.Cartographic.fromCartesian(picked) : ccam.positionCartographic;
+    const camH = ccam.positionCartographic?.height ?? 1e7;
+    const curLat = cp ? C.Math.toDegrees(cp.latitude) : OPENING_VIEW.lat;
+    const curLon = cp ? C.Math.toDegrees(cp.longitude) : OPENING_VIEW.lon;
+    if (pinnedSite) {
+      const dPinned = Math.hypot(curLat - pinnedSite.lat, (curLon - pinnedSite.lon) * Math.cos(pinnedSite.lat * Math.PI / 180));
+      if (dPinned < 3.5 && camH < 5e6) {
+        return { placeName: pinnedSite.name, lat: pinnedSite.lat, lon: pinnedSite.lon, elevationM: pinnedSite.elevationM, spaceBody: null };
+      }
+      pinnedSite = null;
+    }
+    const nearId = sim.nearestPlace(curLat, curLon);
+    const nearP = nearId >= 1 ? plague.snapshot?.place(nearId) : null;
+    const onLand = camH < 2.2e6 && nearP
+      && Math.hypot(nearP.lat - curLat, (nearP.lon - curLon) * Math.cos(curLat * Math.PI / 180)) < 1.2;
+    const hub = activeCrisisHub();
+    const lat = onLand ? curLat : hub.lat;
+    const lon = onLand ? curLon : hub.lon;
+    const sampled = C.Cartographic.fromDegrees(lon, lat);
+    const sampledHeightM = viewer.scene.globe?.getHeight?.(sampled);
+    const elevationM = estimateElevationM({ lat, lon, sampledHeightM });
+    const nearEverest = Math.hypot(lat - 27.9881, lon - 86.9250) < 0.8;
+    const placeName = nearEverest ? 'Mt. Everest' : (onLand && nearP?.name ? nearP.name : hub.name);
+    return { placeName, lat, lon, elevationM, spaceBody: null };
+  }
   const biomeFlyer = initBiomeFlyer({
     evalFlyer: (g, rho) => sim.exo.eval(g, rho),
-    plague,
+    setPlanetEnv: (g, rho) => sim.exo.setPlanetEnv(g, rho),
+    getPlanetEnv: () => sim.exo.getPlanetEnv(),
+    airDensityAtElevation: (rho, elevM) => sim.exo.airDensityAtElevation(rho, elevM),
     sfx,
-    onClose: () => { globalThis.worldSim?.hud?.update?.(); },
+    onOpen: () => {
+      if (!space.active) biomeFlyer.syncLocation(sampleFocusLocation());
+      flyer3d.setVisible(!space.active);
+    },
+    onClose: ({ notify = true } = {}) => {
+      flyer3d.setVisible(false);
+      if (notify) globalThis.worldSim?.hud?.update?.();
+    },
+    onPhysicsChange: ({ gEarth, rhoAir, planetCoupling, localOutcome, location, paused }) => {
+      globeLook.setPlanetPhysics?.({ gEarth, rhoAir, habitability: planetCoupling.habitability });
+      plague.setPlanetCoupling?.(planetCoupling);
+      flyer3d.setAnchor(location);
+      flyer3d.setOutcome(localOutcome, planetCoupling);
+      if (typeof paused === 'boolean') flyer3d.setPaused(paused);
+      flyer3d.setVisible(biomeFlyer.isOpen && !space.active);
+      globalThis.worldSim?.hud?.update?.();
+    },
+    onFlyToSite: site => {
+      if (!site) return;
+      if (micro?.active) { micro.exit(true); syncEarthZoomBound(); }
+      if (space.active) exitSpace();
+      activeDepthLayer = 'earth';
+      pinnedSite = { name: site.name, lat: site.lat, lon: site.lon, elevationM: site.elevationM };
+      // Frame the mountain region at 2,800 km so terrain, curved limb, and 3D flyer stay razor-sharp even offline.
+      const dest = C.Cartesian3.fromDegrees(site.lon, site.lat, 2_800_000);
+      ccam.cancelFlight?.();
+      ccam.setView({ destination: dest, orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 } });
+      flyer3d.setAnchor({ lat: site.lat, lon: site.lon, elevationM: site.elevationM, placeName: site.name });
+      flyer3d.setVisible(true);
+    },
+    onReturnOrbit: () => {
+      pinnedSite = null;
+      if (micro?.active) { micro.exit(true); syncEarthZoomBound(); }
+      if (space.active) exitSpace();
+      activeDepthLayer = 'earth';
+      const camC = ccam.positionCartographic;
+      const curH = camC?.height ?? 0;
+      const curLon = camC ? C.Math.toDegrees(camC.longitude) : OPENING_VIEW.lon;
+      if (curH < 6e6 || Math.abs(curLon - OPENING_VIEW.lon) > 25) {
+        const heroH = PHONE ? 10.5e6 : OPENING_VIEW.height;
+        ccam.cancelFlight?.();
+        ccam.setView({
+          destination: C.Cartesian3.fromDegrees(OPENING_VIEW.lon, OPENING_VIEW.lat, heroH),
+          orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
+        });
+      }
+    },
+    onVisitSpace: bodyName => {
+      const target = objects.find(o => o.name === bodyName);
+      if (target) {
+        flyer3d.setVisible(false);
+        focusSpaceObject(target);
+      }
+    },
+  });
+  ccam.moveEnd.addEventListener(() => {
+    if (biomeFlyer.isOpen && !space.active && !micro?.active) {
+      biomeFlyer.syncLocation(sampleFocusLocation());
+    }
   });
   globalThis.worldSim = {
-    globeLook, spaceLook: look, spacePose, collision, sim, plague, streets, streetBlock, micro, fx, sfx, funCrisis, biomeFlyer,
+    globeLook, spaceLook: look, spacePose, collision, sim, plague, streets, streetBlock, micro, fx, sfx, funCrisis, biomeFlyer, flyer3d,
     get figure() { return figure; }, space, flyToL, enterSpace, exitSpace, focusSpaceObject, recenter,
     traversalState, setNavMode, toggleNavMode, get navMode() { return navMode; },
     depthLayer: () => syncDepthLayer(),

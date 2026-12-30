@@ -2,6 +2,7 @@
 // layer and the atmosphere, in the style of Google Earth. Close in, the Google photoreal tiles take over
 // (look-rules.js tilesShown). Textures: Solar System Scope (CC BY 4.0, from NASA data), docs/legal/third-party-textures.md.
 import {tilesShown, cloudAlpha, simClockMs, simStartMs, OPENING_VIEW, viewReadyStep, viewChanged, VIEW_START} from './look-rules.js';
+import {computeAtmosphereVisuals} from './biome-flyer-rules.js';
 
 const TEX = 'textures/';
 const STILL_DIR_DOT = Math.cos(0.3 * Math.PI / 180);
@@ -59,7 +60,24 @@ export function initGlobeLook({C, viewer, tileset, simDay, now = () => performan
   // While the tiles under a street view are still streaming in, the coarse first tiles fade into the street sky's haze
   // (u_loadHaze in gradeTiles) instead of showing hard-edged patches over the globe; it clears once the view is ready.
   let loadHaze = 0;
+  let planetVisuals = computeAtmosphereVisuals();
   const spaceBg = C.Color.BLACK.clone(), streetTwilight = C.Color.fromCssColorString('#2b4162'), streetDay = C.Color.fromCssColorString('#7eb4e6'), tmpCamNorm = new C.Cartesian3();
+  const customStreetDay = streetDay.clone(), customStreetNight = streetTwilight.clone();
+  function setPlanetPhysics(phys) {
+    planetVisuals = computeAtmosphereVisuals(phys);
+    if (scene.skyAtmosphere) {
+      scene.skyAtmosphere.brightnessShift = planetVisuals.brightnessShift;
+      scene.skyAtmosphere.saturationShift = planetVisuals.saturationShift;
+      scene.skyAtmosphere.hueShift = planetVisuals.hueShift;
+    }
+    globe.atmosphereLightIntensity = planetVisuals.atmosphereLightIntensity;
+    C.Color.fromCssColorString(planetVisuals.streetDayHex, customStreetDay);
+    C.Color.fromCssColorString(planetVisuals.streetNightHex, customStreetNight);
+    state.planetVisuals = planetVisuals;
+    return planetVisuals;
+  }
+  state.setPlanetPhysics = setPlanetPhysics;
+  state.planetVisuals = planetVisuals;
   let lastT = now();
   scene.preRender.addEventListener(() => {
     const t = now(), dt = Math.min(0.5, (t - lastT) / 1000); lastT = t;
@@ -70,7 +88,9 @@ export function initGlobeLook({C, viewer, tileset, simDay, now = () => performan
       const camPos = viewer.camera.positionWC;
       const sunDir = scene.light?.direction;
       const isDay = sunDir ? C.Cartesian3.dot(C.Cartesian3.normalize(camPos, tmpCamNorm), sunDir) < 0 : false;
-      scene.backgroundColor = isDay ? streetDay : streetTwilight;
+      scene.backgroundColor = planetVisuals.customSky
+        ? (isDay ? customStreetDay : customStreetNight)
+        : (isDay ? streetDay : streetTwilight);
     } else if (!C.Color.equals(scene.backgroundColor, spaceBg)) {
       scene.backgroundColor = spaceBg;
     }
@@ -98,7 +118,7 @@ export function initGlobeLook({C, viewer, tileset, simDay, now = () => performan
     if (Math.abs(loadHaze - hazeTarget) < 0.002) loadHaze = hazeTarget;
     state.loadHaze = loadHaze;
     if (ts?.customShader?.uniforms?.u_loadHaze) ts.customShader.setUniform('u_loadHaze', loadHaze);
-    state.cloudAlpha = state.tiles ? 0 : cloudAlpha(height);
+    state.cloudAlpha = state.tiles ? 0 : Math.min(1, cloudAlpha(height) * planetVisuals.cloudMult);
     clouds.show = state.cloudAlpha > 0.005;
     material.uniforms.opacity = state.cloudAlpha;
     material.uniforms.drift = (material.uniforms.drift + dt * 0.0006) % 1; // one turn in about 28 minutes
