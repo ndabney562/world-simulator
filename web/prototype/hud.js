@@ -338,7 +338,6 @@ export function initHud(world = globalThis.worldSim) {
         <div class="fc-gauge"><span class="fc-g-lbl">Cure</span><span class="fc-g-bar"><i id="fc-bar-cure" class="g-green"></i></span><b id="fc-val-cure">0.20×</b></div>
         <div class="fc-gauge"><span class="fc-g-lbl">Trust</span><span class="fc-g-bar"><i id="fc-bar-trust" class="g-cyan"></i></span><b id="fc-val-trust">75%</b></div>
       </div>
-      <p id="fun-crisis-effect" class="fc-effect" role="status">Tap any response below to start the clock and save 3 regions.</p>
       <div id="fun-crisis-outcome" class="fc-outcome" role="status" hidden>
         <div class="fc-out-copy">
           <strong id="fun-crisis-outcome-text"></strong>
@@ -347,6 +346,7 @@ export function initHud(world = globalThis.worldSim) {
         <button id="fun-crisis-retry" type="button" class="fc-retry">Play Again</button>
       </div>
     </div>
+    <p id="fun-crisis-effect" class="fc-effect" role="status" hidden></p>
     <div id="fun-crisis-head" class="fc-head">
       <span id="fun-crisis-badge" class="fc-title">CRISIS</span>
       <span id="fun-crisis-goal" class="fc-goal">0/3 cured · 1/6 sick</span>
@@ -489,6 +489,9 @@ export function initHud(world = globalThis.worldSim) {
     if (autoCompact && fcManualOverride !== false) {
       fcManualOverride = false;
       fcStatsOpen = true;
+    } else if (!autoCompact && fcManualOverride === true) {
+      fcManualOverride = null;
+      fcStatsOpen = true;
     } else {
       fcStatsOpen = !fcStatsOpen;
       if (!fcStatsOpen && autoCompact) fcManualOverride = true;
@@ -520,16 +523,17 @@ export function initHud(world = globalThis.worldSim) {
     const biomeOpen = !!w?.biomeFlyer?.isOpen;
     const ended = !!vm && vm.status !== 'active';
     const autoCompact = !inSubView && !ended && curLayer === 'earth' && curL <= 4.5;
+    if (!autoCompact && fcManualOverride === true) fcManualOverride = null;
     const compactActions = biomeOpen || inSubView || ended || (fcManualOverride !== null ? fcManualOverride : autoCompact);
-    const showBody = !biomeOpen && (ended || (!inSubView && fcStatsOpen));
-    fcHead.hidden = biomeOpen || (inSubView && !ended);
+    const showBody = !biomeOpen && !inSubView && (ended || fcStatsOpen);
+    fcHead.hidden = biomeOpen || inSubView;
     fcBody.hidden = !showBody;
     fcActions.hidden = compactActions;
     fcToggle.hidden = biomeOpen || inSubView || ended;
     fcToggle.setAttribute('aria-expanded', String(showBody));
     fcToggle.textContent = showBody ? '▾' : '▴';
     funCard.classList.toggle('compact', compactActions);
-    document.body.classList.toggle('scale-strip-bottom', !hideCard && (biomeOpen || (inSubView && !ended)));
+    document.body.classList.toggle('scale-strip-bottom', !hideCard && (biomeOpen || inSubView));
     document.body.classList.toggle('fun-crisis-bar', !hideCard && !ended && !inSubView);
     document.body.classList.toggle('fun-crisis-open', !hideCard && !compactActions && !inSubView);
     document.body.classList.toggle('fun-crisis-actions-open', !hideCard && !compactActions && !inSubView && !ended);
@@ -573,7 +577,6 @@ export function initHud(world = globalThis.worldSim) {
       fcValCure.textContent = `${vm.recoveryRate.toFixed(2)}×`;
       fcValTrust.textContent = `${trustPct}%`;
 
-      fcEffect.hidden = ended;
       for (const a of vm.actions) {
         const b = fcActionBtns.get(a.id);
         if (!b) continue;
@@ -590,8 +593,11 @@ export function initHud(world = globalThis.worldSim) {
         }
         if (sub) sub.hidden = true;
       }
+      const alertMsg = !ended
+        ? (vm.lastEvent?.message || (vm.spreadOverloaded ? 'Spread overloaded! Use Quarantine or Alert so cures hold.' : ''))
+        : '';
+      fcEffect.hidden = biomeOpen || inSubView || ended || (!fcStatsOpen && !alertMsg);
       if (!ended) {
-        const alertMsg = vm.lastEvent?.message || (vm.spreadOverloaded ? 'Spread overloaded! Use Quarantine or Alert so cures hold.' : '');
         fcEffect.classList.toggle('alert', !!alertMsg);
         if (alertMsg) {
           fcEffect.textContent = alertMsg;

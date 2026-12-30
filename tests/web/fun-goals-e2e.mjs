@@ -174,6 +174,19 @@ async function runViewport(browser, baseUrl, { label, phone }) {
   await qBtn.click({ force: true }); // double-tap guard
   const spreadAfterDoubleTap = await page.evaluate(() => worldSim.funCrisis.getState().spreadRate);
   check(spreadAfterDoubleTap === afterQ.spreadRate, `${label}: double-tap on cooldown does not mutate spreadRate (${spreadAfterDoubleTap})`);
+  // Variant/overload warning line (#fun-crisis-effect) must auto-reveal even when gauges body stays collapsed!
+  const overloadVisible = await page.evaluate(() => {
+    const s = worldSim.funCrisis.exportState();
+    worldSim.funCrisis.restoreState({ ...s, state: { ...s.state, spreadRate: 1.4 } });
+    worldSim.hud.update();
+    const eff = document.getElementById('fun-crisis-effect');
+    const bodyHidden = document.getElementById('fun-crisis-body')?.hidden ?? false;
+    const shown = !!(eff && !eff.hidden && eff.classList.contains('alert') && /overloaded/i.test(eff.textContent || ''));
+    worldSim.funCrisis.restoreState(s);
+    worldSim.hud.update();
+    return { shown, bodyHidden };
+  });
+  check(overloadVisible.shown && overloadVisible.bodyHidden, `${label}: spread-overload warning auto-reveals outside collapsed body (${JSON.stringify(overloadVisible)})`);
   await page.screenshot({ path: path.join(out, `fun-2-action-${label}.png`), timeout: 60000 });
 
   // 3. Campaign round-trip preserves exact Sandbox progress (including cured Lisbon + active Las Palmas),
@@ -373,7 +386,7 @@ async function runViewport(browser, baseUrl, { label, phone }) {
     );
     if (key === 'city') {
       await page.screenshot({ path: path.join(out, `fun-city-${label}.png`), timeout: 60000 });
-      // Manual expand at City must persist across HUD polls and reset cleanly on the next scale chip tap (Street)
+      // Manual expand at City must persist across HUD polls; toggling closed and zooming out via camera (no chip) must restore actions!
       await page.locator('#fun-crisis-toggle').click();
       await page.waitForTimeout(300);
       const manualExpanded = await page.evaluate(() => ({
@@ -381,6 +394,21 @@ async function runViewport(browser, baseUrl, { label, phone }) {
         bodyVisible: !(document.getElementById('fun-crisis-body')?.hidden ?? true),
       }));
       check(manualExpanded.notCompact && manualExpanded.bodyVisible, `${label}: manual Crisis expand at City reveals gauges and actions across HUD polls (${JSON.stringify(manualExpanded)})`);
+      await page.locator('#fun-crisis-toggle').click();
+      await page.waitForTimeout(150);
+      await page.evaluate(() => {
+        worldSim.viewer.camera.setView({
+          destination: Cesium.Cartesian3.fromDegrees(-9.14, 38.72, 1.05e7),
+          orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
+        });
+        document.getElementById('readout').dataset.l = '6.9';
+        worldSim.hud.update();
+      });
+      await page.waitForTimeout(200);
+      const actionsBack = await page.evaluate(() => !(document.getElementById('fun-crisis-actions')?.hidden ?? true));
+      check(actionsBack, `${label}: zooming out from City to Planet without a chip clears compact override and restores actions`);
+      await page.locator('[data-fun-scale="city"]').click();
+      await page.waitForTimeout(1050);
     }
   }
 
@@ -455,6 +483,13 @@ async function runViewport(browser, baseUrl, { label, phone }) {
   }));
   check(defeat.badge === 'DEFEAT' && defeat.paused && defeat.outcomeVisible && defeat.aidVisible,
     `${label}: Defeat shows DEFEAT banner, pauses clock, and restores dock Aid (${JSON.stringify(defeat)})`);
+  // Visiting Cell while Defeated must keep the scale strip at the bottom without overlapping #dock or #host-card!
+  await page.locator('[data-fun-scale="cell"]').click();
+  await page.waitForTimeout(400);
+  const ovDefeatCell = await boxOverlaps(page, ['#status', '#nav-controls', '#fun-crisis-card', '#host-card', '#dock', '#ruler']);
+  check(ovDefeatCell.length === 0, `${label}: zero overlaps in Cell view after Defeat (${ovDefeatCell.join(', ') || 'clean'})`);
+  await page.locator('[data-fun-scale="planet"]').click();
+  await page.waitForTimeout(400);
   await page.locator('#fun-crisis-retry').click();
   await page.waitForTimeout(200);
 
