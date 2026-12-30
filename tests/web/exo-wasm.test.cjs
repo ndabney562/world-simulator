@@ -66,4 +66,13 @@ test('sim.exo.setPlanetEnv couples gravity/atmosphere into live Rust outbreak ai
   assert.equal(replayed.hash(), mars.hash());
   assert.equal(replayed.exo.getPlanetEnv().airSpreadPermille, 0);
   assert.equal(replayed.exo.getPlanetEnv().habitability, 'hostile');
+
+  // Campaigns reset planet physics to Earth baseline and block env tampering.
+  const camp = await load(9);
+  camp.exo.setPlanetEnv(0.38, 0.05);
+  assert.equal(camp.campaignStart('order'), true);
+  assert.equal(camp.exo.getPlanetEnv().airSpreadPermille, 1000);
+  const blocked = camp.exo.setPlanetEnv(0.38, 0.05);
+  assert.equal(blocked.gClamped, 1.0);
+  assert.equal(blocked.airSpreadPermille, 1000);
 });

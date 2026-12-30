@@ -213,12 +213,17 @@ impl Session {
         save::push(&mut self.log, Op::Step(days));
     }
 
-    /// Starts a campaign for side tag `side` (1 Order, 2 Disorder) on the current planet.
+    /// Starts a campaign for side tag `side` (1 Order, 2 Disorder) on the current planet,
+    /// resetting custom sandbox planet physics back to Earth baseline so campaign balance holds.
     /// Returns false for an unknown side.
     pub fn campaign_start(&mut self, side: u32) -> bool {
         let Some(side) = Side::from_tag(side) else {
             return false;
         };
+        if !self.sim.planet_environment().is_earth_baseline() {
+            self.sim
+                .set_planet_environment(ws_exo::EARTH_G, ws_exo::RHO0_KGM3);
+        }
         let tag = side as u8;
         self.campaign = Some(Campaign::new(self.seed, side, &self.sim));
         save::push(&mut self.log, Op::Start(tag));
@@ -333,8 +338,12 @@ impl Session {
     }
 
     /// Updates the running planet's gravity and sea-level air density, logs it for save/load
-    /// replay, and writes the coupled [`EXO_LEN`] buffer.
+    /// replay, and writes the coupled [`EXO_LEN`] buffer. Ignored while an Order/Disorder campaign
+    /// runs so campaign balance cannot be bypassed.
     pub fn set_planet_env(&mut self, g_earth: f64, rho_air: f64) -> &[f64] {
+        if self.campaign.is_some() {
+            return self.write_planet_env();
+        }
         let raw = evaluate_planet_coupling(g_earth, rho_air).env;
         let g_milli = raw.g_milli();
         let rho_milli = raw.rho_milli();
@@ -1149,5 +1158,14 @@ mod tests {
         assert!((restored[4] - 0.38).abs() < 1e-6);
         assert!((restored[5] - 0.05).abs() < 1e-6);
         assert_eq!(restored[6], 0.0);
+
+        // Order/Disorder campaigns lock planet physics to Earth baseline and refuse env mutations.
+        let mut c = Session::new(9);
+        c.set_planet_env(0.38, 0.05);
+        assert!(c.campaign_start(1));
+        assert_eq!(c.write_planet_env()[6], 1000.0);
+        let ignored = c.set_planet_env(0.38, 0.05);
+        assert_eq!(ignored[4], 1.0);
+        assert_eq!(ignored[6], 1000.0);
     }
 }

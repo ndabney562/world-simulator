@@ -84,7 +84,7 @@ export function initBiomeFlyer({
           <label for="flyer-g">Planet Gravity</label>
           <output id="flyer-g-out" for="flyer-g">1.00 g</output>
         </div>
-        <input id="flyer-g" type="range" min="${FLYER_FIXTURE.minG}" max="${FLYER_FIXTURE.maxG}" step="0.05" value="${FLYER_FIXTURE.startG}">
+        <input id="flyer-g" type="range" min="${FLYER_FIXTURE.minG}" max="${FLYER_FIXTURE.maxG}" step="0.01" value="${FLYER_FIXTURE.startG}">
       </div>
       <div class="bf-slider-group">
         <div class="bf-slider-head">
@@ -368,8 +368,8 @@ export function initBiomeFlyer({
       activeSpaceBody = null;
       return null;
     }
-    activeSpaceBody = bodyName;
     if (apply || isOpen) {
+      activeSpaceBody = bodyName;
       location = {
         placeName: spec.label,
         lat: location.lat,
@@ -562,8 +562,8 @@ export function initBiomeFlyer({
     if (notify && typeof onClose === 'function') onClose();
   }
 
-  gInput.addEventListener('input', () => updateInputs(gInput.value, rhoInput.value));
-  rhoInput.addEventListener('input', () => updateInputs(gInput.value, rhoInput.value));
+  gInput.addEventListener('input', () => updateInputs(gInput.value, planetCoupling.rhoClamped));
+  rhoInput.addEventListener('input', () => updateInputs(planetCoupling.gClamped, rhoInput.value));
   retryBtn.addEventListener('click', () => resetEarth());
   closeBtn.addEventListener('click', () => close());
   spaceBtn.addEventListener('click', () => {

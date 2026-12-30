@@ -140,6 +140,15 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
   let planetCoupling = { airSpreadPermille: 1000, airSpreadMultiplier: 1.0, habitability: 'breathable' };
   let flightPhase = 0;
   let lastFlightT = performance.now();
+  function habitabilityOutline() {
+    if (planetCoupling.habitability === 'hostile' || planetCoupling.habitability === 'crushed') {
+      return [C.Color.fromCssColorString('#fb7185'), 1.5];
+    }
+    if (planetCoupling.habitability === 'thin_air') {
+      return [C.Color.fromCssColorString('#fbbf24'), 1.5];
+    }
+    return [C.Color.TRANSPARENT, 0];
+  }
   function setPlanetCoupling(c) {
     planetCoupling = c
       ? {
@@ -153,12 +162,7 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
       a.line.material.uniforms.color = grounded ? GROUNDED_ARC : LIVE_ARC;
       a.dot.color = grounded ? C.Color.fromCssColorString('#fbbf24') : RED;
     }
-    const outline = planetCoupling.habitability === 'hostile' || planetCoupling.habitability === 'crushed'
-      ? C.Color.fromCssColorString('#fb7185')
-      : planetCoupling.habitability === 'thin_air'
-        ? C.Color.fromCssColorString('#fbbf24')
-        : C.Color.TRANSPARENT;
-    const outlineW = planetCoupling.habitability === 'breathable' ? 0 : 1.5;
+    const [outline, outlineW] = habitabilityOutline();
     for (let i = 0; i < T.count; i++) {
       const isHot = styleKey[i] >= 1000;
       dot[i].outlineColor = isHot ? outline : C.Color.TRANSPARENT;
@@ -282,6 +286,7 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
     const s = state.snap = sim.snapshot();
     const hot = [];
     let anyAlert = false;
+    const [habOutline, habOutlineW] = habitabilityOutline();
     for (let i = 0; i < T.count; i++) {
       const o = i * 6, flags = s.data[o + 4];
       const p = {population: s.data[o], infected: s.data[o + 1], dead: s.data[o + 2], disasterDays: s.data[o + 3], immune: (flags & 8) !== 0};
@@ -289,6 +294,8 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
       if (kind > 0) anyAlert = true;
       if (key !== styleKey[i]) {
         styleKey[i] = key; dot[i].color = KIND_COLOR[kind]; dot[i].pixelSize = size;
+        dot[i].outlineColor = kind > 0 ? habOutline : C.Color.TRANSPARENT;
+        dot[i].outlineWidth = kind > 0 ? habOutlineW : 0;
         const want = visible[i] === 1 && !(close && kind === 0);
         if (dot[i].show !== want) dot[i].show = want;
       }

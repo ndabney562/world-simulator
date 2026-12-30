@@ -197,9 +197,9 @@ async function runViewport(browser, baseUrl, { label, phone }) {
     `${label}: 1.00g + 1.250 kg/m³ is emerald AIRBORNE without false Earth highlight (${JSON.stringify(strictMatch)})`
   );
 
-  // 4. Tap Everest preset -> elevation 8,849 m drops local barometric density to ~0.432 kg/m³!
+  // 4. Tap Everest preset -> elevation 8,849 m persists past Cesium's ~500 ms moveEnd event!
   await page.locator('[data-preset="everest"]').click();
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(1150);
   const everestState = await page.evaluate(() => ({
     loc: document.getElementById('flyer-location')?.textContent || '',
     localRhoText: document.getElementById('flyer-local-rho')?.textContent || '',
@@ -208,7 +208,7 @@ async function runViewport(browser, baseUrl, { label, phone }) {
   }));
   check(
     /Everest/.test(everestState.loc) && /8,849/.test(everestState.loc) && everestState.localRho > 0.40 && everestState.localRho < 0.46 && everestState.anchor.elevationM === 8849,
-    `${label}: Everest preset syncs 8,849 m elevation & barometric thin air (${JSON.stringify(everestState)})`
+    `${label}: Everest preset holds 8,849 m elevation & barometric thin air past moveEnd (${JSON.stringify(everestState)})`
   );
 
   // 5. Tap Mars preset -> STALLED + Air Grounded (0 permille) + clouds evaporated + Space · Mars button shown!
@@ -253,6 +253,13 @@ async function runViewport(browser, baseUrl, { label, phone }) {
   await page.screenshot({ path: path.join(out, `optb-3-mars-live-${label}.png`) });
 
   // 6. Visit Mars in Space -> Space view activates with Mars focused, then Reset Earth returns to baseline!
+  // Also verify Mars density-only slider edit preserves exact 0.38 g without 0.05 snapping.
+  await page.locator('#flyer-rho').fill('0.1');
+  await page.locator('#flyer-rho').dispatchEvent('input');
+  const marsPreservedG = await page.evaluate(() => worldSim.sim.exo.getPlanetEnv().gClamped);
+  check(Math.abs(marsPreservedG - 0.38) < 0.005, `${label}: dragging density after Mars keeps exact 0.38 g (${marsPreservedG})`);
+  await page.locator('[data-preset="mars"]').click();
+  await page.waitForTimeout(100);
   await page.locator('#flyer-space').click();
   await page.waitForTimeout(250);
   const inSpaceMars = await page.evaluate(() => ({
@@ -265,6 +272,18 @@ async function runViewport(browser, baseUrl, { label, phone }) {
   await page.waitForTimeout(200);
   await page.locator('#fun-scale-bar [data-fun-scale="planet"]').click();
   await page.waitForTimeout(250);
+  // Focusing Mars in Space with dock closed must NOT leak Mars Physics label back on Earth.
+  await page.evaluate(() => { worldSim.biomeFlyer.syncSpaceBody('Mars', { apply: false }); });
+  await biomeBtn.click();
+  await page.waitForTimeout(100);
+  const noStaleMars = await page.evaluate(() => ({
+    loc: document.getElementById('flyer-location')?.textContent || '',
+    spaceBtnHidden: document.getElementById('flyer-space')?.hidden,
+  }));
+  check(!/Mars/.test(noStaleMars.loc) && noStaleMars.spaceBtnHidden === true,
+    `${label}: unapplied Space focus does not leak Mars label on Earth (${JSON.stringify(noStaleMars)})`);
+  await page.locator('#flyer-close').click();
+  await page.waitForTimeout(100);
   const resetInfo = await page.evaluate(() => ({
     rustEnv: worldSim.sim.exo.getPlanetEnv(),
     customSky: worldSim.globeLook.planetVisuals?.customSky,

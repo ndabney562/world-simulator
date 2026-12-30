@@ -1338,10 +1338,17 @@ mod tests {
             mars.flights().is_empty(),
             "Mars thin air (0.05 kg/m³) grounds all air spread"
         );
+        let flight_events = |s: &PlanetSimulation| {
+            s.events()
+                .iter()
+                .filter(|e| e.kind == "pandemic_flight")
+                .count()
+        };
         assert!(
-            high_g.flights().len() < earth.flights().len()
-                || high_g.snapshot().places_reached <= earth.snapshot().places_reached,
-            "High gravity slows planetary air spread"
+            flight_events(&high_g) < flight_events(&earth),
+            "High gravity strictly reduces planetary air spread ({} vs {})",
+            flight_events(&high_g),
+            flight_events(&earth)
         );
     }
 }

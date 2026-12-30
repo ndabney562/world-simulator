@@ -1476,6 +1476,7 @@ loadSim(undefined, 20261213).then(sim => {
     biomeFlyer?.syncFromSim?.();
   });
   const flyer3d = initBiomeFlyer3D({ C, viewer });
+  let pinnedSite = null;
   function sampleFocusLocation() {
     if (space.active && space.focus && SPACE_BODY_PHYSICS[space.focus.name]) {
       const spec = SPACE_BODY_PHYSICS[space.focus.name];
@@ -1487,6 +1488,13 @@ loadSim(undefined, 20261213).then(sim => {
     const camH = ccam.positionCartographic?.height ?? 1e7;
     const curLat = cp ? C.Math.toDegrees(cp.latitude) : OPENING_VIEW.lat;
     const curLon = cp ? C.Math.toDegrees(cp.longitude) : OPENING_VIEW.lon;
+    if (pinnedSite) {
+      const dPinned = Math.hypot(curLat - pinnedSite.lat, (curLon - pinnedSite.lon) * Math.cos(pinnedSite.lat * Math.PI / 180));
+      if (dPinned < 3.5 && camH < 5e6) {
+        return { placeName: pinnedSite.name, lat: pinnedSite.lat, lon: pinnedSite.lon, elevationM: pinnedSite.elevationM, spaceBody: null };
+      }
+      pinnedSite = null;
+    }
     const nearId = sim.nearestPlace(curLat, curLon);
     const nearP = nearId >= 1 ? plague.snapshot?.place(nearId) : null;
     const onLand = camH < 2.2e6 && nearP
@@ -1529,6 +1537,7 @@ loadSim(undefined, 20261213).then(sim => {
       if (micro?.active) { micro.exit(true); syncEarthZoomBound(); }
       if (space.active) exitSpace();
       activeDepthLayer = 'earth';
+      pinnedSite = { name: site.name, lat: site.lat, lon: site.lon, elevationM: site.elevationM };
       // Frame the mountain region at 2,800 km so terrain, curved limb, and 3D flyer stay razor-sharp even offline.
       const dest = C.Cartesian3.fromDegrees(site.lon, site.lat, 2_800_000);
       ccam.cancelFlight?.();
@@ -1537,6 +1546,7 @@ loadSim(undefined, 20261213).then(sim => {
       flyer3d.setVisible(true);
     },
     onReturnOrbit: () => {
+      pinnedSite = null;
       if (micro?.active) { micro.exit(true); syncEarthZoomBound(); }
       if (space.active) exitSpace();
       activeDepthLayer = 'earth';

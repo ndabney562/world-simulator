@@ -897,12 +897,14 @@ export function initHud(world = globalThis.worldSim) {
     if (shown(funCard)) {
       maxTopBot = Math.max(maxTopBot, Math.ceil(funCard.getBoundingClientRect().bottom));
     }
-    // Sync persistent Planet Physics pill (shown when custom planet physics are active or a Space planet is focused).
+    // Sync persistent Planet Physics pill (hidden during Order/Disorder campaigns so campaign balance stays locked).
+    const inCampaignNow = !!(w?.goals?.side || document.body.dataset.campaign);
+    if (inCampaignNow && w?.biomeFlyer?.isOpen) w.biomeFlyer.close({ notify: false });
     const bfState = w?.biomeFlyer?.getState?.();
     const spaceFocusName = w?.space?.active ? (w.space.focus?.name || '') : '';
     const spaceSpec = spaceFocusName && spaceFocusName !== 'Earth' ? SPACE_BODY_PHYSICS[spaceFocusName] : null;
     const customEarth = !!bfState && !isEarthBaseline(bfState.gEarth, bfState.rhoAir);
-    const showPhysPill = !w?.biomeFlyer?.isOpen && (customEarth || !!spaceSpec);
+    const showPhysPill = !inCampaignNow && !w?.biomeFlyer?.isOpen && (customEarth || !!spaceSpec);
     physPill.hidden = !showPhysPill;
     if (showPhysPill) {
       document.documentElement.style.setProperty('--physics-pill-top', `${maxTopBot + 6}px`);
