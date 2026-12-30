@@ -181,17 +181,16 @@ export function gradeTiles(C, tileset) {
         vec3 lights = lampTint * mix(midWeight, farWeight, far) * (1.0 - streetClose);
         vec3 night = c * vec3(0.022, 0.03, 0.06) + vec3(0.0008, 0.0012, 0.003) + lights * 0.72; // moonlit navy + crisp urban lights
         vec3 graded = mix(night, c * mix(0.78, 1.0, smoothstep(0.0, 0.35, sun)), day);
-        vec3 lifted = mix(c, pow(max(c, vec3(0.03)), vec3(0.88)), 0.55);
-        vec3 streetLit = lifted * mix(vec3(0.92, 0.93, 0.96), vec3(1.04, 1.01, 0.97), day);
-        vec3 streetHaze = mix(vec3(0.19, 0.27, 0.40), vec3(0.56, 0.72, 0.88), day);
-        float midFog = smoothstep(12.0, 95.0, distEC) * 0.42;
-        float farFog = smoothstep(95.0, 320.0, distEC) * 0.22;
-        streetLit = mix(streetLit, streetHaze, clamp(midFog + farFog, 0.0, 0.58));
+        vec3 crisp = clamp((mix(vec3(l), c, 1.08) - 0.5) * 1.06 + 0.5, 0.0, 1.0);
+        vec3 streetLit = mix(c, crisp, 0.65) * mix(vec3(0.90, 0.92, 0.96), vec3(1.03, 1.01, 0.98), day);
+        vec3 streetHaze = mix(vec3(0.16, 0.24, 0.38), vec3(0.56, 0.72, 0.88), day);
+        // Keep foreground and city blocks razor-sharp: gentle aerial perspective only starts past 450 m.
+        float farFog = smoothstep(450.0, 2800.0, distEC) * 0.18;
+        streetLit = mix(streetLit, streetHaze, farFog);
         material.diffuse = mix(graded, streetLit, streetClose);
-        // Loading haze: beyond the nearest few hundred metres, blend into the street sky colour, so coarse first tiles
-        // and the globe under unloaded areas meet in a soft haze rather than at hard tile edges.
-        float loadFade = u_loadHaze * smoothstep(250.0, 2200.0, distEC) * (1.0 - smoothstep(2.0e4, 6.0e4, distEC));
-        material.diffuse = mix(material.diffuse, streetHaze, loadFade * 0.88);
+        // Subtle distant horizon softening while far tiles stream in (never veil foreground/city buildings).
+        float loadFade = u_loadHaze * smoothstep(1800.0, 6000.0, distEC) * (1.0 - smoothstep(2.0e4, 6.0e4, distEC));
+        material.diffuse = mix(material.diffuse, streetHaze, loadFade * 0.20);
       }`,
   });
 }

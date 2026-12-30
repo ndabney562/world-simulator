@@ -417,6 +417,7 @@ export function initHud(world = globalThis.worldSim) {
       closeSearch();
       closeScalePop();
       if (e.detail > 0) btn.blur(); // clear lingering pointer focus while preserving keyboard :focus-visible
+      fcManualOverride = null;
       const w = globalThis.worldSim || world;
       if (w?.biomeFlyer?.isOpen) w.biomeFlyer.close({notify: false});
       if (w?.funCrisis) w.funCrisis.jumpTo(key);
@@ -445,15 +446,15 @@ export function initHud(world = globalThis.worldSim) {
   installToolbarKeys(fcActions);
   installToolbarKeys(fcScales);
 
-  let fcCollapsedManual = false;
+  let fcManualOverride = null; // null = auto (expanded on Planet/Region, compact on City/Street), true = collapsed, false = expanded
   fcToggle.addEventListener('click', () => {
-    fcCollapsedManual = !fcCollapsedManual;
+    fcManualOverride = !fcBody.hidden;
     syncFunCrisis();
     update();
   });
   fcRetry.addEventListener('click', () => {
     const w = globalThis.worldSim || world;
-    fcCollapsedManual = false;
+    fcManualOverride = null;
     w?.plague?.reset?.();
     w?.funCrisis?.startOpeningOutbreak?.();
     syncFunCrisis();
@@ -468,9 +469,12 @@ export function initHud(world = globalThis.worldSim) {
     const suspended = !!ctrl?.isSuspended?.();
     const hideCard = inCampaign || suspended;
     funCard.hidden = hideCard;
+    const curL = parseFloat(readout.dataset.l || '7.1');
+    const curLayer = readout.dataset.layer || 'earth';
     const inSubView = document.body.classList.contains('micro') || document.body.classList.contains('space');
     const ended = !!vm && vm.status !== 'active';
-    const collapseBody = inSubView || (fcCollapsedManual && !ended);
+    const autoCompact = !inSubView && !ended && curLayer === 'earth' && curL <= 4.5;
+    const collapseBody = inSubView || (!ended && (fcManualOverride !== null ? fcManualOverride : autoCompact));
     fcBody.hidden = collapseBody;
     fcToggle.hidden = inSubView || ended;
     fcToggle.setAttribute('aria-expanded', String(!collapseBody));
@@ -559,13 +563,11 @@ export function initHud(world = globalThis.worldSim) {
         fcOutcomeMeta.textContent = `Trust ${trustPct}% · Cure ${vm.recoveryRate.toFixed(2)}× · Day ${simDay}`;
       }
     }
-    const curL = parseFloat(readout.dataset.l || '7.1');
-    const curLayer = readout.dataset.layer || 'earth';
     let activeKey = 'planet';
     if (w?.biomeFlyer?.isOpen) activeKey = 'biome';
     else if (curLayer === 'cellular' || curLayer === 'quantum' || curLayer === 'body') activeKey = 'cell';
-    else if (curL <= 2.1) activeKey = 'street';
-    else if (curL <= 4.1) activeKey = 'city';
+    else if (curL <= 2.6) activeKey = 'street';
+    else if (curL <= 4.3) activeKey = 'city';
     else if (curL <= 6.2) activeKey = 'region';
     for (const [k, b] of fcScaleBtns) {
       const on = k === activeKey;
