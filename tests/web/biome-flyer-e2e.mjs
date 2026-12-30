@@ -75,7 +75,7 @@ async function runViewport(browser, baseUrl, { label, phone }) {
 
   const u = new URL(baseUrl);
   u.searchParams.set('side', 'explore');
-  await page.goto(u.href, { waitUntil: 'load' });
+  await page.goto(u.href, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForFunction(() => globalThis.worldSim && worldSim.biomeFlyer && worldSim.flyer3d && worldSim.hud, null, { timeout: 60000 });
   if (await page.locator('#welcome').isVisible()) await page.click('#welcome-explore');
   await page.waitForTimeout(250);
@@ -108,19 +108,26 @@ async function runViewport(browser, baseUrl, { label, phone }) {
 
   const openInfo = await page.evaluate(() => {
     const r = document.getElementById('biome-flyer-panel')?.getBoundingClientRect();
+    const stR = document.getElementById('status')?.getBoundingClientRect();
     const row = document.querySelector('#biome-flyer-panel .bf-presets');
     const rr = row?.getBoundingClientRect();
     const clipped = row ? [...row.querySelectorAll('.bf-preset')]
-      .filter(b => b.getBoundingClientRect().right > rr.right + 1 || b.getBoundingClientRect().left < rr.left - 1)
+      .filter(b => b.getBoundingClientRect().right > rr.right + 1 || b.getBoundingClientRect().left < rr.left - 1 || b.scrollWidth > b.clientWidth + 1)
       .map(b => b.textContent) : ['missing'];
+    const provEl = document.getElementById('flyer-provenance');
+    const openEarthPct = r && stR ? Math.round(((r.top - stR.bottom) / window.innerHeight) * 100) : 0;
     return {
       verdict: document.getElementById('flyer-verdict')?.textContent || '',
       impact: document.getElementById('flyer-world-impact')?.textContent || '',
-      prov: document.getElementById('flyer-provenance')?.textContent || '',
+      prov: provEl?.textContent || '',
+      provFits: !!(provEl && provEl.scrollWidth <= provEl.clientWidth + 1),
+      summary: document.getElementById('flyer-summary')?.textContent || '',
+      detailsHidden: document.getElementById('flyer-details')?.hidden ?? false,
       loc: document.getElementById('flyer-location')?.textContent || '',
       plaguePaused: worldSim.plague.paused,
       flyer3dVisible: worldSim.flyer3d.getDebugState().visible,
-      panelHeightPct: r ? Math.round((r.height / window.innerHeight) * 100) : 100,
+      panelH: r ? Math.round(r.height) : 999,
+      openEarthPct,
       clipped,
     };
   });
@@ -130,10 +137,14 @@ async function runViewport(browser, baseUrl, { label, phone }) {
       && /Air ×1\.00/.test(openInfo.impact)
       && /Hypothetical 2 kg Flyer/.test(openInfo.prov)
       && /O₂ fixed 21%/.test(openInfo.prov)
+      && openInfo.provFits
+      && openInfo.detailsHidden
+      && openInfo.panelH <= 260
+      && (!phone || openInfo.openEarthPct >= 58)
       && !openInfo.plaguePaused
       && openInfo.flyer3dVisible
       && openInfo.clipped.length === 0,
-    `${label}: opens live over Earth (AIRBORNE, 3D flyer visible, outbreak still running, 0 clipped presets) (${JSON.stringify(openInfo)})`
+    `${label}: opens as minimal live bottom drawer over Earth (AIRBORNE, >=58% open globe, 0 clipped presets) (${JSON.stringify(openInfo)})`
   );
   await page.screenshot({ path: path.join(out, `optb-1-earth-live-${label}.png`) });
 
@@ -144,7 +155,7 @@ async function runViewport(browser, baseUrl, { label, phone }) {
     verdict: document.getElementById('flyer-verdict')?.textContent || '',
     impact: document.getElementById('flyer-world-impact')?.textContent || '',
     gOut: document.getElementById('flyer-g-out')?.textContent || '',
-    canvasH: Math.round(document.getElementById('flyer-canvas')?.getBoundingClientRect().height ?? 0),
+    summary: document.getElementById('flyer-summary')?.textContent || '',
     rustEnv: worldSim.sim.exo.getPlanetEnv(),
     customSky: worldSim.globeLook.planetVisuals?.customSky,
     plagueHab: worldSim.plague.planetCoupling?.habitability,
@@ -153,12 +164,12 @@ async function runViewport(browser, baseUrl, { label, phone }) {
     highGState.verdict === 'GROUNDED (Power Exceeded)'
       && /Crushed/.test(highGState.impact)
       && highGState.gOut === '2.00 g'
-      && highGState.canvasH >= 56
+      && /\/30 W/.test(highGState.summary)
       && Math.abs(highGState.rustEnv.gClamped - 2.0) < 0.01
       && highGState.rustEnv.airSpreadPermille < 500
       && highGState.customSky === true
       && highGState.plagueHab === 'crushed',
-    `${label}: High-g 2x grounds flyer, keeps telemetry uncrushed, couples into Rust sim & shifts globe sky (${JSON.stringify(highGState)})`
+    `${label}: High-g 2x grounds flyer, couples into Rust sim & shifts globe sky (${JSON.stringify(highGState)})`
   );
   await page.screenshot({ path: path.join(out, `optb-2-highg-live-${label}.png`) });
 
@@ -214,9 +225,7 @@ async function runViewport(browser, baseUrl, { label, phone }) {
   // 5. Tap Mars preset -> STALLED + Air Grounded (0 permille) + clouds evaporated + Space · Mars button shown!
   await page.locator('[data-preset="mars"]').click();
   await page.waitForTimeout(250);
-  const marsState = await page.evaluate(() => {
-    const panelR = document.getElementById('biome-flyer-panel')?.getBoundingClientRect();
-    const metaR = document.getElementById('flyer-loading')?.getBoundingClientRect();
+  const marsCompact = await page.evaluate(() => {
     const provEl = document.getElementById('flyer-provenance');
     return {
       verdict: document.getElementById('flyer-verdict')?.textContent || '',
@@ -224,33 +233,51 @@ async function runViewport(browser, baseUrl, { label, phone }) {
       loc: document.getElementById('flyer-location')?.textContent || '',
       provFits: !!(provEl && provEl.scrollWidth <= provEl.clientWidth + 1),
       camH: Math.round(worldSim.viewer.camera.positionCartographic.height),
-      canvasH: Math.round(document.getElementById('flyer-canvas')?.getBoundingClientRect().height ?? 0),
-      footerFits: !!(panelR && metaR && metaR.bottom <= panelR.bottom + 2),
       airPermille: worldSim.sim.exo.getPlanetEnv().airSpreadPermille,
       cloudMult: worldSim.globeLook.planetVisuals?.cloudMult,
       spaceBtnHidden: document.getElementById('flyer-space')?.hidden,
       spaceBtnText: document.getElementById('flyer-space')?.textContent || '',
+    };
+  });
+  const marsHeadOv = await boxOverlaps(page, ['#flyer-verdict', '#flyer-world-impact', '#flyer-location', '#flyer-space', '#flyer-retry', '#flyer-close']);
+  check(marsHeadOv.length === 0, `${label}: zero Biome header badge/button overlaps on Mars (${marsHeadOv.join(', ') || 'clean'})`);
+  check(
+    marsCompact.verdict === 'GROUNDED (Stall Speed Exceeded)'
+      && /Hostile/.test(marsCompact.impact)
+      && /Air Grounded/.test(marsCompact.impact)
+      && /Mars/.test(marsCompact.loc)
+      && marsCompact.provFits
+      && marsCompact.camH >= 8e6
+      && marsCompact.airPermille === 0
+      && marsCompact.cloudMult < 0.2
+      && !marsCompact.spaceBtnHidden
+      && /Mars/.test(marsCompact.spaceBtnText),
+    `${label}: Mars frames full globe, stalls flyer, keeps provenance unclipped, grounds flights & exposes Space jump (${JSON.stringify(marsCompact)})`
+  );
+  await page.screenshot({ path: path.join(out, `optb-3-mars-live-${label}.png`) });
+
+  // Expand Details ▾ -> airflow canvas, aligned <progress> meters, and Pause/Play button all work cleanly!
+  await page.locator('#flyer-details-toggle').click();
+  await page.waitForTimeout(150);
+  const marsExpanded = await page.evaluate(() => {
+    const panelR = document.getElementById('biome-flyer-panel')?.getBoundingClientRect();
+    const metaR = document.getElementById('flyer-loading')?.getBoundingClientRect();
+    return {
+      detailsHidden: document.getElementById('flyer-details')?.hidden ?? true,
+      canvasH: Math.round(document.getElementById('flyer-canvas')?.getBoundingClientRect().height ?? 0),
+      footerFits: !!(panelR && metaR && metaR.bottom <= panelR.bottom + 2),
       speedTop: Math.round(document.getElementById('flyer-speed-meter')?.getBoundingClientRect().top ?? 0),
       powerTop: Math.round(document.getElementById('flyer-power-meter')?.getBoundingClientRect().top ?? 0),
     };
   });
   check(
-    marsState.verdict === 'GROUNDED (Stall Speed Exceeded)'
-      && /Hostile/.test(marsState.impact)
-      && /Air Grounded/.test(marsState.impact)
-      && /Mars/.test(marsState.loc)
-      && marsState.provFits
-      && marsState.camH >= 8e6
-      && marsState.canvasH >= 56
-      && marsState.footerFits
-      && marsState.airPermille === 0
-      && marsState.cloudMult < 0.2
-      && !marsState.spaceBtnHidden
-      && /Mars/.test(marsState.spaceBtnText)
-      && Math.abs(marsState.speedTop - marsState.powerTop) <= 1,
-    `${label}: Mars frames full globe, stalls flyer, keeps provenance/telemetry/footer unclipped, grounds flights & exposes Space jump (${JSON.stringify(marsState)})`
+    !marsExpanded.detailsHidden && marsExpanded.canvasH >= 56 && marsExpanded.footerFits && Math.abs(marsExpanded.speedTop - marsExpanded.powerTop) <= 1,
+    `${label}: Details ▾ expands cleanly with uncrushed airflow strip & aligned meters (${JSON.stringify(marsExpanded)})`
   );
-  await page.screenshot({ path: path.join(out, `optb-3-mars-live-${label}.png`) });
+  await page.screenshot({ path: path.join(out, `optb-4-details-${label}.png`) });
+  // Collapse Details back for subsequent checks
+  await page.locator('#flyer-details-toggle').click();
+  await page.waitForTimeout(100);
 
   // 6. Visit Mars in Space -> Space view activates with Mars focused, then Reset Earth returns to baseline!
   // Also verify Mars density-only slider edit preserves exact 0.38 g without 0.05 snapping.
@@ -300,6 +327,8 @@ async function runViewport(browser, baseUrl, { label, phone }) {
   // 7. Pause/Play animation toggle without aria-pressed, campaign hides dock & 3D flyer, + Day-5 manual pause preserved
   await biomeBtn.click();
   await page.waitForTimeout(150);
+  await page.locator('#flyer-details-toggle').click();
+  await page.waitForTimeout(100);
   const pauseBtn = page.locator('#flyer-pause');
   await pauseBtn.click();
   const pausedTxt = await pauseBtn.textContent();
@@ -327,9 +356,10 @@ const srv = await serve();
 const url = `http://127.0.0.1:${srv.address().port}/prototype/index.html`;
 let browser;
 try {
-  browser = await chromium.launch({
-    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
-  });
+  const launchArgs = process.platform === 'darwin' && !process.env.E2E_SWIFTSHADER
+    ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist']
+    : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+  browser = await chromium.launch({ args: launchArgs });
   await runViewport(browser, url, { label: 'iphone', phone: true });
   await runViewport(browser, url, { label: 'desktop', phone: false });
 } finally {

@@ -63,7 +63,8 @@ export function initBiomeFlyer3D({ C, viewer }) {
     showBackground: true,
     backgroundColor: LABEL_BG,
     backgroundPadding: new C.Cartesian2(8, 5),
-    pixelOffset: new C.Cartesian2(0, -32),
+    pixelOffset: new C.Cartesian2(0, -28),
+    eyeOffset: new C.Cartesian3(0, 0, -80000),
     horizontalOrigin: C.HorizontalOrigin.CENTER,
     verticalOrigin: C.VerticalOrigin.CENTER,
     disableDepthTestDistance: Number.POSITIVE_INFINITY,
@@ -135,9 +136,9 @@ export function initBiomeFlyer3D({ C, viewer }) {
 
     C.Transforms.eastNorthUpToFixedFrame(groundPos, C.Ellipsoid.WGS84, enuMatrix);
 
-    // Offset cleanly up-right of the city's outbreak dot so the 3D winged flyer & callout never touch city labels.
-    const baseE = span * 1.45;
-    const baseN = span * 0.72;
+    // Offset cleanly northwest over open ocean/airspace so the 3D winged flyer & callout never collide with city labels.
+    const baseE = -span * 4.8;
+    const baseN = span * 2.8;
     const orbitR = out.airborne ? span * 0.85 : out.verdict === 'stall_exceeded' ? span * 0.25 : 0;
     const orbitSpeed = out.airborne ? 0.65 : out.verdict === 'stall_exceeded' ? 2.4 : 0;
     const heading = calm ? 0.45 : t * orbitSpeed;

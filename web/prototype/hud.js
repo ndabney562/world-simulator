@@ -332,20 +332,12 @@ export function initHud(world = globalThis.worldSim) {
   });
   funCard.setAttribute('aria-label', 'Crisis response and scale jumps');
   funCard.innerHTML = `
-    <div class="fc-head">
-      <span id="fun-crisis-badge" class="fc-title">CRISIS</span>
-      <span id="fun-crisis-goal" class="fc-goal">Cured 0/3 · Infected 1/6</span>
-      <span id="fun-crisis-ap" class="fc-ap" title="Response Action Points">AP ●●</span>
-      <button id="fun-crisis-toggle" class="fc-toggle" type="button" aria-expanded="true" aria-label="Toggle crisis actions">▾</button>
-    </div>
-    <div id="fun-crisis-body" class="fc-body">
+    <div id="fun-crisis-body" class="fc-body" hidden>
       <div class="fc-gauges" aria-label="Crisis metrics">
         <div class="fc-gauge"><span class="fc-g-lbl">Spread</span><span class="fc-g-bar"><i id="fc-bar-spread" class="g-red"></i></span><b id="fc-val-spread">1.00×</b></div>
         <div class="fc-gauge"><span class="fc-g-lbl">Cure</span><span class="fc-g-bar"><i id="fc-bar-cure" class="g-green"></i></span><b id="fc-val-cure">0.20×</b></div>
         <div class="fc-gauge"><span class="fc-g-lbl">Trust</span><span class="fc-g-bar"><i id="fc-bar-trust" class="g-cyan"></i></span><b id="fc-val-trust">75%</b></div>
       </div>
-      <div id="fun-crisis-actions" class="fc-actions" role="toolbar" focusgroup="toolbar wrap" aria-label="Crisis world actions"></div>
-      <p id="fun-crisis-effect" class="fc-effect" role="status">Spend Response AP to contain Lisbon and cure 3 regions.</p>
       <div id="fun-crisis-outcome" class="fc-outcome" role="status" hidden>
         <div class="fc-out-copy">
           <strong id="fun-crisis-outcome-text"></strong>
@@ -354,8 +346,17 @@ export function initHud(world = globalThis.worldSim) {
         <button id="fun-crisis-retry" type="button" class="fc-retry">Play Again</button>
       </div>
     </div>
+    <p id="fun-crisis-effect" class="fc-effect" role="status" hidden></p>
+    <div id="fun-crisis-head" class="fc-head">
+      <span id="fun-crisis-badge" class="fc-title">CRISIS</span>
+      <span id="fun-crisis-goal" class="fc-goal">0/3 cured · 1/6 sick</span>
+      <span id="fun-crisis-ap" class="fc-ap" title="Response Action Points">AP ●●</span>
+      <button id="fun-crisis-toggle" class="fc-toggle" type="button" aria-expanded="false" aria-label="Toggle crisis details">▾</button>
+    </div>
+    <div id="fun-crisis-actions" class="fc-actions" role="toolbar" focusgroup="toolbar wrap" aria-label="Crisis world actions"></div>
     <div id="fun-scale-bar" class="fc-scales" role="toolbar" focusgroup="toolbar wrap" aria-label="Jump to scale"></div>
   `;
+  const fcHead = funCard.querySelector('#fun-crisis-head');
   const fcBadge = funCard.querySelector('#fun-crisis-badge');
   const fcAp = funCard.querySelector('#fun-crisis-ap');
   const fcActions = funCard.querySelector('#fun-crisis-actions');
@@ -376,10 +377,10 @@ export function initHud(world = globalThis.worldSim) {
   const fcValTrust = funCard.querySelector('#fc-val-trust');
 
   const SHORT_LABELS = {
-    quarantine: {title: 'Quarantine', cost: '1 AP', sub: '−0.35 Spread · −8% Trust'},
-    vaccine_airlift: {title: 'Vaccine', cost: '2 AP', sub: '+0.38 Cure · +12% Trust'},
-    field_hospital: {title: 'Hospital', cost: '1 AP', sub: '+0.25 Cure · +6% Trust'},
-    public_alert: {title: 'Alert', cost: '1 AP', sub: '−0.20 Spread · +5% Trust'},
+    quarantine: {title: 'Quarantine', cost: '1', sub: '−0.35 Spread'},
+    vaccine_airlift: {title: 'Vaccine', cost: '2', sub: '+0.38 Cure'},
+    field_hospital: {title: 'Hospital', cost: '1', sub: '+0.25 Cure'},
+    public_alert: {title: 'Alert', cost: '1', sub: '−0.20 Spread'},
   };
   const fcActionBtns = new Map();
   for (const id of ACTION_ORDER) {
@@ -419,6 +420,7 @@ export function initHud(world = globalThis.worldSim) {
       closeScalePop();
       if (e.detail > 0) btn.blur(); // clear lingering pointer focus while preserving keyboard :focus-visible
       fcManualOverride = null;
+      fcStatsOpen = false;
       const w = globalThis.worldSim || world;
       if (w?.biomeFlyer?.isOpen) w.biomeFlyer.close({notify: false});
       if (w?.funCrisis) w.funCrisis.jumpTo(key);
@@ -476,15 +478,31 @@ export function initHud(world = globalThis.worldSim) {
   physPill.append(ppOpenBtn, ppResetBtn);
   document.body.append(physPill);
 
-  let fcManualOverride = null; // null = auto (expanded on Planet/Region, compact on City/Street), true = collapsed, false = expanded
+  let fcManualOverride = null; // null = auto (actions on Planet/Region, compact on City/Street; stats hidden unless expanded)
+  let fcStatsOpen = false;
   fcToggle.addEventListener('click', () => {
-    fcManualOverride = !fcBody.hidden;
+    const w = globalThis.worldSim || world;
+    const curL = parseFloat(readout.dataset.l || '7.1');
+    const curLayer = readout.dataset.layer || 'earth';
+    const inSubView = document.body.classList.contains('micro') || document.body.classList.contains('space');
+    const autoCompact = !inSubView && curLayer === 'earth' && curL <= 4.5;
+    if (autoCompact && fcManualOverride !== false) {
+      fcManualOverride = false;
+      fcStatsOpen = true;
+    } else if (!autoCompact && fcManualOverride === true) {
+      fcManualOverride = null;
+      fcStatsOpen = true;
+    } else {
+      fcStatsOpen = !fcStatsOpen;
+      if (!fcStatsOpen && autoCompact) fcManualOverride = true;
+    }
     syncFunCrisis();
     update();
   });
   fcRetry.addEventListener('click', () => {
     const w = globalThis.worldSim || world;
     fcManualOverride = null;
+    fcStatsOpen = false;
     w?.plague?.reset?.();
     w?.funCrisis?.startOpeningOutbreak?.();
     syncFunCrisis();
@@ -505,14 +523,20 @@ export function initHud(world = globalThis.worldSim) {
     const biomeOpen = !!w?.biomeFlyer?.isOpen;
     const ended = !!vm && vm.status !== 'active';
     const autoCompact = !inSubView && !ended && curLayer === 'earth' && curL <= 4.5;
-    const collapseBody = biomeOpen || inSubView || (!ended && (fcManualOverride !== null ? fcManualOverride : autoCompact));
-    fcBody.hidden = collapseBody;
+    if (!autoCompact && fcManualOverride === true) fcManualOverride = null;
+    const compactActions = biomeOpen || inSubView || ended || (fcManualOverride !== null ? fcManualOverride : autoCompact);
+    const showBody = !biomeOpen && !inSubView && (ended || fcStatsOpen);
+    fcHead.hidden = biomeOpen || inSubView;
+    fcBody.hidden = !showBody;
+    fcActions.hidden = compactActions;
     fcToggle.hidden = biomeOpen || inSubView || ended;
-    fcToggle.setAttribute('aria-expanded', String(!collapseBody));
-    fcToggle.textContent = collapseBody ? '▸' : '▾';
-    funCard.classList.toggle('compact', collapseBody);
-    document.body.classList.toggle('fun-crisis-open', !hideCard && !collapseBody && !inSubView);
-    document.body.classList.toggle('fun-crisis-actions-open', !hideCard && !collapseBody && !inSubView && !ended);
+    fcToggle.setAttribute('aria-expanded', String(showBody));
+    fcToggle.textContent = showBody ? '▾' : '▴';
+    funCard.classList.toggle('compact', compactActions);
+    document.body.classList.toggle('scale-strip-bottom', !hideCard && (biomeOpen || inSubView));
+    document.body.classList.toggle('fun-crisis-bar', !hideCard && !ended && !inSubView);
+    document.body.classList.toggle('fun-crisis-open', !hideCard && !compactActions && !inSubView);
+    document.body.classList.toggle('fun-crisis-actions-open', !hideCard && !compactActions && !inSubView && !ended);
     if (hideCard) {
       ctrl?.syncBeacons?.();
       return;
@@ -553,24 +577,27 @@ export function initHud(world = globalThis.worldSim) {
       fcValCure.textContent = `${vm.recoveryRate.toFixed(2)}×`;
       fcValTrust.textContent = `${trustPct}%`;
 
-      fcActions.hidden = ended;
-      fcEffect.hidden = ended;
       for (const a of vm.actions) {
         const b = fcActionBtns.get(a.id);
         if (!b) continue;
         b.setAttribute('aria-disabled', String(!a.ready));
         const sub = b.querySelector('.fc-act-sub');
         const cd = b.querySelector('.fc-act-cd');
+        const costEl = b.querySelector('.fc-act-cost');
         const cdDays = a.cooldown > 0 ? Math.max(1, a.cooldown * dpt - elapsed) : 0;
-        const blockedMsg = cdDays > 0 ? `${cdDays}d wait` : a.insufficientAp ? `Need ${a.cost} AP` : '';
+        const blockedMsg = cdDays > 0 ? `${cdDays}d` : a.insufficientAp ? `${a.cost} AP` : '';
+        if (costEl) costEl.hidden = !!blockedMsg;
         if (cd) {
           cd.hidden = !blockedMsg;
           cd.textContent = blockedMsg;
         }
-        if (sub) sub.hidden = !!blockedMsg;
+        if (sub) sub.hidden = true;
       }
+      const alertMsg = !ended
+        ? (vm.lastEvent?.message || (vm.spreadOverloaded ? 'Spread overloaded! Use Quarantine or Alert so cures hold.' : ''))
+        : '';
+      fcEffect.hidden = biomeOpen || inSubView || ended || (!fcStatsOpen && !alertMsg);
       if (!ended) {
-        const alertMsg = vm.lastEvent?.message || (vm.spreadOverloaded ? 'Spread overloaded! Use Quarantine or Alert so cures hold.' : '');
         fcEffect.classList.toggle('alert', !!alertMsg);
         if (alertMsg) {
           fcEffect.textContent = alertMsg;
@@ -797,7 +824,7 @@ export function initHud(world = globalThis.worldSim) {
   const thumb = $('ruler-thumb'), scaleRef = $('scale-ref');
   const infEl = $('st-infected'), deadEl = $('st-dead');
   const siInf = stInline.querySelector('.si-inf'), siDead = stInline.querySelector('.si-dead');
-  let last = null, lastCtxH = '', lastStBot = '', lastScaleName = '', lastBioSys = '', lastToastTop = '';
+  let last = null, lastCtxH = '', lastStBot = '', lastScaleName = '', lastBioSys = '', lastToastTop = '', syncingCampaignEnv = false;
   function update() {
     if (thumb.dataset.name !== scaleRef.textContent) {
       thumb.dataset.name = scaleRef.textContent;
@@ -814,8 +841,15 @@ export function initHud(world = globalThis.worldSim) {
     const hasActivity = !!snap && (snap.infected > 0 || snap.dead > 0);
     stInline.hidden = !hasActivity;
     if (hasActivity) {
-      if (siInf && infEl) siInf.textContent = infEl.textContent;
-      if (siDead && deadEl) siDead.textContent = deadEl.textContent;
+      const showDead = (snap?.dead ?? 0) > 0;
+      if (siInf && infEl) siInf.textContent = showDead ? infEl.textContent : `${infEl.textContent} sick`;
+      const siSep = stInline.querySelector('.si-sep');
+      if (siSep) siSep.hidden = !showDead;
+      if (siDead) {
+        siDead.hidden = !showDead;
+        if (showDead && deadEl) siDead.textContent = `${deadEl.textContent}†`;
+      }
+      stInline.title = `${infEl?.textContent || 0} infected · ${deadEl?.textContent || 0} deceased`;
     }
     const state = {
       ready: !!w?.plague,
@@ -850,7 +884,9 @@ export function initHud(world = globalThis.worldSim) {
     if (showIn && depthInPill.textContent !== dn.inLabel) depthInPill.textContent = dn.inLabel;
     const showMode = !!ts?.in3D;
     const showRecenter = !!ts?.offCenter;
-    const showCluster = showOut || showBadge || showIn || showMode || showRecenter;
+    const activeLayer = dn?.layerId || 'earth';
+    // Keep Earth clean: hide redundant "↑ Space | Earth" chrome on Earth orbit; show navControls in Space/Body/Cell/Quantum.
+    const showCluster = (activeLayer !== 'earth' && (showOut || showBadge || showIn)) || showMode || showRecenter;
     if (navControls.hidden !== !showCluster) navControls.hidden = !showCluster;
     if (navModePill.hidden !== !showMode) navModePill.hidden = !showMode;
     if (showMode) {
@@ -864,7 +900,6 @@ export function initHud(world = globalThis.worldSim) {
       const txt = ts.label ? `Focused: ${ts.label} · Recenter` : 'Recenter';
       if (recenterPill.textContent !== txt) recenterPill.textContent = txt;
     }
-    const activeLayer = dn?.layerId || 'earth';
     const activeMatter = w?.micro?.matter || 'human';
     const showBio = activeLayer === 'body' || (activeLayer === 'cellular' && activeMatter !== 'human');
     if (bioBar.hidden !== !showBio) bioBar.hidden = !showBio;
@@ -891,18 +926,18 @@ export function initHud(world = globalThis.worldSim) {
       if (!shown(el)) continue;
       maxPreCrisis = Math.max(maxPreCrisis, Math.ceil(el.getBoundingClientRect().bottom));
     }
-    document.documentElement.style.setProperty('--crisis-top', `${maxPreCrisis + 8}px`);
+    document.documentElement.style.setProperty('--crisis-top', `${maxPreCrisis + 6}px`);
     syncFunCrisis();
     let maxTopBot = maxPreCrisis;
-    if (shown(funCard)) {
-      maxTopBot = Math.max(maxTopBot, Math.ceil(funCard.getBoundingClientRect().bottom));
-    }
     // Sync persistent Planet Physics pill (hidden during Order/Disorder campaigns so campaign balance stays locked).
     const inCampaignNow = !!(w?.goals?.side || document.body.dataset.campaign);
     const bfState = w?.biomeFlyer?.getState?.();
     if (inCampaignNow) {
       if (w?.biomeFlyer?.isOpen) w.biomeFlyer.close({ notify: false });
-      if (bfState && !isEarthBaseline(bfState.gEarth, bfState.rhoAir)) w?.biomeFlyer?.syncFromSim?.();
+      if (bfState && !isEarthBaseline(bfState.gEarth, bfState.rhoAir) && !syncingCampaignEnv) {
+        syncingCampaignEnv = true;
+        try { w?.biomeFlyer?.syncFromSim?.(); } finally { syncingCampaignEnv = false; }
+      }
     }
     const spaceFocusName = w?.space?.active ? (w.space.focus?.name || '') : '';
     const spaceSpec = spaceFocusName && spaceFocusName !== 'Earth' ? SPACE_BODY_PHYSICS[spaceFocusName] : null;

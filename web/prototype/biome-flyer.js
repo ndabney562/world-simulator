@@ -48,77 +48,78 @@ export function initBiomeFlyer({
 
   panel.innerHTML = `
     <div class="bf-head">
-      <div class="bf-title-wrap">
-        <div class="bf-head-row">
-          <p class="bf-eyebrow">PLANET &amp; BIOME PHYSICS</p>
-          <span class="bf-location" id="flyer-location">Lisbon · 15 m</span>
+      <div class="bf-head-top">
+        <span id="flyer-verdict" role="status" aria-live="polite" data-verdict="airborne">AIRBORNE</span>
+        <div class="bf-head-actions">
+          <button id="flyer-retry" type="button" title="Reset planet gravity and atmosphere to Earth baseline (1.00 g, 1.225 kg/m³)" aria-label="Reset planet physics to Earth baseline">↺</button>
+          <button id="flyer-close" class="bf-close" type="button" aria-label="Close Planet Physics dock">✕</button>
         </div>
       </div>
-      <div class="bf-head-actions">
-        <button id="flyer-space" class="bf-space-btn" type="button" hidden aria-label="View planet in 3D Space">Space</button>
-        <button id="flyer-close" class="bf-close" type="button" aria-label="Close Planet Physics dock">Done</button>
-      </div>
-    </div>
-    <span class="bf-provenance" id="flyer-provenance">${FLYER_FIXTURE.provenance}</span>
-
-    <div class="bf-stage-wrap">
-      <canvas id="flyer-canvas" aria-label="Live airflow and lift telemetry strip"></canvas>
-      <span id="flyer-solved-badge" class="bf-badge-solved" data-verdict="airborne">Soaring</span>
-      <button id="flyer-pause" class="bf-pause" type="button" aria-label="Pause animation">Pause</button>
-    </div>
-
-    <div class="bf-status-row">
       <div class="bf-badges">
-        <span id="flyer-verdict" role="status" aria-live="polite" data-verdict="airborne"></span>
         <span id="flyer-world-impact" class="bf-impact" data-tone="ok">Breathable · Air ×1.00</span>
+        <span class="bf-location" id="flyer-location">Lisbon · 15 m</span>
+        <button id="flyer-space" class="bf-space-btn" type="button" hidden aria-label="View planet in 3D Space">Space</button>
       </div>
-      <button id="flyer-retry" type="button" title="Reset planet gravity and atmosphere to Earth baseline (1.00 g, 1.225 kg/m³)" aria-label="Reset planet physics to Earth baseline">Reset Earth</button>
     </div>
-    <p id="flyer-coach" class="bf-coach"></p>
 
     <div class="bf-presets" role="group" aria-label="World and altitude presets"></div>
 
     <div class="bf-controls">
       <div class="bf-slider-group">
         <div class="bf-slider-head">
-          <label for="flyer-g">Planet Gravity</label>
+          <label for="flyer-g">Gravity</label>
           <output id="flyer-g-out" for="flyer-g">1.00 g</output>
         </div>
         <input id="flyer-g" type="range" min="${FLYER_FIXTURE.minG}" max="${FLYER_FIXTURE.maxG}" step="0.01" value="${FLYER_FIXTURE.startG}">
       </div>
       <div class="bf-slider-group">
         <div class="bf-slider-head">
-          <label for="flyer-rho">Sea-Level Air Density</label>
+          <label for="flyer-rho">Air Density</label>
           <output id="flyer-rho-out" for="flyer-rho">1.225 kg/m³</output>
         </div>
         <input id="flyer-rho" type="range" min="${FLYER_FIXTURE.minRho}" max="${FLYER_FIXTURE.maxRho}" step="0.025" value="${FLYER_FIXTURE.startRho}">
       </div>
     </div>
 
-    <div class="bf-meters">
-      <div class="bf-meter" id="flyer-speed-wrap">
-        <div class="bf-meter-head">
-          <span id="flyer-speed-lbl">Stall speed</span>
-          <span class="bf-meter-val" id="flyer-speed-val">7.6 / 12.0 m/s</span>
-        </div>
-        <div class="bf-bar-wrap" title="White tick marks the 12.0 m/s stall ceiling">
-          <progress id="flyer-speed-meter" aria-labelledby="flyer-speed-lbl" max="24" value="7.6"></progress>
-        </div>
+    <div class="bf-summary-bar">
+      <div class="bf-summary-copy">
+        <span id="flyer-summary" class="bf-summary-text">7.6/12 m/s · 20/30 W</span>
+        <span class="bf-provenance" id="flyer-provenance">${FLYER_FIXTURE.provenance}</span>
       </div>
-      <div class="bf-meter" id="flyer-power-wrap">
-        <div class="bf-meter-head">
-          <span id="flyer-power-lbl">Flight power</span>
-          <span class="bf-meter-val" id="flyer-power-val">20.0 / 30.0 W</span>
-        </div>
-        <div class="bf-bar-wrap" title="White tick marks the 30.0 W aerobic power limit">
-          <progress id="flyer-power-meter" aria-labelledby="flyer-power-lbl" max="60" value="20"></progress>
-        </div>
-      </div>
+      <button id="flyer-details-toggle" class="bf-details-btn" type="button" aria-expanded="false" aria-controls="flyer-details">Details ▾</button>
     </div>
 
-    <div class="bf-meta">
-      <span id="flyer-loading">Wing loading: 49.0 N/m²</span>
-      <span id="flyer-local-rho">Local ρ: 1.223 kg/m³</span>
+    <div id="flyer-details" class="bf-details" hidden>
+      <div class="bf-stage-wrap">
+        <canvas id="flyer-canvas" aria-label="Live airflow and lift telemetry strip"></canvas>
+        <span id="flyer-solved-badge" class="bf-badge-solved" data-verdict="airborne">Lift > Weight</span>
+        <button id="flyer-pause" class="bf-pause" type="button" aria-label="Pause animation">Pause</button>
+      </div>
+      <p id="flyer-coach" class="bf-coach"></p>
+      <div class="bf-meters">
+        <div class="bf-meter" id="flyer-speed-wrap">
+          <div class="bf-meter-head">
+            <span id="flyer-speed-lbl">Stall speed</span>
+            <span class="bf-meter-val" id="flyer-speed-val">7.6 / 12.0 m/s</span>
+          </div>
+          <div class="bf-bar-wrap" title="White tick marks the 12.0 m/s stall ceiling">
+            <progress id="flyer-speed-meter" aria-labelledby="flyer-speed-lbl" max="24" value="7.6"></progress>
+          </div>
+        </div>
+        <div class="bf-meter" id="flyer-power-wrap">
+          <div class="bf-meter-head">
+            <span id="flyer-power-lbl">Flight power</span>
+            <span class="bf-meter-val" id="flyer-power-val">20.0 / 30.0 W</span>
+          </div>
+          <div class="bf-bar-wrap" title="White tick marks the 30.0 W aerobic power limit">
+            <progress id="flyer-power-meter" aria-labelledby="flyer-power-lbl" max="60" value="20"></progress>
+          </div>
+        </div>
+      </div>
+      <div class="bf-meta">
+        <span id="flyer-loading">Wing loading: 49.0 N/m²</span>
+        <span id="flyer-local-rho">Local ρ: 1.223 kg/m³</span>
+      </div>
     </div>
   `;
 
@@ -148,6 +149,17 @@ export function initBiomeFlyer({
   const powerMeter = panel.querySelector('#flyer-power-meter');
   const loadingEl = panel.querySelector('#flyer-loading');
   const localRhoEl = panel.querySelector('#flyer-local-rho');
+  const summaryEl = panel.querySelector('#flyer-summary');
+  const detailsEl = panel.querySelector('#flyer-details');
+  const detailsToggle = panel.querySelector('#flyer-details-toggle');
+  let detailsOpen = false;
+  detailsToggle.addEventListener('click', () => {
+    detailsOpen = !detailsOpen;
+    detailsEl.hidden = !detailsOpen;
+    detailsToggle.setAttribute('aria-expanded', String(detailsOpen));
+    detailsToggle.textContent = detailsOpen ? 'Details ▴' : 'Details ▾';
+    if (detailsOpen) drawFrame(0);
+  });
 
   const presetBtns = new Map();
   for (const p of FLYER_PRESETS) {
@@ -236,7 +248,7 @@ export function initBiomeFlyer({
     locationEl.textContent = location.spaceBody && location.spaceBody !== 'Earth'
       ? `${location.placeName} · Space`
       : activeSpaceBody && activeSpaceBody !== 'Earth'
-        ? `Earth · ${SPACE_BODY_PHYSICS[activeSpaceBody]?.label || activeSpaceBody} Physics`
+        ? `${SPACE_BODY_PHYSICS[activeSpaceBody]?.label || activeSpaceBody} Physics`
         : `${location.placeName} · ${Math.round(location.elevationM).toLocaleString()} m`;
 
     verdictEl.textContent = formatVerdictLabel(out.verdict);
@@ -270,6 +282,7 @@ export function initBiomeFlyer({
     localRhoEl.textContent = location.elevationM >= 200 && (!location.spaceBody || location.spaceBody === 'Earth')
       ? `Local ρ (${Math.round(location.elevationM).toLocaleString()} m): ${localRho.toFixed(3)} kg/m³`
       : `Local ρ: ${localRho.toFixed(3)} kg/m³`;
+    summaryEl.textContent = `${out.vMinMs.toFixed(1)}/12 m/s · ${out.pReqW.toFixed(0)}/30 W`;
 
     currentSpaceTarget = null;
     for (const p of FLYER_PRESETS) {
@@ -547,7 +560,7 @@ export function initBiomeFlyer({
     if (!isOpen) { rafId = 0; return; }
     const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0;
     lastTs = ts;
-    drawFrame(dt);
+    if (detailsOpen) drawFrame(dt);
     rafId = requestAnimationFrame(loop);
   }
 
