@@ -115,7 +115,8 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     const set = wantsTiles() ? tileset() : null;
     if (!set || !scene.sampleHeightSupported) return {heights: none, ok: false};
     const plan = samplePlan(nodes.length / 2);
-    const idx = samplePlan(plan.length, Math.min(48, FALLBACK_SAMPLES));
+    // Keep synchronous sampleHeight GPU readbacks bounded (10 on phone, 16 on desktop) to avoid frame stalls.
+    const idx = samplePlan(plan.length, Math.min(phone ? 10 : 16, FALLBACK_SAMPLES));
     const pts = idx.map(k => { const i = plan[k]; return [nodes[2 * i] / 10, nodes[2 * i + 1] / 10]; });
     const got = idx.map(k => {
       const i = plan[k], [lat, lon] = toLatLon(area.lat, area.lon, nodes[2 * i] / 10, nodes[2 * i + 1] / 10);
@@ -136,7 +137,7 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
       set = tileset();
     }
     if (!set || !scene.sampleHeightSupported || S.area !== area) return;
-    const nodes = graph.nodes, plan = samplePlan(nodes.length / 2);
+    const nodes = graph.nodes, plan = samplePlan(nodes.length / 2, phone ? 48 : 96);
     const carto = plan.map(i => { const [lat, lon] = toLatLon(area.lat, area.lon, nodes[2 * i] / 10, nodes[2 * i + 1] / 10); return C.Cartographic.fromDegrees(lon, lat); });
     const pts = plan.map(i => [nodes[2 * i] / 10, nodes[2 * i + 1] / 10]);
     const exact = await scene.sampleHeightMostDetailed(carto, [people, marks, ...exclude()]).catch(e => { console.warn('street heights', e); return null; });
@@ -193,24 +194,29 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
     ui.banner.textContent = alivePop > 0 ? liveBannerText(area.name, n, alivePop, S.sheltered) : bannerText(area, n);
     ui.banner.hidden = false;
     document.body.classList.add('streets-on');
-    refineGroundHeights(area, graph, false);
-    // Re-sample as high-resolution street 3D tiles stream in so shoes sit flush on real sidewalks.
-    setTimeout(() => { if (S.area === area) refineGroundHeights(area, graph, true); }, 1800);
-    setTimeout(() => { if (S.area === area) refineGroundHeights(area, graph, true); }, 4200);
+    // Refine heights once asynchronously when tiles settle (or via one 2.4 s fallback), avoiding 4x redundant GPU readPixels stalls.
     let refinedOnLoad = false;
+    const runRefineOnce = () => {
+      if (refinedOnLoad || S.area !== area) return;
+      refinedOnLoad = true;
+      if (S.refineTimer) { clearTimeout(S.refineTimer); S.refineTimer = null; }
+      if (S.unsubTiles) { S.unsubTiles(); S.unsubTiles = null; }
+      refineGroundHeights(area, graph, true);
+    };
     const set = wantsTiles() ? tileset() : null;
-    if (set?.allTilesLoaded?.addEventListener) {
-      S.unsubTiles = set.allTilesLoaded.addEventListener(() => {
-        if (refinedOnLoad || S.area !== area) return;
-        refinedOnLoad = true;
-        if (S.unsubTiles) { S.unsubTiles(); S.unsubTiles = null; }
-        refineGroundHeights(area, graph, true);
-      });
+    if (set?.tilesLoaded) {
+      runRefineOnce();
+    } else {
+      if (set?.allTilesLoaded?.addEventListener) {
+        S.unsubTiles = set.allTilesLoaded.addEventListener(runRefineOnce);
+      }
+      S.refineTimer = setTimeout(runRefineOnce, 2400);
     }
   }
 
   function leave() {
     S.loading = null;
+    if (S.refineTimer) { clearTimeout(S.refineTimer); S.refineTimer = null; }
     if (S.unsubTiles) { S.unsubTiles(); S.unsubTiles = null; }
     if (!S.area) return;
     closeCard();
@@ -335,8 +341,8 @@ export function initStreets({C, viewer, sim, plague, toast, tileset = () => null
       for (let k = 0; k < S.heights.length; k++) S.heights[k] = S.hFrom[k] + (S.hTo[k] - S.hFrom[k]) * e;
       if (S.hT >= 1) { S.heights = S.hTo; S.hFrom = S.hTo = null; S.damageKey = ''; } // damage marks sit on the final ground
     }
-    // Retry every 400 ms while residents wait; once the fallback shows, every 5 s so missing coverage can't stall frames.
-    if (wantsTiles() && !S.hasGround && t - S.lastFastGroundAt > (t - (S.groundSince ?? t) < GROUND_WAIT_MS ? 400 : 5000)) {
+    // Retry every 1.5 s while residents wait; once the fallback shows, every 5 s so missing coverage can't stall frames.
+    if (wantsTiles() && !S.hasGround && t - S.lastFastGroundAt > (t - (S.groundSince ?? t) < GROUND_WAIT_MS ? 1500 : 5000)) {
       S.lastFastGroundAt = t;
       const fast = fastGroundHeights(S.area, S.graph);
       if (fast.ok) { setFirstGround(fast.heights); }

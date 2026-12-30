@@ -25,7 +25,7 @@ import {MATTER_TYPES} from './matter-rules.js';
 import {PATHOGEN_INFO, stopLFor} from './pathogen-rules.js';
 import {nearestStop, RAIL_DRAG_PX} from './hud-rules.js';
 import {createCrisisController, CRISIS_DAYS_PER_TICK} from './fun-crisis-controller.js';
-import {horizontalFov, heightForWidth, earthZoomCeiling, collisionQueryDue, guardCameraRotate, streetTilesetSettings} from './view-math.js';
+import {horizontalFov, heightForWidth, earthZoomCeiling, collisionQueryDue, guardCameraRotate, viewerResolutionScale, streetTilesetSettings} from './view-math.js';
 import {AREAS} from './streets-rules.js';
 
 const C = globalThis.Cesium;
@@ -127,9 +127,9 @@ const viewer = new C.Viewer('earth', {
 const scene = viewer.scene, ccam = viewer.camera;
 guardCameraRotate(ccam);
 viewer.useBrowserRecommendedResolution = false;
-viewer.resolutionScale = PHONE ? 1.25 : Math.min(1.0, 1.15 / Math.max(1, devicePixelRatio || 1));
+viewer.resolutionScale = viewerResolutionScale({phone: PHONE, dpr: devicePixelRatio || 1});
 scene.msaaSamples = 1;
-if (scene.postProcessStages?.fxaa) scene.postProcessStages.fxaa.enabled = true;
+if (scene.postProcessStages?.fxaa) scene.postProcessStages.fxaa.enabled = !PHONE;
 // Offline fallback Earth (Natural Earth II, bundled with Cesium) until photoreal tiles load, and
 // for good when there is no key or they fail; hidden once the Google tiles are on screen.
 C.TileMapServiceImageryProvider.fromUrl(C.buildModuleUrl('Assets/Textures/NaturalEarthII'))
@@ -168,19 +168,20 @@ let tileset = null, tilesFailed = false;
   }
   try {
     tileset = await C.createGooglePhotorealistic3DTileset({onlyUsingWithGoogleGeocoder: true});
-    tileset.maximumScreenSpaceError = PHONE ? 12 : 9;
+    tileset.maximumScreenSpaceError = PHONE ? 10 : 8;
     tileset.skipLevelOfDetail = true;
     tileset.baseScreenSpaceError = 1024;
     tileset.skipScreenSpaceErrorFactor = 16;
     tileset.skipLevels = 1;
     tileset.dynamicScreenSpaceError = true;
     tileset.dynamicScreenSpaceErrorDensity = 0.00278;
-    tileset.dynamicScreenSpaceErrorFactor = 2.5;
+    tileset.dynamicScreenSpaceErrorFactor = 2.2;
     tileset.dynamicScreenSpaceErrorHeightFalloff = 0.25;
+    tileset.foveatedTimeDelay = 0.05;
     tileset.loadSiblings = false;
     tileset.cullWithChildrenBounds = true;
     tileset.cullRequestsWhileMoving = true;
-    tileset.cullRequestsWhileMovingMultiplier = 25.0;
+    tileset.cullRequestsWhileMovingMultiplier = 8.0;
     if (PHONE) { // keep iPhone memory bounded while rendering crisp 3D architecture
       tileset.cacheBytes = 256 * 2 ** 20; tileset.maximumCacheOverflowBytes = 96 * 2 ** 20;
     } else {
@@ -1001,6 +1002,7 @@ function frame(t) {
     if (tsCfg.tier !== streetSharp) {
       streetSharp = tsCfg.tier;
       tileset.dynamicScreenSpaceError = tsCfg.dynamicScreenSpaceError;
+      tileset.dynamicScreenSpaceErrorFactor = tsCfg.dynamicScreenSpaceErrorFactor;
       tileset.skipLevelOfDetail = tsCfg.skipLevelOfDetail;
       tileset.preferLeaves = tsCfg.preferLeaves;
       tileset.cullRequestsWhileMoving = tsCfg.cullRequestsWhileMoving;

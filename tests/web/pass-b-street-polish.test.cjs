@@ -326,7 +326,7 @@ test('Pass B fresh round 1: sampled surface sets the floor; a lone low hit canno
 
   const fs = require('node:fs'), path = require('node:path');
   const src = fs.readFileSync(path.join(__dirname, '../../web/prototype/streets.js'), 'utf8');
-  assert.match(src, /GROUND_WAIT_MS \? 400 : 5000/, 'fast ground retries back off once the fallback shows');
+  assert.match(src, /GROUND_WAIT_MS \? 1500 : 5000/, 'fast ground retries back off once the fallback shows');
   assert.match(src, /S\.fallbackShown && S\.heights[^\n]*S\.hFrom = S\.heights\.slice\(\)/, 'late ground eases in when residents are visible');
   const blockSrc = fs.readFileSync(path.join(__dirname, '../../web/prototype/street-block.js'), 'utf8');
   assert.match(blockSrc, /await sampleBlockHeight\(block, false\);[\s\S]{0,400}if \(baseH == null\) \{ checkedTs = ts; m\.show = false; activeBaseH = null; clearClip\(\); return; \}[\s\S]{0,300}applyClip\(block, ts\)/,
