@@ -86,6 +86,12 @@ func _ready() -> void:
 	var root := Control.new(); root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
+	if OS.has_feature("ios"):   # keep the HUD clear of the Dynamic Island and the home bar
+		var safe := DisplayServer.get_display_safe_area()
+		var win := DisplayServer.window_get_size()
+		var k := get_viewport().get_visible_rect().size.y / float(win.y)
+		root.offset_top = safe.position.y * k
+		root.offset_bottom = -maxf(0.0, win.y - safe.end.y) * k
 	title = _label(root, 34, Vector2(28, 54))
 	scale_lbl = _label(root, 22, Vector2(30, 98))
 	compare = _label(root, 19, Vector2(30, 128)); compare.modulate = Color(1, 1, 1, 0.85)

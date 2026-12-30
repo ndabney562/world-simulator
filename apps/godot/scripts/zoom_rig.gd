@@ -79,6 +79,8 @@ var levels: Array[ZoomLevel] = []
 var shots: PackedFloat32Array = []
 var shot_dir := ""
 var demo := false
+var reported := false
+var first_frame_ms := 0
 var demo_t := 0.0
 var frame_ms: PackedFloat32Array = []
 var frame_l: PackedFloat32Array = []
@@ -722,7 +724,9 @@ func _process(dt: float) -> void:
 			if L > HOLD_L or L < was: L_target = minf(L, demo_l(demo_t + 1.0))   # a player's target runs ahead of the view
 			_update_focus(dt)
 			if _resume_L < INF and L < HOLD_L: L = maxf(L, minf(was, HOLD_L)); demo_t -= dt
-		if demo_t > demo_keys[-1][0]: get_tree().quit()
+		if demo_t > demo_keys[-1][0]:
+			_report_frames()
+			get_tree().quit()   # ignored on iOS, so the report cannot wait for _exit_tree
 	else:
 		var l0 := L
 		L = lerpf(L, L_target, 1.0 - exp(-dt * 7.0))
@@ -732,6 +736,7 @@ func _process(dt: float) -> void:
 		# The focus (and the hold at the street) settles before the camera and the render scale are
 		# worked out from L, so no frame is drawn below the hold.
 		_update_focus(dt)
+	if demo and first_frame_ms == 0: first_frame_ms = Time.get_ticks_msec()
 	if demo or bench: frame_ms.append(dt * 1000.0)   # samples only when they are printed
 	if bench and frame_ms.size() > 330: demo = true; get_tree().quit()
 	if demo or bench: frame_l.append(L)
@@ -845,12 +850,20 @@ func start_outbreak() -> void:
 
 func _exit_tree() -> void:
 	if _ter_task >= 0: WorkerThreadPool.wait_for_task_completion(_ter_task)
-	if demo and frame_ms.size() > 30:
+	_report_frames()
+
+## Prints the frame times once and saves them to user://frames.txt (readable from a phone).
+func _report_frames() -> void:
+	if demo and not reported and frame_ms.size() > 30:
+		reported = true
 		var s := frame_ms.slice(10); s.sort()
 		var slow := {}
 		for i in range(10, frame_ms.size()):
 			if frame_ms[i] > 20.0:
 				var k := floori(frame_l[i] * 2.0) / 2.0
 				slow[k] = slow.get(k, 0) + 1
-		print("SLOW by L: ", slow)
-		print("FRAMES n=%d median=%.2fms p95=%.2fms max=%.2fms" % [s.size(), s[s.size() / 2], s[int(s.size() * 0.95)], s[-1]])
+		var vram := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576.0
+		var out := "SLOW by L: %s\nFRAMES n=%d median=%.2fms p95=%.2fms max=%.2fms\nFIRST_FRAME_MS %d VIDEO_MEM_MB %.0f" % [slow, s.size(), s[s.size() / 2], s[int(s.size() * 0.95)], s[-1], first_frame_ms, vram]
+		print(out)
+		var f := FileAccess.open("user://frames.txt", FileAccess.WRITE)
+		if f: f.store_string(out + "\n")

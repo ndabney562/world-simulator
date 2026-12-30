@@ -37,6 +37,15 @@ The only quality gate is Noah's rating on his iPhone (8/10 before anything is ad
   `--world=<east>,<north>` (metres from the start point), `--micro=<y>,<z>` (metres along the skin), `--yaw=<radians>`, `--nohud`,
   `--bench` (hold L for 300 frames and print frame times), `--hide=<node class or name>` (drop parts, to find costs)
 
+## iPhone build
+
+`export_presets.cfg` holds a placeholder team ID; pass the real one to Xcode, never commit it.
+
+- `godot --headless --path . --import`, then `godot --headless --path . --export-release iOS export/ios/WorldSimulator.xcodeproj`
+- `xcodebuild -project export/ios/WorldSimulator.xcodeproj -scheme WorldSimulator -configuration Release -destination 'generic/platform=iOS' -derivedDataPath export/dd -allowProvisioningUpdates DEVELOPMENT_TEAM=<team id> CODE_SIGN_STYLE=Automatic CODE_SIGN_IDENTITY="Apple Development" PROVISIONING_PROFILE_SPECIFIER= build`
+- Install with `xcrun devicectl device install app --device <id> <app>`. No Simulator: the Godot 4.8 simulator library does not link.
+- Frame times: launch with `-- -- --demo`; `Documents/frames.txt` in the app container holds the summary (iOS ignores `quit()`).
+
 ## How the zoom works
 
 One number, `L` = log10 of the view height in metres at the focus (26 the cosmic web, 7.6 whole Earth, -6.0 one virus, -11 inside one carbon atom).
