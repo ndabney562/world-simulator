@@ -1104,7 +1104,7 @@ loadSim(undefined, 20261213).then(sim => {
   while (pendingPlague.length) pendingPlague.shift()(plague);
   // Living streets (#221): residents of the city under the camera, on the tiles' ground.
   streets = initStreets({C, viewer, sim, plague, toast, tileset: () => tileset, wantsTiles: () => !!ionToken && !tilesFailed, blockHeight: (x, y) => streetBlock?.groundHeightAt(x, y) ?? null});
-  streetBlock = initStreetBlock({C, viewer, tileset: () => tileset, streets, phone: PHONE, defaultEnabled: false});
+  streetBlock = initStreetBlock({C, viewer, tileset: () => tileset, streets, phone: PHONE, defaultEnabled: true});
   // Micro scales (#227, ADR 0046): follow one resident, then dive into their cells.
   micro = initMicro({THREE, renderer, C, viewer, sim, streets, plague, toast, cityName: id => sim.placeName(id) || `Place ${id}`, groundDist: () => centreDist});
   // The deepest ruler stop is named for what lives there (ADR 0048): Virus, Bacterium, Fungus or Prion.
