@@ -13,7 +13,7 @@ import {
 } from './fun-goals.js';
 
 export const ACTION_ORDER = ['quarantine', 'vaccine_airlift', 'field_hospital', 'public_alert'];
-export const SCALE_ORDER = ['planet', 'region', 'city', 'street', 'cell'];
+export const SCALE_ORDER = ['space', 'planet', 'city', 'street', 'cell', 'quantum'];
 export const ACTION_COSTS = Object.freeze({
   quarantine: 1,
   vaccine_airlift: 2,

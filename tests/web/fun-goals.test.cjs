@@ -128,9 +128,11 @@ test('ADR 0054 fun-goals: exact win/loss boundaries, rate-driven ticks, and immu
 test('ADR 0054 fun-goals: one-tap scale jump resolves canonical layers and rejects prototype keys', async () => {
   const { SCALE_JUMP_TARGETS, resolveScaleJump } = await import(urlOf('web/prototype/fun-goals.js'));
 
-  assert.equal(Object.keys(SCALE_JUMP_TARGETS).length, 5);
+  assert.equal(Object.keys(SCALE_JUMP_TARGETS).length, 7);
+  assert.deepEqual(resolveScaleJump('space'), { id: 'space', depthLayer: 'space', targetL: 13.1, label: 'Space' });
   assert.deepEqual(resolveScaleJump('planet'), { id: 'planet', depthLayer: 'earth', targetL: 7.4, label: 'Planet' });
   assert.deepEqual(resolveScaleJump('cell'), { id: 'cell', depthLayer: 'cellular', targetL: -5.2, label: 'Cell' });
+  assert.deepEqual(resolveScaleJump('quantum'), { id: 'quantum', depthLayer: 'quantum', targetL: -10.2, label: 'Atom' });
   assert.equal(resolveScaleJump('unknown'), null);
   assert.equal(resolveScaleJump('toString'), null);
   assert.equal(resolveScaleJump('constructor'), null);

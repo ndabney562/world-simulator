@@ -1638,9 +1638,37 @@ body.hud.space.scale-strip-bottom #host-card {
   font-weight: 800;
   cursor: pointer;
 }
+.fc-sub-scales {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding-bottom: 4px;
+  overflow-x: auto;
+}
+.fc-sub-scales[hidden] { display: none !important; }
+.fc-sub-scale {
+  flex: 1 0 auto;
+  min-block-size: 26px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--dim);
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  text-align: center;
+  cursor: pointer;
+}
+.fc-sub-scale.active {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.72);
+  color: #e0f2fe;
+}
 .fc-scales {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   align-items: center;
   gap: 3px;
   overflow: visible;
@@ -1682,16 +1710,20 @@ body.fun-crisis-actions-open #powers button[data-verb="quarantine"] {
   }
   .fc-scales {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 3px;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 2px;
     overflow: visible;
   }
   .fc-scale {
     min-inline-size: 0;
     min-block-size: 38px;
-    padding: 3px 2px;
-    font-size: 10.5px;
+    padding: 3px 1px;
+    font-size: 10px;
     text-align: center;
+  }
+  .fc-sub-scale {
+    min-block-size: 30px;
+    font-size: 10px;
   }
   .fc-act {
     min-block-size: 38px;

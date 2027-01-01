@@ -87,7 +87,7 @@ async function runViewport(browser, baseUrl, { label, phone }) {
   // 1. Opening state starts cleanly at Day 0 with live Lisbon outbreak (no pre-load day burn!)
   check(await page.locator('#fun-crisis-card').isVisible(), `${label}: #fun-crisis-card is visible`);
   check(await page.locator('#fun-crisis-card [data-fun-action]').count() === 4, `${label}: 4 crisis action buttons present`);
-  check(await page.locator('#fun-scale-bar [data-fun-scale]').count() === 6, `${label}: 6 one-tap scale jump chips present (incl. Biome)`);
+  check(await page.locator('#fun-scale-bar [data-fun-scale]').count() === 7, `${label}: 7 one-tap scale jump chips present (Space..Atom + Biome)`);
   const clippedControls = await page.evaluate(() => {
     const outList = [];
     const bar = document.getElementById('fun-scale-bar');

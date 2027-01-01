@@ -3,11 +3,13 @@
 // and one-tap scale jump targets across the 5 canonical scales.
 
 export const SCALE_JUMP_TARGETS = {
+  space: { id: 'space', depthLayer: 'space', targetL: 13.1, label: 'Space' },
   planet: { id: 'planet', depthLayer: 'earth', targetL: 7.4, label: 'Planet' },
   region: { id: 'region', depthLayer: 'earth', targetL: 5.2, label: 'Region' },
   city: { id: 'city', depthLayer: 'earth', targetL: 3.1, label: 'City' },
   street: { id: 'street', depthLayer: 'earth', targetL: 1.4, label: 'Street' },
   cell: { id: 'cell', depthLayer: 'cellular', targetL: -5.2, label: 'Cell' },
+  quantum: { id: 'quantum', depthLayer: 'quantum', targetL: -10.2, label: 'Atom' },
 };
 
 export const WORLD_ACTIONS = {
