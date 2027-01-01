@@ -22,6 +22,7 @@ import {declutter, showcaseBand, SHOWCASE, discPose, easeDir, NAMED_STARS, equat
 import {fmtWidth, MICRO_MIN_L, PERSON_MAX_L} from './micro-rules.js';
 import {DEEP_MIN_L, DEEP_STOPS, rulerFracForL, LForRulerFrac, fmtWidthDeep, deepZoomStepScale} from './deep-scales-rules.js';
 import {DEPTH_LAYERS, layerForState, clampLForLayer, parentLayerOf, childLayerOf, depthNavState, readoutForLayer} from './depth-lock-rules.js';
+import {SCALE_LADDER, stepScaleStop, warpDirection} from './scale-ladder-rules.js';
 import {BIO_SYSTEMS} from './bio-systems-rules.js';
 import {MATTER_TYPES} from './matter-rules.js';
 import {PATHOGEN_INFO, stopLFor} from './pathogen-rules.js';
@@ -748,6 +749,16 @@ addEventListener('keydown', e => {
     if (!modalOpen && activeDepthLayer !== 'space') stepOut();
     return;
   }
+  if (e.key === '[' || e.key === 'PageUp') {
+    e.preventDefault();
+    stepScale(-1);
+    return;
+  }
+  if (e.key === ']' || e.key === 'PageDown') {
+    e.preventDefault();
+    stepScale(+1);
+    return;
+  }
   const k = e.key.toLowerCase();
   if (k === 'r' && (space.active || micro?.active)) { recenter(); return; }
   if (['w', 'a', 's', 'd', 'q', 'e', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) keysHeld.add(k);
@@ -769,10 +780,38 @@ function syncHudTruth() {
   w.discover?.sync?.();
   w.hud?.update?.();
 }
+const scaleWarpEl = document.getElementById('scale-warp');
+let scaleWarpTimer = null;
+function triggerScaleWarp(dir) {
+  if (!scaleWarpEl || dir === 'none') return;
+  clearTimeout(scaleWarpTimer);
+  scaleWarpEl.classList.remove('warp-in', 'warp-out');
+  void scaleWarpEl.offsetWidth;
+  scaleWarpEl.classList.add(dir === 'out' ? 'warp-out' : 'warp-in');
+  scaleWarpTimer = setTimeout(() => scaleWarpEl.classList.remove('warp-in', 'warp-out'), 460);
+}
+function currentPhysicalL() {
+  if (micro?.active) return micro.state.L;
+  if (space.active) return space.L;
+  return earthL();
+}
+function stepScale(delta) {
+  const curLayer = syncDepthLayer();
+  const res = stepScaleStop(curLayer, currentPhysicalL(), delta);
+  if (!res.changed) return false;
+  const { stop } = res;
+  if (stop.layer === 'body') micro?.setBioSystem?.('atlas');
+  return enterLayer(stop.layer, { L: stop.L, instant: false });
+}
 function enterLayer(layerId, opts = {}) {
   const layer = DEPTH_LAYERS[layerId];
   if (!layer) return false;
   const prevLayer = syncDepthLayer();
+  const prevL = currentPhysicalL();
+  const plannedL = clampLForLayer(layerId, opts.L ?? layer.entryL);
+  if (prevLayer !== layerId && !opts.instant) {
+    triggerScaleWarp(warpDirection(prevLayer, layerId, prevL, plannedL));
+  }
   if (layerId === 'space') {
     micro?.leavePerson();
     activeDepthLayer = 'space';
@@ -1588,7 +1627,7 @@ loadSim(undefined, 20261213).then(sim => {
     get figure() { return figure; }, space, flyToL, enterSpace, exitSpace, focusSpaceObject, recenter,
     traversalState, setNavMode, toggleNavMode, get navMode() { return navMode; },
     depthLayer: () => syncDepthLayer(),
-    enterLayer, diveDeeper, stepOut,
+    enterLayer, diveDeeper, stepOut, stepScale, SCALE_LADDER,
     depthNavState: () => depthNavState({
       layerId: syncDepthLayer(),
       hasResident: !!(micro?.following || (streets?.selected ?? -1) >= 0),
