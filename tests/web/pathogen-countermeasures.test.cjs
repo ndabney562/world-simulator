@@ -55,11 +55,19 @@ test('PATHOGEN_INFO countermeasure profiles match ws-sim permille constants', ()
   assert.ok(mod.PATHOGEN_INFO.bacterium.countermeasures.drugEfficacy > mod.PATHOGEN_INFO.virus.countermeasures.drugEfficacy);
   assert.ok(mod.PATHOGEN_INFO.virus.countermeasures.vaccineCap > mod.PATHOGEN_INFO.bacterium.countermeasures.vaccineCap);
 
-  // Verify the Outbreak pathogen picker displays each pathogen's controlLever
+  // Verify the Outbreak visible #pathogen-blurb renders each pathogen's controlLever
   const plagueSrc = fs.readFileSync(path.join(ROOT, 'web/prototype/plague.js'), 'utf8');
-  assert.ok(plagueSrc.includes('i.controlLever'), 'plague.js Outbreak picker must surface controlLever');
+  assert.match(plagueSrc, /r\.id\s*=\s*'pathogen-blurb'[\s\S]{0,160}i\.controlLever/, 'plague.js #pathogen-blurb must render controlLever');
 
-  // Verify non-literal Rust field initializers (e.g. "150 + 1,") are rejected by the parser
-  const mutated = rs.replace('surface_persistence_permille: 150,', 'surface_persistence_permille: 150 + 1,');
-  assert.throws(() => parseRustCountermeasures(mutated), /missing or non-literal Rust field/);
+  // Verify non-literal Rust field initializers (e.g. "150 + 1,") are rejected by the parser using a self-contained fixture
+  const fixture = `
+    Self::Virus => CountermeasureProfile {
+      surface_persistence_permille: 150 + 1,
+      mutation_drift_permille: 85,
+      vaccine_cap_permille: 900,
+      drug_efficacy_permille: 350,
+      supply_ban_permille: 100,
+    }
+  `;
+  assert.throws(() => parseRustCountermeasures(fixture), /missing or non-literal Rust field/);
 });
