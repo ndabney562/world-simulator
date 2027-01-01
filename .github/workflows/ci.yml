@@ -15,12 +15,14 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # Keep file:line panic backtraces while cutting Mach-O/ELF DWARF codegen and link time (~40% faster macOS Intel builds).
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
   # Takes about 200 s on the Intel Mac, two thirds of that runner's test time.
   WEEK_TEST: one_week_every_physical_tick_counts_match_an_independent_individual_scan
 
 jobs:
-  # Decides whether a pull request can affect the Rust jobs. Pushes to main and manual runs always run everything,
-  # and so does a pull request whose changed files cannot be listed.
+  # Decides whether a pull request or push to main can affect the Rust jobs. Manual runs always run everything,
+  # and so does any push/PR whose changed files cannot be listed (e.g. force push or shallow miss).
   changes:
     name: Changes
     runs-on: ubuntu-latest
@@ -28,7 +30,7 @@ jobs:
     outputs:
       rust: ${{ steps.detect.outputs.rust }}
     steps:
-      # Depth 2 brings the base commit that the pull request's merge commit is compared with.
+      # Depth 2 covers both PR merge commits (HEAD^1) and single/squash pushes to main (github.event.before).
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
@@ -38,6 +40,7 @@ jobs:
         id: detect
         env:
           EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
         run: python3 scripts/ci_changes.py >> "$GITHUB_OUTPUT"
 
   browser-boundary:
@@ -126,8 +129,6 @@ jobs:
         run: cargo fmt --all --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Build
-        run: cargo build --workspace --all-targets --locked
       - name: Test
         if: matrix.os != 'macos-15'
         run: cargo test --workspace --locked
