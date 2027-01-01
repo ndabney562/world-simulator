@@ -794,8 +794,14 @@ function enterLayer(layerId, opts = {}) {
     if (space.active) {
       const targetL = clampLForLayer('earth', opts.L ?? layer.entryL);
       space.focus = null; space.pan.set(0, 0, 0);
-      space.targetL = Math.max(targetL, EARTH_MIN_L);
-      flight = {L: targetL};
+      if (targetL < 5.5) {
+        exitSpace();
+        flyToL(targetL, !!opts.instant);
+        updateReadout(targetL);
+      } else {
+        space.targetL = Math.max(targetL, EARTH_MIN_L);
+        flight = {L: targetL};
+      }
       syncHudTruth();
       return true;
     }
@@ -818,7 +824,8 @@ function enterLayer(layerId, opts = {}) {
   micro.setLayerBounds(layer.minL, layer.maxL);
   if (layerId === 'body' && (prevLayer !== 'body' || opts.resetFraming)) micro.resetBodyFraming?.(); // a same-layer zoom keeps the organ the player framed
   const targetL = clampLForLayer(layerId, opts.L ?? layer.entryL);
-  const snap = opts.instant ?? (prevLayer !== layerId);
+  const alreadyInMicro = !!micro.active;
+  const snap = opts.instant !== undefined ? !!opts.instant : (!alreadyInMicro && prevLayer !== layerId);
   micro.goDown(targetL, snap, opts.microOverride || null);
   micro.syncHostCard?.();
   updateReadout(micro.active ? micro.state.L : targetL);

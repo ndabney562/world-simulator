@@ -354,12 +354,14 @@ export function initHud(world = globalThis.worldSim) {
       <button id="fun-crisis-toggle" class="fc-toggle" type="button" aria-expanded="false" aria-label="Toggle crisis details">▾</button>
     </div>
     <div id="fun-crisis-actions" class="fc-actions" role="toolbar" focusgroup="toolbar wrap" aria-label="Crisis world actions"></div>
+    <div id="fun-sub-scale-bar" class="fc-sub-scales" role="toolbar" focusgroup="toolbar wrap" aria-label="Sub-scale stops" hidden></div>
     <div id="fun-scale-bar" class="fc-scales" role="toolbar" focusgroup="toolbar wrap" aria-label="Jump to scale"></div>
   `;
   const fcHead = funCard.querySelector('#fun-crisis-head');
   const fcBadge = funCard.querySelector('#fun-crisis-badge');
   const fcAp = funCard.querySelector('#fun-crisis-ap');
   const fcActions = funCard.querySelector('#fun-crisis-actions');
+  const fcSubScales = funCard.querySelector('#fun-sub-scale-bar');
   const fcScales = funCard.querySelector('#fun-scale-bar');
   const fcGoal = funCard.querySelector('#fun-crisis-goal');
   const fcEffect = funCard.querySelector('#fun-crisis-effect');
@@ -448,7 +450,73 @@ export function initHud(world = globalThis.worldSim) {
   fcScales.append(biomeBtn);
   fcScaleBtns.set('biome', biomeBtn);
   installToolbarKeys(fcActions);
+  installToolbarKeys(fcSubScales);
   installToolbarKeys(fcScales);
+
+  // Contextual sub-scale stepper for Space (>Earth), Body/Cellular, and Quantum (<Cell)
+  const SUB_SCALE_STOPS = {
+    space: [
+      {layer: 'space', L: 13.1, label: 'Solar'},
+      {layer: 'space', L: 17.2, label: 'Stars'},
+      {layer: 'space', L: 21.0, label: 'Galaxy'},
+      {layer: 'space', L: 24.3, label: 'Cluster'},
+      {layer: 'space', L: 26.9, label: 'Universe'},
+    ],
+    cellular: [
+      {layer: 'body', L: -0.38, label: 'Body'},
+      {layer: 'cellular', L: -2.55, label: 'Capillary'},
+      {layer: 'cellular', L: -4.2, label: 'Cell'},
+      {layer: 'cellular', L: -6.6, label: 'Pathogen'},
+    ],
+    quantum: [
+      {layer: 'quantum', L: -8.7, label: 'DNA'},
+      {layer: 'quantum', L: -10.2, label: 'Atom'},
+      {layer: 'quantum', L: -14.2, label: 'Nucleus'},
+      {layer: 'quantum', L: -15.1, label: 'Proton'},
+      {layer: 'quantum', L: -34.8, label: 'Planck'},
+    ],
+  };
+  let renderedSubGroup = '';
+  let subScaleBtns = [];
+  function syncSubScaleBar(layer, curL, biomeOpen) {
+    const groupKey = biomeOpen ? '' : (layer === 'space' ? 'space' : (layer === 'quantum' ? 'quantum' : ((layer === 'body' || layer === 'cellular') ? 'cellular' : '')));
+    fcSubScales.hidden = !groupKey;
+    if (!groupKey) return;
+    const stops = SUB_SCALE_STOPS[groupKey];
+    if (renderedSubGroup !== groupKey) {
+      renderedSubGroup = groupKey;
+      fcSubScales.innerHTML = '';
+      subScaleBtns = stops.map(stop => {
+        const b = Object.assign(document.createElement('button'), {
+          type: 'button', className: 'fc-sub-scale', textContent: stop.label,
+        });
+        b.dataset.subL = String(stop.L);
+        b.addEventListener('click', e => {
+          closeSearch();
+          closeScalePop();
+          if (e.detail > 0) b.blur();
+          const w = globalThis.worldSim || world;
+          if (stop.layer === 'body') w?.micro?.setBioSystem?.('atlas');
+          if (w?.enterLayer) w.enterLayer(stop.layer, {L: stop.L, instant: false});
+          else if (w?.flyToL) w.flyToL(stop.L);
+          update();
+        });
+        fcSubScales.append(b);
+        return {stop, b};
+      });
+    }
+    let best = null, bestD = Infinity;
+    for (const item of subScaleBtns) {
+      const d = Math.abs(curL - item.stop.L);
+      if (d < bestD) { bestD = d; best = item; }
+    }
+    for (const item of subScaleBtns) {
+      const on = item === best;
+      item.b.classList.toggle('active', on);
+      if (on) item.b.setAttribute('aria-current', 'true');
+      else item.b.removeAttribute('aria-current');
+    }
+  }
 
   // Persistent World Physics HUD pill (visible when planet physics != Earth OR a Space planet is focused).
   const physPill = Object.assign(document.createElement('div'), {
@@ -623,16 +691,18 @@ export function initHud(world = globalThis.worldSim) {
     }
     let activeKey = 'planet';
     if (w?.biomeFlyer?.isOpen) activeKey = 'biome';
-    else if (curLayer === 'cellular' || curLayer === 'quantum' || curLayer === 'body') activeKey = 'cell';
+    else if (curLayer === 'space') activeKey = 'space';
+    else if (curLayer === 'quantum') activeKey = 'quantum';
+    else if (curLayer === 'cellular' || curLayer === 'body') activeKey = 'cell';
     else if (curL <= 2.6) activeKey = 'street';
     else if (curL <= 4.3) activeKey = 'city';
-    else if (curL <= 6.2) activeKey = 'region';
     for (const [k, b] of fcScaleBtns) {
       const on = k === activeKey;
       b.classList.toggle('active', on);
       if (on) b.setAttribute('aria-current', 'true');
       else b.removeAttribute('aria-current');
     }
+    syncSubScaleBar(curLayer, curL, !!w?.biomeFlyer?.isOpen);
   }
   open.addEventListener('click', () => { if (bar.classList.contains('open')) closeSearch(); else openSearch(); });
   input.addEventListener('focus', () => { quickRow.hidden = false; });
