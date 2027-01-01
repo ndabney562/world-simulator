@@ -803,8 +803,18 @@ async function microEverywhere(browser, url) {
       checked: [...document.querySelectorAll('#pathogens button[aria-checked="true"]')].map(b => b.dataset.pathogen), text: document.getElementById('hint-text').textContent}));
     check(pk.n === 4 && pk.vis && pk.checked.join() === 'virus', `${tag}: arming Outbreak shows the pathogen picker with the virus chosen (${pk.n} buttons, ${pk.checked})`);
     await page.click('#pathogens button[data-pathogen="fungus"]');
-    const pk2 = await page.evaluate(() => ({checked: [...document.querySelectorAll('#pathogens button[aria-checked="true"]')].map(b => b.dataset.pathogen), text: document.getElementById('hint-text').textContent, blurb: document.getElementById('pathogen-blurb')?.textContent || '', taps: [...document.querySelectorAll('#pathogens button')].map(b => Math.round(Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height)))}));
-    check(pk2.checked.join() === 'fungus' && /fungus/i.test(pk2.text) && /Best counter:.*Surface decolonization & HVAC filtration/i.test(pk2.blurb), `${tag}: choosing Fungus updates the visible hint with its countermeasure (${pk2.blurb})`);
+    const pk2 = await page.evaluate(() => {
+      const blurbEl = document.getElementById('pathogen-blurb');
+      const blurbCs = blurbEl ? getComputedStyle(blurbEl) : null;
+      return {
+        checked: [...document.querySelectorAll('#pathogens button[aria-checked="true"]')].map(b => b.dataset.pathogen),
+        text: document.getElementById('hint-text').textContent,
+        blurb: blurbEl?.textContent || '',
+        blurbVis: Boolean(blurbEl && !blurbEl.hidden && blurbEl.getClientRects().length > 0 && blurbCs.visibility !== 'hidden' && blurbCs.display !== 'none'),
+        taps: [...document.querySelectorAll('#pathogens button')].map(b => Math.round(Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height))),
+      };
+    });
+    check(pk2.checked.join() === 'fungus' && pk2.blurbVis && /fungus/i.test(pk2.text) && /Best counter:.*Surface decolonization & HVAC filtration/i.test(pk2.blurb), `${tag}: choosing Fungus shows visible countermeasure hint (${pk2.blurb})`);
     check(pk2.taps.every(t => t >= 40), `${tag}: the picker buttons are big enough to tap (${pk2.taps.join(', ')} px)`);
     ov = await boxOverlaps(page, ['#search-bar', '#status', '#powers', '#readout', '#ruler', '#hint']);
     check(ov.length === 0, `${tag}: the picker leaves the HUD clear${ov.length ? ': ' + ov.join(', ') : ''}`);

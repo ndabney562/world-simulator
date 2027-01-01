@@ -59,15 +59,20 @@ test('PATHOGEN_INFO countermeasure profiles match ws-sim permille constants', ()
   const plagueSrc = fs.readFileSync(path.join(ROOT, 'web/prototype/plague.js'), 'utf8');
   assert.match(plagueSrc, /r\.id\s*=\s*'pathogen-blurb'[\s\S]{0,160}i\.controlLever/, 'plague.js #pathogen-blurb must render controlLever');
 
-  // Verify non-literal Rust field initializers (e.g. "150 + 1,") are rejected by the parser using a self-contained fixture
-  const fixture = `
+  // Verify a self-contained literal Rust fixture parses cleanly, while a non-literal expression fails on that exact field
+  const validFixture = `
     Self::Virus => CountermeasureProfile {
-      surface_persistence_permille: 150 + 1,
+      surface_persistence_permille: 150,
       mutation_drift_permille: 85,
-      vaccine_cap_permille: 900,
+      vaccine_efficacy_cap_permille: 900,
       drug_efficacy_permille: 350,
-      supply_ban_permille: 100,
+      supply_chain_ban_efficacy_permille: 100,
     }
   `;
-  assert.throws(() => parseRustCountermeasures(fixture), /missing or non-literal Rust field/);
+  assert.equal(parseRustCountermeasures(validFixture).virus.surfacePersistence, 150);
+  const nonLiteralFixture = validFixture.replace('surface_persistence_permille: 150,', 'surface_persistence_permille: 150 + 1,');
+  assert.throws(
+    () => parseRustCountermeasures(nonLiteralFixture),
+    /missing or non-literal Rust field virus\.surface_persistence_permille/
+  );
 });
