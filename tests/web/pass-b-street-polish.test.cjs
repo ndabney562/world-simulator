@@ -93,7 +93,7 @@ test('Pass B (1): validateBlockRoadHeights rejects roof spikes/steep slopes and 
   assert.equal(resolveStreetBlockEnabled({defaultEnabled: true, queryValue: 'false'}), false);
 });
 
-test('Pass B (1): initStreetBlock cleanly disables auto-mount when defaultEnabled is false and app.js sets it', async () => {
+test('Pass B (1): initStreetBlock respects defaultEnabled=false opt-out and app.js enables PBR street blocks by default (Option 1 Hybrid)', async () => {
   const {initStreetBlock} = await import('../../web/prototype/street-block.js');
   let fetchCount = 0;
   const origFetch = globalThis.fetch;
@@ -122,7 +122,7 @@ test('Pass B (1): initStreetBlock cleanly disables auto-mount when defaultEnable
   }
 
   const appSrc = fs.readFileSync(path.join(__dirname, '../../web/prototype/app.js'), 'utf8');
-  assert.match(appSrc, /initStreetBlock\(\{[^}]*defaultEnabled:\s*false/);
+  assert.match(appSrc, /initStreetBlock\(\{[^}]*defaultEnabled:\s*true/);
 });
 
 test('Pass B (2): constrainToCorridor keeps residents and panic nudges inside street/sidewalk bounds', async () => {

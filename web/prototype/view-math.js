@@ -66,6 +66,6 @@ export function streetTilesetSettings({heightM = 1e7, following = false, phone =
     skipLevelOfDetail: true,
     preferLeaves: false,
     cullRequestsWhileMoving: true,
-    maximumScreenSpaceError: ultraClose ? 4 : cityClose ? (phone ? 5.5 : 4.5) : (phone ? 10 : 8),
+    maximumScreenSpaceError: ultraClose ? 1.5 : cityClose ? (phone ? 5.5 : 4.5) : (phone ? 10 : 8),
   };
 }

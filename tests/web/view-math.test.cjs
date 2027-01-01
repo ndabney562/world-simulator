@@ -95,16 +95,17 @@ test('viewerResolutionScale: divides by devicePixelRatio on phones so iPhone nev
 test('streetTilesetSettings: keeps skipLevelOfDetail enabled and sharpens City/Street SSE on phones', async () => {
   const {streetTilesetSettings} = await load();
   for (const state of [
-    {heightM: 11500000, following: false, phone: false},
-    {heightM: 2200, following: false, phone: true},
-    {heightM: 220, following: false, phone: false},
-    {heightM: 80, following: true, phone: false},
-    {heightM: 220, following: false, phone: true},
+    {heightM: 11500000, following: false, phone: false, expectedTier: 0, minSse: 4},
+    {heightM: 2200, following: false, phone: true, expectedTier: 1, minSse: 4},
+    {heightM: 220, following: false, phone: false, expectedTier: 2, minSse: 1.5},
+    {heightM: 80, following: true, phone: false, expectedTier: 2, minSse: 1.5},
+    {heightM: 220, following: false, phone: true, expectedTier: 2, minSse: 1.5},
   ]) {
     const cfg = streetTilesetSettings(state);
+    assert.equal(cfg.tier, state.expectedTier, `tier matches fixture at height=${state.heightM}`);
     assert.equal(cfg.skipLevelOfDetail, true, `skipLevelOfDetail must stay true at height=${state.heightM}`);
     assert.equal(cfg.preferLeaves, false, `preferLeaves must stay false at height=${state.heightM}`);
-    assert.ok(Number.isFinite(cfg.maximumScreenSpaceError) && cfg.maximumScreenSpaceError >= 4, 'SSE stays finite and streaming-friendly');
+    assert.ok(Number.isFinite(cfg.maximumScreenSpaceError) && cfg.maximumScreenSpaceError >= state.minSse, 'SSE stays finite and streaming-friendly');
   }
   const phoneCity = streetTilesetSettings({heightM: 2200, phone: true});
   assert.equal(phoneCity.tier, 1);
@@ -113,7 +114,7 @@ test('streetTilesetSettings: keeps skipLevelOfDetail enabled and sharpens City/S
 
   const phoneStreet = streetTilesetSettings({heightM: 180, phone: true});
   assert.equal(phoneStreet.tier, 2);
-  assert.equal(phoneStreet.maximumScreenSpaceError, 4);
+  assert.equal(phoneStreet.maximumScreenSpaceError, 1.5);
   assert.ok(phoneStreet.dynamicScreenSpaceErrorFactor <= 1.3);
 });
 
