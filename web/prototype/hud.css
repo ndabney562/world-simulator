@@ -1641,7 +1641,7 @@ body.hud.space.scale-strip-bottom #host-card {
 .fc-sub-scales {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
   gap: 4px;
   padding-bottom: 4px;
   overflow-x: auto;
