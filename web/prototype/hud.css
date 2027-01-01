@@ -495,6 +495,11 @@ body.hud .mark.near:not(.key)::after { content: none; }
   left: var(--edge);
   bottom: var(--ctx-b);
   width: min(336px, calc(100vw - 2 * var(--edge)));
+  max-height: calc(100vh - var(--ctx-b) - 16px);
+  max-height: calc(100dvh - var(--ctx-b) - 16px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   padding: 10px 10px 10px;
   z-index: 26;
   border-radius: 18px;
@@ -503,6 +508,7 @@ body.hud .mark.near:not(.key)::after { content: none; }
 }
 #scale-popover[hidden] { display: none; }
 .sp-head {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -517,8 +523,46 @@ body.hud .mark.near:not(.key)::after { content: none; }
   letter-spacing: 0;
   color: var(--muted);
 }
+.sp-stepper {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 2px 8px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.sp-step-btn {
+  min-height: 44px;
+  min-width: 72px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line-bright);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink);
+  font: 700 13px/1 var(--font);
+  cursor: pointer;
+}
+.sp-step-btn:hover:not(:disabled) {
+  background: rgba(102, 209, 255, 0.16);
+  border-color: var(--accent-line);
+}
+.sp-step-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.sp-step-pos {
+  flex: 1;
+  text-align: center;
+  font: 700 12px/1.2 var(--font);
+  color: var(--ink);
+  letter-spacing: 0.02em;
+}
 .sp-scroll {
-  max-height: min(62vh, 430px);
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -1668,7 +1712,7 @@ body.hud.space.scale-strip-bottom #host-card {
 }
 .fc-scales {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(8, minmax(0, 1fr));
   align-items: center;
   gap: 3px;
   overflow: visible;
@@ -1710,7 +1754,7 @@ body.fun-crisis-actions-open #powers button[data-verb="quarantine"] {
   }
   .fc-scales {
     display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
+    grid-template-columns: repeat(8, minmax(0, 1fr));
     gap: 2px;
     overflow: visible;
   }

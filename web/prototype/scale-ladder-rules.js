@@ -71,6 +71,25 @@ export function stepScaleStop(layer, L, delta) {
   };
 }
 
+export function scaleStepperState(layer, L) {
+  const index = nearestScaleIndex(layer, L);
+  const total = SCALE_LADDER.length;
+  const stop = SCALE_LADDER[index];
+  const prev = index > 0 ? SCALE_LADDER[index - 1] : null;
+  const next = index < total - 1 ? SCALE_LADDER[index + 1] : null;
+  return {
+    index,
+    total,
+    stop,
+    label: stop.label,
+    canStepOut: prev !== null,
+    canStepIn: next !== null,
+    outLabel: prev ? prev.label : '',
+    inLabel: next ? next.label : '',
+    badge: `${index + 1}/${total} · ${stop.label}`,
+  };
+}
+
 export function warpDirection(fromLayer, toLayer, fromL = 0, toL = 0) {
   if (!fromLayer || !toLayer || fromLayer === toLayer) return 'none';
   const a = LAYER_ORDER[fromLayer];
