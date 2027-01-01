@@ -18,8 +18,8 @@ function parseRustCountermeasures(rsSrc) {
     const key = m[1].toLowerCase();
     const body = m[2];
     const num = field => {
-      const fm = body.match(new RegExp(`${field}:\\s*(\\d+)`));
-      assert.ok(fm, `missing Rust field ${key}.${field}`);
+      const fm = body.match(new RegExp(`\\b${field}\\s*:\\s*(\\d+)\\s*,`));
+      assert.ok(fm, `missing or non-literal Rust field ${key}.${field}`);
       return Number(fm[1]);
     };
     out[key] = {
@@ -54,4 +54,12 @@ test('PATHOGEN_INFO countermeasure profiles match ws-sim permille constants', ()
   assert.equal(mod.PATHOGEN_INFO.fungus.countermeasures.vaccineCap, 0);
   assert.ok(mod.PATHOGEN_INFO.bacterium.countermeasures.drugEfficacy > mod.PATHOGEN_INFO.virus.countermeasures.drugEfficacy);
   assert.ok(mod.PATHOGEN_INFO.virus.countermeasures.vaccineCap > mod.PATHOGEN_INFO.bacterium.countermeasures.vaccineCap);
+
+  // Verify the Outbreak pathogen picker displays each pathogen's controlLever
+  const plagueSrc = fs.readFileSync(path.join(ROOT, 'web/prototype/plague.js'), 'utf8');
+  assert.ok(plagueSrc.includes('i.controlLever'), 'plague.js Outbreak picker must surface controlLever');
+
+  // Verify non-literal Rust field initializers (e.g. "150 + 1,") are rejected by the parser
+  const mutated = rs.replace('surface_persistence_permille: 150,', 'surface_persistence_permille: 150 + 1,');
+  assert.throws(() => parseRustCountermeasures(mutated), /missing or non-literal Rust field/);
 });
