@@ -6,13 +6,21 @@ export const PATHOGEN_NAMES = ['virus', 'bacterium', 'fungus', 'prion'];
 // Colours are look B (Arcade): `free` drifting, `bound` stuck to the cell.
 export const PATHOGEN_INFO = {
   virus: {tag: 0, label: 'Virus', icon: '🦠', radiusUm: 0.06, noun: ['virion', 'virions'], free: 0xff6a4d, bound: 0xff6a4d, sickBound: 0x3fdc6a,
-    blurb: 'Fast and far-reaching, lightly lethal.'},
+    blurb: 'Fast and far-reaching, lightly lethal.',
+    controlLever: 'Vaccination & respiratory isolation',
+    countermeasures: {surfacePersistence: 150, mutationDrift: 85, vaccineCap: 900, drugEfficacy: 350, supplyBan: 100}},
   bacterium: {tag: 1, label: 'Bacterium', icon: '🧫', radiusUm: 1.0, noun: ['bacterium', 'bacteria'], free: 0xb6e35a, bound: 0xb6e35a, sickBound: 0xe8f25a,
-    blurb: 'Slower, deadlier, travels less.'},
+    blurb: 'Slower, deadlier, travels less.',
+    controlLever: 'Rapid antibiotics & vector control',
+    countermeasures: {surfacePersistence: 350, mutationDrift: 45, vaccineCap: 400, drugEfficacy: 820, supplyBan: 250}},
   fungus: {tag: 2, label: 'Fungus', icon: '🍄', radiusUm: 2.4, noun: ['spore', 'spores'], free: 0xc08cff, bound: 0xc08cff, sickBound: 0xff8ad8,
-    blurb: 'Slow and stubborn: it lingers for months.'},
+    blurb: 'Slow and stubborn: it lingers for months.',
+    controlLever: 'Surface decolonization & HVAC filtration',
+    countermeasures: {surfacePersistence: 880, mutationDrift: 30, vaccineCap: 0, drugEfficacy: 280, supplyBan: 400}},
   prion: {tag: 3, label: 'Prion', icon: '🧬', radiusUm: 0.012, noun: ['prion', 'prions'], free: 0x5fe0ff, bound: 0x5fe0ff, sickBound: 0xffffff,
-    blurb: 'Barely spreads, but deadliest to those it reaches.'},
+    blurb: 'Barely spreads, but deadliest to those it reaches.',
+    controlLever: 'Feed-chain bans & extreme decontamination',
+    countermeasures: {surfacePersistence: 995, mutationDrift: 0, vaccineCap: 0, drugEfficacy: 0, supplyBan: 960}},
 };
 export const pathogenOf = tag => PATHOGEN_NAMES[tag] ?? 'virus';
 
