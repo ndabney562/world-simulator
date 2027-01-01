@@ -666,6 +666,7 @@ function exitSpace() {
 let drag = null; const pinch = new Map();
 const keysHeld = new Set();
 function zoomBy(dL) {
+  pendingScaleStep = null;
   if (micro?.active) {
     micro.state.targetL = clampLForLayer(activeDepthLayer, micro.state.targetL + dL * deepZoomStepScale(micro.state.L));
   } else {
@@ -744,19 +745,15 @@ canvas.addEventListener('dblclick', e => {
 });
 addEventListener('keydown', e => {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable)) return;
+  const modalOpen = !!document.querySelector('.sheet:not([hidden])') || !document.getElementById('scale-popover')?.hidden;
   if (e.key === 'Escape') {
-    const modalOpen = !!document.querySelector('.sheet:not([hidden])') || !document.getElementById('scale-popover')?.hidden;
     if (!modalOpen && activeDepthLayer !== 'space') stepOut();
     return;
   }
-  if (e.key === '[' || e.key === 'PageUp') {
+  if (e.key === '[' || e.key === 'PageUp' || e.key === ']' || e.key === 'PageDown') {
+    if (modalOpen || e.ctrlKey || e.metaKey || e.altKey) return;
     e.preventDefault();
-    stepScale(-1);
-    return;
-  }
-  if (e.key === ']' || e.key === 'PageDown') {
-    e.preventDefault();
-    stepScale(+1);
+    stepScale((e.key === '[' || e.key === 'PageUp') ? -1 : +1);
     return;
   }
   const k = e.key.toLowerCase();
@@ -795,17 +792,24 @@ function currentPhysicalL() {
   if (space.active) return space.L;
   return earthL();
 }
+let pendingScaleStep = null;
 function stepScale(delta) {
-  const curLayer = syncDepthLayer();
-  const res = stepScaleStop(curLayer, currentPhysicalL(), delta);
+  const now = performance.now();
+  const usePending = pendingScaleStep && now < pendingScaleStep.expiresAt;
+  const baseLayer = usePending ? pendingScaleStep.layer : syncDepthLayer();
+  const baseL = usePending ? pendingScaleStep.L : currentPhysicalL();
+  const res = stepScaleStop(baseLayer, baseL, delta);
   if (!res.changed) return false;
   const { stop } = res;
   if (stop.layer === 'body') micro?.setBioSystem?.('atlas');
-  return enterLayer(stop.layer, { L: stop.L, instant: false });
+  const ok = enterLayer(stop.layer, { L: stop.L, instant: false, fromStepScale: true });
+  if (ok) pendingScaleStep = { layer: stop.layer, L: stop.L, expiresAt: now + 1400 };
+  return ok;
 }
 function enterLayer(layerId, opts = {}) {
   const layer = DEPTH_LAYERS[layerId];
   if (!layer) return false;
+  if (!opts.fromStepScale) pendingScaleStep = null;
   const prevLayer = syncDepthLayer();
   const prevL = currentPhysicalL();
   const plannedL = clampLForLayer(layerId, opts.L ?? layer.entryL);
