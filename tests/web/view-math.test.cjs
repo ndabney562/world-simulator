@@ -104,7 +104,8 @@ test('streetTilesetSettings: keeps skipLevelOfDetail enabled and sharpens City/S
     const cfg = streetTilesetSettings(state);
     assert.equal(cfg.skipLevelOfDetail, true, `skipLevelOfDetail must stay true at height=${state.heightM}`);
     assert.equal(cfg.preferLeaves, false, `preferLeaves must stay false at height=${state.heightM}`);
-    assert.ok(Number.isFinite(cfg.maximumScreenSpaceError) && cfg.maximumScreenSpaceError >= 1.5, 'SSE stays finite and streaming-friendly');
+    const minSse = cfg.tier === 2 ? 1.5 : 4;
+    assert.ok(Number.isFinite(cfg.maximumScreenSpaceError) && cfg.maximumScreenSpaceError >= minSse, 'SSE stays finite and streaming-friendly');
   }
   const phoneCity = streetTilesetSettings({heightM: 2200, phone: true});
   assert.equal(phoneCity.tier, 1);
