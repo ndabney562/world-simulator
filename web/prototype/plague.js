@@ -202,7 +202,7 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
   const canPick = () => state.armed === 'outbreak' && !sim.goals?.();
   for (const n of PATHOGEN_NAMES) {
     const i = PATHOGEN_INFO[n], b = document.createElement('button');
-    b.type = 'button'; b.dataset.pathogen = n; b.setAttribute('role', 'radio'); b.title = `${i.label}: ${i.blurb}`;
+    b.type = 'button'; b.dataset.pathogen = n; b.setAttribute('role', 'radio'); b.title = `${i.label}: ${i.blurb} Best counter: ${i.controlLever}.`;
     b.innerHTML = `<span class="ico">${iconHtml(n, i.icon)}</span>${i.label}`;
     ui.picker.appendChild(b);
   }
@@ -211,7 +211,7 @@ export function initPlague({C, viewer, sim, toast, onCast = () => {}, onCollapse
     const b = document.createElement('b'); b.textContent = POWERS[state.armed].verb;
     if (canPick()) {
       const i = PATHOGEN_INFO[state.pathogen], r = document.createElement('span'); r.id = 'pathogen-blurb';
-      r.textContent = `${i.label}: ${i.blurb} Tap Earth to seed.`;
+      r.textContent = `${i.label}: ${i.blurb} Best counter: ${i.controlLever}. Tap Earth to seed.`;
       ui.hintText.append(b, r);
     } else ui.hintText.append(b, POWERS[state.armed].hint);
     ui.picker.hidden = !canPick();
