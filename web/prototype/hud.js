@@ -226,22 +226,22 @@ export function initHud(world = globalThis.worldSim) {
     const cursor = w?.scaleCursor?.();
     const curL = Number.isFinite(cursor?.L) ? cursor.L : parseFloat(readout.dataset.l || '7.1');
     const curLayer = cursor?.layer || readout.dataset.layer || '';
+    const st = scaleStepperState(curLayer, curL);
     let best = spButtons[0], bestD = Infinity;
     for (const item of spButtons) {
-      if (curLayer && item.stop.layer !== curLayer) continue;
-      const d = Math.abs(item.stop.L - curL);
+      if (item.stop.layer !== st.stop.layer) continue;
+      const d = Math.abs(item.stop.L - st.stop.L);
       if (d < bestD) { bestD = d; best = item; }
     }
     for (const item of spButtons) item.b.classList.toggle('active', item === best);
-    const st = scaleStepperState(curLayer, curL);
-    if (spStepPos) spStepPos.textContent = st.badge;
+    if (spStepPos && spStepPos.textContent !== st.badge) spStepPos.textContent = st.badge;
     if (spStepOut) {
       spStepOut.disabled = !st.canStepOut;
-      spStepOut.title = st.canStepOut ? `Zoom out to ${st.outLabel} ([)` : 'At Observable Universe';
+      spStepOut.title = st.canStepOut ? `Zoom out to ${st.outLabel}` : 'At Observable Universe';
     }
     if (spStepIn) {
       spStepIn.disabled = !st.canStepIn;
-      spStepIn.title = st.canStepIn ? `Zoom in to ${st.inLabel} (])` : 'At Planck Scale';
+      spStepIn.title = st.canStepIn ? `Zoom in to ${st.inLabel}` : 'At Planck Scale';
     }
   };
   spStepOut?.addEventListener('click', e => {
@@ -256,16 +256,19 @@ export function initHud(world = globalThis.worldSim) {
     w?.stepScale?.(1);
     syncScalePop();
   });
+  let allScalesBtn = null;
   const openScalePop = () => {
     syncScalePop();
     scalePop.hidden = false;
     readout.setAttribute('aria-expanded', 'true');
     readout.classList.add('open');
+    allScalesBtn?.setAttribute('aria-expanded', 'true');
   };
   const closeScalePop = () => {
     scalePop.hidden = true;
     readout.setAttribute('aria-expanded', 'false');
     readout.classList.remove('open');
+    allScalesBtn?.setAttribute('aria-expanded', 'false');
   };
   readout.addEventListener('click', e => {
     e.stopPropagation();
@@ -275,7 +278,7 @@ export function initHud(world = globalThis.worldSim) {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (scalePop.hidden) openScalePop(); else closeScalePop(); }
   });
   document.addEventListener('pointerdown', e => {
-    if (!scalePop.hidden && !scalePop.contains(e.target) && !readout.contains(e.target)) closeScalePop();
+    if (!scalePop.hidden && !scalePop.contains(e.target) && !readout.contains(e.target) && !(allScalesBtn && allScalesBtn.contains(e.target))) closeScalePop();
   });
 
   // ---- Top-right Search + Menu trigger (aligned on ONE single top row!) ----
@@ -480,6 +483,20 @@ export function initHud(world = globalThis.worldSim) {
   });
   fcScales.append(biomeBtn);
   fcScaleBtns.set('biome', biomeBtn);
+  allScalesBtn = Object.assign(document.createElement('button'), {
+    id: 'fun-scale-all', type: 'button', className: 'fc-scale', textContent: '17×',
+  });
+  allScalesBtn.setAttribute('aria-haspopup', 'true');
+  allScalesBtn.setAttribute('aria-expanded', 'false');
+  allScalesBtn.setAttribute('aria-label', 'Open 17-scale ladder and stepper');
+  allScalesBtn.title = 'Open all 17 physical scales and Out/In stepper';
+  allScalesBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    closeSearch();
+    if (e.detail > 0) allScalesBtn.blur();
+    if (scalePop.hidden) openScalePop(); else closeScalePop();
+  });
+  fcScales.append(allScalesBtn);
   installToolbarKeys(fcActions);
   installToolbarKeys(fcSubScales);
   installToolbarKeys(fcScales);

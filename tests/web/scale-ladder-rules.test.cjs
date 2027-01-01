@@ -100,5 +100,6 @@ test('app.js, hud.js, index.html, and style.css wire #scale-warp transition, [/]
   assert.ok(css.includes('#scale-warp') && css.includes('prefers-reduced-motion'), 'style.css should animate #scale-warp with reduced-motion guard');
   assert.ok(app.includes('scale-ladder-rules.js') && app.includes('stepScale(') && app.includes('scaleCursor'), 'app.js should expose stepScale and scaleCursor');
   assert.ok(hud.includes('scale-step-out') && hud.includes('scale-step-in') && hud.includes('scaleStepperState'), 'hud.js should mount touch 17-scale stepper controls in #scale-popover');
-  assert.ok(hudCss.includes('.sp-step-btn') && hudCss.includes('min-height: 44px'), 'hud.css should size stepper buttons to >= 44px for touch devices');
+  assert.ok(hud.includes('fun-scale-all') && hud.includes('spStepPos.textContent !== st.badge'), 'hud.js should expose #fun-scale-all Crisis opener and diff-check aria-live badge updates');
+  assert.ok(hudCss.includes('.sp-step-btn') && hudCss.includes('min-height: 44px') && hudCss.includes('max-height: calc(100vh - var(--ctx-b) - 16px)'), 'hud.css should keep 44px stepper buttons visible on short viewports');
 });

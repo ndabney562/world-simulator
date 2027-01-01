@@ -495,6 +495,10 @@ body.hud .mark.near:not(.key)::after { content: none; }
   left: var(--edge);
   bottom: var(--ctx-b);
   width: min(336px, calc(100vw - 2 * var(--edge)));
+  max-height: calc(100vh - var(--ctx-b) - 16px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   padding: 10px 10px 10px;
   z-index: 26;
   border-radius: 18px;
@@ -503,6 +507,7 @@ body.hud .mark.near:not(.key)::after { content: none; }
 }
 #scale-popover[hidden] { display: none; }
 .sp-head {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -518,6 +523,7 @@ body.hud .mark.near:not(.key)::after { content: none; }
   color: var(--muted);
 }
 .sp-stepper {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -553,7 +559,9 @@ body.hud .mark.near:not(.key)::after { content: none; }
   letter-spacing: 0.02em;
 }
 .sp-scroll {
-  max-height: min(62vh, 430px);
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
