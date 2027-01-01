@@ -102,3 +102,46 @@ export function warpDirection(fromLayer, toLayer, fromL = 0, toL = 0) {
   }
   return 'in';
 }
+
+const SUP_DIGITS = {
+  '-': '⁻',
+  '0': '⁰',
+  '1': '¹',
+  '2': '²',
+  '3': '³',
+  '4': '⁴',
+  '5': '⁵',
+  '6': '⁶',
+  '7': '⁷',
+  '8': '⁸',
+  '9': '⁹',
+};
+
+export function formatScaleOrder(L) {
+  const exp = Number.isFinite(L) ? Math.round(L) : 0;
+  const sup = String(exp).split('').map(ch => SUP_DIGITS[ch] || ch).join('');
+  return `10${sup} m`;
+}
+
+export function scaleTransitionCue(fromLayer, fromL, toLayer, toL) {
+  const fromIdx = nearestScaleIndex(fromLayer, fromL);
+  const toIdx = nearestScaleIndex(toLayer, toL);
+  const toStop = SCALE_LADDER[toIdx];
+  const layerChanged = !!fromLayer && !!toLayer && fromLayer !== toLayer;
+  let direction = warpDirection(fromLayer, toLayer, fromL, toL);
+  if (direction === 'none' && fromIdx !== toIdx) {
+    direction = toIdx > fromIdx ? 'in' : 'out';
+  }
+  const arrow = direction === 'out' ? '↑' : (direction === 'in' ? '↓' : '·');
+  const orderText = formatScaleOrder(Number.isFinite(toL) ? toL : toStop.L);
+  return {
+    direction,
+    layerChanged,
+    changed: fromIdx !== toIdx || layerChanged,
+    stop: toStop,
+    index: toIdx,
+    total: SCALE_LADDER.length,
+    orderText,
+    text: `${arrow} ${toStop.label} · ${orderText}`,
+  };
+}
