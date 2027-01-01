@@ -22,7 +22,7 @@ import {declutter, showcaseBand, SHOWCASE, discPose, easeDir, NAMED_STARS, equat
 import {fmtWidth, MICRO_MIN_L, PERSON_MAX_L} from './micro-rules.js';
 import {DEEP_MIN_L, DEEP_STOPS, rulerFracForL, LForRulerFrac, fmtWidthDeep, deepZoomStepScale} from './deep-scales-rules.js';
 import {DEPTH_LAYERS, layerForState, clampLForLayer, parentLayerOf, childLayerOf, depthNavState, readoutForLayer} from './depth-lock-rules.js';
-import {SCALE_LADDER, stepScaleStop, warpDirection} from './scale-ladder-rules.js';
+import {SCALE_LADDER, scaleTransitionCue, stepScaleStop, warpDirection} from './scale-ladder-rules.js';
 import {BIO_SYSTEMS} from './bio-systems-rules.js';
 import {MATTER_TYPES} from './matter-rules.js';
 import {PATHOGEN_INFO, stopLFor} from './pathogen-rules.js';
@@ -778,14 +778,23 @@ function syncHudTruth() {
   w.hud?.update?.();
 }
 const scaleWarpEl = document.getElementById('scale-warp');
+const scaleWarpCueEl = document.getElementById('scale-warp-cue');
 let scaleWarpTimer = null;
-function triggerScaleWarp(dir) {
-  if (!scaleWarpEl || dir === 'none') return;
-  clearTimeout(scaleWarpTimer);
-  scaleWarpEl.classList.remove('warp-in', 'warp-out');
-  void scaleWarpEl.offsetWidth;
-  scaleWarpEl.classList.add(dir === 'out' ? 'warp-out' : 'warp-in');
-  scaleWarpTimer = setTimeout(() => scaleWarpEl.classList.remove('warp-in', 'warp-out'), 460);
+let scaleCueTimer = null;
+function triggerScaleWarp(dir, cueText = '') {
+  if (scaleWarpEl && dir !== 'none') {
+    clearTimeout(scaleWarpTimer);
+    scaleWarpEl.classList.remove('warp-in', 'warp-out');
+    void scaleWarpEl.offsetWidth;
+    scaleWarpEl.classList.add(dir === 'out' ? 'warp-out' : 'warp-in');
+    scaleWarpTimer = setTimeout(() => scaleWarpEl.classList.remove('warp-in', 'warp-out'), 460);
+  }
+  if (scaleWarpCueEl && cueText) {
+    clearTimeout(scaleCueTimer);
+    scaleWarpCueEl.textContent = cueText;
+    scaleWarpCueEl.classList.add('show');
+    scaleCueTimer = setTimeout(() => scaleWarpCueEl.classList.remove('show'), 950);
+  }
 }
 function currentPhysicalL() {
   if (micro?.active) return micro.state.L;
@@ -806,7 +815,7 @@ function stepScale(delta) {
   if (!res.changed) return false;
   const { stop } = res;
   if (stop.layer === 'body') micro?.setBioSystem?.('atlas');
-  const ok = enterLayer(stop.layer, { L: stop.L, instant: false, fromStepScale: true });
+  const ok = enterLayer(stop.layer, { L: stop.L, instant: false, fromStepScale: true, prevLayer: cur.layer, prevL: cur.L });
   if (ok) {
     pendingScaleStep = { layer: stop.layer, L: stop.L, expiresAt: performance.now() + 1400 };
     syncHudTruth();
@@ -819,9 +828,14 @@ function enterLayer(layerId, opts = {}) {
   if (!opts.fromStepScale) pendingScaleStep = null;
   const prevLayer = syncDepthLayer();
   const prevL = currentPhysicalL();
+  const cuePrevLayer = opts.fromStepScale && opts.prevLayer ? opts.prevLayer : prevLayer;
+  const cuePrevL = opts.fromStepScale && Number.isFinite(opts.prevL) ? opts.prevL : prevL;
   const plannedL = clampLForLayer(layerId, opts.L ?? layer.entryL);
-  if (prevLayer !== layerId && !opts.instant) {
-    triggerScaleWarp(warpDirection(prevLayer, layerId, prevL, plannedL));
+  if (!opts.instant) {
+    const cue = scaleTransitionCue(cuePrevLayer, cuePrevL, layerId, plannedL);
+    if (cuePrevLayer !== layerId || (opts.fromStepScale && cue.changed)) {
+      triggerScaleWarp(cuePrevLayer !== layerId ? warpDirection(cuePrevLayer, layerId, cuePrevL, plannedL) : 'none', cue.text);
+    }
   }
   if (layerId === 'space') {
     micro?.leavePerson();
@@ -895,14 +909,16 @@ function diveDeeper() {
   const cur = syncDepthLayer();
   const next = childLayerOf(cur);
   if (!next) return false;
-  if (cur === 'earth' && !streets?.active && !micro?.following && !(streets?.selected >= 0)) return false;
+  if (cur === 'earth' && !streets?.active && !micro?.following && !(streets?.selected >= 0)) {
+    return enterLayer('earth', {L: DEPTH_LAYERS.earth.entryL});
+  }
   return enterLayer(next);
 }
 function stepOut() {
   const cur = syncDepthLayer();
   const prev = parentLayerOf(cur);
   if (!prev) return false;
-  if (cur === 'earth' && prev === 'space') return enterLayer('space', {L: Math.max(9.2, LforDist(SWITCH_M) + 0.15)});
+  if (cur === 'earth' && prev === 'space') return enterLayer('space', {L: DEPTH_LAYERS.space.entryL});
   return enterLayer(prev);
 }
 
