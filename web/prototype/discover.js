@@ -5,6 +5,7 @@ import {discoverForL, deepBandForL} from './deep-scales-rules.js';
 import {bioDiscoveryFor} from './bio-systems-rules.js';
 import {matterDiscoveryFor} from './matter-rules.js';
 import {discoverForLayer, formatWhisperAction, layerForState} from './depth-lock-rules.js';
+import {enrichDiscoveryEntry} from './scale-discovery-rules.js';
 
 export function initDiscover(w) {
   const root = document.createElement('aside');
@@ -14,15 +15,22 @@ export function initDiscover(w) {
   const head = document.createElement('div');
   head.className = 'dw-head';
   const titleEl = document.createElement('span');
+  const statusEl = document.createElement('span');
+  statusEl.className = 'dw-status';
+  statusEl.textContent = 'THEORETICAL';
+  statusEl.hidden = true;
   const actionBtn = document.createElement('button');
   actionBtn.type = 'button';
   actionBtn.className = 'dw-dive';
   actionBtn.hidden = true;
-  head.append(titleEl, actionBtn);
+  head.append(titleEl, statusEl, actionBtn);
 
   const factEl = document.createElement('p');
   factEl.className = 'dw-fact';
-  root.append(head, factEl);
+  const rippleEl = document.createElement('p');
+  rippleEl.className = 'dw-ripple';
+  rippleEl.hidden = true;
+  root.append(head, factEl, rippleEl);
   document.body.append(root);
 
   let currentEntry = null;
@@ -46,7 +54,12 @@ export function initDiscover(w) {
   function renderEntry(entry, isInspected) {
     currentEntry = entry;
     titleEl.textContent = entry.title;
+    const isTheoretical = entry.status === 'THEORETICAL';
+    statusEl.hidden = !isTheoretical;
     factEl.textContent = entry.fact;
+    const ripple = entry.causalRipple || '';
+    rippleEl.textContent = ripple ? `Ripple: ${ripple}` : '';
+    rippleEl.hidden = !ripple;
     const actText = formatWhisperAction(entry, isInspected);
     actionBtn.textContent = actText;
     actionBtn.hidden = !actText;
@@ -98,18 +111,21 @@ export function initDiscover(w) {
       lastKey = '';
     }
 
-    const entry = discoverForLayer({
+    const matterId = w.micro?.matter || 'human';
+    const bioSystemId = w.micro?.bioSystem || 'atlas';
+    const baseEntry = discoverForLayer({
       layerId,
       L,
-      matterId: w.micro?.matter || 'human',
-      bioSystemId: w.micro?.bioSystem || 'atlas',
+      matterId,
+      bioSystemId,
       streetActive: !!w.streets?.active,
       personFollowing: !!w.micro?.following,
       discoverForL,
       bioDiscoveryFor,
       matterDiscoveryFor,
     });
-    const key = `${layerId}:${entry.id}:${entry.diveLabel || ''}`;
+    const entry = enrichDiscoveryEntry(baseEntry, {layerId, L, matterId, bioSystemId});
+    const key = `${layerId}:${entry.id}:${entry.scaleRuleId || ''}:${entry.status || ''}:${entry.diveLabel || ''}`;
     root.hidden = false;
     if (key === lastKey) return;
     lastKey = key;
