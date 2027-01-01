@@ -496,6 +496,7 @@ body.hud .mark.near:not(.key)::after { content: none; }
   bottom: var(--ctx-b);
   width: min(336px, calc(100vw - 2 * var(--edge)));
   max-height: calc(100vh - var(--ctx-b) - 16px);
+  max-height: calc(100dvh - var(--ctx-b) - 16px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -1711,7 +1712,7 @@ body.hud.space.scale-strip-bottom #host-card {
 }
 .fc-scales {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(8, minmax(0, 1fr));
   align-items: center;
   gap: 3px;
   overflow: visible;
@@ -1753,7 +1754,7 @@ body.fun-crisis-actions-open #powers button[data-verb="quarantine"] {
   }
   .fc-scales {
     display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
+    grid-template-columns: repeat(8, minmax(0, 1fr));
     gap: 2px;
     overflow: visible;
   }

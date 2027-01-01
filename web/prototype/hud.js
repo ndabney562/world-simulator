@@ -257,25 +257,42 @@ export function initHud(world = globalThis.worldSim) {
     syncScalePop();
   });
   let allScalesBtn = null;
-  const openScalePop = () => {
+  let scalePopOpener = null;
+  const openScalePop = (opener = null, focusFirst = false) => {
+    scalePopOpener = opener;
     syncScalePop();
     scalePop.hidden = false;
     readout.setAttribute('aria-expanded', 'true');
     readout.classList.add('open');
     allScalesBtn?.setAttribute('aria-expanded', 'true');
+    if (focusFirst) {
+      const target = (spStepOut && !spStepOut.disabled) ? spStepOut : spStepIn;
+      target?.focus?.();
+    }
   };
-  const closeScalePop = () => {
+  const closeScalePop = (restoreFocus = false) => {
     scalePop.hidden = true;
     readout.setAttribute('aria-expanded', 'false');
     readout.classList.remove('open');
     allScalesBtn?.setAttribute('aria-expanded', 'false');
+    if (restoreFocus && scalePopOpener && typeof scalePopOpener.focus === 'function') {
+      scalePopOpener.focus();
+    }
+    scalePopOpener = null;
   };
+  scalePop.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeScalePop(true);
+    }
+  });
   readout.addEventListener('click', e => {
     e.stopPropagation();
-    if (scalePop.hidden) openScalePop(); else closeScalePop();
+    if (scalePop.hidden) openScalePop(readout, e.detail === 0); else closeScalePop();
   });
   readout.addEventListener('keydown', e => {
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (scalePop.hidden) openScalePop(); else closeScalePop(); }
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (scalePop.hidden) openScalePop(readout, true); else closeScalePop(true); }
   });
   document.addEventListener('pointerdown', e => {
     if (!scalePop.hidden && !scalePop.contains(e.target) && !readout.contains(e.target) && !(allScalesBtn && allScalesBtn.contains(e.target))) closeScalePop();
@@ -494,7 +511,7 @@ export function initHud(world = globalThis.worldSim) {
     e.stopPropagation();
     closeSearch();
     if (e.detail > 0) allScalesBtn.blur();
-    if (scalePop.hidden) openScalePop(); else closeScalePop();
+    if (scalePop.hidden) openScalePop(allScalesBtn, e.detail === 0); else closeScalePop(e.detail === 0);
   });
   fcScales.append(allScalesBtn);
   installToolbarKeys(fcActions);
