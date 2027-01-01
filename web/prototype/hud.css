@@ -1648,10 +1648,9 @@ body.hud.space.scale-strip-bottom #host-card {
 }
 .fc-sub-scales[hidden] { display: none !important; }
 .fc-sub-scale {
-  flex: 1 1 0;
+  flex: 1 0 auto;
   min-block-size: 26px;
-  min-inline-size: 0;
-  padding: 2px 4px;
+  padding: 2px 6px;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: rgba(255, 255, 255, 0.045);

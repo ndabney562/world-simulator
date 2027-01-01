@@ -354,7 +354,7 @@ export function initHud(world = globalThis.worldSim) {
       <button id="fun-crisis-toggle" class="fc-toggle" type="button" aria-expanded="false" aria-label="Toggle crisis details">▾</button>
     </div>
     <div id="fun-crisis-actions" class="fc-actions" role="toolbar" focusgroup="toolbar wrap" aria-label="Crisis world actions"></div>
-    <div id="fun-sub-scale-bar" class="fc-sub-scales" role="toolbar" aria-label="Sub-scale stops" hidden></div>
+    <div id="fun-sub-scale-bar" class="fc-sub-scales" role="toolbar" focusgroup="toolbar wrap" aria-label="Sub-scale stops" hidden></div>
     <div id="fun-scale-bar" class="fc-scales" role="toolbar" focusgroup="toolbar wrap" aria-label="Jump to scale"></div>
   `;
   const fcHead = funCard.querySelector('#fun-crisis-head');
@@ -450,6 +450,7 @@ export function initHud(world = globalThis.worldSim) {
   fcScales.append(biomeBtn);
   fcScaleBtns.set('biome', biomeBtn);
   installToolbarKeys(fcActions);
+  installToolbarKeys(fcSubScales);
   installToolbarKeys(fcScales);
 
   // Contextual sub-scale stepper for Space (>Earth), Body/Cellular, and Quantum (<Cell)
@@ -701,7 +702,7 @@ export function initHud(world = globalThis.worldSim) {
       if (on) b.setAttribute('aria-current', 'true');
       else b.removeAttribute('aria-current');
     }
-    syncSubScaleBar(curLayer, curL, biomeOpen);
+    syncSubScaleBar(curLayer, curL, !!w?.biomeFlyer?.isOpen);
   }
   open.addEventListener('click', () => { if (bar.classList.contains('open')) closeSearch(); else openSearch(); });
   input.addEventListener('focus', () => { quickRow.hidden = false; });
