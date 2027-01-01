@@ -83,7 +83,7 @@ body.space #earth{visibility:hidden;opacity:0;transition:opacity .5s ease,visibi
 #scale-warp.warp-out{animation:ws-warp-out .42s cubic-bezier(.2,.7,.2,1) both}
 #scale-warp-cue{position:fixed;left:50%;top:calc(var(--top,12px) + 56px);transform:translate(-50%,-6px) scale(.96);pointer-events:none;z-index:30;opacity:0;padding:8px 16px;border-radius:999px;font:700 13.5px/1.2 ui-rounded,"SF Pro Rounded",-apple-system,system-ui,sans-serif;letter-spacing:.02em;color:#f3f7ff;background:rgba(13,20,38,.86);border:1px solid rgba(124,196,255,.36);box-shadow:0 10px 28px rgba(0,0,0,.44);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);white-space:nowrap;transition:opacity .2s ease,transform .22s ease}
 #scale-warp-cue.show{opacity:1;transform:translate(-50%,0) scale(1)}
-@media (max-width:600px){#scale-warp-cue{top:calc(var(--top,12px) + 104px)}}
+@media (max-width:600px){#scale-warp-cue{top:calc(var(--top,12px) + 158px)}}
 @keyframes ws-warp-in{0%{opacity:0;transform:scale(1.16)}30%{opacity:1}100%{opacity:0;transform:scale(.94)}}
 @keyframes ws-warp-out{0%{opacity:0;transform:scale(.92)}30%{opacity:1}100%{opacity:0;transform:scale(1.14)}}
 @media (prefers-reduced-motion:reduce){#scale-warp.warp-in,#scale-warp.warp-out{animation:none;opacity:0}#scale-warp-cue{transition:none}}

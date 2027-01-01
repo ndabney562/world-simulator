@@ -186,4 +186,33 @@ export function scaleDiscoveryById(id) {
   return SCALE_DISCOVERY_RULES.find(r => r.id === id) || null;
 }
 
+export function enrichDiscoveryEntry(baseEntry, {
+  layerId = 'earth',
+  L = 2.4,
+  matterId = 'human',
+  bioSystemId = 'atlas',
+} = {}) {
+  if (!baseEntry) return baseEntry;
+  const isCustomMatter = !!matterId && matterId !== 'human' && (layerId === 'body' || layerId === 'cellular' || layerId === 'quantum');
+  const isCustomOrgan = (layerId === 'body' || layerId === 'cellular') && !!bioSystemId && bioSystemId !== 'atlas';
+  const isOrbit = baseEntry.id === 'earth_orbit';
+  if (isCustomMatter || isCustomOrgan || isOrbit) {
+    return {
+      ...baseEntry,
+      status: baseEntry.status || 'OBSERVED',
+      causalRipple: baseEntry.causalRipple || '',
+      scaleRuleId: baseEntry.id || '',
+    };
+  }
+  const scaleRule = scaleDiscoveryFor(layerId, L);
+  const isTheoretical = scaleRule.id === 'planck' && Number.isFinite(L) && L <= -31.0;
+  return {
+    ...baseEntry,
+    fact: scaleRule.discoveryFact || baseEntry.fact,
+    status: baseEntry.status || (isTheoretical ? 'THEORETICAL' : 'OBSERVED'),
+    causalRipple: baseEntry.causalRipple || scaleRule.causalRippleTooltip,
+    scaleRuleId: scaleRule.id,
+  };
+}
+
 export {SCALE_LADDER};

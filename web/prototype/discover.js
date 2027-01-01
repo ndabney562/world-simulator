@@ -5,7 +5,7 @@ import {discoverForL, deepBandForL} from './deep-scales-rules.js';
 import {bioDiscoveryFor} from './bio-systems-rules.js';
 import {matterDiscoveryFor} from './matter-rules.js';
 import {discoverForLayer, formatWhisperAction, layerForState} from './depth-lock-rules.js';
-import {scaleDiscoveryFor} from './scale-discovery-rules.js';
+import {enrichDiscoveryEntry} from './scale-discovery-rules.js';
 
 export function initDiscover(w) {
   const root = document.createElement('aside');
@@ -111,24 +111,21 @@ export function initDiscover(w) {
       lastKey = '';
     }
 
+    const matterId = w.micro?.matter || 'human';
+    const bioSystemId = w.micro?.bioSystem || 'atlas';
     const baseEntry = discoverForLayer({
       layerId,
       L,
-      matterId: w.micro?.matter || 'human',
-      bioSystemId: w.micro?.bioSystem || 'atlas',
+      matterId,
+      bioSystemId,
       streetActive: !!w.streets?.active,
       personFollowing: !!w.micro?.following,
       discoverForL,
       bioDiscoveryFor,
       matterDiscoveryFor,
     });
-    const scaleRule = scaleDiscoveryFor(layerId, L);
-    const entry = {
-      ...baseEntry,
-      status: baseEntry.status || scaleRule.status,
-      causalRipple: baseEntry.causalRipple || scaleRule.causalRippleTooltip,
-    };
-    const key = `${layerId}:${entry.id}:${scaleRule.id}:${entry.status}:${entry.diveLabel || ''}`;
+    const entry = enrichDiscoveryEntry(baseEntry, {layerId, L, matterId, bioSystemId});
+    const key = `${layerId}:${entry.id}:${entry.scaleRuleId || ''}:${entry.status || ''}:${entry.diveLabel || ''}`;
     root.hidden = false;
     if (key === lastKey) return;
     lastKey = key;
