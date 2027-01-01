@@ -815,7 +815,7 @@ function stepScale(delta) {
   if (!res.changed) return false;
   const { stop } = res;
   if (stop.layer === 'body') micro?.setBioSystem?.('atlas');
-  const ok = enterLayer(stop.layer, { L: stop.L, instant: false, fromStepScale: true });
+  const ok = enterLayer(stop.layer, { L: stop.L, instant: false, fromStepScale: true, prevLayer: cur.layer, prevL: cur.L });
   if (ok) {
     pendingScaleStep = { layer: stop.layer, L: stop.L, expiresAt: performance.now() + 1400 };
     syncHudTruth();
@@ -828,11 +828,13 @@ function enterLayer(layerId, opts = {}) {
   if (!opts.fromStepScale) pendingScaleStep = null;
   const prevLayer = syncDepthLayer();
   const prevL = currentPhysicalL();
+  const cuePrevLayer = opts.fromStepScale && opts.prevLayer ? opts.prevLayer : prevLayer;
+  const cuePrevL = opts.fromStepScale && Number.isFinite(opts.prevL) ? opts.prevL : prevL;
   const plannedL = clampLForLayer(layerId, opts.L ?? layer.entryL);
   if (!opts.instant) {
-    const cue = scaleTransitionCue(prevLayer, prevL, layerId, plannedL);
-    if (prevLayer !== layerId || (opts.fromStepScale && cue.changed)) {
-      triggerScaleWarp(prevLayer !== layerId ? warpDirection(prevLayer, layerId, prevL, plannedL) : 'none', cue.text);
+    const cue = scaleTransitionCue(cuePrevLayer, cuePrevL, layerId, plannedL);
+    if (cuePrevLayer !== layerId || (opts.fromStepScale && cue.changed)) {
+      triggerScaleWarp(cuePrevLayer !== layerId ? warpDirection(cuePrevLayer, layerId, cuePrevL, plannedL) : 'none', cue.text);
     }
   }
   if (layerId === 'space') {

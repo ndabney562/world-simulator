@@ -113,6 +113,16 @@ test('formatScaleOrder and scaleTransitionCue format readable scale-order cues a
   assert.equal(sameLayerStep.layerChanged, false);
   assert.equal(sameLayerStep.changed, true);
   assert.equal(sameLayerStep.text, '↓ Nucleus · 10⁻¹⁴ m');
+
+  const orbital = mod.scaleTransitionCue('earth', 7.12, 'space', 9.0);
+  assert.equal(orbital.direction, 'out');
+  assert.equal(orbital.label, 'Orbit');
+  assert.equal(orbital.text, '↑ Orbit · 10⁹ m');
+
+  const rapidReverse = mod.scaleTransitionCue('earth', 3.9, 'earth', 7.12);
+  assert.equal(rapidReverse.direction, 'out');
+  assert.equal(rapidReverse.changed, true);
+  assert.equal(rapidReverse.text, '↑ Planet · 10⁷ m');
 });
 
 test('app.js, hud.js, index.html, and style.css wire #scale-warp transition, [/] keys, and touch 17-scale stepper', () => {

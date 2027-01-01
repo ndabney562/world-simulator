@@ -133,15 +133,18 @@ export function scaleTransitionCue(fromLayer, fromL, toLayer, toL) {
     direction = toIdx > fromIdx ? 'in' : 'out';
   }
   const arrow = direction === 'out' ? '↑' : (direction === 'in' ? '↓' : '·');
-  const orderText = formatScaleOrder(Number.isFinite(toL) ? toL : toStop.L);
+  const effL = Number.isFinite(toL) ? toL : toStop.L;
+  const orderText = formatScaleOrder(effL);
+  const label = (toLayer === 'space' && Number.isFinite(toL) && toL < 11.0) ? 'Orbit' : toStop.label;
   return {
     direction,
     layerChanged,
     changed: fromIdx !== toIdx || layerChanged,
     stop: toStop,
+    label,
     index: toIdx,
     total: SCALE_LADDER.length,
     orderText,
-    text: `${arrow} ${toStop.label} · ${orderText}`,
+    text: `${arrow} ${label} · ${orderText}`,
   };
 }
