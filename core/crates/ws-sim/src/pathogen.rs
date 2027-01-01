@@ -37,6 +37,23 @@ pub struct Profile {
     pub spread_duration_days: u32,
 }
 
+/// Deterministic integer-permille (`0..=1000`) countermeasure and persistence profile
+/// for each pathogen archetype (GQ-2027-01-01-11). Additive to [`Profile`] so historic
+/// Virus simulation hashes remain bit-for-bit unchanged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CountermeasureProfile {
+    /// Environmental/surface fomite persistence per tick (`0..=1000`).
+    pub surface_persistence_permille: u16,
+    /// Antigenic / antimicrobial resistance drift pressure (`0..=1000`).
+    pub mutation_drift_permille: u16,
+    /// Maximum achievable vaccine efficacy ceiling (`0..=1000`).
+    pub vaccine_efficacy_cap_permille: u16,
+    /// Clinical drug/antiviral/antibiotic efficacy (`0..=1000`).
+    pub drug_efficacy_permille: u16,
+    /// Supply-chain ban / environmental decontamination efficacy (`0..=1000`).
+    pub supply_chain_ban_efficacy_permille: u16,
+}
+
 /// Every pathogen, by tag.
 pub const ALL: [Pathogen; 4] = [
     Pathogen::Virus,
@@ -140,6 +157,41 @@ impl Pathogen {
             Self::Prion => 45.0,
         }
     }
+
+    /// Deterministic countermeasure and environmental persistence profile (`0..=1000` permille).
+    #[must_use]
+    pub const fn countermeasures(self) -> CountermeasureProfile {
+        match self {
+            Self::Virus => CountermeasureProfile {
+                surface_persistence_permille: 150,
+                mutation_drift_permille: 85,
+                vaccine_efficacy_cap_permille: 900,
+                drug_efficacy_permille: 350,
+                supply_chain_ban_efficacy_permille: 100,
+            },
+            Self::Bacterium => CountermeasureProfile {
+                surface_persistence_permille: 350,
+                mutation_drift_permille: 45,
+                vaccine_efficacy_cap_permille: 400,
+                drug_efficacy_permille: 820,
+                supply_chain_ban_efficacy_permille: 250,
+            },
+            Self::Fungus => CountermeasureProfile {
+                surface_persistence_permille: 880,
+                mutation_drift_permille: 30,
+                vaccine_efficacy_cap_permille: 0,
+                drug_efficacy_permille: 280,
+                supply_chain_ban_efficacy_permille: 400,
+            },
+            Self::Prion => CountermeasureProfile {
+                surface_persistence_permille: 995,
+                mutation_drift_permille: 0,
+                vaccine_efficacy_cap_permille: 0,
+                drug_efficacy_permille: 0,
+                supply_chain_ban_efficacy_permille: 960,
+            },
+        }
+    }
 }
 
 #[cfg(test)]
@@ -183,5 +235,39 @@ mod tests {
         assert!(prion.lethality_per_mille > virus.lethality_per_mille);
         assert!(prion.growth_pct < virus.growth_pct);
         assert!(prion.spread_max_ppm < virus.spread_max_ppm);
+    }
+
+    #[test]
+    fn countermeasure_profiles_encode_scientific_asymmetry() {
+        let virus = Pathogen::Virus.countermeasures();
+        let bact = Pathogen::Bacterium.countermeasures();
+        let fungus = Pathogen::Fungus.countermeasures();
+        let prion = Pathogen::Prion.countermeasures();
+
+        // All permille fields stay within 0..=1000
+        for p in ALL {
+            let c = p.countermeasures();
+            assert!(c.surface_persistence_permille <= 1000);
+            assert!(c.mutation_drift_permille <= 1000);
+            assert!(c.vaccine_efficacy_cap_permille <= 1000);
+            assert!(c.drug_efficacy_permille <= 1000);
+            assert!(c.supply_chain_ban_efficacy_permille <= 1000);
+        }
+
+        // Virus: highest vaccine ceiling and genetic drift
+        assert!(virus.vaccine_efficacy_cap_permille > bact.vaccine_efficacy_cap_permille);
+        assert!(virus.mutation_drift_permille > bact.mutation_drift_permille);
+        // Bacterium: strongest clinical drug (antibiotic) efficacy
+        assert!(bact.drug_efficacy_permille > virus.drug_efficacy_permille);
+        assert!(bact.drug_efficacy_permille > fungus.drug_efficacy_permille);
+        // Fungus: high surface persistence, no human vaccine
+        assert!(fungus.surface_persistence_permille >= 850);
+        assert_eq!(fungus.vaccine_efficacy_cap_permille, 0);
+        // Prion: zero vaccine/drug/drift, extreme persistence, supply-chain ban primary lever
+        assert_eq!(prion.vaccine_efficacy_cap_permille, 0);
+        assert_eq!(prion.drug_efficacy_permille, 0);
+        assert_eq!(prion.mutation_drift_permille, 0);
+        assert!(prion.surface_persistence_permille > fungus.surface_persistence_permille);
+        assert!(prion.supply_chain_ban_efficacy_permille >= 900);
     }
 }
