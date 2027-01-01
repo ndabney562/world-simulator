@@ -24,10 +24,38 @@ class NeedsRust(unittest.TestCase):
             self.assertTrue(cc.needs_rust("pull_request", ["apps/a", path]), path)
 
     def test_main_manual_and_unknown_run(self):
-        self.assertTrue(cc.needs_rust("push", ["apps/a"]))
+        self.assertFalse(cc.needs_rust("push", ["apps/a", "web/prototype/app.js", "docs/a.md"]))
+        self.assertTrue(cc.needs_rust("push", ["apps/a", "core/Cargo.toml"]))
+        self.assertTrue(cc.needs_rust("push", None))
+        self.assertTrue(cc.needs_rust("push", []))
         self.assertTrue(cc.needs_rust("workflow_dispatch", ["apps/a"]))
         self.assertTrue(cc.needs_rust("pull_request", None))
         self.assertTrue(cc.needs_rust("pull_request", []))
+
+    def test_push_changed_paths_handles_valid_zero_and_missing_before(self):
+        with tempfile.TemporaryDirectory() as repo:
+            def git(*args):
+                return subprocess.run(
+                    ["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                    check=True, capture_output=True, text=True,
+                ).stdout.strip()
+            git("init", "-q")
+            (Path(repo) / "web").mkdir()
+            (Path(repo) / "web" / "a.js").write_text("1\n")
+            git("add", "web/a.js")
+            git("commit", "-q", "-m", "base")
+            base_sha = git("rev-parse", "HEAD")
+            (Path(repo) / "web" / "a.js").write_text("2\n")
+            git("add", "web/a.js")
+            git("commit", "-q", "-m", "web change")
+            before_cwd = os.getcwd()
+            os.chdir(repo)
+            try:
+                self.assertEqual(cc.changed_paths("push", base_sha), ["web/a.js"])
+                self.assertIsNone(cc.changed_paths("push", cc.ZERO_SHA))
+                self.assertIsNone(cc.changed_paths("push", "deadbeef" * 5))
+            finally:
+                os.chdir(before_cwd)
 
     def test_every_file_rust_reads_outside_core_runs(self):
         """A new ../ reference that leaves core/ fails here until that path counts as a Rust change."""
