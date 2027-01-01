@@ -796,6 +796,7 @@ function enterLayer(layerId, opts = {}) {
       space.focus = null; space.pan.set(0, 0, 0);
       if (targetL < 5.5) {
         exitSpace();
+        flyToL(Math.min(DEPTH_LAYERS.earth.maxL, 7.12), true);
         flyToL(targetL, !!opts.instant);
         updateReadout(targetL);
       } else {

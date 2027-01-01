@@ -89,3 +89,21 @@ test('depth-lock-rules: Body→Cell with an organ picked shows that organ’s ce
   assert.equal(at(-4.2, 'atlas').id, 'cellular_capillary', 'no organ picked: the general cell entry');
   assert.equal(at(-6.6, 'respiratory').id, 'pathogen_scale', 'the pathogen band is shared by every organ');
 });
+
+test('Space->Earth close jump parks Cesium at orbital 7.12 and sub-scale bar uses safe center', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const appSrc = fs.readFileSync(path.resolve(__dirname, '../../web/prototype/app.js'), 'utf8');
+  const cssSrc = fs.readFileSync(path.resolve(__dirname, '../../web/prototype/hud.css'), 'utf8');
+
+  assert.match(
+    appSrc,
+    /if\s*\(\s*targetL\s*<\s*5\.5\s*\)\s*\{\s*exitSpace\(\);\s*flyToL\(Math\.min\(DEPTH_LAYERS\.earth\.maxL,\s*7\.12\),\s*true\);\s*flyToL\(targetL,\s*!!opts\.instant\);/,
+    'enterLayer("earth") must park Cesium at orbital 7.12 immediately after exitSpace() before flying to targetL < 5.5'
+  );
+  assert.match(
+    cssSrc,
+    /\.fc-sub-scales\s*\{[^}]*justify-content:\s*safe center;/,
+    '.fc-sub-scales must use justify-content: safe center so overflowing pills never clip off the left edge'
+  );
+});
