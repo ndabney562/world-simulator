@@ -16,14 +16,15 @@ test('crisis controller handles double-tap cooldown, win/loss lock, retry, and s
     onRender: () => { renders += 1; },
   });
 
-  // Initial state exposes 4 ready actions (2/2 AP) and 5 canonical scale jump targets
+  // Initial state exposes 4 ready actions (2/2 AP) and 6 canonical scale jump targets (Space..Atom)
   const vm0 = ctrl.viewModel();
   assert.equal(vm0.status, 'active');
   assert.equal(vm0.lossThreshold, 6);
   assert.equal(vm0.ap, 2);
   assert.equal(vm0.maxAp, 2);
   assert.equal(vm0.actions.length, 4);
-  assert.equal(vm0.scales.length, 5);
+  assert.equal(vm0.scales.length, 6);
+  assert.deepEqual(vm0.scales.map(s => s.id), ['space', 'planet', 'city', 'street', 'cell', 'quantum']);
   assert.ok(vm0.actions.every(a => a.ready && a.cooldown === 0));
 
   // Action applies once; immediate double-tap is rejected with zero extra mutation
