@@ -10,6 +10,7 @@ import {NON_HUMAN_MATTER_IDS, MATTER_TYPES} from './matter-rules.js';
 import {SCALE_JUMP_TARGETS, WORLD_ACTIONS} from './fun-goals.js';
 import {ACTION_ORDER, SCALE_ORDER} from './fun-crisis-controller.js';
 import {SPACE_BODY_PHYSICS, formatAirTravel, formatHabitability, isEarthBaseline} from './biome-flyer-rules.js';
+import {scaleStepperState} from './scale-ladder-rules.js';
 
 const narrow = () => matchMedia('(max-width:600px)').matches;
 
@@ -89,7 +90,10 @@ export function initHud(world = globalThis.worldSim) {
   });
   scalePop.setAttribute('role', 'menu');
   scalePop.setAttribute('aria-label', 'Jump to scale');
-  scalePop.innerHTML = `<div class="sp-head"><span>SCALE LAYERS</span><span class="sp-hint">Tap to jump</span></div><div class="sp-scroll"></div>`;
+  scalePop.innerHTML = `<div class="sp-head"><span>SCALE LAYERS</span><span class="sp-hint">Tap to jump</span></div><div class="sp-stepper" role="group" aria-label="Step through 17 physical scales"><button id="scale-step-out" type="button" class="sp-step-btn" aria-label="Zoom out one scale stop">‹ Out</button><span id="scale-step-pos" class="sp-step-pos" aria-live="polite">6/17 · Planet</span><button id="scale-step-in" type="button" class="sp-step-btn" aria-label="Zoom in one scale stop">In ›</button></div><div class="sp-scroll"></div>`;
+  const spStepOut = scalePop.querySelector('#scale-step-out');
+  const spStepPos = scalePop.querySelector('#scale-step-pos');
+  const spStepIn = scalePop.querySelector('#scale-step-in');
   const spScroll = scalePop.querySelector('.sp-scroll');
   const spButtons = [];
   for (const group of SCALE_GROUPS) {
@@ -217,9 +221,11 @@ export function initHud(world = globalThis.worldSim) {
   }
   document.body.append(bioBar);
 
-  const openScalePop = () => {
-    const curL = parseFloat(readout.dataset.l || '7.1');
-    const curLayer = readout.dataset.layer || '';
+  const syncScalePop = () => {
+    const w = globalThis.worldSim || world;
+    const cursor = w?.scaleCursor?.();
+    const curL = Number.isFinite(cursor?.L) ? cursor.L : parseFloat(readout.dataset.l || '7.1');
+    const curLayer = cursor?.layer || readout.dataset.layer || '';
     let best = spButtons[0], bestD = Infinity;
     for (const item of spButtons) {
       if (curLayer && item.stop.layer !== curLayer) continue;
@@ -227,6 +233,31 @@ export function initHud(world = globalThis.worldSim) {
       if (d < bestD) { bestD = d; best = item; }
     }
     for (const item of spButtons) item.b.classList.toggle('active', item === best);
+    const st = scaleStepperState(curLayer, curL);
+    if (spStepPos) spStepPos.textContent = st.badge;
+    if (spStepOut) {
+      spStepOut.disabled = !st.canStepOut;
+      spStepOut.title = st.canStepOut ? `Zoom out to ${st.outLabel} ([)` : 'At Observable Universe';
+    }
+    if (spStepIn) {
+      spStepIn.disabled = !st.canStepIn;
+      spStepIn.title = st.canStepIn ? `Zoom in to ${st.inLabel} (])` : 'At Planck Scale';
+    }
+  };
+  spStepOut?.addEventListener('click', e => {
+    e.stopPropagation();
+    const w = globalThis.worldSim || world;
+    w?.stepScale?.(-1);
+    syncScalePop();
+  });
+  spStepIn?.addEventListener('click', e => {
+    e.stopPropagation();
+    const w = globalThis.worldSim || world;
+    w?.stepScale?.(1);
+    syncScalePop();
+  });
+  const openScalePop = () => {
+    syncScalePop();
     scalePop.hidden = false;
     readout.setAttribute('aria-expanded', 'true');
     readout.classList.add('open');
@@ -958,6 +989,7 @@ export function initHud(world = globalThis.worldSim) {
     // Keep Earth clean: hide redundant "↑ Space | Earth" chrome on Earth orbit; show navControls in Space/Body/Cell/Quantum.
     const showCluster = (activeLayer !== 'earth' && (showOut || showBadge || showIn)) || showMode || showRecenter;
     if (navControls.hidden !== !showCluster) navControls.hidden = !showCluster;
+    if (!scalePop.hidden) syncScalePop();
     if (navModePill.hidden !== !showMode) navModePill.hidden = !showMode;
     if (showMode) {
       const mode = ts.navMode === 'move' ? 'move' : 'orbit';

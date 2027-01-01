@@ -65,11 +65,40 @@ test('warpDirection distinguishes diving in, stepping out, and same-layer moveme
   assert.equal(mod.warpDirection('earth', 'earth'), 'none');
 });
 
-test('app.js, index.html, and style.css wire #scale-warp transition and [/] 17-scale stepping', () => {
+test('scaleStepperState reports 1-indexed position, labels, and edge disable flags across 17 stops', () => {
+  const top = mod.scaleStepperState('space', 26.9);
+  assert.equal(top.index, 0);
+  assert.equal(top.total, 17);
+  assert.equal(top.canStepOut, false);
+  assert.equal(top.canStepIn, true);
+  assert.equal(top.inLabel, 'Cluster');
+  assert.equal(top.badge, '1/17 · Universe');
+
+  const mid = mod.scaleStepperState('earth', 7.12);
+  assert.equal(mid.index, 5);
+  assert.equal(mid.canStepOut, true);
+  assert.equal(mid.canStepIn, true);
+  assert.equal(mid.outLabel, 'Solar');
+  assert.equal(mid.inLabel, 'City');
+  assert.equal(mid.badge, '6/17 · Planet');
+
+  const bot = mod.scaleStepperState('quantum', -34.8);
+  assert.equal(bot.index, 16);
+  assert.equal(bot.canStepOut, true);
+  assert.equal(bot.canStepIn, false);
+  assert.equal(bot.outLabel, 'Proton');
+  assert.equal(bot.badge, '17/17 · Planck');
+});
+
+test('app.js, hud.js, index.html, and style.css wire #scale-warp transition, [/] keys, and touch 17-scale stepper', () => {
   const html = fs.readFileSync(path.join(ROOT, 'web/prototype/index.html'), 'utf8');
   const css = fs.readFileSync(path.join(ROOT, 'web/prototype/style.css'), 'utf8');
+  const hudCss = fs.readFileSync(path.join(ROOT, 'web/prototype/hud.css'), 'utf8');
   const app = fs.readFileSync(path.join(ROOT, 'web/prototype/app.js'), 'utf8');
+  const hud = fs.readFileSync(path.join(ROOT, 'web/prototype/hud.js'), 'utf8');
   assert.ok(html.includes('id="scale-warp"'), 'index.html should mount #scale-warp overlay');
   assert.ok(css.includes('#scale-warp') && css.includes('prefers-reduced-motion'), 'style.css should animate #scale-warp with reduced-motion guard');
-  assert.ok(app.includes('scale-ladder-rules.js') && app.includes('stepScale('), 'app.js should import scale-ladder-rules and expose stepScale');
+  assert.ok(app.includes('scale-ladder-rules.js') && app.includes('stepScale(') && app.includes('scaleCursor'), 'app.js should expose stepScale and scaleCursor');
+  assert.ok(hud.includes('scale-step-out') && hud.includes('scale-step-in') && hud.includes('scaleStepperState'), 'hud.js should mount touch 17-scale stepper controls in #scale-popover');
+  assert.ok(hudCss.includes('.sp-step-btn') && hudCss.includes('min-height: 44px'), 'hud.css should size stepper buttons to >= 44px for touch devices');
 });

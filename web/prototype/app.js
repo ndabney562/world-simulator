@@ -793,17 +793,24 @@ function currentPhysicalL() {
   return earthL();
 }
 let pendingScaleStep = null;
-function stepScale(delta) {
+function scaleCursor() {
   const now = performance.now();
-  const usePending = pendingScaleStep && now < pendingScaleStep.expiresAt;
-  const baseLayer = usePending ? pendingScaleStep.layer : syncDepthLayer();
-  const baseL = usePending ? pendingScaleStep.L : currentPhysicalL();
-  const res = stepScaleStop(baseLayer, baseL, delta);
+  if (pendingScaleStep && now < pendingScaleStep.expiresAt) {
+    return { layer: pendingScaleStep.layer, L: pendingScaleStep.L };
+  }
+  return { layer: syncDepthLayer(), L: currentPhysicalL() };
+}
+function stepScale(delta) {
+  const cur = scaleCursor();
+  const res = stepScaleStop(cur.layer, cur.L, delta);
   if (!res.changed) return false;
   const { stop } = res;
   if (stop.layer === 'body') micro?.setBioSystem?.('atlas');
   const ok = enterLayer(stop.layer, { L: stop.L, instant: false, fromStepScale: true });
-  if (ok) pendingScaleStep = { layer: stop.layer, L: stop.L, expiresAt: now + 1400 };
+  if (ok) {
+    pendingScaleStep = { layer: stop.layer, L: stop.L, expiresAt: performance.now() + 1400 };
+    syncHudTruth();
+  }
   return ok;
 }
 function enterLayer(layerId, opts = {}) {
@@ -1631,7 +1638,7 @@ loadSim(undefined, 20261213).then(sim => {
     get figure() { return figure; }, space, flyToL, enterSpace, exitSpace, focusSpaceObject, recenter,
     traversalState, setNavMode, toggleNavMode, get navMode() { return navMode; },
     depthLayer: () => syncDepthLayer(),
-    enterLayer, diveDeeper, stepOut, stepScale, SCALE_LADDER,
+    enterLayer, diveDeeper, stepOut, stepScale, scaleCursor, SCALE_LADDER,
     depthNavState: () => depthNavState({
       layerId: syncDepthLayer(),
       hasResident: !!(micro?.following || (streets?.selected ?? -1) >= 0),
