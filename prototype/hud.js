@@ -10,6 +10,7 @@ import {NON_HUMAN_MATTER_IDS, MATTER_TYPES} from './matter-rules.js';
 import {SCALE_JUMP_TARGETS, WORLD_ACTIONS} from './fun-goals.js';
 import {ACTION_ORDER, SCALE_ORDER} from './fun-crisis-controller.js';
 import {SPACE_BODY_PHYSICS, formatAirTravel, formatHabitability, isEarthBaseline} from './biome-flyer-rules.js';
+import {scaleStepperState} from './scale-ladder-rules.js';
 
 const narrow = () => matchMedia('(max-width:600px)').matches;
 
@@ -89,7 +90,10 @@ export function initHud(world = globalThis.worldSim) {
   });
   scalePop.setAttribute('role', 'menu');
   scalePop.setAttribute('aria-label', 'Jump to scale');
-  scalePop.innerHTML = `<div class="sp-head"><span>SCALE LAYERS</span><span class="sp-hint">Tap to jump</span></div><div class="sp-scroll"></div>`;
+  scalePop.innerHTML = `<div class="sp-head"><span>SCALE LAYERS</span><span class="sp-hint">Tap to jump</span></div><div class="sp-stepper" role="group" aria-label="Step through 17 physical scales"><button id="scale-step-out" type="button" class="sp-step-btn" aria-label="Zoom out one scale stop">‹ Out</button><span id="scale-step-pos" class="sp-step-pos" aria-live="polite">6/17 · Planet</span><button id="scale-step-in" type="button" class="sp-step-btn" aria-label="Zoom in one scale stop">In ›</button></div><div class="sp-scroll"></div>`;
+  const spStepOut = scalePop.querySelector('#scale-step-out');
+  const spStepPos = scalePop.querySelector('#scale-step-pos');
+  const spStepIn = scalePop.querySelector('#scale-step-in');
   const spScroll = scalePop.querySelector('.sp-scroll');
   const spButtons = [];
   for (const group of SCALE_GROUPS) {
@@ -217,34 +221,81 @@ export function initHud(world = globalThis.worldSim) {
   }
   document.body.append(bioBar);
 
-  const openScalePop = () => {
-    const curL = parseFloat(readout.dataset.l || '7.1');
-    const curLayer = readout.dataset.layer || '';
+  const syncScalePop = () => {
+    const w = globalThis.worldSim || world;
+    const cursor = w?.scaleCursor?.();
+    const curL = Number.isFinite(cursor?.L) ? cursor.L : parseFloat(readout.dataset.l || '7.1');
+    const curLayer = cursor?.layer || readout.dataset.layer || '';
+    const st = scaleStepperState(curLayer, curL);
     let best = spButtons[0], bestD = Infinity;
     for (const item of spButtons) {
-      if (curLayer && item.stop.layer !== curLayer) continue;
-      const d = Math.abs(item.stop.L - curL);
+      if (item.stop.layer !== st.stop.layer) continue;
+      const d = Math.abs(item.stop.L - st.stop.L);
       if (d < bestD) { bestD = d; best = item; }
     }
     for (const item of spButtons) item.b.classList.toggle('active', item === best);
+    if (spStepPos && spStepPos.textContent !== st.badge) spStepPos.textContent = st.badge;
+    if (spStepOut) {
+      spStepOut.disabled = !st.canStepOut;
+      spStepOut.title = st.canStepOut ? `Zoom out to ${st.outLabel}` : 'At Observable Universe';
+    }
+    if (spStepIn) {
+      spStepIn.disabled = !st.canStepIn;
+      spStepIn.title = st.canStepIn ? `Zoom in to ${st.inLabel}` : 'At Planck Scale';
+    }
+  };
+  spStepOut?.addEventListener('click', e => {
+    e.stopPropagation();
+    const w = globalThis.worldSim || world;
+    w?.stepScale?.(-1);
+    syncScalePop();
+  });
+  spStepIn?.addEventListener('click', e => {
+    e.stopPropagation();
+    const w = globalThis.worldSim || world;
+    w?.stepScale?.(1);
+    syncScalePop();
+  });
+  let allScalesBtn = null;
+  let scalePopOpener = null;
+  const openScalePop = (opener = null, focusFirst = false) => {
+    scalePopOpener = opener;
+    syncScalePop();
     scalePop.hidden = false;
     readout.setAttribute('aria-expanded', 'true');
     readout.classList.add('open');
+    allScalesBtn?.setAttribute('aria-expanded', 'true');
+    if (focusFirst) {
+      const target = (spStepOut && !spStepOut.disabled) ? spStepOut : spStepIn;
+      target?.focus?.();
+    }
   };
-  const closeScalePop = () => {
+  const closeScalePop = (restoreFocus = false) => {
     scalePop.hidden = true;
     readout.setAttribute('aria-expanded', 'false');
     readout.classList.remove('open');
+    allScalesBtn?.setAttribute('aria-expanded', 'false');
+    if (restoreFocus && scalePopOpener && typeof scalePopOpener.focus === 'function') {
+      scalePopOpener.focus();
+    }
+    scalePopOpener = null;
   };
+  scalePop.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeScalePop(true);
+    }
+  });
   readout.addEventListener('click', e => {
     e.stopPropagation();
-    if (scalePop.hidden) openScalePop(); else closeScalePop();
+    if (scalePop.hidden) openScalePop(readout, e.detail === 0); else closeScalePop();
   });
   readout.addEventListener('keydown', e => {
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (scalePop.hidden) openScalePop(); else closeScalePop(); }
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (scalePop.hidden) openScalePop(readout, true); else closeScalePop(true); }
   });
   document.addEventListener('pointerdown', e => {
-    if (!scalePop.hidden && !scalePop.contains(e.target) && !readout.contains(e.target)) closeScalePop();
+    if (!scalePop.hidden && !scalePop.contains(e.target) && !readout.contains(e.target) && !(allScalesBtn && allScalesBtn.contains(e.target))) closeScalePop();
   });
 
   // ---- Top-right Search + Menu trigger (aligned on ONE single top row!) ----
@@ -449,6 +500,20 @@ export function initHud(world = globalThis.worldSim) {
   });
   fcScales.append(biomeBtn);
   fcScaleBtns.set('biome', biomeBtn);
+  allScalesBtn = Object.assign(document.createElement('button'), {
+    id: 'fun-scale-all', type: 'button', className: 'fc-scale', textContent: '17×',
+  });
+  allScalesBtn.setAttribute('aria-haspopup', 'true');
+  allScalesBtn.setAttribute('aria-expanded', 'false');
+  allScalesBtn.setAttribute('aria-label', 'Open 17-scale ladder and stepper');
+  allScalesBtn.title = 'Open all 17 physical scales and Out/In stepper';
+  allScalesBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    closeSearch();
+    if (e.detail > 0) allScalesBtn.blur();
+    if (scalePop.hidden) openScalePop(allScalesBtn, e.detail === 0); else closeScalePop(e.detail === 0);
+  });
+  fcScales.append(allScalesBtn);
   installToolbarKeys(fcActions);
   installToolbarKeys(fcSubScales);
   installToolbarKeys(fcScales);
@@ -958,6 +1023,7 @@ export function initHud(world = globalThis.worldSim) {
     // Keep Earth clean: hide redundant "↑ Space | Earth" chrome on Earth orbit; show navControls in Space/Body/Cell/Quantum.
     const showCluster = (activeLayer !== 'earth' && (showOut || showBadge || showIn)) || showMode || showRecenter;
     if (navControls.hidden !== !showCluster) navControls.hidden = !showCluster;
+    if (!scalePop.hidden) syncScalePop();
     if (navModePill.hidden !== !showMode) navModePill.hidden = !showMode;
     if (showMode) {
       const mode = ts.navMode === 'move' ? 'move' : 'orbit';
