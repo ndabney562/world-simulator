@@ -24,6 +24,17 @@ export function initDiscover(w) {
   actionBtn.type = 'button';
   actionBtn.className = 'dw-dive';
   actionBtn.hidden = true;
+  head.append(titleEl, statusEl, actionBtn);
+
+  // Separate top-center What-If dock so causal experiments remain reachable across
+  // Explore mode (Earth, Space, Body, Cell, Quantum) without showing #discover-whisper
+  // over #host-card or the bottom scale strip (ADR 0051).
+  const whatIfDock = document.createElement('div');
+  whatIfDock.id = 'what-if-dock';
+  whatIfDock.setAttribute('aria-live', 'polite');
+
+  const whatIfBar = document.createElement('div');
+  whatIfBar.className = 'dw-exp-bar';
   const expToggleBtn = document.createElement('button');
   expToggleBtn.type = 'button';
   expToggleBtn.className = 'dw-exp-toggle';
@@ -31,7 +42,11 @@ export function initDiscover(w) {
   expToggleBtn.setAttribute('aria-expanded', 'false');
   expToggleBtn.setAttribute('aria-controls', 'dw-exp-tray');
   expToggleBtn.setAttribute('aria-label', 'Toggle What-If causal experiments');
-  head.append(titleEl, statusEl, actionBtn, expToggleBtn);
+  const dockStatusEl = document.createElement('span');
+  dockStatusEl.className = 'dw-status';
+  dockStatusEl.textContent = 'THEORETICAL';
+  dockStatusEl.hidden = true;
+  whatIfBar.append(expToggleBtn, dockStatusEl);
 
   const expTray = document.createElement('div');
   expTray.id = 'dw-exp-tray';
@@ -52,6 +67,7 @@ export function initDiscover(w) {
     btn.addEventListener('click', () => {
       toggleExperiment(exp.id);
       setTrayOpen(false);
+      expToggleBtn.focus?.();
     });
     expTray.append(btn);
     expButtons.set(exp.id, btn);
@@ -64,16 +80,22 @@ export function initDiscover(w) {
   expClearBtn.addEventListener('click', () => {
     clearExperiment();
     setTrayOpen(false);
+    expToggleBtn.focus?.();
   });
   expTray.append(expClearBtn);
+
+  const dockRippleEl = document.createElement('p');
+  dockRippleEl.className = 'dw-dock-ripple';
+  dockRippleEl.hidden = true;
+  whatIfDock.append(whatIfBar, expTray, dockRippleEl);
 
   const factEl = document.createElement('p');
   factEl.className = 'dw-fact';
   const rippleEl = document.createElement('p');
   rippleEl.className = 'dw-ripple';
   rippleEl.hidden = true;
-  root.append(head, expTray, factEl, rippleEl);
-  document.body.append(root);
+  root.append(head, factEl, rippleEl);
+  document.body.append(root, whatIfDock);
 
   let currentEntry = null;
   let inspected = null; // {entry, band}
@@ -87,10 +109,10 @@ export function initDiscover(w) {
     expToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
 
-  function isWhisperVisible() {
-    if (root.hidden) return false;
+  function isWhatIfVisible() {
+    if (whatIfDock.hidden) return false;
     if (typeof getComputedStyle === 'function') {
-      return getComputedStyle(root).display !== 'none';
+      return getComputedStyle(whatIfDock).display !== 'none';
     }
     return true;
   }
@@ -104,7 +126,8 @@ export function initDiscover(w) {
     return isVisibleById('welcome')
       || isVisibleById('gameover')
       || isVisibleById('resident')
-      || !!document.querySelector('.sheet:not([hidden])');
+      || !!document.querySelector('.sheet:not([hidden])')
+      || !!document.querySelector('.goals-sheet:not([hidden])');
   }
 
   function hasBlockingOverlay() {
@@ -119,7 +142,7 @@ export function initDiscover(w) {
 
   if (typeof window !== 'undefined') {
     window.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape' || expTray.hidden || !isWhisperVisible() || hasBlockingOverlay()) return;
+      if (e.key !== 'Escape' || expTray.hidden || !isWhatIfVisible() || hasBlockingOverlay()) return;
       const t = e.target;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
       e.preventDefault();
@@ -170,10 +193,14 @@ export function initDiscover(w) {
       : null;
     const isTheoretical = isScaleTheoretical(entry.status, rippleEval);
     statusEl.hidden = !isTheoretical;
+    dockStatusEl.hidden = !(activeExperimentId && isTheoretical);
     factEl.textContent = entry.fact;
     const ripple = formatCausalRippleText(rippleEval, entry.causalRipple || '');
     rippleEl.textContent = ripple ? `Ripple: ${ripple}` : '';
     rippleEl.hidden = !ripple;
+    const activeExpLine = activeExperimentId ? formatCausalRippleText(rippleEval, '') : '';
+    dockRippleEl.textContent = activeExpLine;
+    dockRippleEl.hidden = !activeExpLine;
     const actText = formatWhisperAction(entry, isInspected);
     actionBtn.textContent = actText;
     actionBtn.hidden = !actText;
@@ -220,6 +247,7 @@ export function initDiscover(w) {
     inspected = {entry: normalized, band};
     lastKey = `inspect:${normalized.id}:${activeExperimentId || ''}`;
     root.hidden = false;
+    whatIfDock.hidden = false;
     renderEntry(normalized, true, ctx);
   }
 
@@ -234,13 +262,15 @@ export function initDiscover(w) {
     if (isModalOpen()) {
       setTrayOpen(false);
       root.hidden = true;
+      whatIfDock.hidden = true;
       return;
     }
     const readout = document.getElementById('readout');
     const L = Number(readout?.dataset?.l ?? 2.4);
     if (!Number.isFinite(L)) return;
     lastL = L;
-    if (!expTray.hidden && (!isWhisperVisible() || hasBlockingOverlay())) {
+    whatIfDock.hidden = false;
+    if (!expTray.hidden && (!isWhatIfVisible() || hasBlockingOverlay())) {
       setTrayOpen(false);
     }
     const layerId = w.depthLayer?.() || readout?.dataset?.layer || layerForState({

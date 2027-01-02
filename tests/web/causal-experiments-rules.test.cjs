@@ -222,16 +222,36 @@ test('13. resolveCausalScaleRungId maps live discoverForLayer->enrichDiscoveryEn
   assert.equal(mod.resolveCausalScaleRungId(null), null);
 
   const discoverJs = fs.readFileSync(path.join(ROOT, 'web/prototype/discover.js'), 'utf8');
+  const discoverCss = fs.readFileSync(path.join(ROOT, 'web/prototype/discover.css'), 'utf8');
+  const biomeFlyerCss = fs.readFileSync(path.join(ROOT, 'web/prototype/biome-flyer.css'), 'utf8');
   assert.ok(
     discoverJs.includes("window.addEventListener('keydown'")
       && discoverJs.includes('stopImmediatePropagation')
-      && discoverJs.includes('isWhisperVisible')
+      && discoverJs.includes('isWhatIfVisible')
       && discoverJs.includes('isModalOpen')
+      && discoverJs.includes('.goals-sheet:not([hidden])')
       && discoverJs.includes('hasBlockingOverlay')
       && discoverJs.includes('lastLayerId')
       && discoverJs.includes('resolveCausalScaleRungId')
       && discoverJs.includes("${causalRungId || ''}")
-      && discoverJs.includes("layerId: 'quantum'"),
-    'discover.js should guard Escape capture, include causalRungId in sync key, and pass quantum layerId in inspect()'
+      && discoverJs.includes("layerId: 'quantum'")
+      && discoverJs.includes("whatIfDock.id = 'what-if-dock'")
+      && discoverJs.includes('document.body.append(root, whatIfDock)'),
+    'discover.js should mount #what-if-dock outside #discover-whisper, guard modals (.goals-sheet included), include causalRungId in sync key, and force quantum layerId in inspect()'
+  );
+  // Regression guard: #what-if-dock stays reachable in Explore mode while #discover-whisper stays hidden over #host-card / scale-strip-bottom.
+  assert.ok(
+    discoverCss.includes('body.hud:not(.micro):not(.space) #discover-whisper')
+      && discoverCss.includes('body.hud.scale-strip-bottom #discover-whisper')
+      && !discoverCss.includes('body.hud:not(.micro):not(.space) #what-if-dock')
+      && !discoverCss.includes('body.hud.scale-strip-bottom #what-if-dock')
+      && discoverCss.includes('#what-if-dock .dw-exp-toggle')
+      && biomeFlyerCss.includes('body.biome-flyer-open #what-if-dock'),
+    'discover.css must keep #what-if-dock reachable in Explore mode while keeping #discover-whisper hidden over #host-card / scale-strip-bottom'
+  );
+  // Focus restoration: Escape, experiment pill click, and Off button click all return focus to expToggleBtn.
+  assert.ok(
+    (discoverJs.match(/expToggleBtn\.focus\?\.\(\)/g) || []).length >= 3,
+    'discover.js should restore focus to expToggleBtn after applying, clearing, or escaping the What-If tray'
   );
 });
