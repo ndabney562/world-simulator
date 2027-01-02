@@ -6,7 +6,7 @@ import {bioDiscoveryFor} from './bio-systems-rules.js';
 import {matterDiscoveryFor} from './matter-rules.js';
 import {discoverForLayer, formatWhisperAction, layerForState} from './depth-lock-rules.js';
 import {enrichDiscoveryEntry} from './scale-discovery-rules.js';
-import {CAUSAL_EXPERIMENTS, getCausalExperiment, evaluateCausalRipple, listExperimentsForScale, isScaleTheoretical, formatCausalRippleText} from './causal-experiments-rules.js';
+import {CAUSAL_EXPERIMENTS, getCausalExperiment, evaluateCausalRipple, listExperimentsForScale, isScaleTheoretical, formatCausalRippleText, resolveCausalScaleRungId} from './causal-experiments-rules.js';
 
 export function initDiscover(w) {
   const root = document.createElement('aside');
@@ -89,14 +89,16 @@ export function initDiscover(w) {
     setTrayOpen(expTray.hidden);
   });
 
-  expTray.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      setTrayOpen(false);
-      expToggleBtn.focus?.();
-    }
-  });
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !expTray.hidden && !root.hidden) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setTrayOpen(false);
+        expToggleBtn.focus?.();
+      }
+    }, true);
+  }
 
   actionBtn.addEventListener('click', () => {
     if (inspected?.entry?.action) {
@@ -129,8 +131,9 @@ export function initDiscover(w) {
   function renderEntry(entry, isInspected) {
     currentEntry = entry;
     titleEl.textContent = entry.title;
-    const rippleEval = activeExperimentId && entry.scaleRuleId
-      ? evaluateCausalRipple(activeExperimentId, entry.scaleRuleId)
+    const causalRungId = resolveCausalScaleRungId(entry);
+    const rippleEval = activeExperimentId && causalRungId
+      ? evaluateCausalRipple(activeExperimentId, causalRungId)
       : null;
     const isTheoretical = isScaleTheoretical(entry.status, rippleEval);
     statusEl.hidden = !isTheoretical;
@@ -141,7 +144,7 @@ export function initDiscover(w) {
     const actText = formatWhisperAction(entry, isInspected);
     actionBtn.textContent = actText;
     actionBtn.hidden = !actText;
-    syncExperimentControls(entry.scaleRuleId);
+    syncExperimentControls(causalRungId);
   }
 
   function setExperiment(experimentId) {
@@ -150,7 +153,7 @@ export function initDiscover(w) {
     activeExperimentId = exp.id;
     lastKey = '';
     sync();
-    return evaluateCausalRipple(exp.id, currentEntry?.scaleRuleId || '');
+    return evaluateCausalRipple(exp.id, resolveCausalScaleRungId(currentEntry) || '');
   }
 
   function clearExperiment() {
@@ -173,10 +176,15 @@ export function initDiscover(w) {
       clearInspect();
       return;
     }
-    inspected = {entry, band};
-    lastKey = `inspect:${entry.id}`;
+    const normalized = {
+      ...entry,
+      scaleRuleId: resolveCausalScaleRungId(entry) || entry.scaleRuleId || (band === 'planck' ? 'planck' : undefined),
+      status: entry.status || (entry.scale === 'planck' || band === 'planck' ? 'THEORETICAL' : undefined),
+    };
+    inspected = {entry: normalized, band};
+    lastKey = `inspect:${normalized.id}:${activeExperimentId || ''}`;
     root.hidden = false;
-    renderEntry(entry, true);
+    renderEntry(normalized, true);
   }
 
   function clearInspect() {
@@ -192,6 +200,7 @@ export function initDiscover(w) {
       || !document.getElementById('resident')?.hidden
       || !!document.querySelector('.sheet:not([hidden])');
     if (modalOpen) {
+      setTrayOpen(false);
       root.hidden = true;
       return;
     }

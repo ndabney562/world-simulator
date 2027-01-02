@@ -185,3 +185,21 @@ test('12. formatCausalRippleText never duplicates [THEORETICAL] prefix and falls
   assert.equal(mod.formatCausalRippleText(planckOnCity, 'Observed city ripple'), 'Observed city ripple');
   assert.equal(mod.formatCausalRippleText(null, ''), '');
 });
+
+test('13. resolveCausalScaleRungId maps inspect targets, human organ subviews, and earth_orbit while isolating non-human matter', () => {
+  assert.equal(mod.resolveCausalScaleRungId({scaleRuleId: 'planet'}), 'planet');
+  assert.equal(mod.resolveCausalScaleRungId({scaleRuleId: 'earth_orbit'}), 'planet');
+  assert.equal(mod.resolveCausalScaleRungId({scaleRuleId: 'bio:cardiovascular:macro'}), 'body');
+  assert.equal(mod.resolveCausalScaleRungId({scaleRuleId: 'bio:cardiovascular:cell'}), 'cell');
+  assert.equal(mod.resolveCausalScaleRungId({scaleRuleId: 'matter:water'}), null);
+  assert.equal(mod.resolveCausalScaleRungId({scale: 'molecular'}), 'dna');
+  assert.equal(mod.resolveCausalScaleRungId({scale: 'atomic'}), 'atom');
+  assert.equal(mod.resolveCausalScaleRungId({scale: 'planck'}), 'planck');
+  assert.equal(mod.resolveCausalScaleRungId(null), null);
+
+  const discoverJs = fs.readFileSync(path.join(ROOT, 'web/prototype/discover.js'), 'utf8');
+  assert.ok(
+    discoverJs.includes("window.addEventListener('keydown'") && discoverJs.includes('stopImmediatePropagation') && discoverJs.includes('resolveCausalScaleRungId'),
+    'discover.js should capture Escape on window before app.js stepOut and normalize inspect/organ rung IDs'
+  );
+});

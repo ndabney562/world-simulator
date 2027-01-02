@@ -186,9 +186,15 @@ body.host-open.sv-open #discover-whisper {
   }
   #discover-whisper .dw-head {
     display: flex;
-    flex-direction: column;
+    flex-flow: row wrap;
+    justify-content: center;
     align-items: center;
-    gap: 2px;
+    gap: 4px 8px;
+  }
+  #discover-whisper .dw-exp-toggle,
+  #discover-whisper .dw-exp-pill {
+    min-height: 30px;
+    padding: 4px 10px;
   }
   #discover-whisper .dw-fact {
     font-size: 11.5px;

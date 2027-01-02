@@ -353,3 +353,37 @@ export function formatCausalRippleText(rippleEval, fallbackRipple = '') {
     : expBlurb;
   return `${label}: ${cleanBlurb}`;
 }
+
+const INSPECT_SCALE_TO_RUNG = Object.freeze({
+  molecular: 'dna',
+  atomic: 'atom',
+  nucleus: 'nucleus',
+  proton: 'proton',
+  planck: 'planck',
+});
+
+/**
+ * Resolves a canonical SCALE_LADDER rung ID from a discovery or 3D-inspect entry
+ * (supporting inspect targets, human organ subviews, and earth_orbit, while keeping
+ * non-human matter isolated from human-only physiology ripples).
+ * @param {object|null|undefined} entry
+ * @returns {string|null}
+ */
+export function resolveCausalScaleRungId(entry) {
+  if (!entry || typeof entry !== 'object') return null;
+  const ruleId = typeof entry.scaleRuleId === 'string' ? entry.scaleRuleId : '';
+  if (ruleId) {
+    if (STOP_BY_ID[ruleId]) return ruleId;
+    if (ruleId === 'earth_orbit') return 'planet';
+    if (ruleId.startsWith('bio:')) {
+      if (ruleId.endsWith(':cell')) return 'cell';
+      if (ruleId.endsWith(':macro')) return 'body';
+    }
+    return null;
+  }
+  const inspectScale = typeof entry.scale === 'string' ? entry.scale : '';
+  if (inspectScale && INSPECT_SCALE_TO_RUNG[inspectScale]) {
+    return INSPECT_SCALE_TO_RUNG[inspectScale];
+  }
+  return null;
+}
