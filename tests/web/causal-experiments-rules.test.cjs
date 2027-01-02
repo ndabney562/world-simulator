@@ -127,8 +127,61 @@ test('10. Pure deterministic immutability check on repeated evaluations and disc
   assert.notEqual(runA, runB, 'Should return new wrapper objects per evaluation while preserving purity');
 
   const discoverJs = fs.readFileSync(path.join(ROOT, 'web/prototype/discover.js'), 'utf8');
+  const discoverCss = fs.readFileSync(path.join(ROOT, 'web/prototype/discover.css'), 'utf8');
   assert.ok(
-    discoverJs.includes('evaluateCausalRipple') && discoverJs.includes('setExperiment') && discoverJs.includes('clearExperiment'),
-    'discover.js should wire evaluateCausalRipple with setExperiment/clearExperiment controls'
+    discoverJs.includes('evaluateCausalRipple')
+      && discoverJs.includes('setExperiment')
+      && discoverJs.includes('clearExperiment')
+      && discoverJs.includes('toggleExperiment')
+      && discoverJs.includes('isScaleTheoretical')
+      && discoverJs.includes('formatCausalRippleText')
+      && discoverJs.includes('dw-exp-toggle')
+      && discoverJs.includes('dw-exp-tray'),
+    'discover.js should wire causal ripple helpers and box-free What-If HUD toggle controls'
   );
+  assert.ok(
+    discoverCss.includes('.dw-exp-toggle') && discoverCss.includes('.dw-exp-tray') && discoverCss.includes('.dw-exp-pill'),
+    'discover.css should style the box-free What-If HUD toggle and experiment pills'
+  );
+});
+
+test('11. isScaleTheoretical only flags theoretical when scale is theoretical or active theoretical experiment affects it', () => {
+  const planckOnCity = mod.evaluateCausalRipple('planck_length_doubled_theoretical', 'city');
+  assert.equal(planckOnCity.activeImpact, null);
+  assert.equal(
+    mod.isScaleTheoretical('OBSERVED', planckOnCity),
+    false,
+    'Unaffected observed scale must not be tagged THEORETICAL when Planck experiment is active'
+  );
+
+  const planckOnGalaxy = mod.evaluateCausalRipple('planck_length_doubled_theoretical', 'galaxy');
+  assert.ok(planckOnGalaxy.activeImpact !== null);
+  assert.equal(
+    mod.isScaleTheoretical('OBSERVED', planckOnGalaxy),
+    true,
+    'Observed scale impacted by theoretical Planck experiment must be tagged THEORETICAL'
+  );
+
+  assert.equal(mod.isScaleTheoretical('THEORETICAL', null), true);
+  assert.equal(mod.isScaleTheoretical('OBSERVED', mod.evaluateCausalRipple('solar_luminosity_plus_5', 'planet')), false);
+});
+
+test('12. formatCausalRippleText never duplicates [THEORETICAL] prefix and falls back cleanly', () => {
+  const planckOnPlanck = mod.evaluateCausalRipple('planck_length_doubled_theoretical', 'planck');
+  const planckLine = mod.formatCausalRippleText(planckOnPlanck, 'Fallback ripple');
+  assert.equal(
+    (planckLine.match(/\[THEORETICAL\]/g) || []).length,
+    1,
+    `Expected exactly one [THEORETICAL] prefix, got: "${planckLine}"`
+  );
+  assert.ok(planckLine.startsWith('[THEORETICAL] Planck length x2: Doubling Planck length'));
+
+  const solarOnPlanet = mod.evaluateCausalRipple('solar_luminosity_plus_5', 'planet');
+  const solarLine = mod.formatCausalRippleText(solarOnPlanet, 'Fallback ripple');
+  assert.ok(solarLine.startsWith('Solar output +5%: '));
+  assert.ok(!solarLine.includes('[THEORETICAL]'));
+
+  const planckOnCity = mod.evaluateCausalRipple('planck_length_doubled_theoretical', 'city');
+  assert.equal(mod.formatCausalRippleText(planckOnCity, 'Observed city ripple'), 'Observed city ripple');
+  assert.equal(mod.formatCausalRippleText(null, ''), '');
 });

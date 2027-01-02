@@ -324,3 +324,32 @@ export function evaluateCausalRipple(experimentId, activeScaleId) {
     affectedRungIds: sortedImpacts.map((i) => i.rungId),
   };
 }
+
+/**
+ * Returns true only when the scale itself is theoretical OR an active theoretical
+ * experiment actually impacts the current scale rung.
+ * @param {string|undefined} entryStatus
+ * @param {object|null|undefined} rippleEval
+ * @returns {boolean}
+ */
+export function isScaleTheoretical(entryStatus, rippleEval) {
+  return entryStatus === 'THEORETICAL' || !!(rippleEval?.theoretical && rippleEval?.activeImpact);
+}
+
+/**
+ * Formats the whisper ripple line for an active experiment without duplicating
+ * a leading "[THEORETICAL]" prefix.
+ * @param {object|null|undefined} rippleEval
+ * @param {string} [fallbackRipple='']
+ * @returns {string}
+ */
+export function formatCausalRippleText(rippleEval, fallbackRipple = '') {
+  const expBlurb = rippleEval?.activeImpact?.blurb || '';
+  if (!expBlurb) return fallbackRipple || '';
+  const label = String(rippleEval.perturbationLabel || '').trim();
+  if (!label) return expBlurb;
+  const cleanBlurb = label.startsWith('[THEORETICAL]')
+    ? expBlurb.replace(/^\[THEORETICAL\]\s*/i, '')
+    : expBlurb;
+  return `${label}: ${cleanBlurb}`;
+}

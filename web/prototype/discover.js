@@ -6,7 +6,7 @@ import {bioDiscoveryFor} from './bio-systems-rules.js';
 import {matterDiscoveryFor} from './matter-rules.js';
 import {discoverForLayer, formatWhisperAction, layerForState} from './depth-lock-rules.js';
 import {enrichDiscoveryEntry} from './scale-discovery-rules.js';
-import {CAUSAL_EXPERIMENTS, getCausalExperiment, evaluateCausalRipple, listExperimentsForScale} from './causal-experiments-rules.js';
+import {CAUSAL_EXPERIMENTS, getCausalExperiment, evaluateCausalRipple, listExperimentsForScale, isScaleTheoretical, formatCausalRippleText} from './causal-experiments-rules.js';
 
 export function initDiscover(w) {
   const root = document.createElement('aside');
@@ -24,20 +24,79 @@ export function initDiscover(w) {
   actionBtn.type = 'button';
   actionBtn.className = 'dw-dive';
   actionBtn.hidden = true;
-  head.append(titleEl, statusEl, actionBtn);
+  const expToggleBtn = document.createElement('button');
+  expToggleBtn.type = 'button';
+  expToggleBtn.className = 'dw-exp-toggle';
+  expToggleBtn.textContent = 'What-If';
+  expToggleBtn.setAttribute('aria-expanded', 'false');
+  expToggleBtn.setAttribute('aria-controls', 'dw-exp-tray');
+  expToggleBtn.setAttribute('aria-label', 'Toggle What-If causal experiments');
+  head.append(titleEl, statusEl, actionBtn, expToggleBtn);
+
+  const expTray = document.createElement('div');
+  expTray.id = 'dw-exp-tray';
+  expTray.className = 'dw-exp-tray';
+  expTray.setAttribute('role', 'group');
+  expTray.setAttribute('aria-label', 'What-If causal experiments');
+  expTray.hidden = true;
+
+  const expButtons = new Map();
+  for (const exp of CAUSAL_EXPERIMENTS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'dw-exp-pill';
+    btn.dataset.experimentId = exp.id;
+    btn.textContent = exp.perturbationLabel;
+    btn.title = exp.title;
+    btn.setAttribute('aria-pressed', 'false');
+    btn.addEventListener('click', () => {
+      toggleExperiment(exp.id);
+      setTrayOpen(false);
+    });
+    expTray.append(btn);
+    expButtons.set(exp.id, btn);
+  }
+  const expClearBtn = document.createElement('button');
+  expClearBtn.type = 'button';
+  expClearBtn.className = 'dw-exp-pill dw-exp-clear';
+  expClearBtn.textContent = 'Off';
+  expClearBtn.hidden = true;
+  expClearBtn.addEventListener('click', () => {
+    clearExperiment();
+    setTrayOpen(false);
+  });
+  expTray.append(expClearBtn);
 
   const factEl = document.createElement('p');
   factEl.className = 'dw-fact';
   const rippleEl = document.createElement('p');
   rippleEl.className = 'dw-ripple';
   rippleEl.hidden = true;
-  root.append(head, factEl, rippleEl);
+  root.append(head, expTray, factEl, rippleEl);
   document.body.append(root);
 
   let currentEntry = null;
   let inspected = null; // {entry, band}
   let activeExperimentId = null;
   let lastKey = '';
+
+  function setTrayOpen(open) {
+    expTray.hidden = !open;
+    expToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
+  expToggleBtn.addEventListener('click', () => {
+    setTrayOpen(expTray.hidden);
+  });
+
+  expTray.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      setTrayOpen(false);
+      expToggleBtn.focus?.();
+    }
+  });
 
   actionBtn.addEventListener('click', () => {
     if (inspected?.entry?.action) {
@@ -53,24 +112,36 @@ export function initDiscover(w) {
     }
   });
 
+  function syncExperimentControls(scaleRuleId) {
+    const activeExp = getCausalExperiment(activeExperimentId);
+    expToggleBtn.classList.toggle('active', !!activeExp);
+    expToggleBtn.textContent = activeExp ? 'What-If: On' : 'What-If';
+    expClearBtn.hidden = !activeExp;
+    const relevantIds = new Set(listExperimentsForScale(scaleRuleId || '').map((e) => e.id));
+    for (const [id, btn] of expButtons.entries()) {
+      const isActive = id === activeExperimentId;
+      btn.classList.toggle('active', isActive);
+      btn.classList.toggle('affects-here', relevantIds.has(id));
+      btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+    }
+  }
+
   function renderEntry(entry, isInspected) {
     currentEntry = entry;
     titleEl.textContent = entry.title;
     const rippleEval = activeExperimentId && entry.scaleRuleId
       ? evaluateCausalRipple(activeExperimentId, entry.scaleRuleId)
       : null;
-    const isTheoretical = entry.status === 'THEORETICAL' || !!rippleEval?.theoretical;
+    const isTheoretical = isScaleTheoretical(entry.status, rippleEval);
     statusEl.hidden = !isTheoretical;
     factEl.textContent = entry.fact;
-    const expBlurb = rippleEval?.activeImpact?.blurb || '';
-    const ripple = expBlurb
-      ? `${rippleEval.perturbationLabel}: ${expBlurb}`
-      : (entry.causalRipple || '');
+    const ripple = formatCausalRippleText(rippleEval, entry.causalRipple || '');
     rippleEl.textContent = ripple ? `Ripple: ${ripple}` : '';
     rippleEl.hidden = !ripple;
     const actText = formatWhisperAction(entry, isInspected);
     actionBtn.textContent = actText;
     actionBtn.hidden = !actText;
+    syncExperimentControls(entry.scaleRuleId);
   }
 
   function setExperiment(experimentId) {
@@ -87,6 +158,14 @@ export function initDiscover(w) {
     activeExperimentId = null;
     lastKey = '';
     sync();
+  }
+
+  function toggleExperiment(experimentId) {
+    if (activeExperimentId === experimentId) {
+      clearExperiment();
+      return null;
+    }
+    return setExperiment(experimentId);
   }
 
   function inspect(entry, band) {
@@ -129,6 +208,10 @@ export function initDiscover(w) {
       const activeBand = deepBandForL(L);
       if (layerId === 'quantum' && activeBand === inspected.band) {
         root.hidden = false;
+        if (lastKey === '') {
+          lastKey = `inspect:${inspected.entry.id}:${activeExperimentId || ''}`;
+          renderEntry(inspected.entry, true);
+        }
         return;
       }
       inspected = null;
@@ -164,6 +247,7 @@ export function initDiscover(w) {
     clearInspect,
     setExperiment,
     clearExperiment,
+    toggleExperiment,
     get experiments() { return CAUSAL_EXPERIMENTS; },
     get activeExperiment() { return getCausalExperiment(activeExperimentId); },
     listExperimentsForScale,

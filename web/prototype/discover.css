@@ -90,8 +90,74 @@ body.host-open.sv-open #discover-whisper {
 }
 
 #discover-whisper .dw-status[hidden],
-#discover-whisper .dw-ripple[hidden] {
+#discover-whisper .dw-ripple[hidden],
+#discover-whisper .dw-exp-tray[hidden],
+#discover-whisper .dw-exp-clear[hidden] {
   display: none;
+}
+
+#discover-whisper .dw-exp-toggle {
+  pointer-events: auto;
+  background: rgba(12, 16, 26, 0.56);
+  border: 1px solid rgba(147, 217, 255, 0.32);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font: inherit;
+  letter-spacing: 0.04em;
+  color: rgba(165, 224, 255, 0.94);
+  cursor: pointer;
+  text-shadow: inherit;
+}
+
+#discover-whisper .dw-exp-toggle.active {
+  background: rgba(120, 53, 15, 0.68);
+  border-color: rgba(251, 191, 36, 0.55);
+  color: #fde68a;
+}
+
+#discover-whisper .dw-exp-toggle:focus-visible,
+#discover-whisper .dw-exp-pill:focus-visible {
+  outline: 2px solid #93d9ff;
+  outline-offset: 2px;
+}
+
+#discover-whisper .dw-exp-tray {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+  margin: 4px 0 5px;
+  pointer-events: none;
+}
+
+#discover-whisper .dw-exp-pill {
+  pointer-events: auto;
+  background: rgba(10, 14, 24, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: rgba(226, 236, 249, 0.9);
+  cursor: pointer;
+  text-shadow: none;
+}
+
+#discover-whisper .dw-exp-pill.affects-here {
+  border-color: rgba(147, 217, 255, 0.48);
+  color: #e0f2fe;
+}
+
+#discover-whisper .dw-exp-pill.active {
+  background: rgba(120, 53, 15, 0.82);
+  border-color: rgba(251, 191, 36, 0.72);
+  color: #fef3c7;
+}
+
+#discover-whisper .dw-exp-clear {
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fecaca;
 }
 
 #discover-whisper .dw-fact {
