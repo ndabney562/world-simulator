@@ -205,11 +205,18 @@ test('13. resolveCausalScaleRungId maps live discoverForLayer->enrichDiscoveryEn
   assert.equal(runLive('body', -0.38, 'human', 'cardiovascular'), 'body');
   assert.equal(runLive('cellular', -2.55, 'human', 'cardiovascular'), 'capillary');
   assert.equal(runLive('cellular', -4.2, 'human', 'cardiovascular'), 'cell');
+  // Crossing L = -3.4 within the same cellular_capillary:<organ> scaleRuleId switches capillary <-> cell.
+  const organCapillaryEntry = {scaleRuleId: 'cellular_capillary:cardiovascular'};
+  assert.equal(mod.resolveCausalScaleRungId(organCapillaryEntry, {L: -2.55, layerId: 'cellular', matterId: 'human'}), 'capillary');
+  assert.equal(mod.resolveCausalScaleRungId(organCapillaryEntry, {L: -4.2, layerId: 'cellular', matterId: 'human'}), 'cell');
   assert.equal(runLive('cellular', -6.6, 'human', 'cardiovascular'), 'pathogen');
   assert.equal(runLive('cellular', -4.2, 'plant', 'atlas'), null);
   assert.equal(runLive('space', 11.2, 'plant', 'atlas'), 'solar');
   assert.equal(mod.resolveCausalScaleRungId({scale: 'molecular'}, {matterId: 'human'}), 'dna');
   assert.equal(mod.resolveCausalScaleRungId({scale: 'molecular'}, {matterId: 'plant'}), null);
+  // Micro/quantum branches reject non-human matter even if layerId is earth/cached.
+  assert.equal(mod.resolveCausalScaleRungId({scale: 'molecular'}, {layerId: 'earth', matterId: 'plant'}), null);
+  assert.equal(mod.resolveCausalScaleRungId(organCapillaryEntry, {L: -4.2, layerId: 'earth', matterId: 'plant'}), null);
   assert.equal(mod.resolveCausalScaleRungId({scaleRuleId: 'earth_orbit'}, {matterId: 'human'}), 'planet');
   assert.equal(mod.resolveCausalScaleRungId({scale: 'planck'}, {matterId: 'human'}), 'planck');
   assert.equal(mod.resolveCausalScaleRungId(null), null);
@@ -222,7 +229,9 @@ test('13. resolveCausalScaleRungId maps live discoverForLayer->enrichDiscoveryEn
       && discoverJs.includes('isModalOpen')
       && discoverJs.includes('hasBlockingOverlay')
       && discoverJs.includes('lastLayerId')
-      && discoverJs.includes('resolveCausalScaleRungId'),
-    'discover.js should guard Escape capture by visibility/modals/overlays and pass layerId for scale rung resolution'
+      && discoverJs.includes('resolveCausalScaleRungId')
+      && discoverJs.includes("${causalRungId || ''}")
+      && discoverJs.includes("layerId: 'quantum'"),
+    'discover.js should guard Escape capture, include causalRungId in sync key, and pass quantum layerId in inspect()'
   );
 });

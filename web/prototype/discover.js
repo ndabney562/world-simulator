@@ -161,10 +161,10 @@ export function initDiscover(w) {
     return {L: lastL, layerId: lastLayerId, matterId: w.micro?.matter || 'human'};
   }
 
-  function renderEntry(entry, isInspected) {
+  function renderEntry(entry, isInspected, ctxOverride) {
     currentEntry = entry;
     titleEl.textContent = entry.title;
-    const causalRungId = resolveCausalScaleRungId(entry, currentCausalCtx());
+    const causalRungId = resolveCausalScaleRungId(entry, ctxOverride || currentCausalCtx());
     const rippleEval = activeExperimentId && causalRungId
       ? evaluateCausalRipple(activeExperimentId, causalRungId)
       : null;
@@ -209,7 +209,7 @@ export function initDiscover(w) {
       clearInspect();
       return;
     }
-    const ctx = currentCausalCtx();
+    const ctx = {...currentCausalCtx(), layerId: 'quantum'};
     const resolvedRung = resolveCausalScaleRungId(entry, ctx)
       || (ctx.matterId === 'human' && band === 'planck' ? 'planck' : undefined);
     const normalized = {
@@ -220,7 +220,7 @@ export function initDiscover(w) {
     inspected = {entry: normalized, band};
     lastKey = `inspect:${normalized.id}:${activeExperimentId || ''}`;
     root.hidden = false;
-    renderEntry(normalized, true);
+    renderEntry(normalized, true, ctx);
   }
 
   function clearInspect() {
@@ -278,7 +278,8 @@ export function initDiscover(w) {
       matterDiscoveryFor,
     });
     const entry = enrichDiscoveryEntry(baseEntry, {layerId, L, matterId, bioSystemId});
-    const key = `${layerId}:${entry.id}:${entry.scaleRuleId || ''}:${entry.status || ''}:${entry.diveLabel || ''}:${activeExperimentId || ''}`;
+    const causalRungId = resolveCausalScaleRungId(entry, currentCausalCtx());
+    const key = `${layerId}:${entry.id}:${entry.scaleRuleId || ''}:${causalRungId || ''}:${entry.status || ''}:${entry.diveLabel || ''}:${activeExperimentId || ''}`;
     root.hidden = false;
     if (key === lastKey) return;
     lastKey = key;

@@ -363,28 +363,37 @@ const INSPECT_SCALE_TO_RUNG = Object.freeze({
 });
 
 const MATTER_ISOLATED_LAYERS = new Set(['body', 'cellular', 'quantum']);
+const MICRO_QUANTUM_RUNGS = new Set([
+  'body', 'capillary', 'cell', 'pathogen', 'dna', 'atom', 'nucleus', 'proton', 'planck',
+]);
 
 /**
  * Resolves a canonical SCALE_LADDER rung ID from a discovery or 3D-inspect entry
  * (supporting inspect targets, live human organ subviews across Body/Cellular,
- * and earth_orbit, while keeping non-human matter isolated in micro/quantum layers).
+ * and earth_orbit, while keeping non-human matter isolated in micro/quantum layers
+ * and micro/quantum rung branches).
  * @param {object|null|undefined} entry
  * @param {{L?: number, layerId?: string, matterId?: string}} [ctx]
  * @returns {string|null}
  */
 export function resolveCausalScaleRungId(entry, ctx = {}) {
   if (!entry || typeof entry !== 'object') return null;
+  const isNonHuman = !!(ctx?.matterId && ctx.matterId !== 'human');
   const isMatterLayer = !ctx?.layerId || MATTER_ISOLATED_LAYERS.has(ctx.layerId);
-  if (isMatterLayer && ctx?.matterId && ctx.matterId !== 'human') return null;
+  if (isMatterLayer && isNonHuman) return null;
   const ruleId = typeof entry.scaleRuleId === 'string' ? entry.scaleRuleId : '';
   if (ruleId) {
-    if (STOP_BY_ID[ruleId]) return ruleId;
+    if (STOP_BY_ID[ruleId]) {
+      return isNonHuman && MICRO_QUANTUM_RUNGS.has(ruleId) ? null : ruleId;
+    }
     if (ruleId === 'earth_orbit') return 'planet';
-    if (ruleId === 'pathogen_scale') return 'pathogen';
+    if (ruleId === 'pathogen_scale') return isNonHuman ? null : 'pathogen';
     if (ruleId.startsWith('cellular_capillary:')) {
+      if (isNonHuman) return null;
       return Number.isFinite(ctx?.L) && ctx.L < -3.4 ? 'cell' : 'capillary';
     }
     if (ruleId.startsWith('bio:')) {
+      if (isNonHuman) return null;
       if (ruleId.endsWith(':cell')) return 'cell';
       if (ruleId.endsWith(':macro')) return 'body';
     }
@@ -392,7 +401,7 @@ export function resolveCausalScaleRungId(entry, ctx = {}) {
   }
   const inspectScale = typeof entry.scale === 'string' ? entry.scale : '';
   if (inspectScale && INSPECT_SCALE_TO_RUNG[inspectScale]) {
-    return INSPECT_SCALE_TO_RUNG[inspectScale];
+    return isNonHuman ? null : INSPECT_SCALE_TO_RUNG[inspectScale];
   }
   return null;
 }
