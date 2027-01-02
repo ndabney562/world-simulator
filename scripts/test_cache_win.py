@@ -25,11 +25,13 @@ class CacheWinContractTest(unittest.TestCase):
 
         self.assertIn("uses: Swatinem/rust-cache@v2", rust_job)
         self.assertIn('shared-key: "ws-rust-core"', rust_job)
+        self.assertNotIn("save-if: false", rust_job)
         self.assertNotIn("lookup-only: true", rust_job)
 
         self.assertIn("uses: Swatinem/rust-cache@v2", week_job)
         self.assertIn('shared-key: "ws-rust-core"', week_job)
-        self.assertIn("lookup-only: true", week_job)
+        self.assertIn("save-if: false", week_job)
+        self.assertNotIn("lookup-only: true", week_job)
 
     def test_ci_rustup_toolchain_cache_with_verification_and_distinct_keys(self):
         text = CI_YML.read_text(encoding="utf-8")

@@ -46,6 +46,8 @@ var _http: HTTPRequest
 var _http_tile := Vector2i(-2, -2)   # the tile being fetched: (-1, -1) the TileJSON, (-2, -2) none
 var _osm_url := ""
 var _osm_cache_dir := OsmTiles.CACHE
+var _osm_disk_trimmed_once := false
+var _osm_disk_lru: Dictionary = {}
 var _osm_url_from_cache := false
 var _osm_url_refreshed := false
 var _osm_disk_writes := OSM_DISK_TRIM_EVERY - 1
@@ -873,10 +875,14 @@ func _osm_pump(l: float) -> void:
 ## Queues the first cached tile of need for the decoder, or starts downloading the first missing one
 ## (while a download is in flight, cached tiles further on still go to the decoder).
 func _osm_queue(need: Array) -> void:
+	if not _osm_disk_trimmed_once:
+		_osm_disk_trimmed_once = true
+		_osm_disk_evict()
 	for t in need:
 		if osm.has(t) or osm_bad.has(t) or t == _http_tile or _dec_queue.any(func(e): return e[0] == t): continue
 		var path := _osm_cache_path(t)
 		if FileAccess.file_exists(path):
+			_osm_disk_lru[path.get_file()] = int(Time.get_unix_time_from_system())
 			_dec_queue.append([t, FileAccess.get_file_as_bytes(path)]); return
 		if _osm_off: continue   # no map service this run: cached tiles only
 		if _http_tile == Vector2i(-2, -2): _fetch(t); return
@@ -965,7 +971,8 @@ func _osm_disk_evict(max_files: int = OSM_DISK_MAX_FILES, max_bytes: int = OSM_D
 		var sz := FileAccess.get_size(full)
 		if sz < 0: sz = 0
 		var mtime := FileAccess.get_modified_time(full)
-		entries.append({"path": full, "fname": fname, "mtime": mtime, "size": sz, "tile": _tile_from_pbf_name(fname)})
+		var recency := maxi(mtime, int(_osm_disk_lru.get(fname, 0)))
+		entries.append({"path": full, "fname": fname, "mtime": recency, "size": sz, "tile": _tile_from_pbf_name(fname)})
 		total_files += 1
 		total_bytes += sz
 	dir.list_dir_end()
@@ -984,6 +991,7 @@ func _osm_disk_evict(max_files: int = OSM_DISK_MAX_FILES, max_bytes: int = OSM_D
 		var tile: Variant = e["tile"]
 		if tile != null and protected.has(tile): continue
 		if DirAccess.remove_absolute(ProjectSettings.globalize_path(e["path"])) == OK:
+			_osm_disk_lru.erase(e["fname"])
 			total_files -= 1
 			total_bytes -= int(e["size"])
 			evicted += 1

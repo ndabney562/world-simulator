@@ -203,7 +203,7 @@ jobs:
         with:
           workspaces: core
           shared-key: "ws-rust-core"
-          lookup-only: true
+          save-if: false
       - name: Week-long camera scan
         shell: bash
         run: |
