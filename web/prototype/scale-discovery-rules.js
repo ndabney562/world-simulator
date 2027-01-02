@@ -204,11 +204,15 @@ export function enrichDiscoveryEntry(baseEntry, {
       scaleRuleId: baseEntry.id || '',
     };
   }
-  const scaleRule = scaleDiscoveryFor(layerId, L);
-  const isTheoretical = scaleRule.id === 'planck' && Number.isFinite(L) && L <= -31.0;
+  const rawRule = scaleDiscoveryFor(layerId, L);
+  const isTheoretical = rawRule.id === 'planck' && Number.isFinite(L) && L <= -31.0;
+  const scaleRule = (rawRule.id === 'planck' && !isTheoretical)
+    ? (scaleDiscoveryById('proton') || rawRule)
+    : rawRule;
+  const preserveFact = baseEntry.id === 'street_district' && !!baseEntry.fact;
   return {
     ...baseEntry,
-    fact: scaleRule.discoveryFact || baseEntry.fact,
+    fact: preserveFact ? baseEntry.fact : (scaleRule.discoveryFact || baseEntry.fact),
     status: baseEntry.status || (isTheoretical ? 'THEORETICAL' : 'OBSERVED'),
     causalRipple: baseEntry.causalRipple || scaleRule.causalRippleTooltip,
     scaleRuleId: scaleRule.id,
