@@ -6,6 +6,7 @@ body.biome-flyer-open #dock,
 body.biome-flyer-open #ruler,
 body.biome-flyer-open #next,
 body.biome-flyer-open #discover-whisper,
+body.biome-flyer-open #what-if-dock,
 body.biome-flyer-open #host-card,
 body.biome-flyer-open #resident {
   display: none !important;
