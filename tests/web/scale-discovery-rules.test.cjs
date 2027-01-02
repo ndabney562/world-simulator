@@ -7,10 +7,14 @@ const { pathToFileURL } = require('node:url');
 const ROOT = path.resolve(__dirname, '..', '..');
 let rulesMod;
 let ladderMod;
+let depthLockMod;
+let deepScalesMod;
 
 test.before(async () => {
   rulesMod = await import(pathToFileURL(path.join(ROOT, 'web/prototype/scale-discovery-rules.js')).href);
   ladderMod = await import(pathToFileURL(path.join(ROOT, 'web/prototype/scale-ladder-rules.js')).href);
+  depthLockMod = await import(pathToFileURL(path.join(ROOT, 'web/prototype/depth-lock-rules.js')).href);
+  deepScalesMod = await import(pathToFileURL(path.join(ROOT, 'web/prototype/deep-scales-rules.js')).href);
 });
 
 test('SCALE_DISCOVERY_RULES aligns 1-to-1 with all 17 SCALE_LADDER stops with descending L and concise copy', () => {
@@ -74,19 +78,58 @@ test('enrichDiscoveryEntry surfaces 17-scale facts & ripples while preserving cu
   assert.equal(orbit.fact, 'High above Earth.');
   assert.equal(orbit.causalRipple, '');
 
-  // THEORETICAL badge activates only in the Planck regime (L <= -31), not at -25
+  // Street district keeps its own living-street fact while attaching the street causal ripple
+  const streetBase = depthLockMod.discoverForLayer({
+    layerId: 'earth',
+    L: 2.4,
+    streetActive: true,
+    discoverForL: deepScalesMod.discoverForL,
+  });
+  assert.equal(streetBase.id, 'street_district');
+  const street = rulesMod.enrichDiscoveryEntry(streetBase, {layerId: 'earth', L: 2.4});
+  assert.equal(street.fact, streetBase.fact);
+  assert.equal(street.causalRipple, rulesMod.scaleDiscoveryById('street').causalRippleTooltip);
+  assert.equal(street.status, 'OBSERVED');
+  assert.equal(street.scaleRuleId, 'street');
+
+  // THEORETICAL badge and Planck copy activate only in the Planck regime (L <= -31), not at -25 or -30.9
   const midDesert = rulesMod.enrichDiscoveryEntry({id: 'proton', title: 'PROTON', fact: 'x'}, {layerId: 'quantum', L: -25.0});
   assert.equal(midDesert.status, 'OBSERVED');
+  assert.equal(midDesert.scaleRuleId, 'proton');
+  assert.ok(!midDesert.fact.includes('[THEORETICAL]'));
+  assert.ok(!midDesert.causalRipple.includes('[THEORETICAL]'));
+
+  const justAbovePlanck = rulesMod.enrichDiscoveryEntry({id: 'proton', title: 'PROTON', fact: 'x'}, {layerId: 'quantum', L: -30.9});
+  assert.equal(justAbovePlanck.status, 'OBSERVED');
+  assert.equal(justAbovePlanck.scaleRuleId, 'proton');
+
+  const atPlanckThreshold = rulesMod.enrichDiscoveryEntry({id: 'planck', title: 'PLANCK', fact: 'x'}, {layerId: 'quantum', L: -31.0});
+  assert.equal(atPlanckThreshold.status, 'THEORETICAL');
+  assert.equal(atPlanckThreshold.scaleRuleId, 'planck');
+
   const planck = rulesMod.enrichDiscoveryEntry({id: 'planck', title: 'PLANCK', fact: 'x'}, {layerId: 'quantum', L: -34.8});
   assert.equal(planck.status, 'THEORETICAL');
   assert.ok(planck.fact.includes('[THEORETICAL]'));
+
+  // Defensive edge cases: null entry, non-finite L, pre-existing ripple/status, unknown scaleDiscoveryById
+  assert.equal(rulesMod.enrichDiscoveryEntry(null, {layerId: 'earth', L: 2.4}), null);
+  assert.equal(rulesMod.scaleDiscoveryById('does_not_exist'), null);
+  const customPreset = rulesMod.enrichDiscoveryEntry(
+    {id: 'custom', title: 'CUSTOM', fact: 'base', status: 'CUSTOM_STATUS', causalRipple: 'Custom ripple.'},
+    {layerId: 'earth', L: Number.NaN}
+  );
+  assert.equal(customPreset.status, 'CUSTOM_STATUS');
+  assert.equal(customPreset.causalRipple, 'Custom ripple.');
+  assert.equal(customPreset.scaleRuleId, 'planet');
 });
 
-test('discover.js, discover.css, and style.css wire causal ripples, THEORETICAL badge, and mobile warp-cue clearance', () => {
+test('discover.js, discover.css, hud.css, and style.css wire causal ripples, THEORETICAL badge, keyboard focus-visible, and mobile warp-cue clearance', () => {
   const discoverJs = fs.readFileSync(path.join(ROOT, 'web/prototype/discover.js'), 'utf8');
   const discoverCss = fs.readFileSync(path.join(ROOT, 'web/prototype/discover.css'), 'utf8');
+  const hudCss = fs.readFileSync(path.join(ROOT, 'web/prototype/hud.css'), 'utf8');
   const styleCss = fs.readFileSync(path.join(ROOT, 'web/prototype/style.css'), 'utf8');
   assert.ok(discoverJs.includes('enrichDiscoveryEntry') && discoverJs.includes('dw-status') && discoverJs.includes('dw-ripple'), 'discover.js should wire enrichDiscoveryEntry, status badge, and causal ripple line');
   assert.ok(discoverCss.includes('.dw-status') && discoverCss.includes('.dw-ripple'), 'discover.css should style .dw-status and .dw-ripple');
+  assert.ok(hudCss.includes('.sp-step-btn:focus-visible') && hudCss.includes('outline:'), 'hud.css should style keyboard :focus-visible ring on .sp-step-btn');
   assert.ok(styleCss.includes('@media (max-width:600px){#scale-warp-cue{top:calc(var(--top,12px) + 158px)}}'), 'style.css should offset #scale-warp-cue below mobile status & bio bars on narrow screens');
 });

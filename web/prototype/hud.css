@@ -548,6 +548,11 @@ body.hud .mark.near:not(.key)::after { content: none; }
   background: rgba(102, 209, 255, 0.16);
   border-color: var(--accent-line);
 }
+.sp-step-btn:focus-visible {
+  outline: 2px solid var(--accent-line, #66d1ff);
+  outline-offset: 2px;
+  background: rgba(102, 209, 255, 0.16);
+}
 .sp-step-btn:disabled {
   opacity: 0.35;
   cursor: default;
