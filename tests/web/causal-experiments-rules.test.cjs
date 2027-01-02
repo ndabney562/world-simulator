@@ -186,20 +186,40 @@ test('12. formatCausalRippleText never duplicates [THEORETICAL] prefix and falls
   assert.equal(mod.formatCausalRippleText(null, ''), '');
 });
 
-test('13. resolveCausalScaleRungId maps inspect targets, human organ subviews, and earth_orbit while isolating non-human matter', () => {
-  assert.equal(mod.resolveCausalScaleRungId({scaleRuleId: 'planet'}), 'planet');
-  assert.equal(mod.resolveCausalScaleRungId({scaleRuleId: 'earth_orbit'}), 'planet');
-  assert.equal(mod.resolveCausalScaleRungId({scaleRuleId: 'bio:cardiovascular:macro'}), 'body');
-  assert.equal(mod.resolveCausalScaleRungId({scaleRuleId: 'bio:cardiovascular:cell'}), 'cell');
-  assert.equal(mod.resolveCausalScaleRungId({scaleRuleId: 'matter:water'}), null);
-  assert.equal(mod.resolveCausalScaleRungId({scale: 'molecular'}), 'dna');
-  assert.equal(mod.resolveCausalScaleRungId({scale: 'atomic'}), 'atom');
-  assert.equal(mod.resolveCausalScaleRungId({scale: 'planck'}), 'planck');
+test('13. resolveCausalScaleRungId maps live discoverForLayer->enrichDiscoveryEntry organ/cellular/inspect entries and isolates non-human matter', async () => {
+  const {discoverForLayer} = await import(pathToFileURL(path.join(ROOT, 'web/prototype/depth-lock-rules.js')).href);
+  const {discoverForL} = await import(pathToFileURL(path.join(ROOT, 'web/prototype/deep-scales-rules.js')).href);
+  const {bioDiscoveryFor} = await import(pathToFileURL(path.join(ROOT, 'web/prototype/bio-systems-rules.js')).href);
+  const {matterDiscoveryFor} = await import(pathToFileURL(path.join(ROOT, 'web/prototype/matter-rules.js')).href);
+  const {enrichDiscoveryEntry} = await import(pathToFileURL(path.join(ROOT, 'web/prototype/scale-discovery-rules.js')).href);
+
+  const runLive = (layerId, L, matterId, bioSystemId) => {
+    const base = discoverForLayer({
+      layerId, L, matterId, bioSystemId, streetActive: false, personFollowing: false,
+      discoverForL, bioDiscoveryFor, matterDiscoveryFor,
+    });
+    const enriched = enrichDiscoveryEntry(base, {layerId, L, matterId, bioSystemId});
+    return mod.resolveCausalScaleRungId(enriched, {L, matterId});
+  };
+
+  assert.equal(runLive('body', -0.38, 'human', 'cardiovascular'), 'body');
+  assert.equal(runLive('cellular', -2.55, 'human', 'cardiovascular'), 'capillary');
+  assert.equal(runLive('cellular', -4.2, 'human', 'cardiovascular'), 'cell');
+  assert.equal(runLive('cellular', -6.6, 'human', 'cardiovascular'), 'pathogen');
+  assert.equal(runLive('cellular', -4.2, 'plant', 'atlas'), null);
+  assert.equal(mod.resolveCausalScaleRungId({scale: 'molecular'}, {matterId: 'human'}), 'dna');
+  assert.equal(mod.resolveCausalScaleRungId({scale: 'molecular'}, {matterId: 'plant'}), null);
+  assert.equal(mod.resolveCausalScaleRungId({scaleRuleId: 'earth_orbit'}, {matterId: 'human'}), 'planet');
+  assert.equal(mod.resolveCausalScaleRungId({scale: 'planck'}, {matterId: 'human'}), 'planck');
   assert.equal(mod.resolveCausalScaleRungId(null), null);
 
   const discoverJs = fs.readFileSync(path.join(ROOT, 'web/prototype/discover.js'), 'utf8');
   assert.ok(
-    discoverJs.includes("window.addEventListener('keydown'") && discoverJs.includes('stopImmediatePropagation') && discoverJs.includes('resolveCausalScaleRungId'),
-    'discover.js should capture Escape on window before app.js stepOut and normalize inspect/organ rung IDs'
+    discoverJs.includes("window.addEventListener('keydown'")
+      && discoverJs.includes('stopImmediatePropagation')
+      && discoverJs.includes('isWhisperVisible')
+      && discoverJs.includes('hasBlockingOverlay')
+      && discoverJs.includes('resolveCausalScaleRungId'),
+    'discover.js should guard Escape capture by visibility/overlays and normalize live inspect/organ rung IDs'
   );
 });

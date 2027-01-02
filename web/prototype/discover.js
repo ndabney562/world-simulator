@@ -79,10 +79,24 @@ export function initDiscover(w) {
   let inspected = null; // {entry, band}
   let activeExperimentId = null;
   let lastKey = '';
+  let lastL = 2.4;
 
   function setTrayOpen(open) {
     expTray.hidden = !open;
     expToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
+  function isWhisperVisible() {
+    if (root.hidden) return false;
+    if (typeof getComputedStyle === 'function') {
+      return getComputedStyle(root).display !== 'none';
+    }
+    return true;
+  }
+
+  function hasBlockingOverlay() {
+    return !document.getElementById('scale-popover')?.hidden
+      || !!document.body?.classList?.contains('biome-flyer-open');
   }
 
   expToggleBtn.addEventListener('click', () => {
@@ -91,12 +105,13 @@ export function initDiscover(w) {
 
   if (typeof window !== 'undefined') {
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !expTray.hidden && !root.hidden) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        setTrayOpen(false);
-        expToggleBtn.focus?.();
-      }
+      if (e.key !== 'Escape' || expTray.hidden || !isWhisperVisible() || hasBlockingOverlay()) return;
+      const t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setTrayOpen(false);
+      expToggleBtn.focus?.();
     }, true);
   }
 
@@ -128,10 +143,14 @@ export function initDiscover(w) {
     }
   }
 
+  function currentCausalCtx() {
+    return {L: lastL, matterId: w.micro?.matter || 'human'};
+  }
+
   function renderEntry(entry, isInspected) {
     currentEntry = entry;
     titleEl.textContent = entry.title;
-    const causalRungId = resolveCausalScaleRungId(entry);
+    const causalRungId = resolveCausalScaleRungId(entry, currentCausalCtx());
     const rippleEval = activeExperimentId && causalRungId
       ? evaluateCausalRipple(activeExperimentId, causalRungId)
       : null;
@@ -153,7 +172,7 @@ export function initDiscover(w) {
     activeExperimentId = exp.id;
     lastKey = '';
     sync();
-    return evaluateCausalRipple(exp.id, resolveCausalScaleRungId(currentEntry) || '');
+    return evaluateCausalRipple(exp.id, resolveCausalScaleRungId(currentEntry, currentCausalCtx()) || '');
   }
 
   function clearExperiment() {
@@ -176,9 +195,12 @@ export function initDiscover(w) {
       clearInspect();
       return;
     }
+    const ctx = currentCausalCtx();
+    const resolvedRung = resolveCausalScaleRungId(entry, ctx)
+      || (ctx.matterId === 'human' && band === 'planck' ? 'planck' : undefined);
     const normalized = {
       ...entry,
-      scaleRuleId: resolveCausalScaleRungId(entry) || entry.scaleRuleId || (band === 'planck' ? 'planck' : undefined),
+      scaleRuleId: resolvedRung || entry.scaleRuleId,
       status: entry.status || (entry.scale === 'planck' || band === 'planck' ? 'THEORETICAL' : undefined),
     };
     inspected = {entry: normalized, band};
@@ -207,6 +229,10 @@ export function initDiscover(w) {
     const readout = document.getElementById('readout');
     const L = Number(readout?.dataset?.l ?? 2.4);
     if (!Number.isFinite(L)) return;
+    lastL = L;
+    if (!expTray.hidden && (!isWhisperVisible() || hasBlockingOverlay())) {
+      setTrayOpen(false);
+    }
     const layerId = w.depthLayer?.() || readout?.dataset?.layer || layerForState({
       spaceActive: !!w.space?.active,
       microActive: !!w.micro?.active,

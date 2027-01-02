@@ -364,17 +364,23 @@ const INSPECT_SCALE_TO_RUNG = Object.freeze({
 
 /**
  * Resolves a canonical SCALE_LADDER rung ID from a discovery or 3D-inspect entry
- * (supporting inspect targets, human organ subviews, and earth_orbit, while keeping
- * non-human matter isolated from human-only physiology ripples).
+ * (supporting inspect targets, live human organ subviews across Body/Cellular,
+ * and earth_orbit, while keeping non-human matter isolated from human-only ripples).
  * @param {object|null|undefined} entry
+ * @param {{L?: number, matterId?: string}} [ctx]
  * @returns {string|null}
  */
-export function resolveCausalScaleRungId(entry) {
+export function resolveCausalScaleRungId(entry, ctx = {}) {
   if (!entry || typeof entry !== 'object') return null;
+  if (ctx?.matterId && ctx.matterId !== 'human') return null;
   const ruleId = typeof entry.scaleRuleId === 'string' ? entry.scaleRuleId : '';
   if (ruleId) {
     if (STOP_BY_ID[ruleId]) return ruleId;
     if (ruleId === 'earth_orbit') return 'planet';
+    if (ruleId === 'pathogen_scale') return 'pathogen';
+    if (ruleId.startsWith('cellular_capillary:')) {
+      return Number.isFinite(ctx?.L) && ctx.L < -3.4 ? 'cell' : 'capillary';
+    }
     if (ruleId.startsWith('bio:')) {
       if (ruleId.endsWith(':cell')) return 'cell';
       if (ruleId.endsWith(':macro')) return 'body';

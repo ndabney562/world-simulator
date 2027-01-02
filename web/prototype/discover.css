@@ -191,6 +191,7 @@ body.host-open.sv-open #discover-whisper {
     align-items: center;
     gap: 4px 8px;
   }
+  #discover-whisper .dw-dive,
   #discover-whisper .dw-exp-toggle,
   #discover-whisper .dw-exp-pill {
     min-height: 30px;
