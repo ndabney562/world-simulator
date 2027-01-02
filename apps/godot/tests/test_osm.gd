@@ -579,11 +579,15 @@ func _initialize() -> void:
 	if had_h: var fh := FileAccess.open(hpath, FileAccess.WRITE); fh.store_buffer(keep_h); fh.close()
 	else: DirAccess.remove_absolute(hpath)
 	var off0: bool = city._osm_off; var url0: String = city._osm_url
+	var tj_real := ProjectSettings.globalize_path(OsmTiles.CACHE.path_join("tilejson.json"))
+	var had_tj := FileAccess.file_exists(tj_real); var keep_tj := FileAccess.get_file_as_string(tj_real) if had_tj else ""
 	city._osm_off = false; city._http_tile = Vector2i(-1, -1); city._on_http(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), "{\"tiles\": []}".to_utf8_buffer())
 	check(city._osm_off, "a TileJSON with no tiles turns the map off")
 	city._osm_off = false; city._http_tile = Vector2i(-1, -1); city._on_http(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), "{\"tiles\": [\"https://t/{z}/{x}/{y}.pbf\"]}".to_utf8_buffer())
 	check(not city._osm_off and city._osm_url == "https://t/{z}/{x}/{y}.pbf", "a TileJSON gives the tile address")
 	city._osm_off = off0; city._osm_url = url0
+	if had_tj: var ftj := FileAccess.open(tj_real, FileAccess.WRITE); ftj.store_string(keep_tj); ftj.close()
+	elif FileAccess.file_exists(tj_real): DirAccess.remove_absolute(tj_real)
 	# A big park whose first corner is far off still plants trees at the street inside it.
 	check(City2.park_near(Rect2(Vector2(-3000, -3000), Vector2(6000, 6000)), Vector2.ZERO) and not City2.park_near(Rect2(Vector2(5000, 5000), Vector2(10, 10)), Vector2.ZERO), "a park counts by its whole area")
 	# A held dive that moves to another spot waits for the new spot's map, not the old one's.
@@ -614,6 +618,73 @@ func _initialize() -> void:
 	for nt in City2.osm_need(city.built_anchor): city.osm[nt] = {}
 	city._osm_evict()
 	check(city.osm.size() <= city.osm_cap() and city.osm_cap() < 60 and City2.osm_need(city.built_anchor).all(func(nt): return city.osm.has(nt)), "decoded tiles are capped (%d), the drawn city's kept" % city.osm.size())
+	# 24h TileJSON disk cache + stale CDN URL invalidation + bounded LRU user://osm/*.pbf cache.
+	var tdir := "user://osm_test_%d" % Time.get_ticks_usec()
+	var tdir_abs := ProjectSettings.globalize_path(tdir)
+	DirAccess.make_dir_recursive_absolute(tdir_abs)
+	var tj_path := tdir.path_join(City2.OSM_TILEJSON_FILE)
+	var now_u := 1700000000
+	City2.write_tilejson_cache(tj_path, "https://cdn.example/{z}/{x}/{y}.pbf", now_u)
+	check(City2.read_tilejson_cache(tj_path, now_u + 100) == "https://cdn.example/{z}/{x}/{y}.pbf", "fresh tilejson.json (<24h) with https + {z}/{x}/{y} is accepted")
+	check(City2.read_tilejson_cache(tj_path, now_u + 86400) == "", "expired tilejson.json (>=24h) is rejected")
+	City2.write_tilejson_cache(tj_path, "http://insecure/{z}/{x}/{y}.pbf", now_u)
+	check(City2.read_tilejson_cache(tj_path, now_u + 10) == "https://cdn.example/{z}/{x}/{y}.pbf", "non-https tilejson URL is rejected and not overwritten")
+	var fbad := FileAccess.open(tj_path, FileAccess.WRITE); fbad.store_string(JSON.stringify({"url": "https://cdn.example/{z}/{x}.pbf", "fetched_at": now_u})); fbad.close()
+	check(City2.read_tilejson_cache(tj_path, now_u + 10) == "", "tilejson URL missing {y} is rejected")
+	City2.write_tilejson_cache(tj_path, "https://cdn.example/{z}/{x}/{y}.pbf", now_u)
+	var keep_dir: String = city._osm_cache_dir
+	city._osm_cache_dir = tdir
+	city._osm_url = ""; city._osm_url_from_cache = false; city._osm_url_refreshed = false; city._osm_off = false
+	city._load_tilejson_cache(now_u + 60)
+	check(city._osm_url == "https://cdn.example/{z}/{x}/{y}.pbf" and city._osm_url_from_cache and not city._osm_url_refreshed, "startup loader marks _osm_url as loaded from cache")
+	for scode in [401, 403, 404, 410]:
+		City2.write_tilejson_cache(tj_path, "https://stale.example/{z}/{x}/{y}.pbf", now_u)
+		city._load_tilejson_cache(now_u + 60)
+		var st_tile := Vector2i(77, scode)
+		city.osm_bad.erase(st_tile); city._osm_off = false; city._http_tile = st_tile
+		city._on_http(HTTPRequest.RESULT_SUCCESS, scode, PackedStringArray(), PackedByteArray())
+		check(not FileAccess.file_exists(tj_path) and city._osm_url == "" and not city._osm_url_from_cache and city._osm_url_refreshed and not city.osm_bad.has(st_tile), "HTTP %d invalidates cached tilejson.json once" % scode)
+	# A second 404 after already refreshing once this session does not loop or clear again.
+	city._osm_url = "https://fresh.example/{z}/{x}/{y}.pbf"; city._osm_url_from_cache = false; city._osm_url_refreshed = true
+	var st2 := Vector2i(78, 404)
+	city.osm_bad.erase(st2); city._http_tile = st2
+	city._on_http(HTTPRequest.RESULT_SUCCESS, 404, PackedStringArray(), PackedByteArray())
+	check(city.osm_bad.has(st2) and city._osm_url == "https://fresh.example/{z}/{x}/{y}.pbf", "tile failure after session refresh marks osm_bad without infinite refresh")
+	# Bounded LRU disk cache on *.pbf only; skips active & queued tiles; preserves tilejson.json and non-.pbf files.
+	check(City2.OSM_DISK_MAX_FILES == 250 and City2.OSM_DISK_MAX_BYTES == 64 * 1024 * 1024, "OSM disk caps match 250 files / 64 MiB")
+	City2.write_tilejson_cache(tj_path, "https://keep.example/{z}/{x}/{y}.pbf", now_u)
+	var note_path := tdir.path_join("notes.txt")
+	var fn := FileAccess.open(note_path, FileAccess.WRITE); fn.store_string("keep"); fn.close()
+	var active_tiles: Dictionary = city._osm_active()
+	var active_t: Vector2i = active_tiles.keys()[0] if not active_tiles.is_empty() else Vector2i(0, 0)
+	var queued_t := Vector2i(9001, 9001)
+	city._dec_queue.clear(); city._dec_queue.append([queued_t, PackedByteArray([1])])
+	# Write in reverse tile order with strictly increasing mtimes so mtime (not filename) governs eviction.
+	var lru_tiles := [active_t, queued_t, Vector2i(9005, 4), Vector2i(9004, 3), Vector2i(9003, 2), Vector2i(9002, 1)]
+	for idx in lru_tiles.size():
+		var pbf: String = city._osm_cache_path(lru_tiles[idx])
+		var fp := FileAccess.open(pbf, FileAccess.WRITE)
+		var buf := PackedByteArray(); buf.resize(512); fp.store_buffer(buf); fp.close()
+		OS.execute("touch", ["-t", "2026010100%02d" % idx, ProjectSettings.globalize_path(pbf)])
+	var ev_count: int = city._osm_disk_evict(3, 1024 * 1024)
+	check(ev_count == 3, "disk eviction trims 6 pbfs down to cap 3 (evicted %d)" % ev_count)
+	check(FileAccess.file_exists(tj_path) and FileAccess.file_exists(note_path), "disk eviction never deletes tilejson.json or non-.pbf files")
+	check(FileAccess.file_exists(city._osm_cache_path(active_t)) and FileAccess.file_exists(city._osm_cache_path(queued_t)), "disk eviction skips tiles in _osm_active() and _dec_queue")
+	check(not FileAccess.file_exists(city._osm_cache_path(Vector2i(9005, 4))) and not FileAccess.file_exists(city._osm_cache_path(Vector2i(9004, 3))) and not FileAccess.file_exists(city._osm_cache_path(Vector2i(9003, 2))) and FileAccess.file_exists(city._osm_cache_path(Vector2i(9002, 1))), "disk eviction removes oldest mtime unprotected pbfs first")
+	# Byte cap check: 3 remaining files * 512 B = 1536 B; capping at 1100 B evicts oldest unprotected (9002, 1).
+	var ev_bytes: int = city._osm_disk_evict(250, 1100)
+	check(ev_bytes == 1 and not FileAccess.file_exists(city._osm_cache_path(Vector2i(9002, 1))) and FileAccess.file_exists(city._osm_cache_path(active_t)) and FileAccess.file_exists(city._osm_cache_path(queued_t)), "disk eviction enforces byte cap while protecting active/queued tiles")
+	# Clean up isolated test cache dir
+	var dclean := DirAccess.open(tdir_abs)
+	if dclean:
+		dclean.list_dir_begin()
+		while true:
+			var df := dclean.get_next()
+			if df == "": break
+			if not dclean.current_is_dir(): DirAccess.remove_absolute(tdir_abs.path_join(df))
+		dclean.list_dir_end()
+		DirAccess.remove_absolute(tdir_abs)
+	city._dec_queue.clear(); city._osm_cache_dir = keep_dir
 	if city._task >= 0:
 		for i in 600:
 			await process_frame
