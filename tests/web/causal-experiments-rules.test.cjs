@@ -199,7 +199,7 @@ test('13. resolveCausalScaleRungId maps live discoverForLayer->enrichDiscoveryEn
       discoverForL, bioDiscoveryFor, matterDiscoveryFor,
     });
     const enriched = enrichDiscoveryEntry(base, {layerId, L, matterId, bioSystemId});
-    return mod.resolveCausalScaleRungId(enriched, {L, matterId});
+    return mod.resolveCausalScaleRungId(enriched, {L, layerId, matterId});
   };
 
   assert.equal(runLive('body', -0.38, 'human', 'cardiovascular'), 'body');
@@ -207,6 +207,7 @@ test('13. resolveCausalScaleRungId maps live discoverForLayer->enrichDiscoveryEn
   assert.equal(runLive('cellular', -4.2, 'human', 'cardiovascular'), 'cell');
   assert.equal(runLive('cellular', -6.6, 'human', 'cardiovascular'), 'pathogen');
   assert.equal(runLive('cellular', -4.2, 'plant', 'atlas'), null);
+  assert.equal(runLive('space', 11.2, 'plant', 'atlas'), 'solar');
   assert.equal(mod.resolveCausalScaleRungId({scale: 'molecular'}, {matterId: 'human'}), 'dna');
   assert.equal(mod.resolveCausalScaleRungId({scale: 'molecular'}, {matterId: 'plant'}), null);
   assert.equal(mod.resolveCausalScaleRungId({scaleRuleId: 'earth_orbit'}, {matterId: 'human'}), 'planet');
@@ -218,8 +219,10 @@ test('13. resolveCausalScaleRungId maps live discoverForLayer->enrichDiscoveryEn
     discoverJs.includes("window.addEventListener('keydown'")
       && discoverJs.includes('stopImmediatePropagation')
       && discoverJs.includes('isWhisperVisible')
+      && discoverJs.includes('isModalOpen')
       && discoverJs.includes('hasBlockingOverlay')
+      && discoverJs.includes('lastLayerId')
       && discoverJs.includes('resolveCausalScaleRungId'),
-    'discover.js should guard Escape capture by visibility/overlays and normalize live inspect/organ rung IDs'
+    'discover.js should guard Escape capture by visibility/modals/overlays and pass layerId for scale rung resolution'
   );
 });

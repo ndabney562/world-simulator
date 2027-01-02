@@ -80,6 +80,7 @@ export function initDiscover(w) {
   let activeExperimentId = null;
   let lastKey = '';
   let lastL = 2.4;
+  let lastLayerId = 'street';
 
   function setTrayOpen(open) {
     expTray.hidden = !open;
@@ -94,8 +95,16 @@ export function initDiscover(w) {
     return true;
   }
 
+  function isModalOpen() {
+    return !document.getElementById('welcome')?.hidden
+      || !document.getElementById('gameover')?.hidden
+      || !document.getElementById('resident')?.hidden
+      || !!document.querySelector('.sheet:not([hidden])');
+  }
+
   function hasBlockingOverlay() {
-    return !document.getElementById('scale-popover')?.hidden
+    return isModalOpen()
+      || !document.getElementById('scale-popover')?.hidden
       || !!document.body?.classList?.contains('biome-flyer-open');
   }
 
@@ -144,7 +153,7 @@ export function initDiscover(w) {
   }
 
   function currentCausalCtx() {
-    return {L: lastL, matterId: w.micro?.matter || 'human'};
+    return {L: lastL, layerId: lastLayerId, matterId: w.micro?.matter || 'human'};
   }
 
   function renderEntry(entry, isInspected) {
@@ -217,11 +226,7 @@ export function initDiscover(w) {
   }
 
   function sync() {
-    const modalOpen = !document.getElementById('welcome')?.hidden
-      || !document.getElementById('gameover')?.hidden
-      || !document.getElementById('resident')?.hidden
-      || !!document.querySelector('.sheet:not([hidden])');
-    if (modalOpen) {
+    if (isModalOpen()) {
       setTrayOpen(false);
       root.hidden = true;
       return;
@@ -238,6 +243,7 @@ export function initDiscover(w) {
       microActive: !!w.micro?.active,
       L,
     });
+    lastLayerId = layerId;
 
     if (inspected) {
       const activeBand = deepBandForL(L);

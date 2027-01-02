@@ -362,17 +362,20 @@ const INSPECT_SCALE_TO_RUNG = Object.freeze({
   planck: 'planck',
 });
 
+const MATTER_ISOLATED_LAYERS = new Set(['body', 'cellular', 'quantum']);
+
 /**
  * Resolves a canonical SCALE_LADDER rung ID from a discovery or 3D-inspect entry
  * (supporting inspect targets, live human organ subviews across Body/Cellular,
- * and earth_orbit, while keeping non-human matter isolated from human-only ripples).
+ * and earth_orbit, while keeping non-human matter isolated in micro/quantum layers).
  * @param {object|null|undefined} entry
- * @param {{L?: number, matterId?: string}} [ctx]
+ * @param {{L?: number, layerId?: string, matterId?: string}} [ctx]
  * @returns {string|null}
  */
 export function resolveCausalScaleRungId(entry, ctx = {}) {
   if (!entry || typeof entry !== 'object') return null;
-  if (ctx?.matterId && ctx.matterId !== 'human') return null;
+  const isMatterLayer = !ctx?.layerId || MATTER_ISOLATED_LAYERS.has(ctx.layerId);
+  if (isMatterLayer && ctx?.matterId && ctx.matterId !== 'human') return null;
   const ruleId = typeof entry.scaleRuleId === 'string' ? entry.scaleRuleId : '';
   if (ruleId) {
     if (STOP_BY_ID[ruleId]) return ruleId;
