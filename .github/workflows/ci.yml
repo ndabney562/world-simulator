@@ -113,18 +113,29 @@ jobs:
         run: |
           uname -a
           test "$(uname -m)" = aarch64
+      - name: Cache rustup toolchain
+        id: rustup-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.rustup/toolchains
+          key: rustup-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('core/rust-toolchain.toml') }}-clippy-rustfmt
       - name: Install pinned Rust toolchain
         shell: bash
         run: |
-          channel=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
-          test -n "$channel"
-          rustup toolchain install "$channel" --profile minimal --component rustfmt,clippy
+          if [ "${{ steps.rustup-cache.outputs.cache-hit }}" = "true" ] && rustc --version && cargo clippy --version; then
+            echo "Using cached rustup toolchain"
+          else
+            channel=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+            test -n "$channel"
+            rustup toolchain install "$channel" --profile minimal --component rustfmt,clippy
+          fi
           rustc --version
           cargo --version
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: core
+          shared-key: "ws-rust-core"
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy
@@ -169,16 +180,30 @@ jobs:
         working-directory: core
     steps:
       - uses: actions/checkout@v4
+      - name: Cache rustup toolchain
+        id: rustup-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.rustup/toolchains
+          key: rustup-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('core/rust-toolchain.toml') }}-minimal
       - name: Install pinned Rust toolchain
         shell: bash
         run: |
-          channel=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
-          test -n "$channel"
-          rustup toolchain install "$channel" --profile minimal
+          if [ "${{ steps.rustup-cache.outputs.cache-hit }}" = "true" ] && rustc --version; then
+            echo "Using cached rustup toolchain"
+          else
+            channel=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+            test -n "$channel"
+            rustup toolchain install "$channel" --profile minimal
+          fi
+          rustc --version
+          cargo --version
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: core
+          shared-key: "ws-rust-core"
+          save-if: false
       - name: Week-long camera scan
         shell: bash
         run: |

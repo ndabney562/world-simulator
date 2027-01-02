@@ -34,12 +34,23 @@ var _mesh_off := Vector3.ZERO
 var _stale := false   # the drawn buildings, trees and cars are another place's (a globe jump is rebuilding)   # how far the drawn city is moved while a re-centred field rebuilds it
 var builds := 0
 # Map data (OpenStreetMap through OsmTiles), fetched round the focus and kept in user://osm.
+const OSM_TILEJSON_TTL_S := 86400
+const OSM_TILEJSON_FILE := "tilejson.json"
+const OSM_DISK_MAX_FILES := 250
+const OSM_DISK_MAX_BYTES := 64 * 1024 * 1024
+const OSM_DISK_TRIM_EVERY := 8
 var osm := {}               # Vector2i tile -> decoded tile ({} for an empty one), for the tiles loaded this run
 var osm_bad := {}           # tiles that could not be had (offline, a server error): the generated city stands in
 var _osm_off := false       # no map service this run
 var _http: HTTPRequest
 var _http_tile := Vector2i(-2, -2)   # the tile being fetched: (-1, -1) the TileJSON, (-2, -2) none
 var _osm_url := ""
+var _osm_cache_dir := OsmTiles.CACHE
+var _osm_disk_trimmed_once := false
+var _osm_disk_lru: Dictionary = {}
+var _osm_url_from_cache := false
+var _osm_url_refreshed := false
+var _osm_disk_writes := OSM_DISK_TRIM_EVERY - 1
 var _dec_task := -1
 var _dec_tile := Vector2i.ZERO
 var _dec_in := PackedByteArray()
@@ -98,6 +109,7 @@ func _ready() -> void:
 	cars = MultiMeshInstance3D.new(); cars.material_override = carmat
 	cars.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(cars)
+	_load_tilejson_cache()
 	var start := Vector2(rig.world_e, -rig.world_n) if rig else Vector2.ZERO
 	_apply(generate(anchor_for(start, Vector2.ZERO), unit_m))
 
@@ -844,7 +856,7 @@ func _osm_pump(l: float) -> void:
 		if not WorkerThreadPool.is_task_completed(_dec_task): return
 		WorkerThreadPool.wait_for_task_completion(_dec_task); _dec_task = -1
 		if _dec_out.has("error"):   # a broken tile (a cut-off download): fetch it again next run
-			osm_bad[_dec_tile] = true; DirAccess.remove_absolute(ProjectSettings.globalize_path(OsmTiles.cache_path(_dec_tile)))
+			osm_bad[_dec_tile] = true; DirAccess.remove_absolute(ProjectSettings.globalize_path(_osm_cache_path(_dec_tile)))
 		else:
 			osm[_dec_tile] = _dec_out; osm_gen += 1
 			_osm_evict()
@@ -863,10 +875,14 @@ func _osm_pump(l: float) -> void:
 ## Queues the first cached tile of need for the decoder, or starts downloading the first missing one
 ## (while a download is in flight, cached tiles further on still go to the decoder).
 func _osm_queue(need: Array) -> void:
+	if not _osm_disk_trimmed_once:
+		_osm_disk_trimmed_once = true
+		_osm_disk_evict()
 	for t in need:
 		if osm.has(t) or osm_bad.has(t) or t == _http_tile or _dec_queue.any(func(e): return e[0] == t): continue
-		var path := OsmTiles.cache_path(t)
+		var path := _osm_cache_path(t)
 		if FileAccess.file_exists(path):
+			_osm_disk_lru[path.get_file()] = int(Time.get_unix_time_from_system())
 			_dec_queue.append([t, FileAccess.get_file_as_bytes(path)]); return
 		if _osm_off: continue   # no map service this run: cached tiles only
 		if _http_tile == Vector2i(-2, -2): _fetch(t); return
@@ -889,6 +905,98 @@ func _osm_evict() -> void:
 		if osm.size() <= cap: break
 		if not need.has(t): osm.erase(t)
 
+func _osm_cache_path(t: Vector2i) -> String:
+	return "%s/%d_%d_%d.pbf" % [_osm_cache_dir, OsmTiles.Z, t.x, t.y]
+
+static func is_valid_tilejson_url(url: String) -> bool:
+	return url.begins_with("https://") and url.contains("{z}") and url.contains("{x}") and url.contains("{y}")
+
+static func read_tilejson_cache(path: String, now_unix: int = -1) -> String:
+	if now_unix < 0: now_unix = int(Time.get_unix_time_from_system())
+	if not FileAccess.file_exists(path): return ""
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not (parsed is Dictionary): return ""
+	var d := parsed as Dictionary
+	var url := str(d.get("url", ""))
+	var fetched_at := int(d.get("fetched_at", -1))
+	var age := now_unix - fetched_at
+	if fetched_at <= 0 or age < 0 or age >= OSM_TILEJSON_TTL_S: return ""
+	if not is_valid_tilejson_url(url): return ""
+	return url
+
+static func write_tilejson_cache(path: String, url: String, now_unix: int = -1) -> void:
+	if not is_valid_tilejson_url(url): return
+	if now_unix < 0: now_unix = int(Time.get_unix_time_from_system())
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify({"url": url, "fetched_at": now_unix}))
+		f.close()
+
+func _load_tilejson_cache(now_unix: int = -1) -> void:
+	var url := read_tilejson_cache(_osm_cache_dir.path_join(OSM_TILEJSON_FILE), now_unix)
+	if url != "":
+		_osm_url = url
+		_osm_url_from_cache = true
+		_osm_url_refreshed = false
+
+func _invalidate_tilejson_cache() -> void:
+	var tj_path := _osm_cache_dir.path_join(OSM_TILEJSON_FILE)
+	if FileAccess.file_exists(tj_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tj_path))
+	_osm_url = ""
+	_osm_url_from_cache = false
+	_osm_url_refreshed = true
+
+static func _tile_from_pbf_name(fname: String) -> Variant:
+	if not fname.ends_with(".pbf"): return null
+	var parts := fname.substr(0, fname.length() - 4).split("_")
+	if parts.size() != 3: return null
+	if not (parts[0].is_valid_int() and parts[1].is_valid_int() and parts[2].is_valid_int()): return null
+	if int(parts[0]) != OsmTiles.Z: return null
+	return Vector2i(int(parts[1]), int(parts[2]))
+
+func _osm_disk_evict(max_files: int = OSM_DISK_MAX_FILES, max_bytes: int = OSM_DISK_MAX_BYTES) -> int:
+	var dir := DirAccess.open(_osm_cache_dir)
+	if dir == null: return 0
+	var entries: Array = []
+	var total_files := 0
+	var total_bytes := 0
+	dir.list_dir_begin()
+	while true:
+		var fname := dir.get_next()
+		if fname == "": break
+		if dir.current_is_dir() or not fname.ends_with(".pbf"): continue
+		var full := _osm_cache_dir.path_join(fname)
+		var sz := FileAccess.get_size(full)
+		if sz < 0: sz = 0
+		var mtime := FileAccess.get_modified_time(full)
+		var recency := maxi(mtime, int(_osm_disk_lru.get(fname, 0)))
+		entries.append({"path": full, "fname": fname, "mtime": recency, "size": sz, "tile": _tile_from_pbf_name(fname)})
+		total_files += 1
+		total_bytes += sz
+	dir.list_dir_end()
+	if total_files <= max_files and total_bytes <= max_bytes: return 0
+	var protected := _osm_active()
+	for e in _dec_queue: protected[e[0]] = true
+	if _dec_task >= 0: protected[_dec_tile] = true
+	if _http_tile.x >= 0: protected[_http_tile] = true
+	entries.sort_custom(func(a, b):
+		if a["mtime"] != b["mtime"]: return a["mtime"] < b["mtime"]
+		return a["fname"] < b["fname"]
+	)
+	var evicted := 0
+	for e in entries:
+		if total_files <= max_files and total_bytes <= max_bytes: break
+		var tile: Variant = e["tile"]
+		if tile != null and protected.has(tile): continue
+		if DirAccess.remove_absolute(ProjectSettings.globalize_path(e["path"])) == OK:
+			_osm_disk_lru.erase(e["fname"])
+			total_files -= 1
+			total_bytes -= int(e["size"])
+			evicted += 1
+	return evicted
+
 func _fetch(t: Vector2i) -> void:
 	if _http == null:
 		_http = HTTPRequest.new(); _http.use_threads = true; _http.timeout = 20.0
@@ -903,18 +1011,37 @@ func _on_http(result: int, code: int, _headers: PackedStringArray, body: PackedB
 	var ok := result == HTTPRequest.RESULT_SUCCESS and (code == 200 or code == 204)
 	if t == Vector2i(-1, -1):
 		var j: Variant = JSON.parse_string(body.get_string_from_utf8()) if ok else null
-		if j is Dictionary and (j.get("tiles", []) as Array).size() > 0: _osm_url = str(j["tiles"][0])
-		else: _osm_off = true   # no map service: the generated city this run
+		if j is Dictionary and (j.get("tiles", []) as Array).size() > 0:
+			var next_url := str(j["tiles"][0])
+			if is_valid_tilejson_url(next_url):
+				_osm_url = next_url
+				_osm_url_from_cache = false
+				_osm_url_refreshed = true
+				write_tilejson_cache(_osm_cache_dir.path_join(OSM_TILEJSON_FILE), _osm_url)
+			else:
+				_osm_off = true
+		else:
+			_osm_off = true   # no map service: the generated city this run
 		return
-	if not ok: osm_bad[t] = true; return
-	DirAccess.make_dir_recursive_absolute(OsmTiles.CACHE)
-	var f := FileAccess.open(OsmTiles.cache_path(t), FileAccess.WRITE)
+	if not ok:
+		if result == HTTPRequest.RESULT_SUCCESS and code in [401, 403, 404, 410] and _osm_url_from_cache and not _osm_url_refreshed:
+			_invalidate_tilejson_cache()
+			if osm_enabled(): _fetch(t)
+			return
+		osm_bad[t] = true
+		return
+	DirAccess.make_dir_recursive_absolute(_osm_cache_dir)
+	var f := FileAccess.open(_osm_cache_path(t), FileAccess.WRITE)
 	if f: f.store_buffer(body); f.close()
 	_dec_queue.append([t, body])
+	_osm_disk_writes += 1
+	if _osm_disk_writes >= OSM_DISK_TRIM_EVERY:
+		_osm_disk_writes = 0
+		_osm_disk_evict()
 
 ## Shots wait (up to OSM_WAIT_MS) for the map data the street's build needs.
 func shot_wait() -> bool:
 	if not visible or built_osm or not osm_enabled() or (rig and rig.L > 4.6): _wait_since = -1; return false
-	if osm_need(built_anchor).any(func(t): return osm_bad.has(t) or (_osm_off and not osm.has(t) and not FileAccess.file_exists(OsmTiles.cache_path(t)))): return false
+	if osm_need(built_anchor).any(func(t): return osm_bad.has(t) or (_osm_off and not osm.has(t) and not FileAccess.file_exists(_osm_cache_path(t)))): return false
 	if _wait_since < 0: _wait_since = Time.get_ticks_msec()
 	return Time.get_ticks_msec() - _wait_since < OSM_WAIT_MS
