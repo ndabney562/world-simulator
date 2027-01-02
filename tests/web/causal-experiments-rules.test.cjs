@@ -1,0 +1,134 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const {pathToFileURL} = require('node:url');
+
+const ROOT = path.resolve(__dirname, '..', '..');
+let mod;
+let ladderMod;
+
+test.before(async () => {
+  mod = await import(pathToFileURL(path.join(ROOT, 'web/prototype/causal-experiments-rules.js')).href);
+  ladderMod = await import(pathToFileURL(path.join(ROOT, 'web/prototype/scale-ladder-rules.js')).href);
+});
+
+test('1. Exports exactly 6 experiments with unique IDs', () => {
+  assert.equal(mod.CAUSAL_EXPERIMENTS.length, 6, 'Expected exactly 6 causal experiments');
+  const idSet = new Set(mod.CAUSAL_EXPERIMENTS.map((e) => e.id));
+  assert.equal(idSet.size, 6, 'Experiment IDs must be unique');
+});
+
+test('2. Every experiment affects >= 4 distinct rungs aligned 1-to-1 with SCALE_LADDER', () => {
+  assert.equal(mod.SCALE_LADDER_IDS.length, 17, 'Scale ladder must contain 17 canonical rungs');
+  assert.deepEqual(
+    mod.SCALE_LADDER_IDS,
+    ladderMod.SCALE_LADDER.map((s) => s.id),
+    'SCALE_LADDER_IDS must match scale-ladder-rules.js 1-to-1'
+  );
+  for (const exp of mod.CAUSAL_EXPERIMENTS) {
+    assert.ok(
+      exp.impacts.length >= mod.MIN_RUNGS_PER_EXPERIMENT,
+      `Experiment ${exp.id} has ${exp.impacts.length} rungs, expected >= ${mod.MIN_RUNGS_PER_EXPERIMENT}`
+    );
+    const affectedSet = new Set(exp.impacts.map((i) => i.rungId));
+    assert.equal(affectedSet.size, exp.impacts.length, `Experiment ${exp.id} has duplicate rung impacts`);
+    for (const impact of exp.impacts) {
+      const idx = mod.SCALE_LADDER_IDS.indexOf(impact.rungId);
+      assert.ok(idx !== -1, `Impact rungId "${impact.rungId}" not in SCALE_LADDER_IDS`);
+      assert.equal(impact.rungIndex, idx, `rungIndex mismatch on ${exp.id}:${impact.rungId}`);
+      assert.equal(impact.log10Meters, ladderMod.SCALE_LADDER[idx].L, `log10Meters mismatch on ${exp.id}:${impact.rungId}`);
+    }
+  }
+});
+
+test('3. Every impact blurb across all 6 experiments is non-empty and <= 160 characters', () => {
+  for (const exp of mod.CAUSAL_EXPERIMENTS) {
+    for (const impact of exp.impacts) {
+      assert.equal(typeof impact.blurb, 'string', `Blurb in ${exp.id}:${impact.rungId} is not a string`);
+      assert.ok(impact.blurb.trim().length > 0, `Blurb in ${exp.id}:${impact.rungId} is empty`);
+      assert.ok(
+        impact.blurb.length <= mod.MAX_BLURB_CHARS,
+        `Blurb in ${exp.id}:${impact.rungId} exceeded ${mod.MAX_BLURB_CHARS} chars: (${impact.blurb.length}) "${impact.blurb}"`
+      );
+    }
+  }
+});
+
+test('4. Every experiment includes its own originRungId with direction === "origin"', () => {
+  for (const exp of mod.CAUSAL_EXPERIMENTS) {
+    const originImpact = exp.impacts.find((i) => i.rungId === exp.originRungId);
+    assert.ok(originImpact, `Experiment ${exp.id} missing impact for origin rung ${exp.originRungId}`);
+    assert.equal(originImpact.direction, 'origin', `Direction for origin rung in ${exp.id} must be "origin"`);
+  }
+});
+
+test('5. Planck length experiment has theoretical === true, status === "THEORETICAL", and gated blurbs', () => {
+  const planck = mod.getCausalExperiment('planck_length_doubled_theoretical');
+  assert.ok(planck, 'Planck length experiment must exist');
+  assert.equal(planck.theoretical, true);
+  assert.equal(planck.status, 'THEORETICAL');
+  for (const impact of planck.impacts) {
+    assert.ok(
+      impact.blurb.startsWith('[THEORETICAL] '),
+      `Planck blurb on ${impact.rungId} must start with "[THEORETICAL] ": "${impact.blurb}"`
+    );
+  }
+});
+
+test('6. All 5 non-Planck experiments have theoretical === false and status === "OBSERVED_PHYSICS"', () => {
+  const nonPlanck = mod.CAUSAL_EXPERIMENTS.filter((e) => e.id !== 'planck_length_doubled_theoretical');
+  assert.equal(nonPlanck.length, 5);
+  for (const exp of nonPlanck) {
+    assert.equal(exp.theoretical, false, `Experiment ${exp.id} should have theoretical === false`);
+    assert.equal(exp.status, 'OBSERVED_PHYSICS', `Experiment ${exp.id} should have status === "OBSERVED_PHYSICS"`);
+    for (const impact of exp.impacts) {
+      assert.ok(!impact.blurb.includes('[THEORETICAL]'), `Non-Planck blurb ${exp.id}:${impact.rungId} must not contain [THEORETICAL]`);
+    }
+  }
+});
+
+test('7. evaluateCausalRipple correctly partitions upstream/downstream sorted by rungIndex', () => {
+  const res = mod.evaluateCausalRipple('solar_luminosity_plus_5', 'city');
+  assert.ok(res !== null, 'Result should not be null');
+  assert.equal(res.experimentId, 'solar_luminosity_plus_5');
+  assert.equal(res.activeImpact.rungId, 'city');
+  assert.equal(res.activeImpact.severity, 'critical');
+  // city is index 6 -> upstream (macro): solar (4), planet (5); downstream (micro): street (7), body (8)
+  assert.equal(res.upstreamImpacts.length, 2);
+  assert.deepEqual(res.upstreamImpacts.map((i) => i.rungId), ['solar', 'planet']);
+  assert.equal(res.downstreamImpacts.length, 2);
+  assert.deepEqual(res.downstreamImpacts.map((i) => i.rungId), ['street', 'body']);
+  assert.deepEqual(res.affectedRungIds, ['solar', 'planet', 'city', 'street', 'body']);
+});
+
+test('8. evaluateCausalRipple with unaffected active scale returns activeImpact === null', () => {
+  const res = mod.evaluateCausalRipple('blood_ph_acidosis_shift', 'universe');
+  assert.ok(res !== null);
+  assert.equal(res.activeImpact, null);
+  assert.equal(res.affectedRungIds.length, 5);
+  assert.equal(res.upstreamImpacts.length, 0);
+  assert.equal(res.downstreamImpacts.length, 5);
+});
+
+test('9. getCausalExperiment, listExperimentsForScale, and evaluateCausalRipple handle invalid inputs safely', () => {
+  assert.equal(mod.getCausalExperiment('nonexistent_id'), null);
+  assert.equal(mod.evaluateCausalRipple('nonexistent_id', 'planet'), null);
+  assert.equal(mod.getCausalExperiment(null), null);
+  assert.equal(mod.getCausalExperiment(123), null);
+  assert.deepEqual(mod.listExperimentsForScale(null), []);
+  assert.ok(mod.listExperimentsForScale('planet').length >= 3, 'planet should be affected by >= 3 experiments');
+});
+
+test('10. Pure deterministic immutability check on repeated evaluations and discover.js wiring', () => {
+  const runA = mod.evaluateCausalRipple('carbon_bond_energy_minus_15', 'cell');
+  const runB = mod.evaluateCausalRipple('carbon_bond_energy_minus_15', 'cell');
+  assert.deepEqual(runA, runB);
+  assert.notEqual(runA, runB, 'Should return new wrapper objects per evaluation while preserving purity');
+
+  const discoverJs = fs.readFileSync(path.join(ROOT, 'web/prototype/discover.js'), 'utf8');
+  assert.ok(
+    discoverJs.includes('evaluateCausalRipple') && discoverJs.includes('setExperiment') && discoverJs.includes('clearExperiment'),
+    'discover.js should wire evaluateCausalRipple with setExperiment/clearExperiment controls'
+  );
+});

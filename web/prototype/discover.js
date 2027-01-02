@@ -6,6 +6,7 @@ import {bioDiscoveryFor} from './bio-systems-rules.js';
 import {matterDiscoveryFor} from './matter-rules.js';
 import {discoverForLayer, formatWhisperAction, layerForState} from './depth-lock-rules.js';
 import {enrichDiscoveryEntry} from './scale-discovery-rules.js';
+import {CAUSAL_EXPERIMENTS, getCausalExperiment, evaluateCausalRipple, listExperimentsForScale} from './causal-experiments-rules.js';
 
 export function initDiscover(w) {
   const root = document.createElement('aside');
@@ -35,6 +36,7 @@ export function initDiscover(w) {
 
   let currentEntry = null;
   let inspected = null; // {entry, band}
+  let activeExperimentId = null;
   let lastKey = '';
 
   actionBtn.addEventListener('click', () => {
@@ -54,15 +56,37 @@ export function initDiscover(w) {
   function renderEntry(entry, isInspected) {
     currentEntry = entry;
     titleEl.textContent = entry.title;
-    const isTheoretical = entry.status === 'THEORETICAL';
+    const rippleEval = activeExperimentId && entry.scaleRuleId
+      ? evaluateCausalRipple(activeExperimentId, entry.scaleRuleId)
+      : null;
+    const isTheoretical = entry.status === 'THEORETICAL' || !!rippleEval?.theoretical;
     statusEl.hidden = !isTheoretical;
     factEl.textContent = entry.fact;
-    const ripple = entry.causalRipple || '';
+    const expBlurb = rippleEval?.activeImpact?.blurb || '';
+    const ripple = expBlurb
+      ? `${rippleEval.perturbationLabel}: ${expBlurb}`
+      : (entry.causalRipple || '');
     rippleEl.textContent = ripple ? `Ripple: ${ripple}` : '';
     rippleEl.hidden = !ripple;
     const actText = formatWhisperAction(entry, isInspected);
     actionBtn.textContent = actText;
     actionBtn.hidden = !actText;
+  }
+
+  function setExperiment(experimentId) {
+    const exp = getCausalExperiment(experimentId);
+    if (!exp) return null;
+    activeExperimentId = exp.id;
+    lastKey = '';
+    sync();
+    return evaluateCausalRipple(exp.id, currentEntry?.scaleRuleId || '');
+  }
+
+  function clearExperiment() {
+    if (!activeExperimentId) return;
+    activeExperimentId = null;
+    lastKey = '';
+    sync();
   }
 
   function inspect(entry, band) {
@@ -125,7 +149,7 @@ export function initDiscover(w) {
       matterDiscoveryFor,
     });
     const entry = enrichDiscoveryEntry(baseEntry, {layerId, L, matterId, bioSystemId});
-    const key = `${layerId}:${entry.id}:${entry.scaleRuleId || ''}:${entry.status || ''}:${entry.diveLabel || ''}`;
+    const key = `${layerId}:${entry.id}:${entry.scaleRuleId || ''}:${entry.status || ''}:${entry.diveLabel || ''}:${activeExperimentId || ''}`;
     root.hidden = false;
     if (key === lastKey) return;
     lastKey = key;
@@ -134,7 +158,19 @@ export function initDiscover(w) {
 
   sync();
   setInterval(sync, 280);
-  return {sync, inspect, clearInspect, get current() { return currentEntry; }, get inspected() { return inspected?.entry || null; }};
+  return {
+    sync,
+    inspect,
+    clearInspect,
+    setExperiment,
+    clearExperiment,
+    get experiments() { return CAUSAL_EXPERIMENTS; },
+    get activeExperiment() { return getCausalExperiment(activeExperimentId); },
+    listExperimentsForScale,
+    evaluateCausalRipple,
+    get current() { return currentEntry; },
+    get inspected() { return inspected?.entry || null; },
+  };
 }
 
 if (typeof document !== 'undefined') {
