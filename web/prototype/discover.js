@@ -80,7 +80,7 @@ export function initDiscover(w) {
   let activeExperimentId = null;
   let lastKey = '';
   let lastL = 2.4;
-  let lastLayerId = 'street';
+  let lastLayerId = 'earth';
 
   function setTrayOpen(open) {
     expTray.hidden = !open;
@@ -95,16 +95,21 @@ export function initDiscover(w) {
     return true;
   }
 
+  function isVisibleById(id) {
+    const el = document.getElementById(id);
+    return !!el && !el.hidden;
+  }
+
   function isModalOpen() {
-    return !document.getElementById('welcome')?.hidden
-      || !document.getElementById('gameover')?.hidden
-      || !document.getElementById('resident')?.hidden
+    return isVisibleById('welcome')
+      || isVisibleById('gameover')
+      || isVisibleById('resident')
       || !!document.querySelector('.sheet:not([hidden])');
   }
 
   function hasBlockingOverlay() {
     return isModalOpen()
-      || !document.getElementById('scale-popover')?.hidden
+      || isVisibleById('scale-popover')
       || !!document.body?.classList?.contains('biome-flyer-open');
   }
 
