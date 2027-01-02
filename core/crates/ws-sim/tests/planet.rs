@@ -533,3 +533,151 @@ fn every_pathogen_runs_deterministically_and_conserves_population() {
         }
     }
 }
+
+#[test]
+fn zero_day_step_is_a_noop_for_time_and_hash() {
+    let mut sim = PlanetSimulation::new(17, SimTime::EPOCH);
+    let before = sim.snapshot();
+    sim.step_days(0);
+    let after = sim.snapshot();
+    assert_eq!(after.day, before.day);
+    assert_eq!(after.state_hash, before.state_hash);
+    sim.assert_conservation().unwrap();
+}
+
+#[test]
+fn extreme_heatwave_climate_accord_and_economic_shock_clamp_cleanly() {
+    let mut sim = PlanetSimulation::new(99, SimTime::EPOCH);
+
+    // Extreme heatwave values and zero duration clamp cleanly without overflow.
+    for _ in 0..5 {
+        sim.apply(PlanetIntervention::GlobalHeatwave {
+            delta_mdeg_c: i32::MAX,
+            duration_days: 0,
+        });
+    }
+    assert!((-2_000..=6_000).contains(&sim.snapshot().temp_anomaly_mdeg_c));
+    assert_eq!(sim.snapshot().temp_anomaly_mdeg_c, 6_000);
+    // duration_days: 0 clamps to 1 day and ends cleanly after one tick.
+    sim.step_days(1);
+    assert!(sim.events().iter().any(|e| e.kind == "heatwave_ended"));
+
+    // Negative extreme heatwave and repeated ClimateAccord saturate at bounds.
+    sim.apply(PlanetIntervention::GlobalHeatwave {
+        delta_mdeg_c: i32::MIN,
+        duration_days: 1,
+    });
+    for _ in 0..40 {
+        sim.apply(PlanetIntervention::ClimateAccord);
+    }
+    let cooled = sim.snapshot();
+    assert_eq!(cooled.temp_anomaly_mdeg_c, -2_000);
+    assert!(sim.places().iter().all(|p| p.climate_stress == 0));
+    assert!(
+        sim.places()
+            .iter()
+            .all(|p| (-100..=100).contains(&p.order_score))
+    );
+
+    // Repeated EconomicShock floors GDP at 500 and order_score at -100.
+    for _ in 0..40 {
+        sim.apply(PlanetIntervention::EconomicShock { origin: 1 });
+    }
+    let origin = sim.place(1).unwrap();
+    assert!(origin.gdp_per_capita_usd >= 500);
+    assert_eq!(origin.order_score, -100);
+    sim.step_days(10);
+    sim.assert_conservation().unwrap();
+}
+
+#[test]
+fn non_finite_and_extreme_planet_environment_inputs_stay_finite_and_deterministic() {
+    let run = |seed| {
+        let mut sim = PlanetSimulation::new(seed, SimTime::EPOCH);
+        for (g, rho) in [
+            (f64::NAN, f64::INFINITY),
+            (f64::NEG_INFINITY, f64::NAN),
+            (-10.0, 0.0),
+            (999.0, 999.0),
+        ] {
+            sim.set_planet_environment(g, rho);
+            let env = sim.planet_environment();
+            assert!(env.g_earth.is_finite() && env.rho_air.is_finite());
+        }
+        sim.apply(PlanetIntervention::Pandemic {
+            origin: 1,
+            duration_days: 20,
+        });
+        sim.step_days(15);
+        sim.assert_conservation().unwrap();
+        sim.snapshot().state_hash
+    };
+
+    assert_eq!(run(123), run(123));
+    assert_ne!(run(123), run(124));
+}
+
+#[test]
+fn antipodal_great_circle_and_non_finite_nearest_place_stay_safe() {
+    for (lat1, lon1, lat2, lon2) in [
+        (0.0, 0.0, 0.0, 180.0),
+        (37.7749, -122.4194, -37.7749, 57.5806),
+        (90.0, 0.0, -90.0, 0.0),
+    ] {
+        let km = great_circle_km(lat1, lon1, lat2, lon2);
+        assert!(km.is_finite() && km > 20_000.0 && km < 20_050.0, "{km}");
+    }
+
+    let sim = PlanetSimulation::new(5, SimTime::EPOCH);
+    let (id, _) = sim.nearest_place(f64::NAN, f64::INFINITY);
+    assert!(sim.place(id).is_some());
+}
+
+#[test]
+fn multi_intervention_replay_is_bit_identical_and_conserves_population() {
+    let run = |seed| {
+        let mut sim = PlanetSimulation::new(seed, SimTime::EPOCH);
+        let mut checkpoints = Vec::new();
+
+        sim.set_planet_environment(1.4, 0.9);
+        sim.apply(PlanetIntervention::GlobalHeatwave {
+            delta_mdeg_c: 650,
+            duration_days: 12,
+        });
+        sim.step_days(5);
+        sim.assert_conservation().unwrap();
+        checkpoints.push(sim.snapshot().state_hash);
+
+        sim.apply(PlanetIntervention::EconomicShock { origin: 1 });
+        sim.apply(PlanetIntervention::Disaster {
+            place: 2,
+            kind: Some(DisasterKind::Flood),
+        });
+        sim.apply(PlanetIntervention::PandemicOf {
+            origin: 3,
+            duration_days: 45,
+            pathogen: Pathogen::Bacterium,
+        });
+        sim.step_days(25);
+        sim.assert_conservation().unwrap();
+        checkpoints.push(sim.snapshot().state_hash);
+
+        sim.apply(PlanetIntervention::ClimateAccord);
+        sim.apply(PlanetIntervention::GlobalAid { target: 3 });
+        sim.step_days(30);
+        sim.assert_conservation().unwrap();
+        checkpoints.push(sim.snapshot().state_hash);
+
+        (checkpoints, sim.snapshot())
+    };
+
+    let (a_hashes, a_snap) = run(2027);
+    let (b_hashes, b_snap) = run(2027);
+    assert_eq!(a_hashes, b_hashes);
+    assert_eq!(a_snap.day, b_snap.day);
+    assert_eq!(a_snap.temp_anomaly_mdeg_c, b_snap.temp_anomaly_mdeg_c);
+    assert_eq!(a_snap.total_dead, b_snap.total_dead);
+
+    let (c_hashes, _) = run(2028);
+    assert_ne!(a_hashes.last(), c_hashes.last());
+}
